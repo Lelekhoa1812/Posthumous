@@ -14,7 +14,7 @@ const run = randomUUID().slice(0, 8);
 let ownerA: string, ownerB: string, viewer: string, outsider: string;
 let wsA: string, wsB: string, subjA: string, audA: string, approvedAsset: string, pendingAsset: string, otherAudAsset: string;
 
-const ident = (n: string) => ({ issuer: "test", sub: `${run}-${n}`, email: `${n}-${run}@example.test`, name: n });
+const ident = (n: string) => ({ issuer: "fixture", sub: `${run}-${n}`, email: `${n}-${run}@example.test`, name: n });
 
 beforeAll(async () => {
   await migrate({ log: () => {} });

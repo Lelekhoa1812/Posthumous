@@ -28,7 +28,7 @@ const turnRow = (id: string) => withOwner((tx) => tx.selectFrom("turns").selectA
 
 beforeAll(async () => {
   await migrate({ log: () => {} });
-  owner = await resolveAccount({ issuer: "test", sub: `rt-${run}`, email: `rt-${run}@example.test`, name: "rt" });
+  owner = await resolveAccount({ issuer: "fixture", sub: `rt-${run}`, email: `rt-${run}@example.test`, name: "rt" });
   ws = await withActor({ accountId: owner }, async (tx) => (await sql<{ id: string }>`select app.create_workspace(${`RT ${run}`}) as id`.execute(tx)).rows[0]!.id);
   subj = await withActor({ accountId: owner }, async (tx) => (await tx.insertInto("subjects")
     .values({ workspace_id: ws, display_name: "Fixture", is_fixture: true }).returning("id").executeTakeFirstOrThrow()).id);

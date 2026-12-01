@@ -19,6 +19,8 @@ export class TurnCancelled extends Error { override name = "TurnCancelled"; }
 export class OutcomeUnknown extends Error { override name = "OutcomeUnknown"; }
 export class ReplayMismatch extends Error { override name = "ReplayMismatch"; }
 export class TurnNotProcessing extends Error { override name = "TurnNotProcessing"; }
+/** The actor can no longer see the turn (membership, grant or audience revoked); nothing was written. */
+export class AccessRevoked extends Error { override name = "AccessRevoked"; }
 
 export type Mode = "ARCHIVE" | "PREVIEW" | "MEMORIAL_TEXT" | "MEMORIAL_VOICE" | "MEMORIAL_VIDEO";
 export type EffectiveMode = Mode | "NEUTRAL";
@@ -44,6 +46,10 @@ async function lockEpoch(tx: Tx, subjectId: string): Promise<number> {
 /** Accept a user send. Same request id + same body returns the stored turn (replay); a different body is a conflict. */
 export async function acceptTurn(tx: Tx, input: { sessionId: string; requestId: string; body: unknown; inputText?: string | null }) {
   const requestSha = hashJson(input.body);
+  // Lock order everywhere is subject epoch -> session -> turn, matching the revocation triggers.
+  const peek = await tx.selectFrom("sessions").select("subject_id").where("id", "=", input.sessionId).executeTakeFirst();
+  if (!peek) throw new SessionUnavailable("session not found");
+  const epoch = await lockEpoch(tx, peek.subject_id);
   const session = await tx.selectFrom("sessions").selectAll().where("id", "=", input.sessionId).forUpdate().executeTakeFirst();
   if (!session) throw new SessionUnavailable("session not found");
 
@@ -55,7 +61,6 @@ export async function acceptTurn(tx: Tx, input: { sessionId: string; requestId: 
   }
   if (session.state !== "ACTIVE" || session.expires_at.getTime() <= Date.now()) throw new SessionUnavailable(`session ${session.state.toLowerCase()}`);
 
-  const epoch = await lockEpoch(tx, session.subject_id);
   const { next } = await tx.selectFrom("turns").select(sql<number>`coalesce(max(seq), 0) + 1`.as("next"))
     .where("session_id", "=", input.sessionId).executeTakeFirstOrThrow();
   const turn = await tx.insertInto("turns").values({
@@ -82,7 +87,8 @@ export async function claimTurn(run: Run, leases: LeaseStore, turnId: string, tt
 
 async function lockFence(tx: Tx, claim: TurnClaim) {
   const turn = await tx.selectFrom("turns").select(["fence", "state", "cancel_requested", "workspace_id"])
-    .where("id", "=", claim.turnId).forUpdate().executeTakeFirstOrThrow();
+    .where("id", "=", claim.turnId).forUpdate().executeTakeFirst();
+  if (!turn) throw new AccessRevoked("turn is no longer visible to this actor");
   if (Number(turn.fence) !== claim.fence) throw new LeaseLost("fence moved");
   return turn;
 }
@@ -164,10 +170,15 @@ export async function commitTurn(run: Run, claim: TurnClaim, result: {
   outbox?: { eventType: string; payload: Record<string, unknown> }[];
 }): Promise<CommitResult> {
   return run(async (tx) => {
+    const peek = await tx.selectFrom("turns").innerJoin("sessions", "sessions.id", "turns.session_id")
+      .select("sessions.subject_id").where("turns.id", "=", claim.turnId).executeTakeFirst();
+    if (!peek) throw new AccessRevoked("turn is no longer visible to this actor");
+    const epoch = await lockEpoch(tx, peek.subject_id);
     const turn = await lockFence(tx, claim);
     if (turn.state !== "PROCESSING") throw new TurnNotProcessing(`turn is ${turn.state}`);
     const full = await tx.selectFrom("turns").selectAll().where("id", "=", claim.turnId).executeTakeFirstOrThrow();
-    const session = await tx.selectFrom("sessions").select(["generation_id", "subject_id", "id"]).where("id", "=", full.session_id).executeTakeFirstOrThrow();
+    const session = await tx.selectFrom("sessions").select(["generation_id", "subject_id", "id"]).where("id", "=", full.session_id).executeTakeFirst();
+    if (!session) throw new AccessRevoked("session is no longer visible to this actor");
 
     const close = async (state: "CANCELLED" | "FAILED", code: string, status: "cancelled" | "stale_generation" | "stale_epoch") => {
       await tx.updateTable("turns").set({ state, error_code: code }).where("id", "=", claim.turnId).execute();
@@ -175,7 +186,6 @@ export async function commitTurn(run: Run, claim: TurnClaim, result: {
     };
     if (turn.cancel_requested) return close("CANCELLED", "cancelled", "cancelled");
     if (session.generation_id !== full.generation_id) return close("CANCELLED", "stale_generation", "stale_generation");
-    const epoch = await lockEpoch(tx, session.subject_id);
     if (epoch !== Number(full.policy_epoch)) return close("FAILED", "stale_epoch", "stale_epoch");
 
     await tx.updateTable("turns").set({
