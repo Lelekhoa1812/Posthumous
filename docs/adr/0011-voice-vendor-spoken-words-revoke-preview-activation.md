@@ -66,6 +66,16 @@ The owner chose `genuine_level` (decision board "Voice pass mark").
 - **Replaces** the earlier fixed floor of 0.25 that was applied to the median.
 - **Consequence.** Most clones made today stay locked. Families get captions and original recordings until likeness improves through a better reference cut, more clean audio, or vendor settings. Raising clone likeness is now the voice priority.
 
+### Amendment 2026-12-02: window length
+
+The owner chose `same_length` (decision board "Voice pass mark: what counts as one window").
+
+- **Rule.** Each probe line is scored against held-out slices of that line's own length, within half a second. A whole recording is not one window. One long recording may be cut into these slices.
+- **Evidence** (`docs/research/voice-speaker-window.md`, SpeechBrain ECAPA, no new synthesis). Whole recordings fail 67 of 74 of Borman's own short slices (90.5%, Wilson 81.7–95.3%). Same-length slices fail 2 of 74 (2.7%, Wilson 0.7–9.3%). Other men stay under the floor in both cases (0 of 69). The stable count is 25 to 71 slices by length, which is 35 to 77 seconds held out. A 20 second hold is not enough.
+- **Not measured.** Fewer slices than that length's stable count stays `speaker_not_measured`. Activate stays locked.
+- **Replaces** treating each whole held-out recording as one window (commit f2bb627, minimum 14 recordings).
+- **Consequence.** The family needs about two to two and a half minutes of clean speech, not fourteen separate recordings. The landing line that says thirty seconds is wrong and must change with this rule.
+
 ## Consequences
 
 - The family hears one consistent voice. Cost moves from zero to the Fish paid rate.
