@@ -9,7 +9,7 @@ export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
   ? ColumnType<S, I | undefined, U>
   : ColumnType<T, T | undefined, T>;
 
-export type Int8 = ColumnType<string, bigint | number | string, bigint | number | string>;
+export type Int8 = ColumnType<number, bigint | number | string, bigint | number | string>;
 
 export type Json = JsonValue;
 
@@ -468,9 +468,11 @@ export interface ModelRuns {
   prompt_version: string | null;
   provider: string;
   status: string;
+  step_idx: number | null;
   subject_id: string | null;
   task: string;
   ttft_ms: number | null;
+  turn_id: string | null;
   workspace_id: string | null;
 }
 
@@ -625,11 +627,24 @@ export interface Segments {
   workspace_id: string;
 }
 
+export interface SessionEvents {
+  generation_id: number;
+  kind: string;
+  occurred_at: Generated<Timestamp>;
+  payload: Generated<Json>;
+  policy_epoch: Int8;
+  seq: Int8;
+  session_id: string;
+  turn_id: string | null;
+  workspace_id: string;
+}
+
 export interface Sessions {
   close_reason: string | null;
   closed_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   effective_mode: string;
+  event_seq: Generated<Int8>;
   expires_at: Timestamp;
   generation_id: Generated<number>;
   id: Generated<string>;
@@ -697,10 +712,12 @@ export interface Subjects {
 }
 
 export interface Turns {
+  cancel_requested: Generated<boolean>;
   committed_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   error_code: string | null;
   evidence_manifest: Generated<Json>;
+  fence: Generated<Int8>;
   generation_id: number;
   id: Generated<string>;
   input_text: string | null;
@@ -708,11 +725,27 @@ export interface Turns {
   output_envelope: Json | null;
   policy_epoch: Int8;
   request_id: string;
+  request_sha256: string | null;
   response_class: string | null;
   seq: number;
   session_id: string;
   stage_timings: Generated<Json>;
   state: Generated<string>;
+  workspace_id: string;
+}
+
+export interface TurnSteps {
+  config_sha256: string;
+  finished_at: Timestamp | null;
+  idempotent: Generated<boolean>;
+  input_manifest_sha256: string | null;
+  model_run_id: string | null;
+  output_json: Json | null;
+  started_at: Generated<Timestamp>;
+  status: string;
+  step_idx: number;
+  task: string;
+  turn_id: string;
   workspace_id: string;
 }
 
@@ -810,11 +843,13 @@ export interface DB {
   retrieval_units: RetrievalUnits;
   review_items: ReviewItems;
   segments: Segments;
+  session_events: SessionEvents;
   sessions: Sessions;
   snapshot_members: SnapshotMembers;
   snapshots: Snapshots;
   speaker_clusters: SpeakerClusters;
   subjects: Subjects;
+  turn_steps: TurnSteps;
   turns: Turns;
   unit_embeddings: UnitEmbeddings;
   uploads: Uploads;
