@@ -199,11 +199,11 @@ describe("collapse, diversity, pack", () => {
 });
 
 describe("vector mode", () => {
-  it("uses an exact scan at 2000 authorized units and HNSW above that", () => {
-    expect(selectVectorMode(2_000, 2_000, true)).toBe("exact");
-    expect(selectVectorMode(2_001, 2_000, true)).toBe("hnsw");
-    expect(selectVectorMode(10, 2_000, false)).toBe("skipped");
-    expect(selectVectorMode(5, 0, true)).toBe("hnsw");
+  it("uses exact distance at or below 2000 authorised units", () => {
+    expect(selectVectorMode(40, true)).toBe("exact");
+    expect(selectVectorMode(2_000, true)).toBe("exact");
+    expect(selectVectorMode(2_001, true)).toBe("hnsw");
+    expect(selectVectorMode(10, false)).toBe("skipped");
   });
 });
 

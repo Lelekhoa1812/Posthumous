@@ -3,9 +3,6 @@ import type { AssertionKind, DatePrecision } from "@posthumous/contracts";
 import {
   DIVERSITY_CAP,
   EMBEDDING_HALFVEC_DIMS,
-  EXACT_VECTOR_LIMIT,
-  HNSW_EF_SEARCH,
-  HNSW_ITERATIVE_SCAN,
   PACK_MAX,
   PER_PATH_LIMIT,
   RRF_K,
@@ -24,7 +21,6 @@ import {
   type FusionUnit,
   type PathName,
 } from "./fusion";
-import { extractOrTerms } from "./terms";
 import type { EvidencePack, EvidenceUnit, PackedClaim, RetrievalQuery, TurnScope } from "../types";
 
 const DATE_PRECISIONS: readonly DatePrecision[] = ["UNKNOWN", "DECADE", "YEAR", "MONTH", "DAY"];
@@ -46,9 +42,6 @@ export type RetrieveOptions = {
   tokenBudget?: number;
   packMax?: number;
   diversityCap?: number;
-  /** Authorized unit count at or below which vector search is exact. `0` forces HNSW. */
-  exactVectorLimit?: number;
-  hnswEfSearch?: number;
   /** Filled in place when present. Candidate ids are per path, before fusion. */
   trace?: RetrievalTrace;
   /** Filled in place when present. One entry per SQL statement `retrieve` sends. */
@@ -157,10 +150,6 @@ function scopeWhere(scope: TurnScope) {
     and u.state = 'ACTIVE'`;
 }
 
-function packableKind() {
-  return sql`u.unit_kind in ('SEGMENT_WINDOW', 'CLAIM', 'CAPTURE_ANSWER')`;
-}
-
 function checkScope(scope: TurnScope): void {
   assertUuid(scope.accountId, "accountId");
   assertUuid(scope.workspaceId, "workspaceId");
@@ -173,7 +162,7 @@ function checkScope(scope: TurnScope): void {
 const MODEL_ID_RE = /^[a-z0-9][a-z0-9._-]{0,80}$/;
 const PATHS: readonly PathName[] = ["fts", "trigram", "vector"];
 
-type CandidateRow = UnitRow & { path_name: string; rank: number | string };
+type HitRow = { unit_id: string; path_name: string; score: number | string };
 
 type Knobs = {
   perPath: number;
@@ -182,8 +171,6 @@ type Knobs = {
   budget: number;
   packMax: number;
   diversityCap: number;
-  exactLimit: number;
-  efSearch: number;
 };
 
 type ContextRow = {
@@ -213,6 +200,7 @@ type ConflictJson = {
 };
 
 type Hydration = {
+  units: Map<string, UnitRow>;
   segments: Map<string, SegmentRow>;
   assets: Map<string, AssetRow>;
   claims: Map<string, PackedClaim>;
@@ -227,23 +215,11 @@ function readKnobs(opts?: RetrieveOptions): Knobs {
     budget: clamp(opts?.tokenBudget, TOKEN_BUDGET, 1, 20_000),
     packMax: clamp(opts?.packMax, PACK_MAX, 1, 30),
     diversityCap: clamp(opts?.diversityCap, DIVERSITY_CAP, 1, 20),
-    exactLimit: clamp(opts?.exactVectorLimit, EXACT_VECTOR_LIMIT, 0, 1_000_000),
-    efSearch: clamp(opts?.hnswEfSearch, HNSW_EF_SEARCH, 1, 1_000),
   };
 }
 
 function assertModelId(id: string): void {
   if (!MODEL_ID_RE.test(id)) throw new Error("embedding model is not active");
-}
-
-function modelLiteral(id: string) {
-  assertModelId(id);
-  return sql.raw(`'${id}'`);
-}
-
-function pathLiteral(path: PathName) {
-  if (!PATHS.includes(path)) throw new Error("unknown retrieval path");
-  return sql.raw(`'${path}'`);
 }
 
 async function step<T>(timings: RetrievalTimings | undefined, name: string, run: () => Promise<T>): Promise<T> {
@@ -256,15 +232,13 @@ async function step<T>(timings: RetrievalTimings | undefined, name: string, run:
 }
 
 /**
- * One round trip. Sets trigram and HNSW for the next statement, then checks the actor, the epoch,
- * the model width, and the authorized unit count. `set_config` here does not affect this statement's plan.
+ * One round trip. Checks the actor, the epoch, the model width, and the authorized unit count.
+ * HNSW and trigram settings for the candidate call live on `app.retrieve_candidates` and restore on exit.
  */
 async function loadContext(tx: Tx, scope: TurnScope, knobs: Knobs): Promise<ContextRow> {
   const result = await sql<ContextRow>`
     select
       set_config('pg_trgm.word_similarity_threshold', ${knobs.threshold.toFixed(4)}, true) as trgm,
-      set_config('hnsw.iterative_scan', ${HNSW_ITERATIVE_SCAN}, true) as hnsw_scan,
-      set_config('hnsw.ef_search', ${String(knobs.efSearch)}, true) as hnsw_ef,
       app.current_account_id() as actor,
       app.lock_subject_epoch(${scope.subjectId}) as epoch,
       (select dimensions from embedding_models where id = ${scope.embeddingModelId} and state = 'ACTIVE') as dims,
@@ -278,167 +252,19 @@ async function loadContext(tx: Tx, scope: TurnScope, knobs: Knobs): Promise<Cont
   return row;
 }
 
-function blankArm(path: PathName) {
-  return sql`
-    select
-      u.id, u.unit_kind, u.source_segment_ids, u.claim_ids, u.text, u.language, u.time_from, u.time_to, u.authored_by_subject,
-      ${pathLiteral(path)}::text as path_name,
-      1::int as rank
-    from retrieval_units u
-    where false
-  `;
-}
-
-function ftsArm(limit: number) {
-  return sql`
-    select
-      id, unit_kind, source_segment_ids, claim_ids, text, language, time_from, time_to, authored_by_subject,
-      'fts'::text as path_name,
-      row_number() over (order by rank_score desc, id)::int as rank
-    from (
-      select
-        u.id, u.unit_kind, u.source_segment_ids, u.claim_ids, u.text, u.language, u.time_from, u.time_to, u.authored_by_subject,
-        case
-          when q.and_q <> ''::tsquery and u.search_tsv @@ q.and_q then ts_rank_cd(u.search_tsv, q.and_q)
-          else ts_rank_cd(u.search_tsv, q.or_q) * 0.5
-        end as rank_score
-      from authorized u
-      cross join q
-      where q.or_q is not null
-        and u.search_tsv @@ q.or_q
-      order by rank_score desc, u.id
-      limit ${limit}
-    ) ranked
-  `;
-}
-
-function trigramArm(qtext: string, limit: number) {
-  return sql`
-    select
-      id, unit_kind, source_segment_ids, claim_ids, text, language, time_from, time_to, authored_by_subject,
-      'trigram'::text as path_name,
-      row_number() over (order by dist, id)::int as rank
-    from (
-      select
-        u.id, u.unit_kind, u.source_segment_ids, u.claim_ids, u.text, u.language, u.time_from, u.time_to, u.authored_by_subject,
-        (app.search_norm(${qtext}) <<-> app.search_norm(u.text)) as dist
-      from authorized u
-      where app.search_norm(${qtext}) <% app.search_norm(u.text)
-      order by app.search_norm(${qtext}) <<-> app.search_norm(u.text), u.id
-      limit ${limit}
-    ) ranked
-  `;
-}
-
-function vectorExactArm(scope: TurnScope, literal: string, limit: number) {
-  return sql`
-    select
-      id, unit_kind, source_segment_ids, claim_ids, text, language, time_from, time_to, authored_by_subject,
-      'vector'::text as path_name,
-      row_number() over (order by dist, id)::int as rank
-    from (
-      select
-        u.id, u.unit_kind, u.source_segment_ids, u.claim_ids, u.text, u.language, u.time_from, u.time_to, u.authored_by_subject,
-        (e.embedding::halfvec(2048) <=> ${literal}::halfvec(2048)) as dist
-      from authorized u
-      join unit_embeddings e
-        on e.unit_id = u.id
-       and e.workspace_id = u.workspace_id
-       and e.embedding_model_id = ${modelLiteral(scope.embeddingModelId)}
-      order by dist, u.id
-      limit ${limit}
-    ) ranked
-  `;
-}
-
-function vectorHnswArm(scope: TurnScope, literal: string, limit: number) {
-  // ORDER BY matches the partial HNSW expression in migration 0016.
-  // Iterative scan is set on the previous statement. It applies when the planner chooses that index.
-  return sql`
-    select
-      id, unit_kind, source_segment_ids, claim_ids, text, language, time_from, time_to, authored_by_subject,
-      'vector'::text as path_name,
-      row_number() over (order by dist, id)::int as rank
-    from (
-      select
-        u.id, u.unit_kind, u.source_segment_ids, u.claim_ids, u.text, u.language, u.time_from, u.time_to, u.authored_by_subject,
-        (e.embedding::halfvec(2048) <=> ${literal}::halfvec(2048)) as dist
-      from unit_embeddings e
-      join retrieval_units u
-        on u.id = e.unit_id
-       and u.workspace_id = e.workspace_id
-      where e.embedding_model_id = ${modelLiteral(scope.embeddingModelId)}
-        and ${scopeWhere(scope)}
-        and ${packableKind()}
-      order by e.embedding::halfvec(2048) <=> ${literal}::halfvec(2048), u.id
-      limit ${limit}
-    ) ranked
-  `;
-}
-
-function candidateQuery(
-  scope: TurnScope,
-  qtext: string,
-  literal: string | null,
-  limit: number,
-  vectorMode: "exact" | "hnsw" | "skipped",
-  runFts: boolean,
-  runTrigram: boolean,
-) {
-  const fts = runFts ? ftsArm(limit) : blankArm("fts");
-  const trgm = runTrigram ? trigramArm(qtext, limit) : blankArm("trigram");
-  const vec =
-    literal && vectorMode === "exact"
-      ? vectorExactArm(scope, literal, limit)
-      : literal && vectorMode === "hnsw"
-        ? vectorHnswArm(scope, literal, limit)
-        : blankArm("vector");
-  return sql<CandidateRow>`
-    with norm as (
-      select app.search_norm(${qtext}) as q
-    ),
-    or_src as (
-      select (
-        select string_agg(lexeme, ' | ' order by ord)
-        from (
-          select tok as lexeme, min(ord) as ord
-          from (
-            select left(tok, 64) as tok, row_number() over () as ord
-            from norm
-            cross join lateral regexp_split_to_table(norm.q, '[^[:alnum:]]+') as tok
-          ) split
-          where char_length(tok) >= 2
-          group by tok
-          order by min(ord)
-          limit 32
-        ) terms
-      ) as expr
-    ),
-    q as (
-      select
-        websearch_to_tsquery('simple', norm.q) as and_q,
-        case when or_src.expr is null then null::tsquery else to_tsquery('simple', or_src.expr) end as or_q
-      from norm, or_src
-    ),
-    authorized as materialized (
-      select
-        u.id, u.unit_kind, u.source_segment_ids, u.claim_ids, u.text, u.language,
-        u.time_from, u.time_to, u.authored_by_subject, u.search_tsv, u.workspace_id
-      from retrieval_units u
-      where ${scopeWhere(scope)}
-        and ${packableKind()}
-    ),
-    fts as (${fts}),
-    trgm as (${trgm}),
-    vec as (${vec})
-    select id, unit_kind, source_segment_ids, claim_ids, text, language, time_from, time_to, authored_by_subject, path_name, rank
-    from fts
-    union all
-    select id, unit_kind, source_segment_ids, claim_ids, text, language, time_from, time_to, authored_by_subject, path_name, rank
-    from trgm
-    union all
-    select id, unit_kind, source_segment_ids, claim_ids, text, language, time_from, time_to, authored_by_subject, path_name, rank
-    from vec
+/** One call. The function returns ids and scores. It does not return unit text. */
+function candidateCall(scope: TurnScope, qtext: string, literal: string | null, limit: number) {
+  return sql<HitRow>`
+    select unit_id, path_name, score
+    from app.retrieve_candidates(
+      ${scope.workspaceId}::uuid,
+      ${scope.subjectId}::uuid,
+      ${scope.snapshotId}::uuid,
+      ${scope.embeddingModelId},
+      ${qtext},
+      ${literal},
+      ${limit}
+    )
   `;
 }
 
@@ -501,15 +327,30 @@ function asEnum<T extends string>(value: string, allowed: readonly T[]): T | nul
   return allowed.includes(value as T) ? (value as T) : null;
 }
 
-function fuseCandidates(rows: CandidateRow[], k: number): { units: FusionUnit[]; ids: Record<PathName, string[]> } {
+function fuseHits(hits: HitRow[], units: Map<string, UnitRow>, k: number): { units: FusionUnit[]; ids: Record<PathName, string[]> } {
+  const grouped: Record<PathName, HitRow[]> = { fts: [], trigram: [], vector: [] };
+  for (const hit of hits) {
+    if (hit.path_name !== "fts" && hit.path_name !== "trigram" && hit.path_name !== "vector") continue;
+    if (!units.has(hit.unit_id)) continue;
+    grouped[hit.path_name].push(hit);
+  }
   const buckets: Record<PathName, UnitRow[]> = { fts: [], trigram: [], vector: [] };
-  const seen: Record<PathName, Set<string>> = { fts: new Set(), trigram: new Set(), vector: new Set() };
-  const ordered = [...rows].sort((a, b) => Number(a.rank) - Number(b.rank) || a.id.localeCompare(b.id));
-  for (const row of ordered) {
-    if (row.path_name !== "fts" && row.path_name !== "trigram" && row.path_name !== "vector") continue;
-    if (seen[row.path_name].has(row.id)) continue;
-    seen[row.path_name].add(row.id);
-    buckets[row.path_name].push(row);
+  for (const name of PATHS) {
+    const seen = new Set<string>();
+    const sorted = [...grouped[name]].sort((a, b) => {
+      const diff = name === "fts" ? Number(b.score) - Number(a.score) : Number(a.score) - Number(b.score);
+      if (Number.isFinite(diff) && diff !== 0) return diff;
+      return a.unit_id.localeCompare(b.unit_id);
+    });
+    const rows: UnitRow[] = [];
+    for (const hit of sorted) {
+      if (seen.has(hit.unit_id)) continue;
+      const unit = units.get(hit.unit_id);
+      if (!unit) continue;
+      seen.add(hit.unit_id);
+      rows.push(unit);
+    }
+    buckets[name] = rows;
   }
   return fusePaths(
     PATHS.map((name) => ({ name, rows: buckets[name] })),
@@ -588,18 +429,22 @@ function sideClaim(row: ConflictJson, side: "a" | "b"): ClaimRow {
   };
 }
 
-/** Segments, assets, claims, evidence and visible conflicts. One statement. RLS applies to every join. */
-async function loadHydration(tx: Tx, scope: TurnScope, segmentIds: string[], claimIds: string[]): Promise<Hydration> {
-  const claimFilter =
-    claimIds.length > 0
-      ? sql`(e.claim_id = any(${claimIds}::uuid[]) or e.other_claim_id = any(${claimIds}::uuid[]))`
-      : sql`false`;
-  const claimRowFilter = claimIds.length > 0 ? sql`id = any(${claimIds}::uuid[])` : sql`false`;
+/** Unit rows, segments, assets, claims, evidence and visible conflicts. One statement. RLS applies to every read. */
+async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promise<Hydration> {
   const result = await sql<{ payload: unknown }>`
-    with segs as (
+    with units as (
+      select id, unit_kind, source_segment_ids, claim_ids, text, language, time_from, time_to, authored_by_subject
+      from retrieval_units
+      where id = any(${unitIds}::uuid[])
+        and workspace_id = ${scope.workspaceId}
+        and subject_id = ${scope.subjectId}
+        and snapshot_id = ${scope.snapshotId}
+        and state = 'ACTIVE'
+    ),
+    segs as (
       select id, native_text, version, asset_id, authored_by_subject, start_ms, end_ms
       from segments
-      where id = any(${segmentIds}::uuid[])
+      where id in (select unnest(source_segment_ids) from units)
         and workspace_id = ${scope.workspaceId}
         and subject_id = ${scope.subjectId}
         and review_state = 'APPROVED'
@@ -622,7 +467,7 @@ async function loadHydration(tx: Tx, scope: TurnScope, segmentIds: string[], cla
     claim_rows as (
       select id, statement, predicate, polarity, modality, sensitivity, assertion_kind
       from claims
-      where ${claimRowFilter}
+      where id in (select unnest(claim_ids) from units)
         and workspace_id = ${scope.workspaceId}
         and subject_id = ${scope.subjectId}
         and review_state = 'APPROVED'
@@ -653,7 +498,10 @@ async function loadHydration(tx: Tx, scope: TurnScope, segmentIds: string[], cla
         and e.review_state = 'APPROVED'
         and a.subject_id = ${scope.subjectId}
         and b.subject_id = ${scope.subjectId}
-        and ${claimFilter}
+        and (
+          e.claim_id in (select unnest(claim_ids) from units)
+          or e.other_claim_id in (select unnest(claim_ids) from units)
+        )
     ),
     evidence as (
       select ce.claim_id, ce.segment_id
@@ -669,6 +517,7 @@ async function loadHydration(tx: Tx, scope: TurnScope, segmentIds: string[], cla
         )
     )
     select json_build_object(
+      'units', coalesce((select json_agg(row_to_json(units)) from units), '[]'::json),
       'segments', coalesce((select json_agg(row_to_json(segs)) from segs), '[]'::json),
       'assets', coalesce((select json_agg(row_to_json(asset_rows)) from asset_rows), '[]'::json),
       'claims', coalesce((select json_agg(row_to_json(claim_rows)) from claim_rows), '[]'::json),
@@ -678,6 +527,7 @@ async function loadHydration(tx: Tx, scope: TurnScope, segmentIds: string[], cla
   `.execute(tx);
 
   const payload = asJson<{
+    units: UnitRow[];
     segments: SegmentRow[];
     assets: AssetRow[];
     claims: ClaimRow[];
@@ -685,6 +535,8 @@ async function loadHydration(tx: Tx, scope: TurnScope, segmentIds: string[], cla
     conflicts: ConflictJson[];
   }>(result.rows[0]?.payload ?? {});
 
+  const units = new Map<string, UnitRow>();
+  for (const row of payload.units ?? []) units.set(row.id, row);
   const segments = new Map<string, SegmentRow>();
   for (const row of payload.segments ?? []) segments.set(row.id, row);
   const assets = new Map<string, AssetRow>();
@@ -715,7 +567,7 @@ async function loadHydration(tx: Tx, scope: TurnScope, segmentIds: string[], cla
     evidence.set(row.claim_id, list);
   }
   for (const [id, claim] of claims) claim.segmentIds = [...new Set(evidence.get(id) ?? [])].sort();
-  return { segments, assets, claims, conflicts };
+  return { units, segments, assets, claims, conflicts };
 }
 
 function emptyPack(snapshotId: string): EvidencePack {
@@ -790,7 +642,7 @@ function packEvidence(scope: TurnScope, packed: Draft[], hydration: Hydration): 
 type Prepared = {
   vectorMode: "exact" | "hnsw" | "skipped";
   authorizedUnitCount: number;
-  query: ReturnType<typeof candidateQuery>;
+  query: ReturnType<typeof candidateCall>;
 };
 
 async function prepare(
@@ -803,21 +655,20 @@ async function prepare(
   const ctx = await loadContext(tx, scope, knobs);
   if (queryEmbedding && queryEmbedding.length !== Number(ctx.dims)) throw new Error("query embedding dimension mismatch");
   const authorizedUnitCount = Number(ctx.n ?? 0);
-  const vectorMode = selectVectorMode(authorizedUnitCount, knobs.exactLimit, queryEmbedding != null);
+  const vectorMode = selectVectorMode(authorizedUnitCount, queryEmbedding != null);
   const qtext = query.normalized || query.raw;
   const literal = queryEmbedding && vectorMode !== "skipped" ? vectorLiteral(queryEmbedding) : null;
   return {
     vectorMode,
     authorizedUnitCount,
-    query: candidateQuery(scope, qtext, literal, knobs.perPath, vectorMode, qtext.trim().length > 0, extractOrTerms(qtext).length > 0),
+    query: candidateCall(scope, qtext, literal, knobs.perPath),
   };
 }
 
 /**
  * Authorized hybrid retrieval. `tx` is the viewer's `withActor` transaction.
- * Three statements at most: context, one candidate union, one hydration.
- * Candidate SQL applies workspace, subject, snapshot and `state = 'ACTIVE'`.
- * Audience grants are applied by RLS on that same transaction. Rows are not filtered again in TypeScript.
+ * Three statements at most: context, one candidate function call, one hydration.
+ * The function applies the 0018 predicate. Hydration reads unit text under RLS.
  */
 export async function retrieve(
   tx: Tx,
@@ -832,28 +683,28 @@ export async function retrieve(
   const prepared = await step(timings, "context", () => prepare(tx, scope, query, queryEmbedding, knobs));
 
   const rows = await step(timings, "candidates", () => prepared.query.execute(tx));
-  const fused = fuseCandidates(rows.rows, knobs.rrfK);
   const trace: RetrievalTrace = {
-    candidates: fused.ids,
+    candidates: { fts: [], trigram: [], vector: [] },
     hiddenSegmentDrops: 0,
     vectorMode: prepared.vectorMode,
     authorizedUnitCount: prepared.authorizedUnitCount,
   };
+  if (rows.rows.length === 0) {
+    if (opts?.trace) Object.assign(opts.trace, trace);
+    return emptyPack(scope.snapshotId);
+  }
+
+  const unitIds = [...new Set(rows.rows.map((row) => row.unit_id))];
+  const hydration = await step(timings, "hydration", () => loadHydration(tx, scope, unitIds));
+  const fused = fuseHits(rows.rows, hydration.units, knobs.rrfK);
+  trace.candidates = fused.ids;
   if (fused.units.length === 0) {
+    trace.hiddenSegmentDrops = unitIds.length;
     if (opts?.trace) Object.assign(opts.trace, trace);
     return emptyPack(scope.snapshotId);
   }
 
   const collapsed = collapseClaimsIntoWindows(rescoreUnits(fused.units, query));
-  const segmentIds = [...new Set(collapsed.map((unit) => unit.sourceSegmentIds[0]).filter((id): id is string => Boolean(id)))];
-  if (segmentIds.length === 0) {
-    trace.hiddenSegmentDrops = collapsed.length;
-    if (opts?.trace) Object.assign(opts.trace, trace);
-    return emptyPack(scope.snapshotId);
-  }
-
-  const claimIds = [...new Set(collapsed.flatMap((unit) => unit.claimIds))];
-  const hydration = await step(timings, "hydration", () => loadHydration(tx, scope, segmentIds, claimIds));
   const attached = attachSegments(collapsed, hydration.segments);
   trace.hiddenSegmentDrops = attached.hiddenSegmentDrops;
   if (opts?.trace) Object.assign(opts.trace, trace);
@@ -863,7 +714,7 @@ export async function retrieve(
   return packEvidence(scope, packed.packed, hydration);
 }
 
-async function planText(tx: Tx, query: ReturnType<typeof candidateQuery>, analyze: boolean): Promise<string> {
+async function planText(tx: Tx, query: ReturnType<typeof candidateCall>, analyze: boolean): Promise<string> {
   const result = analyze
     ? await sql<{ "QUERY PLAN": string }>`explain (analyze, buffers, format text) ${query}`.execute(tx)
     : await sql<{ "QUERY PLAN": string }>`explain (format text) ${query}`.execute(tx);

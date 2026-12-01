@@ -110,6 +110,7 @@ async function insertUnit(tx: Tx, row: UnitInsert): Promise<string> {
 }
 
 export async function createRetrieveFixture(): Promise<RetrieveFixture> {
+  await sweepRetrieveFixtures();
   const { migrate } = await import("@posthumous/db/migrate");
   await migrate({ log: () => {} });
 
@@ -526,7 +527,7 @@ export async function createScaleCorpus(
   count: number,
 ): Promise<{ snapshotId: string; restrictedUnitId: string }> {
   return withOwner(async (tx) => {
-    await sql`select set_config('statement_timeout', '180000', true)`.execute(tx);
+    await sql`select set_config('statement_timeout', '300000', true)`.execute(tx);
     const snapshotId = (
       await tx
         .insertInto("snapshots")
@@ -571,7 +572,7 @@ export async function createScaleCorpus(
 /** Test-only. Adds more family units to a scale snapshot. Owner connection. */
 export async function addScaleUnits(fx: RetrieveFixture, snapshotId: string, count: number): Promise<void> {
   await withOwner(async (tx) => {
-    await sql`select set_config('statement_timeout', '180000', true)`.execute(tx);
+    await sql`select set_config('statement_timeout', '300000', true)`.execute(tx);
     await insertScaleUnits(tx, fx, snapshotId, count, fx.familyAudienceId);
     await embedScale(tx, snapshotId);
     await sql`analyze retrieval_units`.execute(tx);
@@ -618,27 +619,75 @@ async function embedScale(tx: Tx, snapshotId: string): Promise<void> {
   `.execute(tx);
 }
 
-export async function deleteRetrieveFixture(fx: RetrieveFixture): Promise<void> {
-  const ids = [fx.workspaceId, fx.otherWorkspaceId];
+const RETRIEVE_FIXTURE_NAME = "^(Fixture|Other fixture) [0-9a-f]{8,12}$";
+
+async function deleteWorkspaces(tx: Tx, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await sql`select set_config('statement_timeout', '300000', true)`.execute(tx);
+  await sql`delete from unit_embeddings where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from retrieval_units where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from claim_edges where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from claim_evidence where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from claims where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from segments where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from derivatives where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from asset_versions where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from assets where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`update subjects set active_snapshot_id = null where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from snapshots where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from grants where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from invitations where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from listener_disclosures where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from persona_versions where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from audience_members where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from audiences where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from person_entities where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from memberships where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from outbox where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from subjects where workspace_id = any(${ids}::uuid[])`.execute(tx);
+  await sql`delete from workspaces where id = any(${ids}::uuid[])`.execute(tx);
+}
+
+/** Test-only. Deletes scale rows for one snapshot. The fixture subject stays. */
+export async function deleteScaleSnapshot(fx: RetrieveFixture, snapshotId: string): Promise<void> {
   await withOwner(async (tx) => {
-    await sql`delete from unit_embeddings where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from retrieval_units where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from claim_edges where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from claim_evidence where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from claims where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from segments where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from derivatives where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from asset_versions where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from assets where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`update subjects set active_snapshot_id = null where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from snapshots where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from audience_members where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from audiences where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from person_entities where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from grants where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from memberships where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from outbox where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from subjects where workspace_id = any(${ids}::uuid[])`.execute(tx);
-    await sql`delete from workspaces where id = any(${ids}::uuid[])`.execute(tx);
+    await sql`select set_config('statement_timeout', '300000', true)`.execute(tx);
+    await sql`
+      delete from unit_embeddings e
+      using retrieval_units u
+      where e.unit_id = u.id
+        and u.snapshot_id = ${snapshotId}::uuid
+        and u.workspace_id = ${fx.workspaceId}::uuid
+    `.execute(tx);
+    await sql`
+      delete from retrieval_units
+      where snapshot_id = ${snapshotId}::uuid
+        and workspace_id = ${fx.workspaceId}::uuid
+    `.execute(tx);
+    await sql`
+      delete from snapshots
+      where id = ${snapshotId}::uuid
+        and workspace_id = ${fx.workspaceId}::uuid
+    `.execute(tx);
+  });
+}
+
+/** Test-only. Deletes leftover retrieve fixtures, including rows left by a failed run. */
+export async function sweepRetrieveFixtures(): Promise<number> {
+  return withOwner(async (tx) => {
+    const found = await sql<{ workspace_id: string }>`
+      select distinct workspace_id
+      from subjects
+      where display_name ~ ${RETRIEVE_FIXTURE_NAME}
+    `.execute(tx);
+    const ids = found.rows.map((row) => row.workspace_id);
+    await deleteWorkspaces(tx, ids);
+    return ids.length;
+  });
+}
+
+export async function deleteRetrieveFixture(fx: RetrieveFixture): Promise<void> {
+  await withOwner(async (tx) => {
+    await deleteWorkspaces(tx, [fx.workspaceId, fx.otherWorkspaceId]);
   });
 }

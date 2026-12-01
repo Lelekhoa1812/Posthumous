@@ -22,14 +22,15 @@ export const PER_PATH_LIMIT = 30;
 export const TRIGRAM_THRESHOLD = 0.3;
 
 /**
- * At or below this many authorized units in the pinned snapshot, vector search is an exact distance
- * scan of that filtered set. Above it, search uses the partial HNSW index.
+ * Embedded packable units at or below this count use exact distance inside `app.retrieve_candidates`.
+ * The function owns the choice. This constant only labels the trace.
  */
 export const EXACT_VECTOR_LIMIT = 2_000;
 
-/** HNSW candidate list size. Iterative scan uses `relaxed_order` so the filter does not empty the result. */
+/** Values applied inside `app.retrieve_candidates`. The function writes the caller's values back before returning. */
 export const HNSW_EF_SEARCH = 100;
 export const HNSW_ITERATIVE_SCAN = "relaxed_order";
+export const HNSW_MAX_SCAN_TUPLES = 20_000;
 
 /** Halfvec width of the partial HNSW indexes in migration 0016. HNSW on `vector` stops at 2000. */
 export const EMBEDDING_HALFVEC_DIMS = 2048;

@@ -1,6 +1,7 @@
 import {
   DIVERSITY_CAP,
   EN_CHARS_PER_TOKEN,
+  EXACT_VECTOR_LIMIT,
   PACK_MAX,
   RESCORE_WEIGHTS,
   RRF_K,
@@ -32,13 +33,14 @@ const VI_LETTER = /[ăâêôơưđáàảãạấầẩẫậắằẳẵặéè
 
 const PATHS: PathName[] = ["fts", "trigram", "vector"];
 
-export function selectVectorMode(
-  authorizedCount: number,
-  exactLimit: number,
-  hasEmbedding: boolean,
-): "exact" | "hnsw" | "skipped" {
+/**
+ * Trace label. The function counts embedded packable units and applies the same cutoff.
+ * A row the viewer cannot read can put the function one side of the cutoff and this label on the other.
+ */
+export function selectVectorMode(authorizedCount: number, hasEmbedding: boolean): "exact" | "hnsw" | "skipped" {
   if (!hasEmbedding) return "skipped";
-  return authorizedCount <= exactLimit ? "exact" : "hnsw";
+  if (authorizedCount <= EXACT_VECTOR_LIMIT) return "exact";
+  return "hnsw";
 }
 
 /** 1-based reciprocal rank fusion. A unit keeps the best (lowest) rank it earned on each path. */
