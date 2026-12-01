@@ -56,6 +56,16 @@ The owner chose `strict`. The keeper may activate a voice only after all three c
 - A check that cannot run counts as a fail. For example, too little held-out audio means "not measured", and Activate stays locked. The screen says why and asks for more audio.
 - A pass label alone never unlocks the voice.
 
+### Amendment 2026-12-01: subject-match pass mark
+
+The owner chose `genuine_level` (decision board "Voice pass mark").
+
+- **Rule.** Every probe line must score at least the person's own floor. The floor is the lowest speaker similarity among the person's held-out real windows, scored against the same reference. The median does not count. One line under the floor fails the check.
+- **Evidence** (`docs/quality/critique/v2/voice.md`, SpeechBrain ECAPA): Borman's own held-out windows score 0.750 at the lowest and 0.846 at the median. A different man (Schirra) scores 0.232 at most. Today's Fish s2.1-pro clone of Borman scores 0.591 at the lowest and 0.730 at the median, so it fails this rule.
+- **Not measured.** Too few held-out windows means no stable floor. The result is `speaker_not_measured`, and Activate stays locked.
+- **Replaces** the earlier fixed floor of 0.25 that was applied to the median.
+- **Consequence.** Most clones made today stay locked. Families get captions and original recordings until likeness improves through a better reference cut, more clean audio, or vendor settings. Raising clone likeness is now the voice priority.
+
 ## Consequences
 
 - The family hears one consistent voice. Cost moves from zero to the Fish paid rate.
