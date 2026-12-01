@@ -55,11 +55,15 @@ Local `.env` has **no** `NEON_API_KEY`, Upstash management keys, or Atlas Admin 
 
 ## Vercel CLI note (2026-12-01)
 
-The Vercel CLI (54.6.1) refused non-interactive `vercel env add … preview` without a Preview Git branch. `vercel env rm … preview` removed **Preview-only** targets for `CRON_SECRET`, `NEON_AUTH_COOKIE_SECRET`, and `MONGODB_DB`; **Production** values were restored from local `.env` names. Preview targets for those variables and `STORE_SCOPE` must be set in the Vercel dashboard (**Settings → Environment Variables → Preview → all branches**).
+The Vercel CLI (54.6.1) refuses non-interactive `vercel env add … preview` without a Preview Git branch. Use the REST API instead (`POST /v10/projects/{id}/env` with `target: ["preview"]` and no `gitBranch`), with the value generated inside the script and never printed.
+
+Done on 2026-12-01 through the API: Preview has its own `CRON_SECRET` and `NEON_AUTH_COOKIE_SECRET` (new random values), `MONGODB_DB=posthumous_preview` and `STORE_SCOPE=preview`. Production keeps its values and `STORE_SCOPE=production`.
+
+Readiness checks Mongo write rights on the scoped database. Preview `/api/ready` reports `mongo: false` until step 2 below is done. That red check is correct.
+
+Every push to `main` deploys Production through the Git integration. Deploy Preview from a clean worktree at `HEAD`, so uncommitted work from other sessions is not uploaded.
 
 ## Owner console steps still required
-
-0. **Vercel**: Add Preview values for `CRON_SECRET` (new random), `NEON_AUTH_COOKIE_SECRET` (new random), `MONGODB_DB=posthumous_preview`, and `STORE_SCOPE=preview`. Keep Production on the existing secrets and `STORE_SCOPE=production`.
 
 1. **Upstash**: Create a second free Redis database for Preview. Add preview-only `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` on the Preview target. Remove the shared values from Preview only.
 2. **MongoDB Atlas**: Create database user scoped to `posthumous_preview` only (readWrite on that database). Set preview-only `MONGODB_APP_URI` for that user. Remove shared app URI from Preview.
