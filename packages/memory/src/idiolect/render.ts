@@ -1,16 +1,22 @@
 import type { StyleProfile } from "../types";
+import { SIGNATURE_PHRASE_MIN_SEGMENTS, SIGNATURE_PHRASE_MIN_USES } from "./constants";
 import type { StyleGuide } from "./types";
 
+const per100 = (count: number, words: number) => (words > 0 ? (count / words) * 100 : 0);
+
+/** ADR 0010 §3: only phrases with enough evidence are usable, and the keeper's hidden phrases never are. */
 export function renderStyleGuide(
   profile: StyleProfile,
-  opts: { relationshipScope: string | null; maxPhrases?: number },
+  opts: { relationshipScope: string | null; maxPhrases?: number; hiddenPhrases?: readonly string[] },
 ): StyleGuide {
   const maxPhrases = opts.maxPhrases ?? 5;
+  const hidden = new Set((opts.hiddenPhrases ?? []).map((p) => p.normalize("NFC").toLowerCase()));
   const addressTerms = profile.addressTerms.map((f) => f.text);
-  const signaturePhrases = profile.signaturePhrases.slice(0, maxPhrases).map((f) => ({
-    text: f.text,
-    usageHint: f.count >= 5 ? "sparingly" : "rare",
-  }));
+  const signaturePhrases = profile.signaturePhrases
+    .filter((f) => f.count >= SIGNATURE_PHRASE_MIN_USES && new Set(f.evidenceSegmentIds).size >= SIGNATURE_PHRASE_MIN_SEGMENTS)
+    .filter((f) => !hidden.has(f.text.normalize("NFC").toLowerCase()))
+    .slice(0, maxPhrases)
+    .map((f) => ({ text: f.text, usageHint: "sparingly", ratePer100Words: per100(f.count, profile.sampleWords) }));
 
   const fillers = profile.fillers.map((f) => ({
     text: f.text,

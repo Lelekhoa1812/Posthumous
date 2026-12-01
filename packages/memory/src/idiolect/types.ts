@@ -19,7 +19,7 @@ export type BuildStyleProfileOpts = {
 export type StyleGuide = {
   relationshipScope: string | null;
   addressTerms: string[];
-  signaturePhrases: { text: string; usageHint: string }[];
+  signaturePhrases: { text: string; usageHint: string; ratePer100Words: number }[];
   fillers: { text: string; maxPer100Words: number }[];
   targetSentenceLength: { meanWords: number; p50Words: number };
   selfReferenceTerm: string | null;

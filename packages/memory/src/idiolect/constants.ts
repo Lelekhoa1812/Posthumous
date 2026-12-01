@@ -8,6 +8,9 @@ export const FIDELITY_MIN_WORDS_MEDIUM = 5_000;
 export const FIDELITY_MIN_SEGMENTS = 5;
 
 export const DEFAULT_MIN_PHRASE_COUNT = 3;
+/** ADR 0010 §3: a profile may list a phrase at the lower floor, but answers use it only at this floor. */
+export const SIGNATURE_PHRASE_MIN_USES = 5;
+export const SIGNATURE_PHRASE_MIN_SEGMENTS = 3;
 export const PAUSE_GAP_MS = 200;
 
 export const EN_FILLERS = [

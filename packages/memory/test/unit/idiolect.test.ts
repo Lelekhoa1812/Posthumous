@@ -102,6 +102,26 @@ describe("buildStyleProfile", () => {
     expect(guide.signaturePhrases.length).toBeLessThanOrEqual(2);
     expect(JSON.stringify(guide)).not.toContain("evidenceSegmentIds");
   });
+
+  it("offers a signature phrase only with 5 uses across 3 segments, and never a hidden one", () => {
+    const line = "well you know it was a long road back then, mind you";
+    const ids = [1, 2, 3, 4, 5].map((n) => `11111111-1111-4111-8111-11111111120${n}`);
+    const profile = buildStyleProfile(ids.map((id) => seg(id, line, "en")), { locale: "en-AU", relationshipScope: null });
+    const eligible = profile.signaturePhrases.filter((f) => f.count >= 5 && new Set(f.evidenceSegmentIds).size >= 3);
+    expect(eligible.length).toBeGreaterThan(0);
+    const guide = renderStyleGuide(profile, { relationshipScope: null, maxPhrases: 30 });
+    expect(guide.signaturePhrases.map((p) => p.text).sort()).toEqual(eligible.map((f) => f.text).slice(0, 30).sort());
+    for (const p of guide.signaturePhrases) expect(p.ratePer100Words).toBeGreaterThan(0);
+
+    const thin = buildStyleProfile(ids.slice(0, 2).map((id) => seg(id, `${line}. ${line}. ${line}`, "en")), { locale: "en-AU", relationshipScope: null });
+    expect(renderStyleGuide(thin, { relationshipScope: null }).signaturePhrases).toHaveLength(0);
+
+    const first = guide.signaturePhrases[0]?.text;
+    if (first) {
+      const vetoed = renderStyleGuide(profile, { relationshipScope: null, maxPhrases: 30, hiddenPhrases: [first.toUpperCase()] });
+      expect(vetoed.signaturePhrases.map((p) => p.text)).not.toContain(first);
+    }
+  });
 });
 
 describe("fictional Mai Linh corpus", () => {
