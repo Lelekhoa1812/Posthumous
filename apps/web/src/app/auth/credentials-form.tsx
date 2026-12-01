@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { authClient } from "@/lib/auth/client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -75,68 +77,30 @@ export function CredentialsForm({ mode }: { mode: Mode }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate={false}>
+    <form onSubmit={onSubmit} style={{ display: "grid", gap: "0.85rem" }} noValidate={false}>
       {signUp ? (
-        <label className="flex flex-col gap-1 text-sm" htmlFor="name">
-          Name
-          <input
-            id="name"
-            name="name"
-            type="text"
-            autoComplete="name"
-            required
-            className="h-11 rounded-md border border-black/15 bg-transparent px-3 text-base"
-          />
-        </label>
+        <Field label="Name" name="name" type="text" autoComplete="name" required />
       ) : null}
-      <label className="flex flex-col gap-1 text-sm" htmlFor="email">
-        Email
-        <input
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          required
-          className="h-11 rounded-md border border-black/15 bg-transparent px-3 text-base"
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-sm" htmlFor="password">
-        Password
-        <input
-          id="password"
-          name="password"
-          type="password"
-          autoComplete={signUp ? "new-password" : "current-password"}
-          minLength={8}
-          required
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? "auth-error" : undefined}
-          className="h-11 rounded-md border border-black/15 bg-transparent px-3 text-base"
-        />
-      </label>
-      {error ? (
-        <p id="auth-error" role="alert" className="text-sm text-red-700 dark:text-red-400">
-          {error}
-        </p>
-      ) : null}
-      <button
-        type="submit"
-        disabled={pending}
-        className="h-11 rounded-md bg-foreground px-4 text-background disabled:opacity-60"
-      >
-        {pending ? "Please wait." : signUp ? "Create account" : "Sign in"}
-      </button>
+      <Field label="Email" name="email" type="email" autoComplete="email" required />
+      <Field
+        label="Password"
+        name="password"
+        type="password"
+        autoComplete={signUp ? "new-password" : "current-password"}
+        minLength={8}
+        required
+        error={error}
+      />
+      <Button type="submit" variant="primary" fullWidth disabled={pending}>
+        {pending ? "Please wait" : signUp ? "Create account" : "Sign in"}
+      </Button>
       {signUp ? (
-        <p className="text-sm">
-          <Link href="/auth/sign-in" className="underline">
-            Sign in
-          </Link>
+        <p style={{ margin: 0, fontSize: "0.875rem" }}>
+          <Link href="/auth/sign-in">Sign in</Link>
         </p>
       ) : (
-        <p className="text-sm">
-          <Link href="/auth/sign-up" className="underline">
-            Create an account
-          </Link>
+        <p style={{ margin: 0, fontSize: "0.875rem" }}>
+          <Link href="/auth/sign-up">Create an account</Link>
         </p>
       )}
     </form>

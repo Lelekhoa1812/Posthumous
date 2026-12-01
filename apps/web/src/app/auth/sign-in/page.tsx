@@ -1,15 +1,21 @@
 import { CredentialsForm } from "../credentials-form";
 
+export const metadata = {
+  title: "Sign in",
+};
+
 export default function SignInPage() {
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 px-6 py-16">
-      <header className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold">Sign in</h1>
-        <p className="text-sm leading-6 text-zinc-600 dark:text-zinc-400">
-          This is a staging pilot. The data is fictional.
+    <div style={{ display: "grid", gap: "1rem" }}>
+      <header style={{ display: "grid", gap: "0.35rem" }}>
+        <h1 style={{ margin: 0, fontFamily: "var(--ph-font-display)", fontSize: "1.75rem", fontWeight: 500 }}>
+          Sign in
+        </h1>
+        <p style={{ margin: 0, color: "var(--ph-muted)", lineHeight: 1.5 }}>
+          Access your private workspace. Memorial answers always show AI disclosure and citations.
         </p>
       </header>
       <CredentialsForm mode="sign-in" />
-    </main>
+    </div>
   );
 }

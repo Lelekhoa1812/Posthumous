@@ -1,0 +1,43 @@
+.dialog {
+  border: none;
+  padding: 0;
+  max-width: min(34rem, calc(100vw - 2rem));
+  border-radius: var(--ph-r-md);
+  box-shadow: var(--ph-shadow-card);
+}
+
+.dialog::backdrop {
+  background: rgba(26, 24, 20, 0.45);
+}
+
+.sheet {
+  margin: 0;
+  padding: 0;
+  background: var(--ph-surface);
+  border: 1px solid var(--ph-line);
+  border-radius: var(--ph-r-md);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--ph-line);
+}
+
+.title {
+  margin: 0;
+  font-family: var(--ph-font-display);
+  font-size: 1.125rem;
+  font-weight: 500;
+}
+
+.body {
+  padding: 1.25rem;
+}
+
+.foot {
+  padding: 0 1.25rem 1.25rem;
+}

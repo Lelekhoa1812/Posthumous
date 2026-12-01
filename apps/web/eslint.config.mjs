@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored design-kit scripts (plain browser JS, not React) and Workflow SDK output.
+    "public/assets/**",
+    "src/app/.well-known/workflow/**",
   ]),
 ]);
 

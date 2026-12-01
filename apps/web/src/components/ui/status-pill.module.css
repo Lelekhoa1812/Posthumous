@@ -1,0 +1,39 @@
+.pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 0.65rem;
+  border-radius: var(--ph-r-pill);
+  font-family: var(--ph-font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  border: 1px solid transparent;
+}
+
+.neutral {
+  background: color-mix(in srgb, var(--ph-muted) 14%, var(--ph-surface));
+  color: var(--ph-ink);
+  border-color: var(--ph-line);
+}
+
+.ok {
+  background: color-mix(in srgb, var(--ph-ok) 16%, var(--ph-surface));
+  color: var(--ph-ok);
+}
+
+.warn {
+  background: color-mix(in srgb, var(--ph-warn) 16%, var(--ph-surface));
+  color: var(--ph-warn);
+}
+
+.danger {
+  background: color-mix(in srgb, var(--ph-danger) 14%, var(--ph-surface));
+  color: var(--ph-danger);
+}
+
+.ai {
+  background: var(--ph-ai-rail);
+  color: var(--ph-ai-ink);
+  border-color: color-mix(in srgb, var(--ph-ai-ink) 25%, var(--ph-line));
+}

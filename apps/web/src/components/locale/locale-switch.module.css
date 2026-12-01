@@ -1,0 +1,26 @@
+.label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--ph-muted);
+}
+
+.text {
+  font-weight: 500;
+}
+
+.select {
+  min-height: 40px;
+  padding: 0 0.5rem;
+  border: 1px solid var(--ph-line);
+  border-radius: var(--ph-r-sm);
+  background: var(--ph-surface);
+  color: var(--ph-ink);
+  font: inherit;
+}
+
+.select:focus-visible {
+  outline: none;
+  box-shadow: var(--ph-focus);
+}

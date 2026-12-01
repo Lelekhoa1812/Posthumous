@@ -1,6 +1,6 @@
 # ADR 0005: Synthetic voice and avatar stay BLOCKED
 
-- Status: Accepted (2026-12-01)
+- Status: Accepted (2026-12-01). Voice superseded by ADR 0007; the avatar remains blocked.
 - Spec: BUILD.md §8, §12, §14
 
 ## Decision

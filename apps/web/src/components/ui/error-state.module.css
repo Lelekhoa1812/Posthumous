@@ -1,0 +1,19 @@
+.wrap {
+  max-width: 40rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid color-mix(in srgb, var(--ph-danger) 35%, var(--ph-line));
+  border-radius: var(--ph-r-md);
+  background: color-mix(in srgb, var(--ph-danger) 6%, var(--ph-surface));
+}
+
+.title {
+  margin: 0 0 0.35rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.body {
+  margin: 0 0 1rem;
+  line-height: 1.5;
+  color: var(--ph-muted);
+}

@@ -1,28 +1,17 @@
-import { requireActor } from "@/lib/auth/server";
-import { Suspense } from "react";
-import { SignOutButton } from "./sign-out-button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Card } from "@/components/ui/card";
 
 export const instant = false;
 
 export default function AppHomePage() {
   return (
-    <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-6 py-16">
-      <h1 className="text-2xl font-semibold">Your account</h1>
-      <Suspense fallback={<p>Loading your account.</p>}>
-        <AccountPanel />
-      </Suspense>
-    </main>
-  );
-}
-
-async function AccountPanel() {
-  const actor = await requireActor();
-  return (
-    <div className="flex flex-col gap-4">
-      <p>
-        Signed in as <span className="font-medium">{actor.email}</span>.
-      </p>
-      <SignOutButton />
-    </div>
+    <Card title="Workspace home">
+      <EmptyState
+        title="Choose your next step"
+        body="No subject or workspace is loaded yet. Start with enrollment to create a subject record, audience matrix and consent checkpoints."
+        actionHref="/app/enrollment"
+        actionLabel="Open enrollment"
+      />
+    </Card>
   );
 }

@@ -35,7 +35,8 @@ Browser → Vercel Function (session cookie, CSRF) → Postgres (RLS roles) / ob
 | T13 | Signed URL leakage | GET URLs ≤ 60 s; sensitive streams proxied when revocation must be immediate; URLs never logged | Storage expiry test | IMPLEMENTED |
 | T14 | Vendor or worker callback forgery | HMAC signature, timestamp window, replay table, known job id | B02/B03 tests | PLANNED |
 | T15 | Backup resurrection of erased data | `deletion_ledger` replayed after restore before serving | B08 restore test | PLANNED |
-| T16 | Synthetic impersonation | `synthetic_voice` and `synthetic_avatar` off; ABAC denies with `feature_blocked` | Core ABAC tests | IMPLEMENTED |
+| T16 | Synthetic impersonation | Avatar off (`feature_blocked`). Voice (ADR 0007): terms confirmation recorded as `voice_replica` consent, AI label on every playback, cloned voice speaks only verified answer text and fixed previews, no arbitrary-text endpoint, deletion on revoke | Core ABAC tests; voice service tests (B06) | IMPLEMENTED (avatar), PLANNED (voice) |
+| T18 | Speech provider key exposure in the browser | Batch STT/TTS server-side only; live STT uses single-use tokens minted per session | Voice route tests (B06) | PLANNED |
 | T17 | Open Mongo network access | Scoped `readWrite` user on one database; strong generated password; no subject content stored | Atlas scope check (other databases denied) | VERIFIED (manual, 2026-12-01) |
 
 ## Residual risks
@@ -46,5 +47,7 @@ Browser → Vercel Function (session cookie, CSRF) → Postgres (RLS roles) / ob
 - No malware scanning on the platform; uploads stay quarantined until an external worker exists.
 - Shared Neon Auth SMTP is development-only.
 - Free-tier model providers may retain prompts (owner decision, ADR 0006). Only the fictional fixture subject is in staging; paid no-retention contracts are required before real subjects.
+- R-07 (ADR 0007): STT pools six free ElevenLabs accounts, which breaches the provider's multiple-accounts clause (owner decision). Suspension pauses STT; cloned voices never live on pooled accounts.
+- R-08 (ADR 0007): any voice may be cloned, including a deceased person's, on the user's terms confirmation (owner decision).
 - Neon Auth issues sessions before email verification (observed). Privileged actions need the email one-time-code step-up (B01.4).
 - 2026-12-01: three CLI deployments uploaded the repository `.env` (all keys, including the Neon API token and Atlas admin login) to Vercel deployment source in the owner's team. Deleted within 1–4 minutes; never built or served. Owner decision: no rotation during the proof-of-concept phase. `.vercelignore` now excludes `.env*`, tool profiles and research; rotate every key before real subjects or production activation.

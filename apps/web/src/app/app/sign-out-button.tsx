@@ -1,18 +1,19 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth/client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export function SignOutButton() {
+export function SignOutButton({ label = "Sign out" }: { label?: string }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
 
   return (
-    <button
+    <Button
       type="button"
+      variant="secondary"
       disabled={pending}
-      className="h-11 w-fit rounded-md border border-black/15 px-4 text-sm disabled:opacity-60"
       onClick={() => {
         setPending(true);
         void authClient
@@ -24,7 +25,7 @@ export function SignOutButton() {
           });
       }}
     >
-      Sign out
-    </button>
+      {label}
+    </Button>
   );
 }

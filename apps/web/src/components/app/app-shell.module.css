@@ -1,0 +1,155 @@
+.shell {
+  display: grid;
+  grid-template-columns: minmax(220px, 260px) 1fr;
+  min-height: 100vh;
+  background: var(--ph-paper);
+  color: var(--ph-ink);
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem 1rem 1.5rem;
+  border-right: 1px solid var(--ph-line);
+  background: color-mix(in srgb, var(--ph-surface) 85%, var(--ph-paper));
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.35rem 0.35rem 0.75rem;
+  border-bottom: 1px solid var(--ph-line);
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 6px;
+  border: 1px solid var(--ph-line);
+  background: var(--ph-surface);
+  font-family: var(--ph-font-display);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.brandName {
+  font-family: var(--ph-font-display);
+  font-size: 1.05rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.brandTag {
+  font-size: 0.75rem;
+  color: var(--ph-muted);
+}
+
+.sectionLabel {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ph-muted);
+}
+
+.select {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 0.5rem;
+  border: 1px solid var(--ph-line);
+  border-radius: var(--ph-r-sm);
+  background: var(--ph-surface);
+  font: inherit;
+}
+
+.emptyHint {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--ph-muted);
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.nav a {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 0.65rem;
+  border-radius: var(--ph-r-sm);
+  color: var(--ph-ink);
+  text-decoration: none;
+  font-size: 0.9375rem;
+}
+
+.nav a:hover {
+  background: color-mix(in srgb, var(--ph-accent) 8%, transparent);
+}
+
+.nav a:focus-visible {
+  outline: none;
+  box-shadow: var(--ph-focus);
+}
+
+.nav a[data-active="true"] {
+  background: color-mix(in srgb, var(--ph-accent) 12%, var(--ph-surface));
+  color: var(--ph-accent);
+  font-weight: 500;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1rem;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--ph-line);
+  background: var(--ph-surface);
+}
+
+.content {
+  flex: 1;
+  padding: 1.5rem clamp(1rem, 3vw, 2rem) 2.5rem;
+}
+
+.accountMenu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+@media (max-width: 900px) {
+  .shell {
+    grid-template-columns: 1fr;
+  }
+
+  .rail {
+    border-right: none;
+    border-bottom: 1px solid var(--ph-line);
+  }
+
+  .nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.25rem;
+  }
+}

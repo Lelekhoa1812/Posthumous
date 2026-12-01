@@ -1,0 +1,43 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--ph-line);
+}
+
+.tab {
+  min-height: 44px;
+  padding: 0.5rem 0.85rem;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  font: inherit;
+  font-weight: 500;
+  color: var(--ph-muted);
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--ph-ink);
+}
+
+.tab:focus-visible {
+  outline: none;
+  box-shadow: var(--ph-focus);
+}
+
+.active {
+  color: var(--ph-accent);
+  border-bottom-color: var(--ph-accent);
+}
+
+.panel {
+  padding-top: 0.25rem;
+}

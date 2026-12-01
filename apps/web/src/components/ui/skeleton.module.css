@@ -1,0 +1,33 @@
+.wrap {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.line {
+  height: 0.85rem;
+  border-radius: 4px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--ph-line) 70%, transparent) 0%,
+    color-mix(in srgb, var(--ph-muted) 18%, var(--ph-line)) 50%,
+    color-mix(in srgb, var(--ph-line) 70%, transparent) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .line {
+  animation: none;
+  background: var(--ph-line);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}

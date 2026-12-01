@@ -11,7 +11,7 @@
 3. Every security-relevant change bumps `policy_epoch` in the same transaction (`app.bump_policy_epoch`).
 4. Every displayed autobiographical claim cites approved evidence the viewer may see. Unknown history stays unknown.
 5. Model calls go through `@posthumous/router`, have no tools, and validate output against a schema.
-6. Synthetic voice and avatar stay off (ADR 0005). Enforce flags server-side.
+6. Synthetic avatar stays off (ADR 0005). Synthetic voice follows ADR 0007: terms confirmation recorded, AI label on every playback, no arbitrary-text endpoint. Enforce flags server-side.
 7. No subject content, prompts, transcripts or keys in logs, Mongo telemetry or Redis.
 8. Mocks are allowed in tests only and must be named as such. Production code rejects mock adapters.
 

@@ -1,0 +1,8 @@
+.stack {
+  display: grid;
+  gap: 1rem;
+}
+
+.live {
+  display: block;
+}
