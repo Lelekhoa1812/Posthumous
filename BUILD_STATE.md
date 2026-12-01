@@ -23,7 +23,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | ID | Task | Depends | Status | Files | Verification |
 |---|---|---|---|---|---|
 | B00.1 | Monorepo, pinned toolchain (pnpm 10.34.7, Node ≥22, TS 5.9.3, Next 16.4.6) | — | VERIFIED | `package.json`, `pnpm-workspace.yaml`, `tsconfig.base.json` | `pnpm install` OK |
-| B00.2 | Forward-only checksummed migrations 0001–0009 | B00.1 | VERIFIED | `packages/db/migrations/*`, `src/migrate.ts` | `pnpm db:migrate` applied 9 on production and test branches; re-run reports up to date |
+| B00.2 | Forward-only checksummed migrations 0001–0010 | B00.1 | VERIFIED | `packages/db/migrations/*`, `src/migrate.ts` | `pnpm db:migrate` applied 10 on production and test branches; re-run reports up to date |
 | B00.3 | RLS roles, policies, scoped transactions | B00.2 | VERIFIED | `0006_rls.sql`, `0007_can_see_membership.sql`, `packages/db/src/index.ts` | `pnpm --filter @posthumous/db test:integration` → 12/12 pass (test branch) |
 | B00.4 | Typed schema (kysely-codegen) | B00.2 | VERIFIED | `packages/db/src/types.ts` | 54 tables generated (`pnpm --filter @posthumous/db codegen`); `tsc` clean |
 | B00.5 | ADRs and threat model | — | VERIFIED | `docs/adr/0001–0005`, `docs/security/threat-model.md` | reviewed against BUILD.md §2, §10, §14 |
@@ -31,14 +31,15 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | B00.7 | Health/readiness endpoints | B00.3 | IN_PROGRESS | `apps/web/src/app/api/{health,ready}` | — |
 | B00.8 | CI (lint, typecheck, unit, migrations, integration on test branch) | B00.6 | PENDING | `.github/workflows/ci.yml` | — |
 | B00.9 | Synthetic fixture generator (fictional adult subject, mixed media, two tenants) | B00.6 | PENDING | `packages/evaluation/fixtures` | — |
-| T1.1 | Key-pool router port with Redis-shared health | B00.1 | IN_PROGRESS | `packages/router` | — |
+| T1.1 | Key-pool router port with Redis-shared health; Prophet role plans (ADR 0006) | B00.1 | VERIFIED | `packages/router` | `cd packages/router && npx vitest run` → unit 49/49, Redis 4/4; `ROUTER_LIVE_SMOKE=1` live `slm` role → schema-valid claims from NIM; commit `2ada3e7` |
 | T1.3 | Durable turn ledger (Prophet runtime port): idempotent accept, Redis lease + Postgres fence, step replay, OUTCOME_UNKNOWN, epoch/generation-checked commit, session event seq | B00.3 | VERIFIED | `packages/runtime`, `0008_turn_ledger.sql`, `0009_epoch_lock.sql` | `cd packages/runtime && npx vitest run` → unit 3/3, integration 15/15 (Neon test branch + Upstash), commit `85c67ed` |
-| T1.2 | Live provider probe | — | IN_PROGRESS | `scripts/probe/providers.mjs`, `docs/research/provider-probe.md` | — |
-| T2.1 | Object storage layer (multipart, checksum, CORS, lifecycle) | B00.2 | IN_PROGRESS | `packages/storage` | — |
-| T2.2 | Mongo telemetry (metadata-only, validators, TTL) | — | IN_PROGRESS | `packages/telemetry` | — |
-| B01.1 | Neon Auth sign-in, account mapping, route protection | B00.3 | IN_PROGRESS | `apps/web/src/lib/auth`, `src/proxy.ts` | — |
+| T1.2 | Live provider probe and model selection | — | VERIFIED | `scripts/probe/providers.mjs`, `docs/research/provider-probe.md`, `docs/adr/0006-model-selection.md` | `pnpm probe:providers` (2026-12-01); owner confirmed choices via AskQuestion |
+| T2.1 | Object storage layer (multipart, checksum, CORS, lifecycle) | B00.2 | VERIFIED | `packages/storage` | `pnpm --filter @posthumous/storage test:integration` → 6/6; `configure` read-back: expiry only on `quarantine/`, `exports/`, `test/` |
+| T2.2 | Mongo telemetry (metadata-only, validators, TTL) | — | VERIFIED | `packages/telemetry` | `pnpm --filter @posthumous/telemetry test:integration` → 3/3 |
+| B01.1 | Neon Auth sign-in, account mapping, route protection | B00.3 | VERIFIED | `apps/web/src/lib/auth`, `src/proxy.ts` | curl: sign-up/sign-in 200, `/app` 307 unauthenticated → 200 with session, one `accounts` row; `next build` OK |
 | B01.2 | ABAC decision, lifecycle state machines, consent fold | B00.6 | IN_PROGRESS | `packages/core` | — |
-| B01.3 | Workspace/subject/invite/grant/consent services with audit, outbox, epoch | B01.1, B01.2 | PENDING | — | — |
+| B01.3a | Governance enforcement in the database: role-scoped RLS, consent fold, one-way grants/memberships, two-reviewer activation quorum, lifecycle guard, epoch bump + session suspension on every authority change | B00.3 | VERIFIED | `0010_governance.sql`, `packages/db/test/integration/governance.test.ts`, `packages/runtime/test/integration/revocation.test.ts` | governance 15/15, RLS 12/12, runtime 21/21 incl. 5 commit-vs-revoke races (revocation never fails); commit `ca14625` |
+| B01.3b | Workspace/subject/invite/grant/consent API services (`/api/v1`) with idempotency and audit | B01.2, B01.3a | PENDING | — | — |
 | B01.4 | Email one-time-code step-up for privileged actions | B01.1 | PENDING | — | — |
 | B02 | Archive ingestion: resumable upload, quarantine, parsers, Workflow jobs, asset UI, original playback, guided capture | B01 | PENDING | — | — |
 | B03 | ASR/OCR (Gemini), segments, human review, lineage | B02 | PENDING | — | — |
@@ -48,6 +49,8 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | B07 | Visual: original video | B05 | PENDING | — | synthetic avatar BLOCKED (ADR 0005) |
 | B08 | Export, erasure DAG, quota ledger, ops UI, restore proof | B01–B05 | PENDING | — | — |
 | B09 | Vercel staging (cle1), observability, runbooks, smoke, release report | all | PENDING | — | — |
+| V1 | Vercel architecture: project (root `apps/web`, `cle1`), env vars per environment, Workflow jobs, outbox drain schedule, data resources wiring, `docs/architecture.md` | B00 | PENDING | — | owner amendment 2026-12-01 |
+| U1 | Design system and screens to BUILD.md §9 UX acceptance, built with the impeccable and design-taste-frontend skills; visual verification at 1440/1024/768/390 | B01.3b | PENDING | — | owner amendment 2026-12-01 |
 
 ## Blockers (external)
 

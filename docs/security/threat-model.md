@@ -45,3 +45,5 @@ Browser → Vercel Function (session cookie, CSRF) → Postgres (RLS roles) / ob
 - Signed URLs already issued stay valid until expiry (≤ 60 s).
 - No malware scanning on the platform; uploads stay quarantined until an external worker exists.
 - Shared Neon Auth SMTP is development-only.
+- Free-tier model providers may retain prompts (owner decision, ADR 0006). Only the fictional fixture subject is in staging; paid no-retention contracts are required before real subjects.
+- Neon Auth issues sessions before email verification (observed). Privileged actions need the email one-time-code step-up (B01.4).
