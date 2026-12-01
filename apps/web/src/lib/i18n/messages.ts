@@ -42,7 +42,7 @@ const EN = {
   stateOther: "Restricted",
   created: "Created",
 
-  newTitle: "Create a memorial",
+  newTitle: "Create memorial",
   newLead: "This takes about a minute. You can add recordings and stories after.",
   stepWho: "Who is this memorial for?",
   whoDeceased: "Someone who has died",

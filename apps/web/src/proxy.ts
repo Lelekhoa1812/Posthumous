@@ -9,8 +9,6 @@ const gate = auth.middleware({
     "/api/auth",
     "/api/health",
     "/api/ready",
-    // Landing kit files (CSS, JS, photographs) under public/assets.
-    "/assets",
     // Schedule and job routes authenticate with CRON_SECRET, not a user session.
     "/api/internal",
     "/.well-known/workflow",

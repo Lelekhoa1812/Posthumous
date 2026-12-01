@@ -1,29 +1,48 @@
+/*
+ * Candlelight at dusk (owner decision, Dec 2026).
+ * Day screens: warm ivory, plum ink, candle-amber actions.
+ * Night range: dusk indigo with candle gold, used by the landing scene and the listening room.
+ * Contrast (WCAG 2.2): ink on paper 14.6:1, muted on paper 6.1:1, white on accent 5.4:1, gold on night 10.2:1.
+ */
 :root {
-  --ph-paper: #f5f1e8;
-  --ph-surface: #fffdf8;
-  --ph-sunk: #ede7db;
-  --ph-ink: #1c1a16;
-  --ph-muted: #5e584e;
-  --ph-faint: #8a8377;
-  --ph-line: #ddd5c6;
-  --ph-line-strong: #c7bdab;
-  --ph-accent: #2f5c62;
-  --ph-accent-strong: #234a4f;
-  --ph-accent-soft: #e3ecea;
+  --ph-paper: #f8f3ea;
+  --ph-surface: #fffcf6;
+  --ph-raised: #ffffff;
+  --ph-sunk: #f1e9dc;
+  --ph-ink: #241e2e;
+  --ph-muted: #5f566a;
+  --ph-faint: #8c8494;
+  --ph-line: #e6dccb;
+  --ph-line-strong: #cfc2ab;
+
+  --ph-accent: #9a5b14;
+  --ph-accent-strong: #7a4610;
+  --ph-accent-soft: #f7e8d0;
   --ph-accent-ink: #ffffff;
-  --ph-stamp: #6b4428;
-  --ph-ai-rail: #e6eeec;
-  --ph-ai-ink: #1e3a40;
-  --ph-ok: #2d6a4f;
-  --ph-ok-soft: #e2efe7;
+  --ph-gold: #e9b65c;
+  --ph-gold-soft: #f2c46d;
+
+  --ph-night: #1b1730;
+  --ph-night-2: #262040;
+  --ph-dusk: #3e2f55;
+  --ph-ember: #6e4258;
+  --ph-night-ink: #f6efe2;
+  --ph-night-muted: #c3b8cf;
+  --ph-night-line: rgba(246, 239, 226, 0.14);
+
+  --ph-ai-rail: #2a2342;
+  --ph-ai-ink: #f2c46d;
+
+  --ph-ok: #3f6b4e;
+  --ph-ok-soft: #e4eee6;
   --ph-ok-ink: #ffffff;
-  --ph-warn: #94642a;
-  --ph-warn-soft: #f4ead9;
+  --ph-warn: #8f5f17;
+  --ph-warn-soft: #f6ebd6;
   --ph-warn-ink: #ffffff;
-  --ph-danger: #8b2e2e;
-  --ph-danger-soft: #f5e3e1;
+  --ph-danger: #9b3b36;
+  --ph-danger-soft: #f7e3e0;
   --ph-danger-ink: #ffffff;
-  --ph-neutral: #4a5568;
+  --ph-neutral: #5f566a;
   --ph-neutral-ink: #ffffff;
 
   --ph-font-display: var(--font-display), Georgia, "Times New Roman", serif;
@@ -39,13 +58,15 @@
   --ph-text-3xl: 2.25rem;
   --ph-text-4xl: 3rem;
 
-  --ph-r-sm: 6px;
-  --ph-r-md: 10px;
-  --ph-r-lg: 16px;
+  --ph-r-sm: 8px;
+  --ph-r-md: 12px;
+  --ph-r-lg: 18px;
+  --ph-r-xl: 28px;
   --ph-r-pill: 999px;
 
-  --ph-shadow-card: 0 1px 2px rgba(28, 26, 22, 0.05), 0 8px 24px rgba(28, 26, 22, 0.06);
-  --ph-shadow-raised: 0 2px 4px rgba(28, 26, 22, 0.06), 0 16px 40px rgba(28, 26, 22, 0.1);
+  --ph-shadow-card: 0 1px 2px rgba(36, 30, 46, 0.05), 0 10px 30px rgba(36, 30, 46, 0.06);
+  --ph-shadow-raised: 0 2px 6px rgba(36, 30, 46, 0.06), 0 24px 60px rgba(36, 30, 46, 0.12);
+  --ph-glow: 0 0 0 1px rgba(233, 182, 92, 0.35), 0 12px 40px rgba(233, 182, 92, 0.25);
 
   --ph-space-1: 0.25rem;
   --ph-space-2: 0.5rem;
@@ -57,9 +78,12 @@
   --ph-space-10: 2.5rem;
   --ph-space-12: 3rem;
   --ph-space-16: 4rem;
+  --ph-space-24: 6rem;
 
-  --ph-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --ph-dur: 160ms;
+  --ph-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ph-ease-soft: cubic-bezier(0.33, 0, 0.15, 1);
+  --ph-dur: 180ms;
+  --ph-dur-slow: 600ms;
 
   --ph-focus: 0 0 0 2px var(--ph-paper), 0 0 0 4px var(--ph-accent);
 
@@ -68,29 +92,32 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --ph-paper: #16140f;
-    --ph-surface: #1f1c17;
-    --ph-sunk: #12100c;
-    --ph-ink: #efeae0;
-    --ph-muted: #a9a294;
-    --ph-faint: #7f786c;
-    --ph-line: #36322a;
-    --ph-line-strong: #4a4539;
-    --ph-accent: #7fb2b8;
-    --ph-accent-strong: #a3cbd0;
-    --ph-accent-soft: #1d2c2e;
-    --ph-accent-ink: #0f1b1d;
-    --ph-ai-rail: #1f2d2f;
-    --ph-ai-ink: #c5dde2;
-    --ph-ok: #7cbf9a;
-    --ph-ok-soft: #1a2a21;
-    --ph-ok-ink: #0d1a12;
-    --ph-warn: #d9a75f;
-    --ph-warn-soft: #2c2416;
+    --ph-paper: #15121f;
+    --ph-surface: #1d1929;
+    --ph-raised: #241f33;
+    --ph-sunk: #110e19;
+    --ph-ink: #f3ecdf;
+    --ph-muted: #b6acc1;
+    --ph-faint: #81788d;
+    --ph-line: #2f2940;
+    --ph-line-strong: #453c59;
+    --ph-accent: #e9b65c;
+    --ph-accent-strong: #f2c46d;
+    --ph-accent-soft: #2e2638;
+    --ph-accent-ink: #1b1730;
+    --ph-ai-rail: #2e2638;
+    --ph-ai-ink: #f2c46d;
+    --ph-ok: #8cc29f;
+    --ph-ok-soft: #1b2a22;
+    --ph-ok-ink: #0f1a13;
+    --ph-warn: #e3b15f;
+    --ph-warn-soft: #2d2416;
     --ph-warn-ink: #1d1508;
-    --ph-danger: #e08b84;
-    --ph-danger-soft: #2f1a18;
+    --ph-danger: #e8958d;
+    --ph-danger-soft: #301b1a;
     --ph-danger-ink: #200b09;
+    --ph-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 30px rgba(0, 0, 0, 0.25);
+    --ph-focus: 0 0 0 2px var(--ph-paper), 0 0 0 4px var(--ph-accent);
     color-scheme: dark;
   }
 }

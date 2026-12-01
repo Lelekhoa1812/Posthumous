@@ -1,168 +1,254 @@
-"use client";
-
+import type { CSSProperties } from "react";
+import Image from "next/image";
 import Link from "next/link";
-import { Host_Grotesk } from "next/font/google";
-import { LandingNav } from "./landing-nav";
-import { MemorialProductMock } from "./memorial-product-mock";
+import { ArrowRight, Captions, Eye, Pause, ShieldCheck, Trash2, Users } from "lucide-react";
+import { PosthumousMark } from "@/components/brand/posthumous-mark";
+import type { LandingCopy } from "@/lib/i18n/landing";
+import type { AppLocale } from "@/lib/i18n/locale";
+import { LanternBackdrop } from "./lantern-hero";
+import { LandingLocale } from "./landing-locale";
+import { ReviewMarquee } from "./review-marquee";
 
-const hostGrotesk = Host_Grotesk({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-host-grotesk",
-  display: "swap",
-});
+const PHOTOS = {
+  album: { src: "/landing/album.jpg", alt: "Hands turning the pages of an old family photo album" },
+  kitchen: { src: "/landing/kitchen.jpg", alt: "A grandmother cooking with her grandson beneath a red paper lantern" },
+  hands: { src: "/landing/hands.jpg", alt: "An elderly hand holding a small child's hand" },
+  river: { src: "/landing/river.jpg", alt: "" },
+};
 
-const HERO_IMG = "/assets/img/photo-f2151500-1280.jpg";
-const HERO_SRCSET =
-  "/assets/img/photo-f2151500-500.jpg 500w, /assets/img/photo-f2151500-960.jpg 960w, /assets/img/photo-f2151500-1280.jpg 1280w";
-
-export function LandingPage() {
+export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number; locale: AppLocale }) {
   return (
-    <div className={`lp-page ${hostGrotesk.variable}`}>
-      <a className="ph-skip" href="#main">
-        Skip to content
+    <div className="lp">
+      <a className="ph-skip" href="#lp-main">
+        Skip to main content
       </a>
 
-      <LandingNav />
-
-      <main id="main" className="lp-main">
-        <section className="hero lp-hero" aria-labelledby="hero-h">
-          <div className="wrap">
-            <div className="lp-hero-grid">
-              <div>
-                <p className="lp-kicker">4 interaction modes · English and Vietnamese</p>
-                <h1 id="hero-h" className="lp-h1">
-                  Evidence legacy software for families
-                </h1>
-                <p className="lp-lede">
-                  Memorial answers must cite approved records the viewer may open. Activation after death
-                  requires a verified death record, not inactivity.
-                </p>
-                <div className="lp-actions">
-                  <Link className="lp-btn-primary" href="/auth/sign-up">
-                    Begin enrollment
-                  </Link>
-                  <a className="lp-btn-secondary" href="#citations">
-                    See citation inspector
-                  </a>
-                </div>
-              </div>
-              <div className="lp-hero-media">
-                <MemorialProductMock />
-                <div className="lp-policy-card">
-                  <strong>Synthetic voice and avatar blocked</strong>
-                  Policy epoch locked server-side (ADR 0005).
-                </div>
-              </div>
-            </div>
+      <header className="lp-nav">
+        <div className="lp-wrap lp-nav-row">
+          <Link href="/" className="lp-brand" aria-label="Posthumous">
+            <PosthumousMark size={30} title="Posthumous" />
+            <span>Posthumous</span>
+          </Link>
+          <nav aria-label="Sections" className="lp-links">
+            <a href="#how">{t.navHow}</a>
+            <a href="#listen">{t.navTalk}</a>
+            <a href="#privacy">{t.navPrivacy}</a>
+          </nav>
+          <div className="lp-nav-actions">
+            <LandingLocale locale={locale} />
+            <Link href="/auth/sign-in" className="lp-link-quiet">
+              {t.signIn}
+            </Link>
+            <Link href="/auth/sign-up" className="lp-btn lp-btn-glow">
+              {t.create}
+            </Link>
           </div>
-        </section>
+        </div>
+      </header>
 
-        <section className="section lp-section" id="citations" aria-labelledby="citations-h">
-          <div className="wrap">
-            <div className="lp-split">
-              <div>
-                <h2 id="citations-h" className="lp-h2">
-                  Memorial session with citations
-                </h2>
-                <p className="lp-lede">
-                  The labelled AI simulation composes answers from approved evidence. The source inspector
-                  opens only what the viewer is authorised to see.
-                </p>
-                <Link className="lp-btn-primary" href="/auth/sign-up">
-                  Start a workspace
+      <main id="lp-main">
+        <section className="lp-hero" aria-labelledby="hero-title">
+          <LanternBackdrop
+            copy={{ label: t.lanternLabel, placeholder: t.lanternPlaceholder, action: t.lanternAction, hint: t.lanternHint, sent: t.lanternSent }}
+          />
+          <div className="lp-wrap lp-hero-inner">
+            <div className="lp-hero-copy">
+              <p className="lp-eyebrow lp-enter" style={{ "--d": "80ms" } as CSSProperties}>
+                {t.heroEyebrow}
+              </p>
+              <h1 id="hero-title" className="lp-hero-title lp-enter" style={{ "--d": "160ms" } as CSSProperties}>
+                {t.heroTitle}
+              </h1>
+              <p className="lp-hero-lead lp-enter" style={{ "--d": "260ms" } as CSSProperties}>
+                {t.heroLead}
+              </p>
+              <p className="lp-fact lp-enter" style={{ "--d": "340ms" } as CSSProperties}>
+                <span className="lp-flame" aria-hidden />
+                {t.heroFact}
+              </p>
+              <div className="lp-actions lp-enter" style={{ "--d": "420ms" } as CSSProperties}>
+                <Link href="/auth/sign-up" className="lp-btn lp-btn-glow lp-btn-lg">
+                  {t.create}
+                  <ArrowRight size={18} aria-hidden />
                 </Link>
-              </div>
-              <div>
-                <img
-                  className="lp-hero-photo"
-                  src={HERO_IMG}
-                  srcSet={HERO_SRCSET}
-                  sizes="(max-width: 959px) 100vw, 36rem"
-                  width={1280}
-                  height={554}
-                  alt="Reading room tables under warm lamps"
-                  loading="lazy"
-                  decoding="async"
-                />
+                <a href="#how" className="lp-btn lp-btn-ghost lp-btn-lg">
+                  {t.heroSecondary}
+                </a>
               </div>
             </div>
           </div>
         </section>
 
-        <section
-          className="section lp-section lp-section-tight-top"
-          id="enroll"
-          aria-labelledby="enroll-h"
-        >
-          <div className="wrap">
-            <h2 id="enroll-h" className="lp-h2">
-              Enrollment captures consent before capture
+        <section id="how" className="lp-section lp-how" aria-labelledby="how-title">
+          <div className="lp-wrap lp-split">
+            <div className="lp-split-copy">
+              <h2 id="how-title" className="lp-h2">
+                {t.howTitle}
+              </h2>
+              <p className="lp-lead">{t.howLead}</p>
+              <ol className="lp-steps">
+                {[
+                  [t.how1Title, t.how1Body],
+                  [t.how2Title, t.how2Body],
+                  [t.how3Title, t.how3Body],
+                ].map(([title, body], i) => (
+                  <li key={title}>
+                    <span className="lp-step-num" aria-hidden>
+                      {i + 1}
+                    </span>
+                    <div>
+                      <h3>{title}</h3>
+                      <p>{body}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+            <figure className="lp-photo lp-photo-tall">
+              <Image src={PHOTOS.album.src} alt={PHOTOS.album.alt} fill sizes="(max-width: 900px) 100vw, 46vw" />
+            </figure>
+          </div>
+        </section>
+
+        <section className="lp-section lp-story" aria-labelledby="story-title">
+          <div className="lp-wrap lp-split lp-split-flip">
+            <figure className="lp-photo lp-photo-tall">
+              <Image src={PHOTOS.kitchen.src} alt={PHOTOS.kitchen.alt} fill sizes="(max-width: 900px) 100vw, 46vw" />
+            </figure>
+            <div className="lp-split-copy">
+              <h2 id="story-title" className="lp-h2">
+                {t.storyTitle}
+              </h2>
+              <p className="lp-lead">{t.storyBody}</p>
+              <blockquote className="lp-quote">{t.storyQuote}</blockquote>
+            </div>
+          </div>
+        </section>
+
+        <section id="listen" className="lp-section lp-talk" aria-labelledby="talk-title">
+          <div className="lp-wrap lp-split">
+            <div className="lp-split-copy">
+              <h2 id="talk-title" className="lp-h2">
+                {t.talkTitle}
+              </h2>
+              <p className="lp-lead">{t.talkBody}</p>
+            </div>
+            <div className="lp-room" role="img" aria-label={`${t.talkName}: ${t.talkLine1En}`}>
+              <div className="lp-room-head">
+                <span className="lp-portrait" aria-hidden>
+                  L
+                </span>
+                <div>
+                  <p className="lp-room-name">{t.talkName}</p>
+                  <p className="lp-room-state">
+                    <span className="lp-live-dot" aria-hidden />
+                    {t.talkListen}
+                  </p>
+                </div>
+                <span className="lp-ai-chip">{t.talkAi}</span>
+              </div>
+              <div className="lp-wave" aria-hidden>
+                {Array.from({ length: 36 }, (_, i) => (
+                  <span key={i} style={{ "--i": i } as CSSProperties} />
+                ))}
+              </div>
+              <p className="lp-caption" lang="vi">
+                {t.talkLine1}
+              </p>
+              <p className="lp-caption-sub">{t.talkLine1En}</p>
+              <div className="lp-room-controls" aria-hidden>
+                <span>
+                  <Pause size={16} />
+                </span>
+                <span>
+                  <Captions size={16} />
+                </span>
+                <span className="lp-room-speed">0.9×</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="privacy" className="lp-section lp-privacy" aria-labelledby="privacy-title">
+          <div className="lp-wrap lp-split lp-split-flip">
+            <figure className="lp-photo lp-photo-wide">
+              <Image src={PHOTOS.hands.src} alt={PHOTOS.hands.alt} fill sizes="(max-width: 900px) 100vw, 52vw" />
+            </figure>
+            <div className="lp-split-copy">
+              <h2 id="privacy-title" className="lp-h2">
+                {t.privacyTitle}
+              </h2>
+              <ul className="lp-promises">
+                <li>
+                  <Users size={20} aria-hidden />
+                  {t.privacy1}
+                </li>
+                <li>
+                  <Eye size={20} aria-hidden />
+                  {t.privacy2}
+                </li>
+                <li>
+                  <Trash2 size={20} aria-hidden />
+                  {t.privacy3}
+                </li>
+              </ul>
+              <p className="lp-lead lp-quiet">
+                <ShieldCheck size={18} aria-hidden />
+                {t.privacyBody}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section className="lp-section lp-lang" aria-labelledby="lang-title">
+          <div className="lp-wrap lp-lang-inner">
+            <h2 id="lang-title" className="lp-lang-title" lang="vi">
+              {t.langTitle}
             </h2>
-            <p className="lp-lede">
-              Adult subjects enroll with purpose-specific consent, an audience matrix and a named executor.
-            </p>
-            <div className="lp-cards">
-              <article className="lp-card">
-                <h3>Enrollment identity gate</h3>
-                <p>Adult subjects enroll themselves with verified checks.</p>
-              </article>
-              <article className="lp-card">
-                <h3>Enrollment audience matrix</h3>
-                <p>Show exactly what is shared with whom. No prechecked boxes.</p>
-              </article>
-              <article className="lp-card">
-                <h3>Enrollment executor authority</h3>
-                <p>Posthumous activation waits on verified death and executor approval.</p>
-              </article>
-            </div>
+            <p className="lp-lead">{t.langBody}</p>
           </div>
+          <ReviewMarquee locale={locale} />
         </section>
 
-        <section className="section lp-section" id="safety" aria-labelledby="safety-h">
-          <div className="wrap">
-            <div className="lp-split">
-              <div>
-                <h2 id="safety-h" className="lp-h2">
-                  Safety controls are part of the interface
-                </h2>
-                <p className="lp-lede">
-                  Neutral system responses stay visually distinct. Session stop, downgrade and dispute freeze are
-                  always reachable. No streaks, bait or emotional push.
-                </p>
-                <Link className="lp-btn-primary" href="/auth/sign-up">
-                  Begin enrollment
-                </Link>
-              </div>
-              <MemorialProductMock />
-            </div>
+        <section className="lp-section lp-close" aria-labelledby="close-title">
+          <Image src={PHOTOS.river.src} alt={PHOTOS.river.alt} fill sizes="100vw" className="lp-close-bg" />
+          <div className="lp-wrap lp-close-inner">
+            <h2 id="close-title" className="lp-h2">
+              {t.closeTitle}
+            </h2>
+            <p className="lp-lead">{t.closeBody}</p>
+            <Link href="/auth/sign-up" className="lp-btn lp-btn-glow lp-btn-lg">
+              {t.create}
+              <ArrowRight size={18} aria-hidden />
+            </Link>
           </div>
         </section>
       </main>
 
-      <footer className="footer footer--columns lp-footer">
-        <div className="wrap lp-footer-grid">
+      <footer className="lp-footer">
+        <div className="lp-wrap lp-footer-grid">
           <div>
-            <div className="lp-footer-brand">Posthumous</div>
-            <p className="lp-footer-line">Evidence-grounded digital legacy for private families.</p>
+            <Link href="/" className="lp-brand">
+              <PosthumousMark size={28} title="Posthumous" />
+              <span>Posthumous</span>
+            </Link>
+            <p>{t.footerTag}</p>
           </div>
-          <div className="lp-footer-col">
-            <p className="lp-footer-label">Product</p>
-            <a href="#citations">Memorial citations</a>
-            <a href="#enroll">Enrollment</a>
-          </div>
-          <div className="lp-footer-col">
-            <p className="lp-footer-label">Account</p>
-            <Link href="/auth/sign-in">Sign in</Link>
-            <Link href="/auth/sign-up">Create account</Link>
-          </div>
-          <div className="lp-footer-col">
-            <p className="lp-footer-label">Contact</p>
-            <a href="mailto:hello@posthumous.example">hello@posthumous.example</a>
-          </div>
+          <nav aria-label={t.footerProduct}>
+            <p className="lp-footer-head">{t.footerProduct}</p>
+            <a href="#how">{t.navHow}</a>
+            <a href="#listen">{t.navTalk}</a>
+            <a href="#privacy">{t.navPrivacy}</a>
+          </nav>
+          <nav aria-label={t.footerAccount}>
+            <p className="lp-footer-head">{t.footerAccount}</p>
+            <Link href="/auth/sign-in">{t.signIn}</Link>
+            <Link href="/auth/sign-up">{t.create}</Link>
+          </nav>
         </div>
-        <div className="wrap lp-footer-credit">
-          Photographs: Wikimedia Commons contributors (stand-ins for client photography).
+        <div className="lp-wrap lp-legal">
+          <span>© {year} Posthumous</span>
+          <span>{t.credits}</span>
         </div>
       </footer>
     </div>

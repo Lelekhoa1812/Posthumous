@@ -46,7 +46,7 @@ export default async function MemorialsHomePage() {
             className={styles.emptyPhoto}
             role="img"
             aria-label="Elderly hands crocheting white lace"
-            style={{ backgroundImage: "url(/assets/img/photo-f187578992-960.jpg)" }}
+            style={{ backgroundImage: "url(/landing/tea.jpg)" }}
           />
         </section>
       </div>

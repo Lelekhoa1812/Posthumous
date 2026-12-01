@@ -1,21 +1,28 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
+import { connection } from "next/server";
 import { LandingPage } from "@/components/landing/landing-page";
+import { landingCopy } from "@/lib/i18n/landing";
+import { LOCALE_COOKIE, readLocaleCookie } from "@/lib/i18n/locale";
 import "./landing.css";
 
-export const metadata: Metadata = {
-  title: "Evidence legacy software for families",
-  description:
-    "Private digital legacy with labelled AI simulation. Memorial answers cite approved evidence. Activation requires verified death records.",
-  other: {
-    "page-type": "software",
-    "site-kind": "software",
-  },
-};
+export const instant = false;
 
-export const viewport = {
-  themeColor: "#111111",
-};
+async function locale() {
+  return readLocaleCookie((await cookies()).get(LOCALE_COOKIE)?.value);
+}
 
-export default function Home() {
-  return <LandingPage />;
+export async function generateMetadata(): Promise<Metadata> {
+  const t = landingCopy(await locale());
+  return {
+    title: { absolute: t.metaTitle },
+    description: t.metaDescription,
+    openGraph: { title: t.metaTitle, description: t.metaDescription, type: "website", images: ["/landing/hero-poster.jpg"] },
+  };
+}
+
+export default async function Home() {
+  const l = await locale();
+  await connection();
+  return <LandingPage t={landingCopy(l)} locale={l} year={new Date().getFullYear()} />;
 }
