@@ -9,31 +9,31 @@ export interface SpeakerVerifier {
 }
 
 /**
- * SpeechBrain ECAPA-TDNN `verify_batch` default (cosine 0.25 means "same speaker" on VoxCeleb).
- * This is a mismatch floor, not a likeness mark. A clone can clear 0.25 and still sound wrong.
- * The Borman bench proposes stricter per-provider cuts. One subject is not enough to replace this floor.
+ * Lower bound for a genuine floor. A held-out minimum below this is `reference_unstable`.
+ * This number is not the pass mark.
  */
 export const SPEAKER_SIMILARITY_FLOOR = 0.25;
 
+/** Held-out recordings required before the person's floor stays within 0.05. Fewer recordings is `not_measured`. */
+export const GENUINE_FLOOR_MIN_WINDOWS = 14;
+
 /**
- * How the gate folds probe cosines into pass or fail.
- * Today: the median must clear the fixed 0.25 floor.
- * The genuine cloud and the impostor list are on the evidence object.
- * Change this object to switch the rule. Call sites stay as they are.
+ * Every probe must clear the lowest genuine held-out window.
+ * `floor` is the lower bound used when `floorSource` is `fixed`, and the bound a genuine minimum must clear.
  */
 export interface SpeakerCriterionPolicy {
-  /** Fold of the per-line cosines. The gate uses the median today. */
+  /** Fold of the per-line cosines. The gate uses the lowest line. */
   aggregate: "median" | "min";
-  /** `fixed` uses `floor`. `genuine_minimum` uses the lowest genuine held-out cosine. */
+  /** `genuine_minimum` uses the lowest held-out window. `fixed` uses `floor`. */
   floorSource: "fixed" | "genuine_minimum";
   floor: number;
-  /** When true, the floor sits above every impostor cosine. Off today. */
+  /** When true, the floor also sits above every impostor cosine. */
   aboveImpostor: boolean;
 }
 
 export const SPEAKER_CRITERION_POLICY: SpeakerCriterionPolicy = {
-  aggregate: "median",
-  floorSource: "fixed",
+  aggregate: "min",
+  floorSource: "genuine_minimum",
   floor: SPEAKER_SIMILARITY_FLOOR,
   aboveImpostor: false,
 };
@@ -46,10 +46,14 @@ export interface SpeakerCriterionEvidence {
   impostorReference?: readonly number[];
 }
 
+export type SpeakerUnmeasuredReason = "too_few_windows" | "reference_unstable";
+
 export interface SpeakerCriterionDecision {
   speakerSimilarity: number | "not_measured";
   speakerCriterion: "pass" | "fail" | "not_measured";
   floor: number | null;
+  windowCount: number;
+  reason: SpeakerUnmeasuredReason | null;
 }
 
 function median(xs: readonly number[]): number {
@@ -79,28 +83,43 @@ function finite(xs: readonly number[] | undefined): number[] {
   return (xs ?? []).filter((n) => Number.isFinite(n));
 }
 
+function unmeasured(
+  windowCount: number,
+  reason: SpeakerUnmeasuredReason | null,
+  floor: number | null,
+): SpeakerCriterionDecision {
+  return { speakerSimilarity: "not_measured", speakerCriterion: "not_measured", floor, windowCount, reason };
+}
+
 /**
  * Pass or fail for one set of probe cosines.
- * An empty score list is `not_measured`. The default policy is `SPEAKER_CRITERION_POLICY`.
+ * A genuine floor with fewer than `GENUINE_FLOOR_MIN_WINDOWS` is `not_measured`.
+ * A genuine minimum below `SPEAKER_SIMILARITY_FLOOR` is `reference_unstable`.
  */
 export function decideSpeakerCriterion(
   evidence: SpeakerCriterionEvidence,
   policy: SpeakerCriterionPolicy = SPEAKER_CRITERION_POLICY,
 ): SpeakerCriterionDecision {
   const scores = finite(evidence.perLineScores);
-  if (scores.length === 0) {
-    return { speakerSimilarity: "not_measured", speakerCriterion: "not_measured", floor: null };
-  }
   const cloud = finite(evidence.genuineHeldOutCloud);
   const impostors = finite(evidence.impostorReference);
   let floor = policy.floor;
-  if (policy.floorSource === "genuine_minimum" && cloud.length > 0) floor = lowest(cloud);
+  if (policy.floorSource === "genuine_minimum") {
+    if (cloud.length < GENUINE_FLOOR_MIN_WINDOWS) return unmeasured(cloud.length, "too_few_windows", null);
+    const genuine = lowest(cloud);
+    if (genuine < SPEAKER_SIMILARITY_FLOOR) return unmeasured(cloud.length, "reference_unstable", round3(genuine));
+    floor = genuine;
+  }
   if (policy.aboveImpostor && impostors.length > 0) floor = Math.max(floor, highest(impostors));
+  if (scores.length === 0) return unmeasured(cloud.length, null, round3(floor));
   const folded = policy.aggregate === "min" ? lowest(scores) : median(scores);
   const speakerSimilarity = round3(folded);
+  const shownFloor = round3(floor);
   return {
     speakerSimilarity,
-    speakerCriterion: speakerSimilarity >= floor ? "pass" : "fail",
-    floor,
+    speakerCriterion: speakerSimilarity >= shownFloor ? "pass" : "fail",
+    floor: shownFloor,
+    windowCount: cloud.length,
+    reason: null,
   };
 }

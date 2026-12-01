@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ROUND_TRIP_PROBES, ROUND_TRIP_THRESHOLDS, scoreRoundTrip } from "../../src/metrics/index";
 import { cloneRoundTripThresholds, evaluateClone } from "../../src/quality";
-import { decideSpeakerCriterion, SPEAKER_CRITERION_POLICY, type SpeakerVerifier } from "../../src/speaker";
+import { decideSpeakerCriterion, GENUINE_FLOOR_MIN_WINDOWS, type SpeakerVerifier } from "../../src/speaker";
 import type { Transcriber } from "../../src/stt";
 import type { Synthesiser } from "../../src/tts";
 import type { Transcript } from "../../src/types";
@@ -102,6 +102,7 @@ describe("evaluateClone", () => {
       probes: 2,
       speaker,
       referenceAudio: [new Uint8Array([1, 2, 3])],
+      genuineHeldOutCloud: Array.from({ length: GENUINE_FLOOR_MIN_WINDOWS }, () => 0.8),
     });
     expect(result.speakerSimilarity).toBe(0.1);
     expect(result.speakerCriterion).toBe("fail");
@@ -154,16 +155,32 @@ describe("evaluateClone", () => {
     expect(result.flags).toEqual(["similarity_unmeasured"]);
   });
 
-  it("keeps today's median floor unless the caller passes another policy", () => {
-    const today = decideSpeakerCriterion({ perLineScores: [0.565, 0.8], impostorReference: [0.232], genuineHeldOutCloud: [0.75] });
-    expect(today.speakerCriterion).toBe("pass");
-    expect(today.floor).toBe(SPEAKER_CRITERION_POLICY.floor);
-    const stricter = decideSpeakerCriterion(
-      { perLineScores: [0.565, 0.8], genuineHeldOutCloud: [0.75, 0.846], impostorReference: [0.232] },
-      { aggregate: "min", floorSource: "genuine_minimum", floor: 0.75, aboveImpostor: true },
-    );
-    expect(stricter.speakerCriterion).toBe("fail");
-    expect(stricter.floor).toBeGreaterThanOrEqual(0.75);
+  it("fails one line under the person's floor even when the median would pass", () => {
+    const cloud = Array.from({ length: GENUINE_FLOOR_MIN_WINDOWS }, () => 0.75);
+    const decision = decideSpeakerCriterion({ perLineScores: [0.95, 0.6], genuineHeldOutCloud: cloud });
+    expect(decision.speakerCriterion).toBe("fail");
+    expect(decision.floor).toBe(0.75);
+    expect(decision.speakerSimilarity).toBe(0.6);
+    const clear = decideSpeakerCriterion({ perLineScores: [0.75, 0.8, 0.91], genuineHeldOutCloud: cloud });
+    expect(clear.speakerCriterion).toBe("pass");
+    expect(clear.speakerSimilarity).toBe(0.75);
+  });
+
+  it("returns not_measured when the held-out cloud is too small or below 0.25", () => {
+    const short = decideSpeakerCriterion({
+      perLineScores: [0.9],
+      genuineHeldOutCloud: Array.from({ length: GENUINE_FLOOR_MIN_WINDOWS - 1 }, () => 0.8),
+    });
+    expect(short.speakerCriterion).toBe("not_measured");
+    expect(short.reason).toBe("too_few_windows");
+    expect(short.floor).toBeNull();
+    const unstable = decideSpeakerCriterion({
+      perLineScores: [0.9, 0.9],
+      genuineHeldOutCloud: Array.from({ length: GENUINE_FLOOR_MIN_WINDOWS }, (_, index) => (index === 0 ? 0.2 : 0.8)),
+    });
+    expect(unstable.speakerCriterion).toBe("not_measured");
+    expect(unstable.reason).toBe("reference_unstable");
+    expect(unstable.floor).toBeLessThan(0.25);
   });
 
   it("stays not measured when reference audio is missing", async () => {

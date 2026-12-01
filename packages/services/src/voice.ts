@@ -46,6 +46,8 @@ import {
 } from "@posthumous/storage";
 import {
   HELD_OUT_MIN_MS,
+  MIN_CLONE_SPEECH_MS,
+  MIN_SAMPLE_SPEECH_MS,
   PHONE_MIN_SAMPLE_RATE,
   RedisKeyStateStore,
   VI_TONE_CARRIER_PROBES,
@@ -65,6 +67,7 @@ import {
   parseVoiceRef,
   parseWav,
   renderPlaybackWav,
+  scoreGenuineHeldOutCloud,
   referenceClean,
   replicaLabelPrefix,
   selectCleanCut,
@@ -97,7 +100,7 @@ import { PLAYBACK_TOKEN_TTL_MS, checkPlaybackToken, signPlaybackToken } from "./
 /** 60 s of 24 kHz mono 16-bit is about 2.9 MB; the cap stays under the 4.5 MB function body limit. */
 export const MAX_SAMPLE_BYTES = 4_000_000;
 export const MAX_SAMPLE_MS = 90_000;
-export const MIN_CLONE_SPEECH_MS = 30_000;
+export { MIN_CLONE_SPEECH_MS, MIN_SAMPLE_SPEECH_MS };
 export const RECOMMENDED_CLONE_SPEECH_MS = 90_000;
 const CLONE_SPEECH_CAP_MS = 180_000;
 const CLONE_MAX_FILES = 10;
@@ -398,6 +401,7 @@ export async function getVoiceOverview(actor: ServiceActor, input: SubjectVoiceR
       acceptedSpeechMs,
       minCloneSpeechMs: MIN_CLONE_SPEECH_MS,
       recommendedCloneSpeechMs: RECOMMENDED_CLONE_SPEECH_MS,
+      minSampleSpeechMs: MIN_SAMPLE_SPEECH_MS,
       requestId,
     });
   });
@@ -811,12 +815,14 @@ async function evaluateVoice(
   };
   const stt = createTranscriber(deps);
   const measure = !input.heldOutShort && input.referenceAudio.length > 0 && deps.speaker;
+  const genuineHeldOutCloud = measure && deps.speaker ? await scoreGenuineHeldOutCloud(deps.speaker, input.referenceAudio) : [];
   const runs = [];
   for (const lang of languages) {
     runs.push(
       await evaluateClone(tts, stt, ref, lang, {
         speaker: measure ? deps.speaker : undefined,
         referenceAudio: measure ? input.referenceAudio : undefined,
+        ...(genuineHeldOutCloud.length > 0 ? { genuineHeldOutCloud } : {}),
       }),
     );
   }
@@ -835,6 +841,9 @@ async function evaluateVoice(
   if (input.heldOutShort) flags.add("held_out_short");
   if (input.bandLimited) flags.add("band_limited");
   const pass = roundTripPass && speakerCriterion !== "fail";
+  const speakerReason = runs.find((run) => run.speakerReason)?.speakerReason ?? null;
+  const speakerFloor = runs.find((run) => run.speakerFloor != null)?.speakerFloor ?? null;
+  const speakerWindowCount = genuineHeldOutCloud.length;
   return VoiceQualitySchema.parse({
     lang: languages[0] ?? "en",
     pass,
@@ -844,6 +853,9 @@ async function evaluateVoice(
     bandLimited: input.bandLimited,
     speakerSimilarity,
     speakerCriterion,
+    speakerFloor,
+    speakerWindowCount,
+    ...(speakerReason ? { speakerReason } : {}),
     flags: [...flags],
     spokenLanguages: [...languages],
     probes,

@@ -522,6 +522,13 @@
   font-weight: 600;
 }
 
+.aiLine {
+  margin: 0;
+  color: var(--ph-ai-ink);
+  font-size: var(--ph-text-sm);
+  font-weight: 600;
+}
+
 .previewRow {
   display: flex;
   flex-wrap: wrap;

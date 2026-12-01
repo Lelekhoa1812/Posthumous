@@ -7,6 +7,10 @@ export const CUT_MIN_MS = 60_000;
 export const CUT_MAX_MS = 120_000;
 export const HELD_OUT_MIN_MS = 20_000;
 export const SPEAKER_WINDOW_MS = 2_000;
+/** A take shorter than one speaker window cannot be checked. */
+export const MIN_SAMPLE_SPEECH_MS = SPEAKER_WINDOW_MS;
+/** Clean speech the cut keeps, plus the speech it holds out. */
+export const MIN_CLONE_SPEECH_MS = CUT_MIN_MS + HELD_OUT_MIN_MS;
 
 /**
  * Held-out audio may use an accept, or a warn whose only reason is `low_sample_rate`.

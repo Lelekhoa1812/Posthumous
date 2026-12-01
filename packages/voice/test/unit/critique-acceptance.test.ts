@@ -4,11 +4,12 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { analyseSpeech, encodeWav, judgeSample, parseWav, type WavInfo } from "../../src/audio/index";
 import { speakerWavFromProbe } from "../../src/audio/probe-wav";
-import { HELD_OUT_MIN_MS, referenceClean, selectCleanCut, type CutCandidate } from "../../src/cut";
+import { HELD_OUT_MIN_MS, MIN_SAMPLE_SPEECH_MS, referenceClean, selectCleanCut, type CutCandidate } from "../../src/cut";
 import { measureLoudness } from "../../src/loudness";
 import { renderPlaybackWav } from "../../src/playback-level";
 import { evaluateClone } from "../../src/quality";
-import { decideSpeakerCriterion } from "../../src/speaker";
+import { decideSpeakerCriterion, GENUINE_FLOOR_MIN_WINDOWS } from "../../src/speaker";
+import { heldOutWindowWavs, scoreGenuineHeldOutCloud } from "../../src/speaker-cloud";
 import { loadEcapaSpeakerVerifier, type EcapaSpeakerVerifier } from "../../src/speaker-onnx";
 import type { Transcriber } from "../../src/stt";
 import type { Synthesiser } from "../../src/tts";
@@ -22,6 +23,45 @@ const HAS_BENCH =
   existsSync(path.join(DATA, "clips/train")) && existsSync(path.join(DATA, "clips/heldout")) && existsSync(ONNX) && existsSync(CACHE);
 const benchDescribe = HAS_BENCH ? describe : describe.skip;
 const LIMITS = { minMs: 200, maxMs: 60 * 60 * 1000, minRate: 8000, maxRate: 96000, maxChannels: 1 as const };
+
+const FLOOR_KS = [3, 4, 5, 6, 8, 10, 12, 14, 16];
+
+function floorSpreads(scores: number[]): Record<number, number> {
+  const draws = 2000;
+  const out: Record<number, number> = {};
+  for (const k of FLOOR_KS) {
+    if (k > scores.length) continue;
+    let state = 0x9e3779b9;
+    const next = () => {
+      state = Math.imul(state ^ (state >>> 16), 0x7feb352d);
+      state = Math.imul(state ^ (state >>> 15), 0x846ca68b);
+      state ^= state >>> 16;
+      return (state >>> 0) / 4294967296;
+    };
+    const floors: number[] = [];
+    for (let draw = 0; draw < draws; draw += 1) {
+      const bag = scores.slice();
+      for (let index = 0; index < k; index += 1) {
+        const swap = index + Math.floor(next() * (bag.length - index));
+        const held = bag[index] ?? 0;
+        bag[index] = bag[swap] ?? 0;
+        bag[swap] = held;
+      }
+      floors.push(Math.min(...bag.slice(0, k)));
+    }
+    floors.sort((left, right) => left - right);
+    const at = (q: number) => {
+      const index = (floors.length - 1) * q;
+      const lo = Math.floor(index);
+      const hi = Math.ceil(index);
+      const low = floors[lo] ?? 0;
+      const high = floors[hi] ?? 0;
+      return low + (high - low) * (index - lo);
+    };
+    out[k] = at(0.95) - at(0.05);
+  }
+  return out;
+}
 
 function wavFiles(dir: string): string[] {
   return readdirSync(dir)
@@ -190,21 +230,42 @@ benchDescribe("music bed and 16 kHz reference", () => {
     expect(cut!.totalMs).toBeGreaterThanOrEqual(60_000);
     expect(cut!.totalMs).toBeLessThanOrEqual(70_000);
 
-    // The critique offered each clip as clean audio. A clip under 6 s of speech still fails the upload gate.
-    const offered: CutCandidate[] = train.map((wav, index) => {
+    const notes = train.map((wav, index) => {
       const metrics = analyseSpeech(wav);
+      const judged = judgeSample(metrics, "clone");
       return {
         id: `train-${index}`,
-        sampleRate: wav.sampleRate,
-        snrDb: metrics.snrDb,
-        bandLimited: false,
-        clean: true,
-        samples: wav.samples,
+        activeMs: metrics.activeSpeechMs,
+        verdict: judged.verdict,
+        reasons: judged.reasons,
+        clean: referenceClean(judged.verdict, judged.reasons),
+        metrics,
+        wav,
       };
     });
+    const blockedForLength = notes.filter(
+      (note) => note.activeMs >= MIN_SAMPLE_SPEECH_MS && note.verdict === "reject" && note.reasons.includes("too_little_speech"),
+    );
+    expect(blockedForLength).toEqual([]);
+    const offered: CutCandidate[] = notes.map((note) => ({
+      id: note.id,
+      sampleRate: note.wav.sampleRate,
+      snrDb: note.metrics.snrDb,
+      bandLimited: false,
+      clean: note.clean,
+      samples: note.wav.samples,
+    }));
     const many = await selectCleanCut(offered);
-    expect(many).not.toBeNull();
-    expect(many!.heldOutMs).toBeGreaterThanOrEqual(HELD_OUT_MIN_MS);
+    const accepted = notes.filter((note) => note.verdict !== "reject");
+    const acceptedMs = Math.round(accepted.reduce((sum, note) => sum + note.activeMs, 0));
+    const cleanMs = Math.round(accepted.filter((note) => note.clean).reduce((sum, note) => sum + note.activeMs, 0));
+    const windows = many ? heldOutWindowWavs(many.heldOut.map((piece) => encodeWav(piece.samples, piece.sampleRate))) : [];
+    expect(notes.filter((note) => note.verdict === "reject")).toEqual([]);
+    expect(acceptedMs).toBe(84_930);
+    expect(cleanMs).toBe(51_100);
+    expect(many?.totalMs ?? 0).toBe(60_000);
+    expect(many?.heldOutMs ?? 0).toBe(7_700);
+    expect(windows.length).toBe(2);
   });
 });
 
@@ -273,9 +334,9 @@ benchDescribe("speaker gate on the cached Borman line", () => {
         speaker: verifier,
         referenceAudio: refs,
       });
-      expect(result.speakerCriterion === "pass" || result.speakerCriterion === "fail").toBe(true);
-      expect(typeof result.speakerSimilarity).toBe("number");
-      expect(Math.abs((result.speakerSimilarity as number) - 0.643)).toBeLessThanOrEqual(0.02);
+      expect(result.speakerCriterion).toBe("not_measured");
+      expect(result.speakerReason).toBe("too_few_windows");
+      expect(result.pass).toBe(true);
     } catch (error) {
       deleted = true;
       const message = error instanceof Error ? error.message : "";
@@ -285,7 +346,7 @@ benchDescribe("speaker gate on the cached Borman line", () => {
     expect(deleted).toBe(false);
   }, 180_000);
 
-  it("returns pass or fail, never not_measured, for the 90 s file", async () => {
+  it("leaves the 90 s file not_measured until enough held-out recordings exist", async () => {
     const one90 = sliceWav(joined, 0, 90_000);
     const one90Metrics = analyseSpeech(one90);
     const judged = judgeSample(one90Metrics, "clone");
@@ -304,8 +365,48 @@ benchDescribe("speaker gate on the cached Borman line", () => {
     const refs = cut!.heldOut.map((piece) => encodeWav(piece.samples, piece.sampleRate));
     const probe = encodeWav(cut!.samples.subarray(0, cut!.sampleRate * 3), cut!.sampleRate);
     const score = await verifier.similarity(refs, probe);
-    const decision = decideSpeakerCriterion({ perLineScores: [score] });
-    expect(decision.speakerCriterion === "pass" || decision.speakerCriterion === "fail").toBe(true);
+    const cloud = await scoreGenuineHeldOutCloud(verifier, refs);
+    const decision = decideSpeakerCriterion({ perLineScores: [score], genuineHeldOutCloud: cloud });
+    expect(cloud.length).toBe(refs.length);
+    expect(decision.windowCount).toBe(cloud.length);
+    expect(decision.reason).toBe("too_few_windows");
+    expect(decision.speakerCriterion).toBe("not_measured");
+    expect(Number.isFinite(score)).toBe(true);
+  }, 180_000);
+
+  it("fails the cached Fish clone against the person's own floor", async () => {
+    const refs = heldoutFiles.map((file) => new Uint8Array(readFileSync(file)));
+    const windows = heldOutWindowWavs(refs);
+    const cloud = await scoreGenuineHeldOutCloud(verifier, refs);
+    expect(cloud.length).toBe(windows.length);
+    expect(await verifier.similarity(refs, windows[0]!)).toBe(cloud[0]);
+    const spreads = floorSpreads(cloud);
+    const chosen = FLOOR_KS.find((k) => (spreads[k] ?? 1) < 0.05);
+    expect(chosen, JSON.stringify(spreads)).toBe(GENUINE_FLOOR_MIN_WINDOWS);
+    expect(Math.min(...cloud)).toBeGreaterThanOrEqual(0.74);
+    expect(Math.min(...cloud)).toBeLessThanOrEqual(0.76);
+    const names = [
+      "vi-tone-1.wav",
+      "vi-tone-2.wav",
+      "vi-tone-3.wav",
+      "vi-tone-4.wav",
+      "vi-tone-5.wav",
+      "vi-tone-6.wav",
+      "en-warm-wav.wav",
+      "en-question-wav.wav",
+      "en-extra-1.wav",
+    ];
+    const scores: number[] = [];
+    for (const name of names) {
+      const file = path.join(CACHE, name);
+      expect(existsSync(file), name).toBe(true);
+      scores.push(await verifier.similarity(refs, new Uint8Array(readFileSync(file))));
+    }
+    const decision = decideSpeakerCriterion({ perLineScores: scores, genuineHeldOutCloud: cloud });
+    expect(decision.speakerCriterion, JSON.stringify({ floor: decision.floor, lowest: decision.speakerSimilarity, spreads })).toBe("fail");
+    expect(typeof decision.speakerSimilarity).toBe("number");
+    expect(decision.floor).not.toBeNull();
+    expect(decision.speakerSimilarity as number).toBeLessThan(decision.floor!);
   }, 180_000);
 
   it("keeps the spliced interviewer span out of the cut and the reference", async () => {

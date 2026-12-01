@@ -143,6 +143,10 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
   const building = overview.replicas.some((r) => r.state === "PROVISIONING" || r.state === "VALIDATING");
   const hasMaterial = overview.acceptedSpeechMs > 0 || overview.samples.length > 0;
   const enoughToBuild = overview.acceptedSpeechMs >= overview.minCloneSpeechMs;
+  const stillSeconds = Math.max(0, Math.ceil((overview.minCloneSpeechMs - overview.acceptedSpeechMs) / 1000));
+  const uploadHint = enoughToBuild
+    ? t.uploadHintEnough
+    : t.uploadHint.replace("{seconds}", String(stillSeconds));
 
   return (
     <div className={styles.studio}>
@@ -156,8 +160,8 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
 
       <section className={styles.capture} aria-label={t.recordTitle}>
         <PassageCard t={t} defaultLanguage={defaultLanguage} />
-        <Recorder onTake={(wav) => upload(wav, "RECORDED")} disabled={building} />
-        <UploadAction t={t} disabled={building} onFile={(bytes) => upload(bytes, "UPLOADED")} />
+        <Recorder minTakeMs={overview.minSampleSpeechMs} onTake={(wav) => upload(wav, "RECORDED")} disabled={building} />
+        <UploadAction t={t} hint={uploadHint} disabled={building} onFile={(bytes) => upload(bytes, "UPLOADED")} />
         {lastTake ? <TakeResult t={t} locale={locale} take={lastTake} /> : null}
       </section>
 
@@ -237,10 +241,12 @@ function PassageCard({ t, defaultLanguage }: { t: NavMessages; defaultLanguage: 
 
 function UploadAction({
   t,
+  hint,
   disabled,
   onFile,
 }: {
   t: NavMessages;
+  hint: string;
   disabled: boolean;
   onFile: (bytes: Uint8Array) => Promise<void>;
 }) {
@@ -262,7 +268,7 @@ function UploadAction({
         {pending ? t.checking : t.uploadAction}
         <input type="file" accept=".wav,audio/wav,audio/x-wav" onChange={pick} disabled={disabled || pending} />
       </label>
-      <p className={styles.uploadHint}>{t.uploadHint}</p>
+      <p className={styles.uploadHint}>{hint}</p>
     </div>
   );
 }
@@ -445,6 +451,7 @@ function ReplicaCard({
   const [pending, setPending] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const playable = replica.state === "APPROVED" || replica.state === "ACTIVE" || replica.state === "SUSPENDED";
+  const speakerNote = speakerLine(t, locale, replica);
   const langs = spokenOf(replica);
   const dateFormat = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -472,12 +479,15 @@ function ReplicaCard({
 
       {replica.state === "FAILED" && replica.failureCode ? <p className={styles.notice}>{reasonText(locale, replica.failureCode)}</p> : null}
 
+      {!playable && speakerNote ? <p className={styles.notice}>{speakerNote}</p> : null}
+
       {playable && replica.quality?.cut ? (
         <CleanMinute t={t} replicaId={replica.id} accepted={Boolean(replica.quality.cut.acceptedAt)} unverified={replica.quality.cut.verification === "unverified"} onChanged={onChanged} onError={onError} />
       ) : null}
 
       {playable ? (
         <div className={styles.previews}>
+          <p className={styles.aiLine}>{t.roomAiLabel}</p>
           <span className={styles.previewSectionLabel}>{t.previewTitle}</span>
           {langs.map((lang) => (
             <div key={lang} className={styles.previewRow}>
@@ -499,7 +509,7 @@ function ReplicaCard({
         </div>
       ) : null}
 
-      {playable ? <ActivationList t={t} locale={locale} replica={replica} /> : null}
+      {playable ? <ActivationList t={t} locale={locale} replica={replica} speakerNote={speakerNote} /> : null}
 
       <footer className={styles.replicaActions}>
         {replica.state === "APPROVED" || replica.state === "SUSPENDED" ? (
@@ -565,7 +575,35 @@ function gapsFor(replica: VoiceReplicaDto) {
   });
 }
 
-function ActivationList({ t, locale, replica }: { t: NavMessages; locale: "en-AU" | "vi-VN"; replica: VoiceReplicaDto }) {
+function speakerLine(t: NavMessages, locale: "en-AU" | "vi-VN", replica: VoiceReplicaDto): string | null {
+  const quality = replica.quality;
+  if (!quality) return null;
+  if (quality.speakerCriterion === "fail") {
+    const score = quality.speakerSimilarity;
+    const floor = quality.speakerFloor;
+    if (typeof score === "number" && typeof floor === "number") {
+      return t.speakerFailDetail.replace("{score}", score.toFixed(2)).replace("{floor}", floor.toFixed(2));
+    }
+    return reasonText(locale, "speaker_failed");
+  }
+  if (quality.speakerReason === "too_few_windows") {
+    return t.speakerTooFew.replace("{count}", String(quality.speakerWindowCount ?? 0));
+  }
+  if (quality.speakerReason === "reference_unstable") return reasonText(locale, "reference_unstable");
+  return null;
+}
+
+function ActivationList({
+  t,
+  locale,
+  replica,
+  speakerNote,
+}: {
+  t: NavMessages;
+  locale: "en-AU" | "vi-VN";
+  replica: VoiceReplicaDto;
+  speakerNote: string | null;
+}) {
   const gaps = new Set(gapsFor(replica));
   const tone = spokenOf(replica).includes("vi");
   const speakerFlag = replica.quality?.flags?.includes("held_out_short") ? "held_out_short" : "speaker_not_measured";
@@ -586,7 +624,7 @@ function ActivationList({ t, locale, replica }: { t: NavMessages; locale: "en-AU
       key: "speaker",
       label: t.gateSpeaker,
       done: !gaps.has("speaker_not_measured") && !gaps.has("speaker_failed"),
-      missing: reasonText(locale, gaps.has("speaker_failed") ? "speaker_failed" : speakerFlag),
+      missing: speakerNote ?? reasonText(locale, gaps.has("speaker_failed") ? "speaker_failed" : speakerFlag),
     },
   );
   return (

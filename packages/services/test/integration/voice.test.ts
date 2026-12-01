@@ -15,11 +15,11 @@ const run = randomUUID().slice(0, 8);
 
 /** Public-voice speech from the Fish free model stands in for a person's recordings. */
 const SAMPLE_TEXTS = [
-  "Every morning I walk down to the market before the heat arrives. The vendors know me by now, and we talk about the weather, the price of fish, and whose grandchildren have come home for the holidays.",
-  "When the rain starts in the afternoon, I sit by the window with a cup of tea and listen to it on the roof. It reminds me of the house where I grew up, with the big tree in the yard and the dog that never stopped barking.",
-  "On Sundays the whole family used to come over for lunch. Someone always brought too much food, the children ran around the garden, and we argued happily about football until it was time for everyone to go home.",
-  "I learned to cook from my mother, who never measured anything. A handful of this, a pinch of that, and taste it again before it goes on the table. I still cook that way, and nobody has complained yet.",
-  "If you ever feel lost, go for a long walk and do not look at your phone. Look at the trees, the people, the shops opening their doors. Most of the time the answer is waiting for you somewhere along the way.",
+  "Every morning I walk down to the market before the heat arrives. The vendors know me by now, and we talk about the weather, the price of fish, and whose grandchildren have come home for the holidays. I buy the same greens, the same rice, and a little fruit if it looks good. On the way home I stop at the corner and watch the buses. The walk takes me past the school, and I can hear the children before I see them.",
+  "When the rain starts in the afternoon, I sit by the window with a cup of tea and listen to it on the roof. It reminds me of the house where I grew up, with the big tree in the yard and the dog that never stopped barking. I leave the window open a little so the room smells like wet earth. If the rain lasts, I read the same old book and do not mind the time. The street goes quiet, and that quiet is the part I like best.",
+  "On Sundays the whole family used to come over for lunch. Someone always brought too much food, the children ran around the garden, and we argued happily about football until it was time for everyone to go home. I set the table the night before so the morning stayed calm. There was always one chair that wobbled, and nobody would let me throw it out. After they left I washed the plates slowly and kept the radio on.",
+  "I learned to cook from my mother, who never measured anything. A handful of this, a pinch of that, and taste it again before it goes on the table. I still cook that way, and nobody has complained yet. The soup needs a long simmer, and the bread needs to cool before you cut it. I talk to myself while I stir, the same way she did. When the kitchen smells right, I know the meal is ready.",
+  "If you ever feel lost, go for a long walk and do not look at your phone. Look at the trees, the people, the shops opening their doors. Most of the time the answer is waiting for you somewhere along the way. I take the long road by the river when I need to think. The water moves whether I am worried or not, and that helps. I come home with dusty shoes and a clearer head.",
 ];
 
 async function fishWav(text: string): Promise<Uint8Array> {
@@ -120,7 +120,7 @@ describe.skipIf(!runIntegration)("voice services against live providers (test br
     await expect(
       services.addVoiceSample({ accountId: stranger }, { subjectId, source: "RECORDED" }, first!),
     ).rejects.toMatchObject({ code: "not_found" });
-  }, 180_000);
+  }, 300_000);
 
   it.skipIf(!process.env.FISH_AUDIO_MEMORIAL_KEY_INDEXES?.trim())("clones, passes the round-trip gate, previews, activates and deletes at the provider", async () => {
     const replica = await services.createVoiceReplica({ accountId: owner }, { subjectId, displayName: "Fixture voice", language: "en" });

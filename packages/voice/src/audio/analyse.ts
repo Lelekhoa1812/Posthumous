@@ -1,3 +1,4 @@
+import { MIN_SAMPLE_SPEECH_MS } from "../cut";
 import type { WavInfo } from "./wav";
 
 const SILENCE_DB = -120;
@@ -266,8 +267,8 @@ export interface SampleThresholds {
 
 /** Clone enrolment: enough clean speech for a stable speaker embedding. */
 export const CLONE_THRESHOLDS: SampleThresholds = {
-  minActiveSpeechMsAccept: 10_000,
-  minActiveSpeechMsReject: 6000,
+  minActiveSpeechMsAccept: MIN_SAMPLE_SPEECH_MS,
+  minActiveSpeechMsReject: MIN_SAMPLE_SPEECH_MS,
   minSpeechRatio: 0.5,
   rmsMinDbfs: -35,
   rmsMaxDbfs: -12,

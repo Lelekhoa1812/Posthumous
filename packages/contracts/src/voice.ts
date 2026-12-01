@@ -178,6 +178,11 @@ export const VoiceQualitySchema = z.strictObject({
   bandLimited: z.boolean().optional(),
   speakerSimilarity: z.number().nullable().optional(),
   speakerCriterion: z.enum(["pass", "fail", "not_measured"]).optional(),
+  /** Lowest genuine held-out window. Null when the floor was not measured. */
+  speakerFloor: z.number().nullable().optional(),
+  /** Held-out windows scored against the same reference as the probes. */
+  speakerWindowCount: z.number().int().nonnegative().optional(),
+  speakerReason: z.enum(["too_few_windows", "reference_unstable"]).optional(),
   flags: z.array(z.enum(VOICE_QUALITY_FLAGS)).optional(),
   spokenLanguages: z.array(z.enum(["en", "vi"])).max(2).optional(),
   probes: z.array(
@@ -224,6 +229,8 @@ export const VoiceOverviewSchema = z.strictObject({
   acceptedSpeechMs: z.number().int().nonnegative(),
   minCloneSpeechMs: z.number().int().positive(),
   recommendedCloneSpeechMs: z.number().int().positive(),
+  /** Shortest take the sample gate can keep. The total still has to reach `minCloneSpeechMs`. */
+  minSampleSpeechMs: z.number().int().positive(),
   requestId: z.string(),
 });
 export type VoiceOverview = z.infer<typeof VoiceOverviewSchema>;

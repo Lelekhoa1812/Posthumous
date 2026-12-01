@@ -86,5 +86,32 @@ describe("VoiceQualitySchema", () => {
     });
     expect(parsed.speakerCriterion).toBe("not_measured");
     expect(parsed.cut?.totalMs).toBe(60_000);
+    expect(parsed.speakerFloor).toBeUndefined();
+  });
+
+  it("keeps a row that stores the genuine floor", () => {
+    const parsed = VoiceQualitySchema.parse({
+      ...oldRow,
+      speakerSimilarity: 0.591,
+      speakerCriterion: "fail",
+      speakerFloor: 0.75,
+      speakerWindowCount: 10,
+    });
+    expect(activationGaps({ ...ready, speakerCriterion: parsed.speakerCriterion })).toContain("speaker_failed");
+    const unstable = VoiceQualitySchema.parse({
+      ...oldRow,
+      speakerCriterion: "not_measured",
+      speakerFloor: 0.2,
+      speakerWindowCount: 8,
+      speakerReason: "reference_unstable",
+    });
+    expect(activationGaps({ ...ready, speakerCriterion: unstable.speakerCriterion })).toContain("speaker_not_measured");
+    const few = VoiceQualitySchema.parse({
+      ...oldRow,
+      speakerCriterion: "not_measured",
+      speakerWindowCount: 2,
+      speakerReason: "too_few_windows",
+    });
+    expect(activationGaps({ ...ready, speakerCriterion: few.speakerCriterion })).toContain("speaker_not_measured");
   });
 });

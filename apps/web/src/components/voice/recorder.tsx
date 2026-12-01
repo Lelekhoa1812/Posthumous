@@ -8,7 +8,6 @@ import { toWav } from "@/lib/voice/wav";
 import styles from "./voice.module.css";
 
 const MAX_TAKE_MS = 85_000;
-const MIN_TAKE_MS = 5_000;
 const BAR_REST = [10, 22, 36, 18, 40, 16, 12];
 
 type Phase = "idle" | "recording" | "encoding";
@@ -33,7 +32,15 @@ function Waveform({ levels, live }: { levels: number[]; live: boolean }) {
 }
 
 /** Captures one take with browser processing off (no echo cancel, noise suppression or AGC), so the clone hears the real voice. */
-export function Recorder({ disabled, onTake }: { disabled?: boolean; onTake: (wav: Uint8Array) => Promise<void> }) {
+export function Recorder({
+  disabled,
+  minTakeMs,
+  onTake,
+}: {
+  disabled?: boolean;
+  minTakeMs: number;
+  onTake: (wav: Uint8Array) => Promise<void>;
+}) {
   const { messages: t } = useLocale();
   const [phase, setPhase] = useState<Phase>("idle");
   const [elapsed, setElapsed] = useState(0);
@@ -86,9 +93,9 @@ export function Recorder({ disabled, onTake }: { disabled?: boolean; onTake: (wa
     recorder.onstop = async () => {
       const took = performance.now() - (live.current?.started ?? performance.now());
       teardown();
-      if (took < MIN_TAKE_MS) {
+      if (took < minTakeMs) {
         setPhase("idle");
-        setMessage(t.tooShort);
+        setMessage(t.tooShort.replace("{seconds}", String(Math.ceil(minTakeMs / 1000))));
         return;
       }
       setPhase("encoding");

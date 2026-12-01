@@ -22,13 +22,16 @@ export { createCloner, replicaLabelPrefix, type Cloner, type CloneRequest, type 
 export { evaluateClone, cloneRoundTripThresholds, type CloneEvaluation, type ProbeScore } from "./quality";
 export {
   decideSpeakerCriterion,
+  GENUINE_FLOOR_MIN_WINDOWS,
   SPEAKER_CRITERION_POLICY,
   SPEAKER_SIMILARITY_FLOOR,
   type SpeakerCriterionDecision,
   type SpeakerCriterionEvidence,
   type SpeakerCriterionPolicy,
+  type SpeakerUnmeasuredReason,
   type SpeakerVerifier,
 } from "./speaker";
+export { heldOutWindowWavs, scoreGenuineHeldOutCloud } from "./speaker-cloud";
 export {
   ECAPA_ONNX_SHA256,
   loadEcapaSpeakerVerifier,
@@ -41,6 +44,8 @@ export {
   CUT_MAX_MS,
   CUT_MIN_MS,
   HELD_OUT_MIN_MS,
+  MIN_CLONE_SPEECH_MS,
+  MIN_SAMPLE_SPEECH_MS,
   SPEAKER_WINDOW_MS,
   referenceClean,
   selectCleanCut,

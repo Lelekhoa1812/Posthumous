@@ -5,6 +5,7 @@ import {
   SPEAKER_CRITERION_POLICY,
   type SpeakerCriterionEvidence,
   type SpeakerCriterionPolicy,
+  type SpeakerUnmeasuredReason,
   type SpeakerVerifier,
 } from "./speaker";
 import type { Transcriber } from "./stt";
@@ -28,11 +29,10 @@ export type CloneFlag = "similarity_unmeasured";
  * `pass` is the round-trip gate: every selected probe must pass, and the mean token error
  * must sit at or under the token bar. One failed probe fails the clone. There is no n-1 waiver.
  *
- * Speaker likeness is a separate criterion. `decideSpeakerCriterion` folds the per-line cosines.
- * The default policy is the median against 0.25. `speakerSimilarity: "not_measured"` is never a pass
- * of that criterion (`speakerCriterion` stays `not_measured`). The overall `pass` flag still
- * follows the round trip when no verifier is configured, and `flags` contains
- * `similarity_unmeasured`. A measured cosine under the floor fails `pass`.
+ * Speaker likeness is a separate criterion. Every probe must clear the lowest genuine held-out window.
+ * `speakerSimilarity: "not_measured"` is never a pass (`speakerCriterion` stays `not_measured`).
+ * The overall `pass` flag still follows the round trip when no verifier is configured, and `flags`
+ * contains `similarity_unmeasured`. One line under the floor fails `pass`.
  * An MP3 probe is decoded before the score. A decode failure does not throw.
  */
 export interface CloneEvaluation {
@@ -43,6 +43,9 @@ export interface CloneEvaluation {
   meanToneErrorRate: number | null;
   speakerSimilarity: number | "not_measured";
   speakerCriterion: "pass" | "fail" | "not_measured";
+  speakerFloor: number | null;
+  speakerWindowCount: number;
+  speakerReason: SpeakerUnmeasuredReason | null;
   flags: CloneFlag[];
 }
 
@@ -127,31 +130,41 @@ export async function evaluateClone(
     pass,
     speakerSimilarity: speaker.speakerSimilarity,
     speakerCriterion: speaker.speakerCriterion,
+    speakerFloor: speaker.speakerFloor,
+    speakerWindowCount: speaker.speakerWindowCount,
+    speakerReason: speaker.speakerReason,
     flags: speaker.flags,
+  };
+}
+
+function unmeasuredSpeaker() {
+  return {
+    speakerSimilarity: "not_measured" as const,
+    speakerCriterion: "not_measured" as const,
+    speakerFloor: null,
+    speakerWindowCount: 0,
+    speakerReason: null,
+    flags: ["similarity_unmeasured" as const],
   };
 }
 
 async function scoreSpeaker(
   opts: EvaluateCloneOptions,
   clips: readonly Uint8Array[],
-): Promise<Pick<CloneEvaluation, "speakerSimilarity" | "speakerCriterion" | "flags">> {
+): Promise<Pick<CloneEvaluation, "speakerSimilarity" | "speakerCriterion" | "speakerFloor" | "speakerWindowCount" | "speakerReason" | "flags">> {
   const refs = opts.referenceAudio ?? [];
-  if (!opts.speaker || refs.length === 0 || clips.length === 0) {
-    return { speakerSimilarity: "not_measured", speakerCriterion: "not_measured", flags: ["similarity_unmeasured"] };
-  }
+  if (!opts.speaker || refs.length === 0 || clips.length === 0) return unmeasuredSpeaker();
   const wavs: Uint8Array[] = [];
   for (const clip of clips) {
     const wav = speakerWavFromProbe(clip);
-    if (!wav) return { speakerSimilarity: "not_measured", speakerCriterion: "not_measured", flags: ["similarity_unmeasured"] };
+    if (!wav) return unmeasuredSpeaker();
     wavs.push(wav);
   }
   const scores: number[] = [];
   try {
     for (const wav of wavs) scores.push(await opts.speaker.similarity(refs, wav));
   } catch (error) {
-    if (isSpeakerContainerError(error)) {
-      return { speakerSimilarity: "not_measured", speakerCriterion: "not_measured", flags: ["similarity_unmeasured"] };
-    }
+    if (isSpeakerContainerError(error)) return unmeasuredSpeaker();
     throw error;
   }
   const policy: SpeakerCriterionPolicy = { ...(opts.speakerPolicy ?? SPEAKER_CRITERION_POLICY) };
@@ -167,11 +180,21 @@ async function scoreSpeaker(
   };
   const decision = decideSpeakerCriterion(evidence, policy);
   if (decision.speakerCriterion === "not_measured" || typeof decision.speakerSimilarity !== "number") {
-    return { speakerSimilarity: "not_measured", speakerCriterion: "not_measured", flags: ["similarity_unmeasured"] };
+    return {
+      speakerSimilarity: "not_measured",
+      speakerCriterion: "not_measured",
+      speakerFloor: decision.floor,
+      speakerWindowCount: decision.windowCount,
+      speakerReason: decision.reason,
+      flags: ["similarity_unmeasured"],
+    };
   }
   return {
     speakerSimilarity: decision.speakerSimilarity,
     speakerCriterion: decision.speakerCriterion,
+    speakerFloor: decision.floor,
+    speakerWindowCount: decision.windowCount,
+    speakerReason: null,
     flags: [],
   };
 }
