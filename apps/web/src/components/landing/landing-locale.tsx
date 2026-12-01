@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
+import { useLayoutEffect, useTransition } from "react";
 import { LOCALE_COOKIE, type AppLocale } from "@/lib/i18n/locale";
 
 const OPTIONS: { value: AppLocale; label: string; name: string }[] = [
@@ -17,6 +17,10 @@ function persistLocale(next: AppLocale) {
 export function LandingLocale({ locale }: { locale: AppLocale }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+
+  useLayoutEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   function choose(next: AppLocale) {
     if (next === locale) return;

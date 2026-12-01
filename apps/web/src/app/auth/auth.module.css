@@ -15,7 +15,7 @@
   --ph-gold-soft: #f6d495;
   --ph-danger: #9b3b36;
   --ph-danger-soft: #f7e3e0;
-  --ph-focus: 0 0 0 2px #f8f3ea, 0 0 0 4px #e9b65c;
+  --ph-focus: 0 0 0 2px #f8f3ea, 0 0 0 4px #9a5b14;
   color-scheme: light;
   position: relative;
   isolation: isolate;
@@ -197,7 +197,7 @@
   height: 48px;
   min-height: 48px;
   padding: 0 14px;
-  border: 1px solid #b7a58c;
+  border: 1px solid #6b5644;
   border-radius: 12px;
   background: #fff;
   color: #241e2e;
@@ -229,7 +229,7 @@
   box-shadow:
     0 0 0 1000px #fff inset,
     0 0 0 2px #f8f3ea,
-    0 0 0 4px #e9b65c;
+    0 0 0 4px #9a5b14;
 }
 
 .form :global([role="alert"]) {
@@ -283,7 +283,7 @@
   outline: none;
   box-shadow:
     0 0 0 2px #f8f3ea,
-    0 0 0 4px #e9b65c,
+    0 0 0 4px #9a5b14,
     0 10px 30px -10px rgba(233, 170, 79, 0.7);
 }
 

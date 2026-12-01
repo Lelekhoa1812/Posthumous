@@ -216,7 +216,7 @@ Night band `.lp-talk` with radial gold and ember washes. Card: frosted dusk grad
 
 ### Lantern form (hero, live WebGL only)
 
-Glass panel: name input max 40 chars, submit releases instanced lantern. Hint uses `aria-live="polite"`. A **Pause motion** toggle (`aria-pressed`) stops the frame loop (WCAG 2.2.2). Releasing a lantern resumes motion. A lost WebGL context returns the hero to the poster.
+Glass panel: name input max 40 chars, submit releases instanced lantern. Hint uses `aria-live="polite"`. The frame loop stops when the hero leaves the screen or the tab is hidden. Reduced motion keeps the still poster. A lost WebGL context returns the hero to the poster.
 
 ### Review marquee (`review-marquee.tsx`)
 

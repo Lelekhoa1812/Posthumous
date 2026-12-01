@@ -46,7 +46,7 @@
   border-color: transparent;
   background: #fff;
   box-shadow:
-    0 0 0 2px #e9b65c,
+    0 0 0 2px #9a5b14,
     0 18px 40px -28px rgba(154, 91, 20, 0.65);
 }
 
@@ -81,7 +81,7 @@
   width: 100%;
   min-height: 48px;
   padding: 0 var(--ph-space-4);
-  border: 1px solid #b7a58c;
+  border: 1px solid #6b5644;
   border-radius: var(--ph-r-md);
   background: #fff;
   color: var(--ph-ink);

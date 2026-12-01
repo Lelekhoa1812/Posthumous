@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AudioLines, House, Menu, MessageCircle, Plus, ScrollText, X } from "lucide-react";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { LocaleSwitch } from "@/components/locale/locale-switch";
 import { useLocale } from "@/components/locale/locale-provider";
 import { initials } from "./monogram";
@@ -17,6 +17,7 @@ export function AppShell({ children, memorials }: { children: ReactNode; memoria
   const pathname = usePathname();
   const { messages: t } = useLocale();
   const [navOpen, setNavOpen] = useState(false);
+  const menuRef = useRef<HTMLButtonElement>(null);
   const navId = useId();
 
   const match = pathname.match(/^\/app\/m\/([0-9a-f-]{36})(?:\/(\w+))?/);
@@ -26,11 +27,13 @@ export function AppShell({ children, memorials }: { children: ReactNode; memoria
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setNavOpen(false);
+      if (event.key !== "Escape" || !navOpen) return;
+      setNavOpen(false);
+      menuRef.current?.focus();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [navOpen]);
 
   const sections = currentId
     ? [
@@ -55,6 +58,7 @@ export function AppShell({ children, memorials }: { children: ReactNode; memoria
             <span className={styles.brandName}>Posthumous</span>
           </Link>
           <button
+            ref={menuRef}
             type="button"
             className={styles.menuToggle}
             aria-expanded={navOpen}

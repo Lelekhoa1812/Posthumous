@@ -1,7 +1,10 @@
+"use client";
+
 import type { CSSProperties } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Captions, Eye, Pause, ShieldCheck, Trash2, Users } from "lucide-react";
+import { ArrowRight, Eye, Menu, Pause, Users } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { PosthumousMark } from "@/components/brand/posthumous-mark";
 import type { LandingCopy } from "@/lib/i18n/landing";
 import type { AppLocale } from "@/lib/i18n/locale";
@@ -11,10 +14,85 @@ import { ReviewMarquee } from "./review-marquee";
 
 const PHOTOS = {
   album: { src: "/landing/album.jpg", alt: "Hands turning the pages of an old family photo album" },
-  kitchen: { src: "/landing/kitchen.jpg", alt: "A grandmother cooking with her grandson beneath a red paper lantern" },
+  tea: { src: "/landing/tea.jpg", alt: "An elderly pair of hands holding a small cup of tea" },
   hands: { src: "/landing/hands.jpg", alt: "An elderly hand holding a small child's hand" },
-  river: { src: "/landing/river.jpg", alt: "" },
+  close: { src: "/landing/hero-poster.jpg", alt: "Paper lanterns on dark water at dusk" },
 };
+
+function SectionMenu({ t }: { t: LandingCopy }) {
+  const [open, setOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const panel = panelRef.current;
+    panel?.querySelector<HTMLAnchorElement>("a")?.focus();
+
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+        buttonRef.current?.focus();
+        return;
+      }
+      if (event.key !== "Tab" || !panel) return;
+      const links = [...panel.querySelectorAll<HTMLAnchorElement>("a")];
+      const first = links[0];
+      const last = links[links.length - 1];
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        buttonRef.current?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    }
+
+    function onPointer(event: PointerEvent) {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (panel?.contains(target) || buttonRef.current?.contains(target)) return;
+      setOpen(false);
+    }
+
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [open]);
+
+  return (
+    <div className="lp-menu">
+      <button
+        ref={buttonRef}
+        type="button"
+        className="lp-menu-btn"
+        aria-expanded={open}
+        aria-controls="lp-section-menu"
+        aria-label={t.navMenu}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Menu size={20} aria-hidden />
+      </button>
+      <div id="lp-section-menu" ref={panelRef} className="lp-menu-panel" hidden={!open} role="navigation" aria-label={t.navMenu}>
+        <a href="#how" onClick={() => setOpen(false)}>
+          {t.navHow}
+        </a>
+        <a href="#listen" onClick={() => setOpen(false)}>
+          {t.navTalk}
+        </a>
+        <a href="#privacy" onClick={() => setOpen(false)}>
+          {t.navPrivacy}
+        </a>
+      </div>
+    </div>
+  );
+}
 
 export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number; locale: AppLocale }) {
   return (
@@ -36,11 +114,9 @@ export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number;
           </nav>
           <div className="lp-nav-actions">
             <LandingLocale locale={locale} />
+            <SectionMenu t={t} />
             <Link href="/auth/sign-in" className="lp-link-quiet">
               {t.signIn}
-            </Link>
-            <Link href="/auth/sign-up" className="lp-btn lp-btn-glow">
-              {t.create}
             </Link>
           </div>
         </div>
@@ -49,7 +125,13 @@ export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number;
       <main id="lp-main">
         <section className="lp-hero" aria-labelledby="hero-title">
           <LanternBackdrop
-            copy={{ label: t.lanternLabel, placeholder: t.lanternPlaceholder, action: t.lanternAction, hint: t.lanternHint, sent: t.lanternSent, pause: t.lanternPause, play: t.lanternPlay }}
+            copy={{
+              label: t.lanternLabel,
+              placeholder: t.lanternPlaceholder,
+              action: t.lanternAction,
+              hint: t.lanternHint,
+              sent: t.lanternSent,
+            }}
           />
           <div className="lp-wrap lp-hero-inner">
             <div className="lp-hero-copy">
@@ -62,16 +144,12 @@ export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number;
               <p className="lp-hero-lead lp-enter" style={{ "--d": "260ms" } as CSSProperties}>
                 {t.heroLead}
               </p>
-              <p className="lp-fact lp-enter" style={{ "--d": "340ms" } as CSSProperties}>
-                <span className="lp-flame" aria-hidden />
-                {t.heroFact}
-              </p>
               <div className="lp-actions lp-enter" style={{ "--d": "420ms" } as CSSProperties}>
                 <Link href="/auth/sign-up" className="lp-btn lp-btn-glow lp-btn-lg">
                   {t.create}
                   <ArrowRight size={18} aria-hidden />
                 </Link>
-                <a href="#how" className="lp-btn lp-btn-ghost lp-btn-lg">
+                <a href="#how" className="lp-text-link">
                   {t.heroSecondary}
                 </a>
               </div>
@@ -86,6 +164,10 @@ export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number;
                 {t.howTitle}
               </h2>
               <p className="lp-lead">{t.howLead}</p>
+              <p className="lp-fact">
+                <span className="lp-flame" aria-hidden />
+                {t.heroFact}
+              </p>
               <ol className="lp-steps">
                 {[
                   [t.how1Title, t.how1Body],
@@ -113,7 +195,7 @@ export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number;
         <section className="lp-section lp-story" aria-labelledby="story-title">
           <div className="lp-wrap lp-split lp-split-flip">
             <figure className="lp-photo lp-photo-tall">
-              <Image src={PHOTOS.kitchen.src} alt={PHOTOS.kitchen.alt} fill sizes="(max-width: 900px) 100vw, 46vw" />
+              <Image src={PHOTOS.tea.src} alt={PHOTOS.tea.alt} fill sizes="(max-width: 900px) 100vw, 46vw" />
             </figure>
             <div className="lp-split-copy">
               <h2 id="story-title" className="lp-h2">
@@ -133,17 +215,14 @@ export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number;
               </h2>
               <p className="lp-lead">{t.talkBody}</p>
             </div>
-            <div className="lp-room" role="img" aria-label={`${t.talkName}: ${t.talkLine1En}`}>
+            <div className="lp-room">
               <div className="lp-room-head">
                 <span className="lp-portrait" aria-hidden>
                   L
                 </span>
                 <div>
                   <p className="lp-room-name">{t.talkName}</p>
-                  <p className="lp-room-state">
-                    <span className="lp-live-dot" aria-hidden />
-                    {t.talkListen}
-                  </p>
+                  <p className="lp-room-example">{t.talkExample}</p>
                 </div>
                 <span className="lp-ai-chip">{t.talkAi}</span>
               </div>
@@ -156,15 +235,6 @@ export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number;
                 {t.talkLine1}
               </p>
               <p className="lp-caption-sub">{t.talkLine1En}</p>
-              <div className="lp-room-controls" aria-hidden>
-                <span>
-                  <Pause size={16} />
-                </span>
-                <span>
-                  <Captions size={16} />
-                </span>
-                <span className="lp-room-speed">0.9×</span>
-              </div>
             </div>
           </div>
         </section>
@@ -188,14 +258,10 @@ export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number;
                   {t.privacy2}
                 </li>
                 <li>
-                  <Trash2 size={20} aria-hidden />
+                  <Pause size={20} aria-hidden />
                   {t.privacy3}
                 </li>
               </ul>
-              <p className="lp-lead lp-quiet">
-                <ShieldCheck size={18} aria-hidden />
-                {t.privacyBody}
-              </p>
             </div>
           </div>
         </section>
@@ -211,7 +277,7 @@ export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number;
         </section>
 
         <section className="lp-section lp-close" aria-labelledby="close-title">
-          <Image src={PHOTOS.river.src} alt={PHOTOS.river.alt} fill sizes="100vw" className="lp-close-bg" />
+          <Image src={PHOTOS.close.src} alt={PHOTOS.close.alt} fill sizes="100vw" className="lp-close-bg" />
           <div className="lp-wrap lp-close-inner">
             <h2 id="close-title" className="lp-h2">
               {t.closeTitle}

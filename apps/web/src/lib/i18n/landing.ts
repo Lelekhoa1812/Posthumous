@@ -7,6 +7,7 @@ const EN = {
   navHow: "How it begins",
   navTalk: "Listening",
   navPrivacy: "Privacy",
+  navMenu: "Sections",
   signIn: "Sign in",
   create: "Create memorial",
 
@@ -14,22 +15,20 @@ const EN = {
   heroTitle: "Hear their voice again.",
   heroLead:
     "Posthumous keeps the voice, the stories and the little sayings of someone you love, so your family can sit with them and talk, gently and privately.",
-  heroFact: "Ninety seconds of their voice is enough to begin.",
+  heroFact: "About thirty seconds of clear speech to begin. About ninety seconds, and the voice sounds closer.",
   heroSecondary: "How it begins",
   lanternLabel: "Release a lantern for someone you miss",
   lanternPlaceholder: "Their name",
   lanternAction: "Release",
   lanternHint: "Or touch the water to send one up.",
   lanternSent: "A lantern rises for {name}.",
-  lanternPause: "Pause motion",
-  lanternPlay: "Play motion",
 
   howTitle: "How a memorial comes together",
   howLead: "Three quiet steps. You can take as long as you need between them.",
   how1Title: "Gather what you have",
   how1Body: "Voicemails, home videos, a birthday message. If they are still with you, they can record new words themselves.",
-  how2Title: "Their voice, learned with care",
-  how2Body: "Each recording is listened to before it is kept, so the voice that returns sounds like them and not like a machine.",
+  how2Title: "Their voice, held with care",
+  how2Body: "Each recording is listened to before it is kept, so what returns sounds like them.",
   how3Title: "Family come to listen",
   how3Body: "Invite the people who loved them. They hear the voice, and every word appears in writing as it is spoken.",
 
@@ -40,12 +39,13 @@ const EN = {
 
   talkTitle: "A quiet room to talk",
   talkBody:
-    "Ask about a recipe, a place, a day you both remember. The answer comes in their voice, with the words written beneath, and a small label so no one forgets this is a memorial made with AI.",
+    "Ask about a recipe, a place, a day you both remember. The answer comes in their voice, with the words beneath, and a gentle note that this voice is made with AI.",
   talkName: "Bà Nội Lan",
   talkLine1: "Con ăn cơm chưa? Bà nhớ con lắm.",
   talkLine1En: "Have you eaten yet? Grandma misses you so much.",
   talkAi: "AI voice · made from family recordings",
   talkListen: "Listening",
+  talkExample: "An example of a family's room",
 
   privacyTitle: "Yours to keep, yours to close",
   privacy1: "Only the people you invite can visit.",
@@ -63,7 +63,7 @@ const EN = {
   footerTag: "A private family memorial in a loved one's own voice.",
   footerProduct: "Product",
   footerAccount: "Account",
-  credits: "Photographs from Pexels contributors.",
+  credits: "by Liam Le",
 } as const;
 
 export type LandingCopy = { [K in keyof typeof EN]: string };
@@ -75,6 +75,7 @@ const VI: LandingCopy = {
   navHow: "Cách bắt đầu",
   navTalk: "Lắng nghe",
   navPrivacy: "Riêng tư",
+  navMenu: "Các mục",
   signIn: "Đăng nhập",
   create: "Tạo trang tưởng niệm",
 
@@ -82,22 +83,20 @@ const VI: LandingCopy = {
   heroTitle: "Nghe lại giọng nói thân thương.",
   heroLead:
     "Posthumous giữ lại giọng nói, những câu chuyện và lời quen thuộc của người bạn thương, để cả nhà có thể ngồi bên và trò chuyện, nhẹ nhàng và riêng tư.",
-  heroFact: "Chỉ cần chín mươi giây giọng nói để bắt đầu.",
+  heroFact: "Khoảng ba mươi giây nói rõ là đủ để bắt đầu. Khoảng chín mươi giây thì giọng nghe gần hơn.",
   heroSecondary: "Xem cách bắt đầu",
   lanternLabel: "Thả một chiếc đèn cho người bạn nhớ",
   lanternPlaceholder: "Tên người ấy",
   lanternAction: "Thả đèn",
   lanternHint: "Hoặc chạm vào mặt nước để thả đèn.",
   lanternSent: "Một chiếc đèn bay lên cho {name}.",
-  lanternPause: "Tạm dừng",
-  lanternPlay: "Tiếp tục",
 
   howTitle: "Trang tưởng niệm được tạo thế nào",
   howLead: "Ba bước nhẹ nhàng. Bạn có thể nghỉ bao lâu tuỳ ý giữa các bước.",
   how1Title: "Gom những gì bạn có",
   how1Body: "Tin nhắn thoại, video gia đình, lời chúc sinh nhật. Nếu người ấy còn bên bạn, họ có thể tự ghi thêm lời.",
-  how2Title: "Giọng nói được học cẩn thận",
-  how2Body: "Mỗi bản ghi đều được nghe trước khi lưu, để giọng nói trở về giống người ấy, không giống máy móc.",
+  how2Title: "Giọng nói được gìn giữ cẩn thận",
+  how2Body: "Mỗi bản ghi được lắng nghe trước khi giữ lại, để giọng trở về nghe như chính người ấy.",
   how3Title: "Người thân đến lắng nghe",
   how3Body: "Mời những người thương người ấy. Họ nghe giọng nói, và từng lời hiện thành chữ khi được nói ra.",
 
@@ -108,12 +107,13 @@ const VI: LandingCopy = {
 
   talkTitle: "Một góc yên tĩnh để trò chuyện",
   talkBody:
-    "Hỏi về một món ăn, một nơi chốn, một ngày cả hai cùng nhớ. Câu trả lời đến bằng giọng của người ấy, có chữ hiện bên dưới, và một nhãn nhỏ để không ai quên đây là trang tưởng niệm tạo bằng AI.",
+    "Hỏi về một món ăn, một nơi chốn, một ngày cả hai cùng nhớ. Câu trả lời đến bằng giọng của người ấy, với những dòng chữ bên dưới, và một lời nhắc nhẹ rằng giọng này được tạo bằng AI.",
   talkName: "Bà Nội Lan",
   talkLine1: "Con ăn cơm chưa? Bà nhớ con lắm.",
   talkLine1En: "Have you eaten yet? Grandma misses you so much.",
   talkAi: "Giọng AI · tạo từ bản ghi của gia đình",
   talkListen: "Đang nghe",
+  talkExample: "Ví dụ về góc trò chuyện của một gia đình",
 
   privacyTitle: "Của bạn, do bạn gìn giữ",
   privacy1: "Chỉ người bạn mời mới được ghé thăm.",
@@ -131,7 +131,7 @@ const VI: LandingCopy = {
   footerTag: "Trang tưởng niệm riêng tư bằng chính giọng nói của người thân.",
   footerProduct: "Sản phẩm",
   footerAccount: "Tài khoản",
-  credits: "Ảnh từ các tác giả trên Pexels.",
+  credits: "bởi Liam Le",
 };
 
 export function landingCopy(locale: AppLocale): LandingCopy {

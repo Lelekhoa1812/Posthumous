@@ -131,7 +131,7 @@
 
 .passageCaption {
   margin: 0;
-  color: var(--ph-faint);
+  color: var(--ph-muted);
   font-family: var(--ph-font-sans);
   font-size: var(--ph-text-sm);
   font-weight: 500;
@@ -300,7 +300,7 @@
 
 .uploadHint {
   margin: calc(var(--ph-space-1) * -1) 0 0;
-  color: var(--ph-faint);
+  color: var(--ph-muted);
   font-size: var(--ph-text-xs);
   line-height: 1.45;
 }
@@ -371,7 +371,7 @@
 }
 
 .takeIndex {
-  color: var(--ph-faint);
+  color: var(--ph-muted);
   font-family: var(--ph-font-sans);
   font-variant-numeric: tabular-nums;
   font-size: var(--ph-text-sm);

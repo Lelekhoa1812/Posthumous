@@ -21,7 +21,7 @@ export function LocaleSwitch() {
           lang={o.lang}
           className={styles.option}
           aria-pressed={locale === o.value}
-          aria-label={o.value === "en-AU" ? messages.english : messages.vietnamese}
+          aria-label={`${o.short}, ${o.value === "en-AU" ? messages.english : messages.vietnamese}`}
           onClick={() => setLocale(o.value)}
         >
           {o.short}
