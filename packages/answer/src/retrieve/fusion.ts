@@ -7,7 +7,7 @@ import {
   TOKEN_BUDGET,
   VI_CHARS_PER_TOKEN,
 } from "./constants";
-import { addressesSubject } from "./terms";
+import { addressesSubject, toneContentTokens } from "./terms";
 import type { RetrievalQuery } from "../types";
 
 export type PathName = "fts" | "trigram" | "vector";
@@ -88,6 +88,13 @@ export function rangesOverlap(
   return left0 <= right1 && right0 <= left1;
 }
 
+function toneExactFactor(query: RetrievalQuery, text: string): number {
+  const tokens = [...new Set([...toneContentTokens(query.raw), ...toneContentTokens(query.normalized)])];
+  if (tokens.length === 0) return 1;
+  const words = new Set(text.normalize("NFC").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((tok) => tok.length > 0));
+  return tokens.every((tok) => words.has(tok)) ? RESCORE_WEIGHTS.toneExact : 1;
+}
+
 export function rescoreUnits(units: FusionUnit[], query: RetrievalQuery): FusionUnit[] {
   const addressed = addressesSubject(query.raw) || addressesSubject(query.normalized);
   return units
@@ -95,6 +102,7 @@ export function rescoreUnits(units: FusionUnit[], query: RetrievalQuery): Fusion
       let factor = 1;
       if (addressed && unit.authoredBySubject) factor *= RESCORE_WEIGHTS.subjectAuthoredWhenAddressed;
       if (rangesOverlap(query.timeFrom, query.timeTo, unit.timeFrom, unit.timeTo)) factor *= RESCORE_WEIGHTS.timeOverlap;
+      factor *= toneExactFactor(query, unit.text);
       return { ...unit, claimIds: [...unit.claimIds], sourceSegmentIds: [...unit.sourceSegmentIds], ranks: { ...unit.ranks }, score: unit.score * factor };
     })
     .sort(compareScore);

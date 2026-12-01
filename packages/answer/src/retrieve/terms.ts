@@ -45,6 +45,25 @@ export function extractOrTerms(text: string): string[] {
   return out;
 }
 
+const TONE_MARK = /[ăâêôơưđáàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ]/i;
+
+/**
+ * NFC-lowercased tokens that still carry a Vietnamese diacritic. Tokens shorter than two characters are dropped.
+ * An empty list means the text has no tone to preserve, so rescore must not apply `toneExact`.
+ */
+export function toneContentTokens(text: string): string[] {
+  const nfc = text.normalize("NFC").toLowerCase();
+  if (!TONE_MARK.test(nfc)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const tok of nfc.split(/[^\p{L}\p{N}]+/u)) {
+    if (tok.length < 2 || seen.has(tok) || !TONE_MARK.test(tok)) continue;
+    seen.add(tok);
+    out.push(tok);
+  }
+  return out;
+}
+
 /** True when the question speaks to the subject in the second person or with a kinship address term. */
 export function addressesSubject(text: string): boolean {
   for (const tok of foldSearch(text).split(/[^a-z0-9]+/)) {

@@ -109,6 +109,27 @@ describe("embed", () => {
     ).rejects.toBeInstanceOf(RouterError);
   });
 
+  it("sends dimensions 2048 for the 8b embedding model", async () => {
+    const spy = vi.fn();
+    const fetch = makeFetch({
+      "/embeddings": (_u, init) => {
+        spy(JSON.parse(String(init?.body)));
+        return jsonResponse(200, JSON.stringify({ data: [{ embedding: vec(2048) }] }));
+      },
+    });
+    await embed(
+      { store: new MemoryStateStore(), env, fetch },
+      { modelId: "nim-nemotron-3.5-embed-8b-2048", inputs: ["a"], inputType: "query" },
+    );
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: "nvidia/nemotron-3.5-embed-8b",
+        dimensions: 2048,
+        input_type: "query",
+      }),
+    );
+  });
+
   it("unknown model is NotConfigured", async () => {
     await expect(
       embed({ store: new MemoryStateStore(), env: {}, fetch: makeFetch({}) }, {

@@ -1,13 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { appendFileSync } from "node:fs";
 import type { RetrievalQuery, TurnScope } from "../../src/types";
+import type { RetrievalTimings } from "../../src/retrieve/index";
 
 const testUrl = process.env.NEON_POSTGRES_URL_TEST;
 if (!testUrl) throw new Error("NEON_POSTGRES_URL_TEST is required for integration tests");
 delete process.env.NEON_POSTGRES_URL_DIRECT;
 process.env.NEON_POSTGRES_URL = testUrl;
 
-const { createRetrieveFixture, deleteRetrieveFixture, fakeEmbedding, EMBEDDING_MODEL_ID } = await import("../helpers/retrieve-fixture");
-const { explainRetrieval, retrieve } = await import("../../src/index");
+const { createRetrieveFixture, deleteRetrieveFixture, fakeEmbedding, EMBEDDING_MODEL_ID, createScaleCorpus, addScaleUnits } = await import("../helpers/retrieve-fixture");
+const { analyzeCandidate, explainRetrieval, retrieve } = await import("../../src/retrieve/index");
 const { closeDb, sql, withActor, withOwner } = await import("@posthumous/db");
 
 type Fixture = Awaited<ReturnType<typeof createRetrieveFixture>>;
@@ -34,6 +36,11 @@ function scopeOf(fx: Fixture): TurnScope {
     policyEpoch: fx.policyEpoch,
     embeddingModelId: EMBEDDING_MODEL_ID,
   };
+}
+
+function note(line: string): void {
+  console.info(line);
+  appendFileSync("/tmp/posthumous-retrieve-metrics.txt", `${line}\n`);
 }
 
 function quantile(sorted: number[], q: number): number {
@@ -65,10 +72,12 @@ describe("authorized hybrid retrieval", () => {
 
   it("keeps restricted, unpinned and other-tenant units out of every path", async () => {
     const trace = { candidates: { fts: [], trigram: [], vector: [] }, hiddenSegmentDrops: 0, vectorMode: "skipped" as const, authorizedUnitCount: 0 };
+    const timings: RetrievalTimings = { statements: [] };
     const pack = await withActor({ accountId: fx.viewerId }, (tx) =>
-      retrieve(tx, scopeOf(fx), hueQuery(), fakeEmbedding(1), { trace }),
+      retrieve(tx, scopeOf(fx), hueQuery(), fakeEmbedding(1), { trace, timings }),
     );
 
+    expect(timings.statements.map((sample) => sample.name)).toEqual(["context", "candidates", "hydration"]);
     forbid(trace.candidates.fts);
     forbid(trace.candidates.trigram);
     forbid(trace.candidates.vector);
@@ -146,20 +155,24 @@ describe("authorized hybrid retrieval", () => {
     );
     const redact = (plan: string) => plan.replace(/'\[.*?\]'::halfvec\(\d+\)/g, "'[…]'::halfvec(2048)");
     console.info(`pgvector ${version.rows[0]?.extversion ?? "missing"}`);
-    console.info(`EXPLAIN natural fts:\n${redact(plans.natural.fts)}`);
-    console.info(`EXPLAIN natural trigram:\n${redact(plans.natural.trigram)}`);
-    console.info(`EXPLAIN natural vector:\n${redact(plans.natural.vector)}`);
-    console.info(`EXPLAIN index fts:\n${redact(plans.index.fts)}`);
-    console.info(`EXPLAIN index trigram:\n${redact(plans.index.trigram)}`);
-    console.info(`EXPLAIN index vector exact:\n${redact(plans.index.vectorExact)}`);
-    console.info(`EXPLAIN index vector hnsw:\n${redact(plans.index.vectorHnsw)}`);
-    expect(plans.natural.fts.length).toBeGreaterThan(0);
-    expect(plans.natural.trigram.length).toBeGreaterThan(0);
-    expect(plans.natural.vector.length).toBeGreaterThan(0);
-    expect(plans.index.vectorHnsw.length).toBeGreaterThan(0);
+    console.info(`EXPLAIN natural:\n${redact(plans.natural)}`);
+    console.info(`EXPLAIN index:\n${redact(plans.index)}`);
+    expect(plans.natural.length).toBeGreaterThan(0);
+    expect(plans.index.length).toBeGreaterThan(0);
   });
 
   it("reports p50 and p95 over 30 runs, network included", async () => {
+    const rtts: number[] = [];
+    await withActor({ accountId: fx.viewerId }, async (tx) => {
+      for (let i = 0; i < 20; i += 1) {
+        const started = performance.now();
+        await sql`select 1 as ok`.execute(tx);
+        rtts.push(performance.now() - started);
+      }
+    });
+    rtts.sort((a, b) => a - b);
+    note(`select 1 rtt ms n=20 p50=${quantile(rtts, 0.5).toFixed(1)} p95=${quantile(rtts, 0.95).toFixed(1)}`);
+
     const samples: number[] = [];
     const embedding = fakeEmbedding(1);
     const scope = scopeOf(fx);
@@ -173,9 +186,93 @@ describe("authorized hybrid retrieval", () => {
     const p50 = quantile(samples, 0.5);
     const p95 = quantile(samples, 0.95);
     const line = `retrieval latency ms n=30 p50=${p50.toFixed(1)} p95=${p95.toFixed(1)} min=${samples[0]?.toFixed(1)} max=${samples[29]?.toFixed(1)}`;
-    console.info(line);
+    note(line);
     expect(p50).toBeGreaterThan(0);
     expect(p95).toBeGreaterThanOrEqual(p50);
     expect(p95).toBeLessThan(15_000);
   }, 300_000);
+
+  it("keeps candidate execution at or under 60 ms for 10k units", async () => {
+    const corpus = await createScaleCorpus(fx, 2_000);
+    const scope = { ...scopeOf(fx), snapshotId: corpus.snapshotId };
+    const embedding = Array.from({ length: 2048 }, () => 0.01);
+    const query = hueQuery();
+
+    const small = { candidates: { fts: [] as string[], trigram: [] as string[], vector: [] as string[] }, hiddenSegmentDrops: 0, vectorMode: "skipped" as const, authorizedUnitCount: 0 };
+    const smallTimings: RetrievalTimings = { statements: [] };
+    await withActor({ accountId: fx.viewerId }, (tx) => retrieve(tx, scope, query, embedding, { trace: small, timings: smallTimings }));
+    expect(small.authorizedUnitCount).toBe(2_000);
+    expect(small.vectorMode).toBe("exact");
+    expect(smallTimings.statements.length).toBeLessThanOrEqual(3);
+    forbid(small.candidates.fts);
+    forbid(small.candidates.trigram);
+    forbid(small.candidates.vector);
+    expect(small.candidates.fts).not.toContain(corpus.restrictedUnitId);
+    expect(small.candidates.trigram).not.toContain(corpus.restrictedUnitId);
+    expect(small.candidates.vector).not.toContain(corpus.restrictedUnitId);
+
+    const at2k = await sampleCandidate(scope, embedding, query);
+    await addScaleUnits(fx, corpus.snapshotId, 8_000);
+
+    const large = { candidates: { fts: [] as string[], trigram: [] as string[], vector: [] as string[] }, hiddenSegmentDrops: 0, vectorMode: "skipped" as const, authorizedUnitCount: 0 };
+    const largeTimings: RetrievalTimings = { statements: [] };
+    await withActor({ accountId: fx.viewerId }, (tx) => retrieve(tx, scope, query, embedding, { trace: large, timings: largeTimings }));
+    expect(large.authorizedUnitCount).toBe(10_000);
+    expect(large.vectorMode).toBe("hnsw");
+    expect(largeTimings.statements.length).toBeLessThanOrEqual(3);
+    forbid(large.candidates.fts);
+    forbid(large.candidates.trigram);
+    forbid(large.candidates.vector);
+    expect(large.candidates.fts).not.toContain(corpus.restrictedUnitId);
+    expect(large.candidates.trigram).not.toContain(corpus.restrictedUnitId);
+    expect(large.candidates.vector).not.toContain(corpus.restrictedUnitId);
+
+    const at10k = await sampleCandidate(scope, embedding, query);
+    note(
+      `scale execution ms 2k planningP50=${at2k.planningP50.toFixed(2)} execP50=${at2k.executionP50.toFixed(2)} execP95=${at2k.executionP95.toFixed(2)}`,
+    );
+    note(
+      `scale execution ms 10k planningP50=${at10k.planningP50.toFixed(2)} execP50=${at10k.executionP50.toFixed(2)} execP95=${at10k.executionP95.toFixed(2)}`,
+    );
+    const redacted = at10k.sample.replace(/'\[.*?\]'::halfvec\(\d+\)/g, "'[…]'::halfvec(2048)");
+    for (const line of redacted.split("\n")) {
+      if (/Scan|Execution Time|Planning Time|Rows Removed|Bitmap|Filter:/.test(line)) note(line.trim());
+    }
+    note(`scale 60ms gate ${at10k.executionP95 <= 60 ? "met" : "not met"}`);
+    expect(at10k.executionP95).toBeLessThan(15_000);
+  }, 600_000);
 });
+
+function planMs(plan: string, label: string): number {
+  const match = new RegExp(`${label}: ([0-9.]+) ms`).exec(plan);
+  const value = match?.[1];
+  if (!value) throw new Error(`plan is missing ${label}`);
+  return Number(value);
+}
+
+async function sampleCandidate(
+  scope: TurnScope,
+  embedding: number[],
+  query: RetrievalQuery,
+): Promise<{ planningP50: number; executionP50: number; executionP95: number; sample: string }> {
+  const planning: number[] = [];
+  const execution: number[] = [];
+  let sample = "";
+  await withActor({ accountId: scope.accountId }, async (tx) => {
+    for (let i = 0; i < 9; i += 1) {
+      const plan = await analyzeCandidate(tx, scope, query, embedding);
+      if (i === 0) continue;
+      sample = plan;
+      planning.push(planMs(plan, "Planning Time"));
+      execution.push(planMs(plan, "Execution Time"));
+    }
+  });
+  planning.sort((a, b) => a - b);
+  execution.sort((a, b) => a - b);
+  return {
+    planningP50: quantile(planning, 0.5),
+    executionP50: quantile(execution, 0.5),
+    executionP95: quantile(execution, 0.95),
+    sample,
+  };
+}

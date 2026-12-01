@@ -474,6 +474,18 @@ export async function createRetrieveFixture(): Promise<RetrieveFixture> {
     await embed(tx, workspaceId, familyClaimUnitId, 4);
     await embed(tx, workspaceId, danglingUnitId, 5);
 
+    await tx
+      .insertInto("grants")
+      .values({
+        workspace_id: workspaceId,
+        subject_id: subjectId,
+        grantee_account_id: viewerId,
+        action: "MEMORIAL_TEXT",
+        audience_id: familyAudienceId,
+        granted_by: ownerId,
+      })
+      .execute();
+
     await tx.updateTable("subjects").set({ active_snapshot_id: pinnedSnapshotId }).where("id", "=", subjectId).execute();
     const epoch = await tx.selectFrom("subjects").select("policy_epoch").where("id", "=", subjectId).executeTakeFirstOrThrow();
 
@@ -506,6 +518,106 @@ export async function createRetrieveFixture(): Promise<RetrieveFixture> {
   });
 }
 
+const SCALE_VECTOR = `[${Array.from({ length: EMBEDDING_DIMS }, () => "0.01").join(",")}]`;
+
+/** Test-only. Inserts synthetic units into a new snapshot on the fixture subject. Owner connection. */
+export async function createScaleCorpus(
+  fx: RetrieveFixture,
+  count: number,
+): Promise<{ snapshotId: string; restrictedUnitId: string }> {
+  return withOwner(async (tx) => {
+    await sql`select set_config('statement_timeout', '180000', true)`.execute(tx);
+    const snapshotId = (
+      await tx
+        .insertInto("snapshots")
+        .values({
+          workspace_id: fx.workspaceId,
+          subject_id: fx.subjectId,
+          version: 90,
+          policy_version: "fixture-scale",
+          embedding_model_id: EMBEDDING_MODEL_ID,
+          status: "APPROVED",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    await insertScaleUnits(tx, fx, snapshotId, count, fx.familyAudienceId);
+    const restrictedUnitId = (
+      await tx
+        .insertInto("retrieval_units")
+        .values({
+          workspace_id: fx.workspaceId,
+          subject_id: fx.subjectId,
+          snapshot_id: snapshotId,
+          unit_kind: "SEGMENT_WINDOW",
+          source_segment_ids: [randomUUID()],
+          claim_ids: [],
+          text: `${fx.marker} hue restricted scale`,
+          language: "vi",
+          audience_id: fx.restrictedAudienceId,
+          authored_by_subject: true,
+          state: "ACTIVE",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    await embedScale(tx, snapshotId);
+    await sql`analyze retrieval_units`.execute(tx);
+    await sql`analyze unit_embeddings`.execute(tx);
+    return { snapshotId, restrictedUnitId };
+  });
+}
+
+/** Test-only. Adds more family units to a scale snapshot. Owner connection. */
+export async function addScaleUnits(fx: RetrieveFixture, snapshotId: string, count: number): Promise<void> {
+  await withOwner(async (tx) => {
+    await sql`select set_config('statement_timeout', '180000', true)`.execute(tx);
+    await insertScaleUnits(tx, fx, snapshotId, count, fx.familyAudienceId);
+    await embedScale(tx, snapshotId);
+    await sql`analyze retrieval_units`.execute(tx);
+    await sql`analyze unit_embeddings`.execute(tx);
+  });
+}
+
+async function insertScaleUnits(tx: Tx, fx: RetrieveFixture, snapshotId: string, count: number, audienceId: string): Promise<void> {
+  const segmentId = randomUUID();
+  await sql`
+    insert into retrieval_units (
+      workspace_id, subject_id, snapshot_id, unit_kind, source_segment_ids, claim_ids,
+      text, language, audience_id, authored_by_subject, state
+    )
+    select
+      ${fx.workspaceId}::uuid,
+      ${fx.subjectId}::uuid,
+      ${snapshotId}::uuid,
+      'SEGMENT_WINDOW',
+      array[${segmentId}::uuid]::uuid[],
+      '{}'::uuid[],
+      case
+        when g.i % 200 = 0 then 'Hue river memory ' || g.i::text
+        else 'chronicle entry ' || g.i::text
+      end,
+      'vi',
+      ${audienceId}::uuid,
+      true,
+      'ACTIVE'
+    from generate_series(1, ${count}::int) as g(i)
+  `.execute(tx);
+}
+
+async function embedScale(tx: Tx, snapshotId: string): Promise<void> {
+  await sql`
+    insert into unit_embeddings (workspace_id, unit_id, embedding_model_id, embedding)
+    select u.workspace_id, u.id, ${EMBEDDING_MODEL_ID}, ${SCALE_VECTOR}::vector
+    from retrieval_units u
+    where u.snapshot_id = ${snapshotId}
+      and not exists (
+        select 1 from unit_embeddings e
+        where e.unit_id = u.id and e.embedding_model_id = ${EMBEDDING_MODEL_ID}
+      )
+  `.execute(tx);
+}
+
 export async function deleteRetrieveFixture(fx: RetrieveFixture): Promise<void> {
   const ids = [fx.workspaceId, fx.otherWorkspaceId];
   await withOwner(async (tx) => {
@@ -523,6 +635,7 @@ export async function deleteRetrieveFixture(fx: RetrieveFixture): Promise<void> 
     await sql`delete from audience_members where workspace_id = any(${ids}::uuid[])`.execute(tx);
     await sql`delete from audiences where workspace_id = any(${ids}::uuid[])`.execute(tx);
     await sql`delete from person_entities where workspace_id = any(${ids}::uuid[])`.execute(tx);
+    await sql`delete from grants where workspace_id = any(${ids}::uuid[])`.execute(tx);
     await sql`delete from memberships where workspace_id = any(${ids}::uuid[])`.execute(tx);
     await sql`delete from outbox where workspace_id = any(${ids}::uuid[])`.execute(tx);
     await sql`delete from subjects where workspace_id = any(${ids}::uuid[])`.execute(tx);

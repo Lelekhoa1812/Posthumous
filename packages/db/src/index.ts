@@ -56,12 +56,24 @@ function assertUuid(v: string, name: string): string {
 export type ActorScope = { accountId: string; traceId?: string };
 export type JobScope = { workspaceId: string; subjectId?: string | null; jobId?: string };
 
-/** Run `fn` as the verified account under posthumous_app RLS. */
+/**
+ * Run `fn` as the verified account under posthumous_app RLS.
+ * Role and account id are one statement. The account CTE runs first, then the role CTE.
+ * `set_config('role', ..., true)` is SET LOCAL ROLE. RLS stays forced for `fn`.
+ */
 export async function withActor<T>(scope: ActorScope, fn: (tx: Tx) => Promise<T>): Promise<T> {
   const accountId = assertUuid(scope.accountId, "accountId");
   return getDb().transaction().execute(async (tx) => {
-    await sql`set local role posthumous_app`.execute(tx);
-    await sql`select set_config('app.account_id', ${accountId}, true)`.execute(tx);
+    await sql`
+      with account as (
+        select set_config('app.account_id', ${accountId}, true) as account_id
+      ),
+      role as (
+        select set_config('role', 'posthumous_app', true) as role
+        from account
+      )
+      select account.account_id, role.role from account, role
+    `.execute(tx);
     return fn(tx);
   });
 }

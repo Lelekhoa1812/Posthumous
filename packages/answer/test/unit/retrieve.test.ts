@@ -118,6 +118,36 @@ describe("rescore", () => {
     );
     expect(scored[0]?.score).toBeCloseTo(RESCORE_WEIGHTS.subjectAuthoredWhenAddressed * RESCORE_WEIGHTS.timeOverlap);
   });
+
+  it("boosts an exact Vietnamese tone and leaves folded tones and English unchanged", () => {
+    const ba = rescoreUnits(
+      [
+        unit({ id: "plain", text: "ba noi" }),
+        unit({ id: "grave", text: "Bà nội" }),
+        unit({ id: "acute", text: "bá nội" }),
+        unit({ id: "stuck", text: "bàc" }),
+      ],
+      query("bà"),
+    );
+    expect(ba.find((row) => row.id === "grave")?.score).toBeCloseTo(RESCORE_WEIGHTS.toneExact);
+    expect(ba.find((row) => row.id === "plain")?.score).toBeCloseTo(1);
+    expect(ba.find((row) => row.id === "acute")?.score).toBeCloseTo(1);
+    expect(ba.find((row) => row.id === "stuck")?.score).toBeCloseTo(1);
+
+    const me = rescoreUnits(
+      [unit({ id: "plain", text: "me oi" }), unit({ id: "hook", text: "mẹ ơi" })],
+      query("mẹ"),
+    );
+    expect(me.find((row) => row.id === "hook")?.score).toBeCloseTo(RESCORE_WEIGHTS.toneExact);
+    expect(me.find((row) => row.id === "plain")?.score).toBeCloseTo(1);
+
+    const english = rescoreUnits(
+      [unit({ id: "plain", text: "the river", score: 1 }), unit({ id: "tone", text: "bà nội", score: 2 })],
+      query("the river"),
+    );
+    expect(english.find((row) => row.id === "plain")?.score).toBeCloseTo(1);
+    expect(english.find((row) => row.id === "tone")?.score).toBeCloseTo(2);
+  });
 });
 
 describe("collapse, diversity, pack", () => {

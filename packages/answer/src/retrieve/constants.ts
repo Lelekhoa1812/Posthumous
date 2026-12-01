@@ -3,13 +3,16 @@
  * Rescore multipliers apply to the reciprocal-rank score. 1 leaves the score unchanged.
  * A subject-authored hit on a question addressed to the subject is multiplied by `subjectAuthoredWhenAddressed`.
  * A unit whose time range overlaps the query time range is multiplied by `timeOverlap`.
- * Both can apply. The product is the final score.
+ * When the query contains Vietnamese diacritics, a unit whose text contains each of those NFC-lowercased
+ * tokens as a whole word is multiplied by `toneExact`. `app.search_norm` has already folded tones together.
+ * All three can apply. The product is the final score.
  */
 export const RRF_K = 60;
 
 export const RESCORE_WEIGHTS = {
   subjectAuthoredWhenAddressed: 1.35,
   timeOverlap: 1.2,
+  toneExact: 1.25,
 } as const;
 
 /** Top rows taken from each path before fusion. */
