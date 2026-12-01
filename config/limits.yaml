@@ -1,0 +1,27 @@
+# §11 operational limits. Initial engineering defaults, not a measured capacity.
+limits:
+  upload_max_bytes: 2147483648
+  workspace_initial_storage_gib: 20
+  archive_expanded_max_gib: 5
+  archive_max_members: 10000
+  archive_max_depth: 3
+  max_audio_video_duration_hours: 4
+  max_text_input_chars: 8000
+  max_context_tokens: 12000
+  max_turn_output_tokens: 300
+  max_concurrent_ingestion_per_subject: 2
+  max_concurrent_realtime_per_viewer: 1
+  max_realtime_session_minutes: 20
+  text_turns_per_viewer_per_minute: 10
+  synthetic_voice_minutes_per_viewer_day: 10
+  synthetic_video_minutes_per_viewer_day: 3
+  signed_media_token_ttl_seconds: 60
+  microphone_raw_retention: disabled
+flags:
+  archive: true
+  memorial_text: false
+  original_media: true
+  synthetic_voice: false
+  synthetic_avatar: false
+  posthumous_replica_exception: false
+  style_finetuning: false

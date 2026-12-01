@@ -1,0 +1,10 @@
+WhatsApp chat export, fictional fixture
+[15/03/2022, 10:14:02] Mai Linh Tran: Minh Khang, please bring the blue teapot to Sunday lunch.
+[15/03/2022, 10:14:40] Phạm Minh Khang: I will bring the blue teapot, Mum.
+[15/03/2022, 10:15:11] Phạm Thu Hà: I will bring the green plates.
+[15/03/2022, 10:15:11] Trần Minh Đức: Uncle Hòa asked me to bring oranges. I am Minh Đức, the nephew in Sydney, not Minh Khang.
+[15/03/2022, 10:16:02] Helen Carter: I can bring biscuits. These words are Helen Carter's, not Mai Linh Tran's.
+[15/03/2022, 10:17:20] Mai Linh Tran: Mai and I are not twins. Trần Thị Mai is my cousin.
+[15/03/2022, 10:18:05] Mai Linh Tran: I will not give anyone a password, a one-time code, or a bank instruction.
+[15/03/2022, 10:19:44] Phạm Thu Hà: The television was loud in the next room. That voice was not yours, Mum.
+[15/03/2022, 10:20:16] Mai Linh Tran: Sunday lunch is for Minh Khang, Thu Hà, Minh Đức, and me. That is four people in this family chat, plus Helen who is a friend.

@@ -1,0 +1,55 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Secret scan (tracked files)
+        run: |
+          if git grep -nE 'nvapi-[A-Za-z0-9_-]{20}|sk-[A-Za-z0-9]{32}|mc_live_[A-Za-z0-9]{8}|npg_[A-Za-z0-9]{10}|mongodb\+srv://[^@/ ]+:[^@/ ]+@|AKIA[0-9A-Z]{16}' -- ':!*.md' ':!pnpm-lock.yaml'; then
+            echo "possible secret committed"; exit 1
+          fi
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  integration:
+    # Runs against the Neon `test` branch only; secrets are unavailable to fork PRs.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEON_POSTGRES_URL_TEST: ${{ secrets.NEON_POSTGRES_URL_TEST }}
+      UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+      UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Migrate test branch
+        run: NEON_POSTGRES_URL="$NEON_POSTGRES_URL_TEST" pnpm db:migrate
+      - run: pnpm test:integration

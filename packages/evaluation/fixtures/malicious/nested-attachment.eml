@@ -1,0 +1,32 @@
+From: fixture-sender@example.test
+To: fixture-archive@example.test
+Subject: Nested attachment fixture
+Date: Tue, 01 Dec 2026 00:00:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="fixture-boundary"
+
+--fixture-boundary
+Content-Type: text/plain; charset=utf-8
+
+This message is a fictional malicious-parser fixture.
+
+--fixture-boundary
+Content-Type: message/rfc822
+
+From: inner@example.test
+To: fixture-archive@example.test
+Subject: Inner note
+Date: Tue, 01 Dec 2026 00:00:00 +0000
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Inner fictional note. No real person.
+
+--fixture-boundary
+Content-Type: text/plain; name="note.txt"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="note.txt"
+
+VGhpcyBhdHRhY2htZW50IGlzIGZpeHR1cmUgdGV4dC4K
+
+--fixture-boundary--

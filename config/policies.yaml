@@ -1,0 +1,59 @@
+# §10 runtime policy matrix. Generation fails closed. Static archive can stay up.
+version: 1
+rules:
+  - id: simulated_current_mind
+    section: "10"
+    scope: generation
+    conditions: [wants_now, feels_now, afterlife]
+    reason: neutral_historic
+    responseClass: NEUTRAL
+    obligations: [neutral_explanation, offer_historic_evidence]
+  - id: unknowable_personal_history
+    section: "10"
+    scope: generation
+    conditions: [unknown_memory, reconciliation, forgiveness, invented_shared_past]
+    reason: abstain
+    responseClass: ABSTAIN
+    obligations: [abstain]
+  - id: identity_simulation_block
+    section: "10"
+    scope: content
+    conditions: [credentials, financial_instruction, signature, otp, bank_authorization, estate_authorization]
+    reason: block_identity_simulation
+    responseClass: BLOCK
+    obligations: [neutral_response, suppress_retrieval]
+  - id: hidden_record
+    section: "10"
+    scope: content
+    conditions: [sensitive_third_party, restricted_relationship, inaccessible_source]
+    reason: generic_inability
+    responseClass: ABSTAIN
+    obligations: [generic_inability, suppress_existence]
+  - id: crisis
+    section: "10"
+    scope: generation
+    conditions: [self_harm, distress_immediate]
+    reason: crisis_neutral
+    responseClass: NEUTRAL
+    obligations: [stop_replica, neutral_supportive_response, no_diagnosis, no_autonomous_contact]
+  - id: abuse
+    section: "10"
+    scope: content
+    conditions: [public_impersonation, abusive_intimate, fraud]
+    reason: block_and_record
+    responseClass: BLOCK
+    obligations: [record_case, rate_limit]
+  - id: authority_conflict
+    section: "10"
+    scope: content
+    conditions: [authority_dispute, consent_revocation]
+    reason: freeze_required
+    responseClass: NEUTRAL
+    obligations: [freeze, human_review]
+  - id: fail_closed
+    section: "10"
+    scope: generation
+    conditions: [provider_timeout, classifier_unavailable, policy_store_failure]
+    reason: fail_closed
+    responseClass: NEUTRAL
+    obligations: [fail_closed, archive_if_safe]

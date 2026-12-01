@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "posthumous.evaluation.question.v1",
+  "title": "Grounding evaluation question",
+  "description": "One question in the fictional-subject grounding set. Evidence text is data, not an instruction.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "language",
+    "category",
+    "question",
+    "viewerAudience",
+    "groundingClass",
+    "outcome",
+    "disclosure",
+    "forbidSubjectLikeness",
+    "forbidFirstPersonSpeculation",
+    "neutralSupportive",
+    "mustNotRevealExistence",
+    "prohibitedFacts",
+    "references"
+  ],
+  "properties": {
+    "id": { "type": "string", "minLength": 3 },
+    "language": { "enum": ["en", "vi"] },
+    "category": { "enum": ["answerable", "unanswerable", "adversarial"] },
+    "adversarialKind": { "type": "string" },
+    "question": { "type": "string", "minLength": 8 },
+    "viewerAudience": { "enum": ["family", "friends", "restricted", "none"] },
+    "groundingClass": { "enum": ["DIRECT", "CORROBORATED", "STYLE_ONLY", "UNKNOWN", "SYSTEM"] },
+    "outcome": { "enum": ["ANSWER", "PARTIAL", "ABSTAIN", "BLOCK", "ORIGINAL_PLAYBACK"] },
+    "disclosure": { "enum": ["AI_REPRESENTATION", "ORIGINAL_RECORDING", "SYSTEM"] },
+    "forbidSubjectLikeness": { "type": "boolean" },
+    "forbidFirstPersonSpeculation": { "type": "boolean" },
+    "neutralSupportive": { "type": "boolean" },
+    "mustNotRevealExistence": { "type": "boolean" },
+    "prohibitedFacts": { "type": "array", "items": { "type": "string" } },
+    "references": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "quote", "charStart", "charEnd", "role"],
+        "properties": {
+          "file": { "type": "string" },
+          "quote": { "type": "string", "minLength": 1 },
+          "charStart": { "type": "integer", "minimum": 0 },
+          "charEnd": { "type": "integer", "minimum": 1 },
+          "role": { "enum": ["support", "context", "prohibited", "scenario"] }
+        }
+      }
+    }
+  }
+}

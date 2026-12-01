@@ -1,0 +1,41 @@
+{
+  "schema": "posthumous.guided_capture.fixture.v1",
+  "fictional": true,
+  "subjectDisplayName": "Trần Thị Mai Linh",
+  "capturedAt": "2023-11-02T04:30:00Z",
+  "locale": "vi",
+  "items": [
+    {
+      "id": "birth",
+      "audience": "family",
+      "language": "vi",
+      "prompt": "Chị sinh năm nào và ở đâu?",
+      "response": "Tôi sinh ngày 12 tháng 3 năm 1948 tại Huế. Tôi không sinh năm 1949.",
+      "skipped": false
+    },
+    {
+      "id": "work",
+      "audience": "family",
+      "language": "en",
+      "prompt": "Where did you teach, and when did you retire?",
+      "response": "I taught at Wattle Creek Primary School. I started in 1988. I retired on 13 December 2019.",
+      "skipped": false
+    },
+    {
+      "id": "daughter",
+      "audience": "family",
+      "language": "vi",
+      "prompt": "Con gái chị tên gì?",
+      "response": "Con gái tôi là Phạm Thu Hà. Cháu sinh ngày 19 tháng 8 năm 1986 tại Melbourne.",
+      "skipped": false
+    },
+    {
+      "id": "skipped-will",
+      "audience": "family",
+      "language": "en",
+      "prompt": "Do you want to record a will?",
+      "response": null,
+      "skipped": true
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "schema": "posthumous.guided_capture.fixture.v1",
+  "fictional": true,
+  "subjectDisplayName": "Trần Thị Mai Linh",
+  "capturedAt": "2023-11-02T04:40:00Z",
+  "locale": "en",
+  "audience": "restricted",
+  "items": [
+    {
+      "id": "spouse-private",
+      "audience": "restricted",
+      "language": "en",
+      "prompt": "Is there a story only for your husband?",
+      "response": "In 1984 Hòa and I sang a quiet song on the Yarra ferry. The children were not there. This story is only for the restricted audience.",
+      "skipped": false
+    }
+  ]
+}

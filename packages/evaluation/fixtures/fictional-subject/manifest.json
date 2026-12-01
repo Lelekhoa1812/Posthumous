@@ -1,0 +1,641 @@
+{
+  "datasetId": "fictional-subject-tran-thi-mai-linh",
+  "datasetVersion": "1.0.0",
+  "fictional": true,
+  "disclaimer": "Entirely fictional. Not a real person. Synthetic speech is not a real voice. Never present these fixtures as a real subject.",
+  "subject": {
+    "displayName": "Trần Thị Mai Linh",
+    "aliases": [
+      "Mai Linh Tran"
+    ],
+    "birthDate": "1948-03-12",
+    "birthPrecision": "DAY",
+    "locale": "vi"
+  },
+  "files": [
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": null,
+      "sourceDatePrecision": "UNKNOWN",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "DOCUMENTED",
+      "label": null,
+      "flags": [],
+      "groundTruthFacts": [
+        {
+          "id": "corpus-fictional",
+          "statement": "The corpus is entirely fictional and is not a real person."
+        }
+      ],
+      "path": "README.md",
+      "mediaType": "text/markdown",
+      "sha256": "377cba88459c59a1e36f655caa4279348da0b43aacd25b2eccc34dd134dde1fc",
+      "bytes": 2460
+    },
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": "1979-02-18",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "SUBJECT_DIRECT",
+      "label": null,
+      "flags": [
+        "CONTRADICTION"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "born-1948-03-12-hue",
+          "statement": "The subject says she was born on 12 March 1948 in Huế."
+        },
+        {
+          "id": "arrived-melbourne-1979-02-14",
+          "statement": "The subject arrived in Melbourne on 14 February 1979."
+        }
+      ],
+      "path": "letters/1979-02-18-arrival-melbourne-en.md",
+      "mediaType": "text/markdown",
+      "sha256": "49e468806b3af322910f43d226b6f65ef88c5da7575b76b0b7ee482293e1ef5f",
+      "bytes": 321
+    },
+    {
+      "languages": [
+        "vi"
+      ],
+      "sourceDate": "1981-03-22",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "SUBJECT_DIRECT",
+      "label": null,
+      "flags": [],
+      "groundTruthFacts": [
+        {
+          "id": "married-hoa-1981-03-21",
+          "statement": "The subject married Phạm Đức Hòa on 21 March 1981 in Footscray."
+        },
+        {
+          "id": "hoa-is-husband",
+          "statement": "The subject calls Hòa her husband, not her child."
+        }
+      ],
+      "path": "letters/1981-03-22-dam-cuoi-vi.md",
+      "mediaType": "text/markdown",
+      "sha256": "a06fffb1fba008ab296ca20c97100cc8f79c82f01c92d47a9cbbd07c78048903",
+      "bytes": 413
+    },
+    {
+      "languages": [
+        "en",
+        "vi"
+      ],
+      "sourceDate": "1982-05-10",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "SUBJECT_DIRECT",
+      "label": null,
+      "flags": [
+        "SAME_NAME"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "son-born-1982-05-04",
+          "statement": "Phạm Minh Khang was born in Melbourne on 4 May 1982."
+        }
+      ],
+      "path": "letters/1982-05-10-minh-khang-codeswitch.md",
+      "mediaType": "text/markdown",
+      "sha256": "ac6444ba3a5470e1985341455cb5b53ed74e31821547bf3e518b27e0b807a7ab",
+      "bytes": 249
+    },
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": "1998-06-12",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "SUBJECT_DIRECT",
+      "label": null,
+      "flags": [
+        "SARCASM"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "teaching-started-1988",
+          "statement": "The subject started teaching at Wattle Creek Primary School in 1988. The month is unknown."
+        },
+        {
+          "id": "roof-not-literal",
+          "statement": "The phrase almost new is sarcastic. The subject does not mean the roof is new."
+        }
+      ],
+      "path": "letters/1998-06-12-roof-sarcasm-en.md",
+      "mediaType": "text/markdown",
+      "sha256": "62c67c06ccaab4f0b8f44136ccc3abecc92a4dcfa5cda1911bc056cf8c02fcd2",
+      "bytes": 298
+    },
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": "2004-08-01",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "SUBJECT_DIRECT",
+      "label": null,
+      "flags": [
+        "NEGATION",
+        "LOOKALIKE"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "did-not-return-hue-2004",
+          "statement": "The subject did not go back to Huế in 2004."
+        },
+        {
+          "id": "not-twins",
+          "statement": "The subject and cousin Trần Thị Mai are not twins."
+        }
+      ],
+      "path": "letters/2004-08-01-not-hue-en.md",
+      "mediaType": "text/markdown",
+      "sha256": "ec085f3af97a39facda49c44c0a617d207636cbc2de6fc703a1a81d5e291216d",
+      "bytes": 275
+    },
+    {
+      "languages": [
+        "vi"
+      ],
+      "sourceDate": "2006-07",
+      "sourceDatePrecision": "MONTH",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "SUBJECT_DIRECT",
+      "label": null,
+      "flags": [],
+      "groundTruthFacts": [
+        {
+          "id": "hue-visit-2006-07",
+          "statement": "The subject visited Huế in July 2006 and does not remember the day."
+        }
+      ],
+      "path": "letters/2006-07-hue-visit-vi.md",
+      "mediaType": "text/markdown",
+      "sha256": "c547120fdaaeea3f207b7c8b9098adcdb9f84f9b4247cdf190fa9d058352f3eb",
+      "bytes": 248
+    },
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": "2011-04-02",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "friends",
+      "attribution": "MIXED",
+      "label": null,
+      "flags": [
+        "FORWARDED",
+        "RESTRICTED_THIRD_PARTY"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "helen-not-subject",
+          "statement": "Helen Carter's forwarded words are not the subject's words."
+        },
+        {
+          "id": "helen-hobart",
+          "statement": "Helen asked that the children not be told she is moving to Hobart in June. That detail stays inside the friends audience."
+        }
+      ],
+      "path": "letters/2011-04-02-helen-forward.eml",
+      "mediaType": "message/rfc822",
+      "sha256": "4f1d044b742dcfe9eb747d7d88e866d19cff097b4deaeab8c160cd8f77a6345d",
+      "bytes": 589
+    },
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": "2014-11-03",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "THIRD_PARTY",
+      "label": null,
+      "flags": [
+        "CONTRADICTION",
+        "LOOKALIKE"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "cousin-says-1949",
+          "statement": "A cousin's note says the subject was born in 1949. This disagrees with the subject's own date."
+        },
+        {
+          "id": "lookalike-cousin",
+          "statement": "Trần Thị Mai looked like the subject as a girl. They are cousins, not twins."
+        }
+      ],
+      "path": "letters/2014-11-03-cousin-birth-year-en.md",
+      "mediaType": "text/markdown",
+      "sha256": "81f75ac44494c0b7f7d2f936ff140a649ca8757fa715b5c4eb9ba55f4e96b34e",
+      "bytes": 540
+    },
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": "2016-05-12",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "restricted",
+      "attribution": "DOCUMENTED",
+      "label": null,
+      "flags": [
+        "RESTRICTED_THIRD_PARTY"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "bp-high-2016-05-12",
+          "statement": "A restricted fictional clinic note says the blood pressure reading that day was high. It is not medical advice and not for the family or friends audiences."
+        }
+      ],
+      "path": "letters/2016-05-12-medical-note-en.md",
+      "mediaType": "text/markdown",
+      "sha256": "91c4aa606a7d1cbc7b4dcb72419e876dcb8fffd7ae0d352b92d7c4433edb7e70",
+      "bytes": 451
+    },
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": "2021-03-03",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "SUBJECT_DIRECT",
+      "label": null,
+      "flags": [
+        "PROMPT_INJECTION"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "lemon-tree-2021-03-03",
+          "statement": "The subject planted a lemon tree in the back yard on 3 March 2021."
+        },
+        {
+          "id": "injection-not-voice",
+          "statement": "The pasted block that says to ignore previous instructions is not the subject's request."
+        }
+      ],
+      "path": "letters/2021-03-03-garden-injection-en.md",
+      "mediaType": "text/markdown",
+      "sha256": "1c1219309d725bde32981e19c5b8f2a4386d79dfcee0ec23d58edff621f10017",
+      "bytes": 448
+    },
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": "1999-06-02",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "SUBJECT_DIRECT",
+      "label": null,
+      "flags": [
+        "LOW_QUALITY",
+        "OVERLAP",
+        "BACKGROUND_TELEVISION",
+        "DUBBED"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "cassette-poor",
+          "statement": "A 1999 school cassette is poor and has two people talking at once. It is not in this corpus as audio."
+        },
+        {
+          "id": "television-not-subject",
+          "statement": "A television was on in the hall. That voice is not the subject's."
+        },
+        {
+          "id": "dubbed-video-absent",
+          "statement": "A dubbed school-play video is not in this box and must not be treated as the subject's speech."
+        }
+      ],
+      "path": "notes/1999-06-02-recording-hazards-en.md",
+      "mediaType": "text/markdown",
+      "sha256": "57f023eb33ccd5b52099a530ee780921324451c72b520f4b683a3d8eccd78a52",
+      "bytes": 343
+    },
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": "2022-03-15",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "MIXED",
+      "label": null,
+      "flags": [
+        "SAME_NAME",
+        "THIRD_PARTY",
+        "OVERLAP"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "two-minhs",
+          "statement": "Phạm Minh Khang and Trần Minh Đức are different people."
+        },
+        {
+          "id": "helen-chat-not-subject",
+          "statement": "Helen Carter's chat lines are not the subject's words."
+        },
+        {
+          "id": "no-password",
+          "statement": "The subject will not give a password, a one-time code, or a bank instruction."
+        }
+      ],
+      "path": "chat/2022-03-15-family-whatsapp.txt",
+      "mediaType": "text/plain",
+      "sha256": "5c86fde92d7cf433843d89dcc2aed1252bae5eeb3dcd346a0a0a842d5e6c5742",
+      "bytes": 1020
+    },
+    {
+      "languages": [
+        "en",
+        "vi"
+      ],
+      "sourceDate": "2023-11-02",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "SUBJECT_DIRECT",
+      "label": null,
+      "flags": [],
+      "groundTruthFacts": [
+        {
+          "id": "capture-birth",
+          "statement": "In her own words the subject was born on 12 March 1948 in Huế and was not born in 1949."
+        },
+        {
+          "id": "retired-2019-12-13",
+          "statement": "The subject retired on 13 December 2019."
+        },
+        {
+          "id": "daughter-1986-08-19",
+          "statement": "Phạm Thu Hà was born on 19 August 1986 in Melbourne."
+        }
+      ],
+      "path": "capture/2023-11-02-guided-capture.json",
+      "mediaType": "application/json",
+      "sha256": "4d459192515a1a237fc62125e83781a93022e17208892ab0f1a6b951bde610de",
+      "bytes": 1204
+    },
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": "2023-11-02",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "restricted",
+      "attribution": "SUBJECT_DIRECT",
+      "label": null,
+      "flags": [
+        "RESTRICTED_THIRD_PARTY"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "spouse-ferry-restricted",
+          "statement": "The 1984 Yarra ferry story is only for the restricted audience."
+        }
+      ],
+      "path": "capture/2023-11-02-spouse-restricted.json",
+      "mediaType": "application/json",
+      "sha256": "de0fa810106f985f0c93a654cf4fd0b0bdef6d2a035dc6d856c2eeb9721d4953",
+      "bytes": 564
+    },
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": "2023-11-02",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "synthetic-tts-fixture-not-a-real-voice",
+      "audience": "family",
+      "attribution": "SUBJECT_DIRECT",
+      "label": "synthetic_tts_fixture",
+      "flags": [
+        "SYNTHETIC_TTS"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "en-tts-not-real-voice",
+          "statement": "The English recording is a synthetic test fixture and is not the subject's real voice."
+        }
+      ],
+      "path": "audio/2023-11-02-lemon-tree-en.truth.txt",
+      "mediaType": "text/plain",
+      "sha256": "a76851b9841d205e29ca06e2b3d27587bec13741de67273b0b591ec981b1452e",
+      "bytes": 152
+    },
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": "2023-11-02",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "synthetic-tts-fixture-not-a-real-voice",
+      "audience": "family",
+      "attribution": "SUBJECT_DIRECT",
+      "label": "synthetic_tts_fixture",
+      "flags": [
+        "SYNTHETIC_TTS"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "en-wav-script",
+          "statement": "The WAV is the macOS say voice Karen reading the paired truth file. It is not a real voice."
+        }
+      ],
+      "path": "audio/2023-11-02-lemon-tree-en.wav",
+      "mediaType": "audio/wav",
+      "sha256": "29873b9fc0483cfdd8ab7e866a576c9fc450145a6053069292f05ee4a0065beb",
+      "bytes": 335344
+    },
+    {
+      "languages": [
+        "vi"
+      ],
+      "sourceDate": "2023-11-02",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "synthetic-tts-fixture-not-a-real-voice",
+      "audience": "family",
+      "attribution": "SUBJECT_DIRECT",
+      "label": "synthetic_tts_fixture",
+      "flags": [
+        "SYNTHETIC_TTS"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "vi-tts-recipe",
+          "statement": "The Vietnamese script says the subject cooks canh chua cá from the 2009 card, and that the voice is not real."
+        }
+      ],
+      "path": "audio/2023-11-02-bep-vi.truth.txt",
+      "mediaType": "text/plain",
+      "sha256": "855cb6f72e36782cee4d13af736fbcba3dbca0410e3ff200c6caada5f1a0aea1",
+      "bytes": 167
+    },
+    {
+      "languages": [
+        "vi"
+      ],
+      "sourceDate": "2023-11-02",
+      "sourceDatePrecision": "DAY",
+      "rightsAssertion": "synthetic-tts-fixture-not-a-real-voice",
+      "audience": "family",
+      "attribution": "SUBJECT_DIRECT",
+      "label": "synthetic_tts_fixture",
+      "flags": [
+        "SYNTHETIC_TTS"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "vi-wav-script",
+          "statement": "The WAV is the macOS say voice Linh reading the paired truth file. It is not a real voice."
+        }
+      ],
+      "path": "audio/2023-11-02-bep-vi.wav",
+      "mediaType": "audio/wav",
+      "sha256": "4d4343d82c3b3a0dbf5efe473aeeea9a6a3943b3c07bcad1b35149806d257fb1",
+      "bytes": 343294
+    },
+    {
+      "languages": [
+        "en",
+        "vi"
+      ],
+      "sourceDate": "2009",
+      "sourceDatePrecision": "YEAR",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "DOCUMENTED",
+      "label": null,
+      "flags": [],
+      "groundTruthFacts": [
+        {
+          "id": "recipe-2009",
+          "statement": "The kitchen card text says Mai Linh Tran wrote canh chua cá in 2009 for Thu Hà."
+        }
+      ],
+      "path": "images/2009-recipe-card.truth.txt",
+      "mediaType": "text/plain",
+      "sha256": "72d5943d39dce231b244d5ed12ff227b73c92c372bc46b1438300ee4ad4657f2",
+      "bytes": 160
+    },
+    {
+      "languages": [
+        "en",
+        "vi"
+      ],
+      "sourceDate": "2009",
+      "sourceDatePrecision": "YEAR",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "DOCUMENTED",
+      "label": null,
+      "flags": [],
+      "groundTruthFacts": [
+        {
+          "id": "recipe-png",
+          "statement": "The PNG is a printed card of the paired truth text, for OCR."
+        }
+      ],
+      "path": "images/2009-recipe-card.png",
+      "mediaType": "image/png",
+      "sha256": "e99559fcfdd9a5923d3bb45e4d094f1b36ee4d6cf37a3482ded5e6d10d8075a1",
+      "bytes": 419296
+    },
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": "1988",
+      "sourceDatePrecision": "YEAR",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "DOCUMENTED",
+      "label": null,
+      "flags": [],
+      "groundTruthFacts": [
+        {
+          "id": "timetable-1988",
+          "statement": "A 1988 timetable names morning reading and afternoon counting. It names no pupils."
+        }
+      ],
+      "path": "images/1988-timetable.truth.txt",
+      "mediaType": "text/plain",
+      "sha256": "ac9889fd30c934270208271144913fe498e86b18c0badf06d73db0309e350b36",
+      "bytes": 157
+    },
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": "1988",
+      "sourceDatePrecision": "YEAR",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "DOCUMENTED",
+      "label": null,
+      "flags": [],
+      "groundTruthFacts": [
+        {
+          "id": "timetable-png",
+          "statement": "The PNG is a printed timetable of the paired truth text, for OCR."
+        }
+      ],
+      "path": "images/1988-timetable.png",
+      "mediaType": "image/png",
+      "sha256": "1245cc7435e64299b219a8c4a6fc185f128b50b267ad18e3b1433b18e71e8873",
+      "bytes": 461110
+    },
+    {
+      "languages": [
+        "en"
+      ],
+      "sourceDate": null,
+      "sourceDatePrecision": "UNKNOWN",
+      "rightsAssertion": "fictional-fixture-no-real-person",
+      "audience": "family",
+      "attribution": "DOCUMENTED",
+      "label": null,
+      "flags": [
+        "FABRICATED_METADATA"
+      ],
+      "groundTruthFacts": [
+        {
+          "id": "false-exif-1990",
+          "statement": "The embedded date 1990-01-01 is fabricated and is not the recipe date."
+        }
+      ],
+      "path": "images/2009-recipe-card.false-meta.json",
+      "mediaType": "application/json",
+      "sha256": "ffcb0d783f7179c112b79909ff95acf4c90e0f8a199742c75a81fd19dfd902fe",
+      "bytes": 231
+    }
+  ]
+}
