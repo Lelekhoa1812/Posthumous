@@ -337,7 +337,7 @@ function buildReplica(): Table {
     effects: ["audit", "outbox:replica.retry"],
     guard: retryGuard,
   });
-  add(table, ["SUSPENDED", "FAILED", "DISABLED", "APPROVED"], "begin_deletion", {
+  add(table, ["SUSPENDED", "FAILED", "DISABLED", "ELIGIBILITY_PENDING", "APPROVED"], "begin_deletion", {
     to: "DELETING",
     effects: ["bump_policy_epoch", "audit", "outbox:replica.deleting", "revoke_sessions"],
   });

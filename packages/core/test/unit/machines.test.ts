@@ -57,7 +57,7 @@ function legalEdges(): Legal {
   put(legal, "replica", ["APPROVED"], "activate", "ACTIVE", ["bump_policy_epoch", "audit", "outbox:replica.activated"]);
   put(legal, "replica", ["ACTIVE"], "suspend", "SUSPENDED", ["bump_policy_epoch", "audit", "outbox:replica.suspended", "revoke_sessions"]);
   put(legal, "replica", ["FAILED"], "retry", "ELIGIBILITY_PENDING", ["audit", "outbox:replica.retry"]);
-  put(legal, "replica", ["SUSPENDED", "FAILED", "DISABLED", "APPROVED"], "begin_deletion", "DELETING", ["bump_policy_epoch", "audit", "outbox:replica.deleting", "revoke_sessions"]);
+  put(legal, "replica", ["SUSPENDED", "FAILED", "DISABLED", "ELIGIBILITY_PENDING", "APPROVED"], "begin_deletion", "DELETING", ["bump_policy_epoch", "audit", "outbox:replica.deleting", "revoke_sessions"]);
   put(legal, "replica", ["DELETING"], "purged", "DELETED", ["audit", "outbox:replica.deleted"]);
 
   put(legal, "erasure", ["REQUESTED"], "deny_access", "ACCESS_DENIED", ["audit", "outbox:erasure.access_denied"]);
@@ -113,8 +113,8 @@ describe("lifecycle machines", () => {
         }
       }
     }
-    expect(legal.size).toBe(115);
-    expect(allowed).toBe(115);
+    expect(legal.size).toBe(116);
+    expect(allowed).toBe(116);
     expect(pairs).toBe(547);
   });
 

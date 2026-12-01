@@ -548,14 +548,19 @@ export interface Replicas {
   artifact_ref: string | null;
   consent_version: number;
   created_at: Generated<Timestamp>;
+  created_by: string | null;
+  display_name: string | null;
   eval_run_id: string | null;
+  failure_code: string | null;
   id: Generated<string>;
+  language: string | null;
   modality: string;
   opaque_provider_ref: string | null;
   provider_id: string;
   source_manifest_sha256: string | null;
   state: Generated<string>;
   subject_id: string;
+  updated_at: Generated<Timestamp>;
   workspace_id: string;
 }
 
@@ -694,6 +699,20 @@ export interface SpeakerClusters {
   workspace_id: string;
 }
 
+export interface SpeechUsage {
+  account_id: string | null;
+  created_at: Generated<Timestamp>;
+  feature: string;
+  id: Generated<string>;
+  key_fp: string;
+  provider: string;
+  request_id: string | null;
+  status: string;
+  unit_kind: string;
+  units: Numeric;
+  workspace_id: string | null;
+}
+
 export interface Subjects {
   active_snapshot_id: string | null;
   birth_precision: Generated<string>;
@@ -774,6 +793,27 @@ export interface Uploads {
   workspace_id: string;
 }
 
+export interface VoiceSamples {
+  bytes: Int8;
+  created_at: Generated<Timestamp>;
+  deleted_at: Timestamp | null;
+  duration_ms: number;
+  id: Generated<string>;
+  metrics: Json;
+  object_key: string;
+  reject_reason: string | null;
+  replica_id: string | null;
+  sample_rate: number;
+  sha256: string;
+  source: string;
+  status: Generated<string>;
+  subject_id: string;
+  transcript: string | null;
+  transcript_language: string | null;
+  uploaded_by: string;
+  workspace_id: string;
+}
+
 export interface WorkflowJobs {
   attempts: Generated<number>;
   created_at: Generated<Timestamp>;
@@ -848,11 +888,13 @@ export interface DB {
   snapshot_members: SnapshotMembers;
   snapshots: Snapshots;
   speaker_clusters: SpeakerClusters;
+  speech_usage: SpeechUsage;
   subjects: Subjects;
   turn_steps: TurnSteps;
   turns: Turns;
   unit_embeddings: UnitEmbeddings;
   uploads: Uploads;
+  voice_samples: VoiceSamples;
   workflow_jobs: WorkflowJobs;
   workspaces: Workspaces;
 }
