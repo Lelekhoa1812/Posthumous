@@ -1,0 +1,18 @@
+# Never upload secrets, local tool state or research material with a deployment.
+.env
+.env.*
+**/.env
+**/.env.*
+.taste-skill
+.impeccable
+.cursor
+.vercel
+shots
+graphify-out
+research
+**/node_modules
+**/.next
+**/.turbo
+**/coverage
+*.pem
+*.key
