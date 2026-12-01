@@ -9,6 +9,8 @@ import { withWorkflow } from "workflow/next";
  */
 const isDev = process.env.NODE_ENV === "development";
 
+const ORT_BIN = "../../node_modules/.pnpm/onnxruntime-node@*/node_modules/onnxruntime-node/bin/napi-v6";
+
 const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
@@ -34,7 +36,14 @@ const nextConfig: NextConfig = {
     "@posthumous/voice",
     "@posthumous/router",
   ],
-  serverExternalPackages: ["pg", "mongodb", "@aws-sdk/client-s3"],
+  serverExternalPackages: ["pg", "mongodb", "@aws-sdk/client-s3", "onnxruntime-node"],
+  // onnxruntime-node ships every platform's binary (about 290 MB). Vercel runs linux/x64 only.
+  outputFileTracingIncludes: {
+    "/api/v1/memorials/*/voice/replicas": [`${ORT_BIN}/linux/x64/**/*`],
+  },
+  outputFileTracingExcludes: {
+    "/*": [`${ORT_BIN}/darwin/**/*`, `${ORT_BIN}/win32/**/*`, `${ORT_BIN}/linux/arm64/**/*`],
+  },
   partialPrefetching: true,
   turbopack: {
     rules: {

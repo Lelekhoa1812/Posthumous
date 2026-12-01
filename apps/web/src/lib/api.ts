@@ -47,7 +47,15 @@ export async function handle(request: Request, fn: (actor: ServiceActor) => Prom
     return await fn(actor);
   } catch (err) {
     if (err instanceof Unauthenticated) return problem(401, "unauthenticated");
-    if (err instanceof ServiceError) return problem(STATUS[err.code] ?? 400, err.message);
+    if (err instanceof ServiceError) {
+      if (err.reasons && err.reasons.length > 0) {
+        return NextResponse.json(
+          { error: err.message, reasons: err.reasons },
+          { status: STATUS[err.code] ?? 400, headers: NO_STORE },
+        );
+      }
+      return problem(STATUS[err.code] ?? 400, err.message);
+    }
     if (err instanceof ZodError) return problem(400, "invalid_request");
     console.error("api_error", { name: err instanceof Error ? err.name : "unknown" });
     return problem(500, "internal_error");

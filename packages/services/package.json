@@ -14,10 +14,13 @@
     "test:integration": "vitest run --dir test/integration"
   },
   "dependencies": {
+    "@posthumous/answer": "workspace:*",
     "@posthumous/contracts": "workspace:*",
     "@posthumous/core": "workspace:*",
     "@posthumous/db": "workspace:*",
     "@posthumous/memory": "workspace:*",
+    "@posthumous/router": "workspace:*",
+    "@posthumous/runtime": "workspace:*",
     "@posthumous/store-scope": "workspace:*",
     "@posthumous/storage": "workspace:*",
     "@posthumous/voice": "workspace:*",

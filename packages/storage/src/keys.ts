@@ -61,6 +61,14 @@ export function voiceSpeechCacheObjectKey(workspaceId: string, subjectId: string
   return scopedObjectKey(`ws/${workspaceId}/voice/${subjectId}/cache/${sha256Hex.toLowerCase()}.${ext}`);
 }
 
+/** The clean minute the keeper hears. One file per replica. */
+export function voiceCutObjectKey(workspaceId: string, subjectId: string, replicaId: string): string {
+  assertUuid(workspaceId, "workspaceId");
+  assertUuid(subjectId, "subjectId");
+  assertUuid(replicaId, "replicaId");
+  return scopedObjectKey(`ws/${workspaceId}/voice/${subjectId}/cut/${replicaId}.wav`);
+}
+
 export function voiceSampleObjectKey(workspaceId: string, subjectId: string, sampleId: string): string {
   assertUuid(workspaceId, "workspaceId");
   assertUuid(subjectId, "subjectId");

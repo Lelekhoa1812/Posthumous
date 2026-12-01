@@ -8,10 +8,51 @@ export const POSTHUMOUS_TERMS_VERSION = "posthumous-terms-2026-12";
 export const VoiceLanguageSchema = z.enum(["en", "vi", "multi"]);
 export type VoiceLanguage = z.infer<typeof VoiceLanguageSchema>;
 
+/** Six Vietnamese tone carriers. They are fixed server lines, not caller text (ADR 0007, ADR 0011 §5.2). */
+export const TONE_PREVIEW_IDS = ["tone_ngang", "tone_huyen", "tone_sac", "tone_hoi", "tone_nga", "tone_nang"] as const;
+export type TonePreviewId = (typeof TONE_PREVIEW_IDS)[number];
+
 /** Fixed lines a cloner may hear in the cloned voice; there is no free-text synthesis endpoint (ADR 0007). */
-export const VOICE_PREVIEW_IDS = ["greeting", "everyday", "warm", "question"] as const;
+export const VOICE_PREVIEW_IDS = ["greeting", "everyday", "warm", "question", ...TONE_PREVIEW_IDS] as const;
 export const VoicePreviewIdSchema = z.enum(VOICE_PREVIEW_IDS);
 export type VoicePreviewId = z.infer<typeof VoicePreviewIdSchema>;
+
+export const ACTIVATION_GAPS = [
+  "cut_not_accepted",
+  "tone_lines_unplayed",
+  "round_trip_failed",
+  "speaker_not_measured",
+  "speaker_failed",
+] as const;
+export const ActivationGapSchema = z.enum(ACTIVATION_GAPS);
+export type ActivationGap = z.infer<typeof ActivationGapSchema>;
+
+export interface ActivationGapInput {
+  cutAccepted: boolean;
+  spokenLanguages: readonly ("en" | "vi")[];
+  playedPreviewIds: readonly string[];
+  probes: readonly { pass: boolean }[];
+  /** False when the mean token bar failed even though each stored probe passed. */
+  roundTripPass?: boolean;
+  speakerCriterion?: "pass" | "fail" | "not_measured" | null;
+}
+
+/** Every missing activation check, in a stable order. An empty list is the only permission to activate. */
+export function activationGaps(input: ActivationGapInput): ActivationGap[] {
+  const gaps: ActivationGap[] = [];
+  if (!input.cutAccepted) gaps.push("cut_not_accepted");
+  if (input.spokenLanguages.includes("vi")) {
+    const played = new Set(input.playedPreviewIds);
+    if (TONE_PREVIEW_IDS.some((id) => !played.has(id))) gaps.push("tone_lines_unplayed");
+  }
+  const everyProbe = input.probes.length > 0 && input.probes.every((probe) => probe.pass);
+  const roundOk = input.roundTripPass === false ? false : everyProbe;
+  if (!roundOk) gaps.push("round_trip_failed");
+  const speaker = input.speakerCriterion ?? "not_measured";
+  if (speaker === "fail") gaps.push("speaker_failed");
+  else if (speaker !== "pass") gaps.push("speaker_not_measured");
+  return gaps;
+}
 
 export const AttestDeathRequestSchema = z.strictObject({ subjectId: UuidSchema });
 export type AttestDeathRequest = z.infer<typeof AttestDeathRequestSchema>;
@@ -47,6 +88,14 @@ export type AddVoiceSampleRequest = z.infer<typeof AddVoiceSampleRequestSchema>;
 
 export const ReplicaRefRequestSchema = z.strictObject({ replicaId: UuidSchema });
 export type ReplicaRefRequest = z.infer<typeof ReplicaRefRequestSchema>;
+
+export const PreviewEndedRequestSchema = z.strictObject({
+  replicaId: UuidSchema,
+  previewId: VoicePreviewIdSchema,
+  language: z.enum(["en", "vi"]),
+  token: z.string().min(20).max(2000),
+});
+export type PreviewEndedRequest = z.infer<typeof PreviewEndedRequestSchema>;
 
 export const SampleRefRequestSchema = z.strictObject({ sampleId: UuidSchema });
 export type SampleRefRequest = z.infer<typeof SampleRefRequestSchema>;
@@ -89,16 +138,52 @@ export const VoiceSampleSchema = z.strictObject({
 });
 export type VoiceSampleDto = z.infer<typeof VoiceSampleSchema>;
 
+export const VOICE_QUALITY_FLAGS = ["similarity_unmeasured", "band_limited", "held_out_short"] as const;
+
+export const VoiceCutSchema = z.strictObject({
+  verification: z.enum(["verified", "unverified"]),
+  spans: z.array(
+    z.strictObject({
+      sampleId: UuidSchema,
+      startMs: z.number().int().nonnegative(),
+      endMs: z.number().int().positive(),
+    }),
+  ),
+  totalMs: z.number().int().positive(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  /** Storage key of the loudness-matched original the keeper hears. Not a secret. */
+  objectKey: z.string().min(1),
+  heldOutMs: z.number().int().nonnegative(),
+  acceptedBy: UuidSchema.nullable(),
+  acceptedAt: z.string().nullable(),
+});
+export type VoiceCut = z.infer<typeof VoiceCutSchema>;
+
+export const PlayedLineSchema = z.strictObject({
+  previewId: VoicePreviewIdSchema,
+  language: z.enum(["en", "vi"]),
+  accountId: UuidSchema,
+  endedAt: z.string(),
+});
+export type PlayedLine = z.infer<typeof PlayedLineSchema>;
+
 export const VoiceQualitySchema = z.strictObject({
   lang: z.enum(["en", "vi"]),
   pass: z.boolean(),
+  /** Round trip only. Speaker likeness is `speakerCriterion`. */
+  roundTripPass: z.boolean().optional(),
   meanTokenErrorRate: z.number(),
   meanToneErrorRate: z.number().nullable(),
   /** True when the reference set sent to the cloner includes phone-band audio. */
   bandLimited: z.boolean().optional(),
+  speakerSimilarity: z.number().nullable().optional(),
+  speakerCriterion: z.enum(["pass", "fail", "not_measured"]).optional(),
+  flags: z.array(z.enum(VOICE_QUALITY_FLAGS)).optional(),
+  spokenLanguages: z.array(z.enum(["en", "vi"])).max(2).optional(),
   probes: z.array(
     z.strictObject({
       probe: z.number().int(),
+      lang: z.enum(["en", "vi"]).optional(),
       tokenErrorRate: z.number(),
       charErrorRate: z.number(),
       toneErrorRate: z.number().nullable(),
@@ -107,6 +192,8 @@ export const VoiceQualitySchema = z.strictObject({
     }),
   ),
   evaluatedAt: z.string(),
+  cut: VoiceCutSchema.optional(),
+  playedLines: z.array(PlayedLineSchema).optional(),
 });
 export type VoiceQuality = z.infer<typeof VoiceQualitySchema>;
 

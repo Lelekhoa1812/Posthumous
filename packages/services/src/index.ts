@@ -19,6 +19,7 @@ export {
   MAX_SAMPLE_MS,
   MIN_CLONE_SPEECH_MS,
   RECOMMENDED_CLONE_SPEECH_MS,
+  acceptVoiceCut,
   activateVoice,
   addVoiceSample,
   chooseCloneSamples,
@@ -27,8 +28,12 @@ export {
   createVoiceReplica,
   deleteVoice,
   deleteVoiceSample,
+  getVoiceCutPlayback,
   getVoiceOverview,
   previewVoice,
+  recordPreviewEnded,
   suspendVoice,
-} from "./voice";export { BUILD_STALE_MS, DELETE_STALE_MS, reconcileVoiceReplicas, type VoiceReconcileResult } from "./voice-reconcile";
+} from "./voice";
+export { BUILD_STALE_MS, DELETE_STALE_MS, reconcileVoiceReplicas, type VoiceReconcileResult } from "./voice-reconcile";
+export { SPEAKER_MODEL_OBJECT_KEY, ensureSpeakerVerifier } from "./voice-speaker";
 export { addStory, decideStory, listReview, publishSnapshot, restrictClaim } from "./memory";

@@ -1,4 +1,4 @@
-import { VoicePreviewIdSchema } from "@posthumous/contracts";
+import { TONE_PREVIEW_IDS, VoicePreviewIdSchema } from "@posthumous/contracts";
 import { previewVoice } from "@posthumous/services";
 import { NextResponse } from "next/server";
 import { handle, problem } from "@/lib/api";
@@ -12,10 +12,15 @@ export async function GET(request: Request, ctx: RouteContext<"/api/v1/voice/rep
   const line = VoicePreviewIdSchema.safeParse(url.searchParams.get("line"));
   const lang = url.searchParams.get("lang") === "vi" ? "vi" : "en";
   if (!line.success) return problem(400, "invalid_line");
+  if ((TONE_PREVIEW_IDS as readonly string[]).includes(line.data) && lang !== "vi") return problem(400, "invalid_line");
   return handle(request, async (actor) => {
     const out = await previewVoice(actor, { replicaId, previewId: line.data, language: lang });
-    return new NextResponse(Buffer.from(out.bytes), {
-      headers: { "content-type": out.mime, "cache-control": "private, no-store", "x-ai-generated": "voice" },
-    });
+    const headers: Record<string, string> = {
+      "content-type": out.mime,
+      "cache-control": "private, no-store",
+      "x-ai-generated": "voice",
+    };
+    if (out.playbackToken) headers["x-playback-token"] = out.playbackToken;
+    return new NextResponse(Buffer.from(out.bytes), { headers });
   });
 }

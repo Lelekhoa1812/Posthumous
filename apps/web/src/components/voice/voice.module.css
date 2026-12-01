@@ -573,7 +573,8 @@
   color: var(--ph-ai-ink);
 }
 
-.aiTag {
+.aiTag,
+.originalTag {
   padding: 1px 0.45rem;
   border-radius: var(--ph-r-pill);
   background: var(--ph-accent);
@@ -581,6 +582,47 @@
   font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.03em;
+}
+
+.originalTag {
+  background: var(--ph-sunk);
+  color: var(--ph-ink);
+}
+
+.checklist {
+  display: grid;
+  gap: var(--ph-space-2);
+}
+
+.checklist ul {
+  display: grid;
+  gap: var(--ph-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checklist li {
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--ph-line);
+  border-radius: var(--ph-r-md);
+  font-size: var(--ph-text-sm);
+  line-height: 1.45;
+}
+
+.checklist li[data-done="true"] {
+  border-color: var(--ph-line);
+  background: var(--ph-sunk);
+}
+
+.checklist li[data-done="false"] {
+  border-color: var(--ph-accent);
+}
+
+.activateBlock {
+  display: grid;
+  gap: var(--ph-space-2);
+  flex: 1 1 16rem;
 }
 
 .replicaActions {

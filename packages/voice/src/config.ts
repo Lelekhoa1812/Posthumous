@@ -6,6 +6,8 @@ import type { PoolDeps } from "./pool";
 export interface VoiceDeps extends PoolDeps {
   env?: Record<string, string | undefined>;
   fetchImpl?: FetchLike;
+  /** Absent until a speaker model is wired. Similarity then stays not measured. */
+  speaker?: import("./speaker").SpeakerVerifier;
 }
 
 export interface VoiceSettings {

@@ -153,6 +153,8 @@ export interface FishTtsOptions {
   volume?: number;
   temperature?: number;
   topP?: number;
+  /** Vendor loudness. Memorial playback turns this off and sets level itself. */
+  normalize?: boolean;
 }
 
 const MIME: Record<NonNullable<FishTtsOptions["format"]>, SynthesisOutput["mime"]> = {
@@ -212,7 +214,7 @@ export async function fishTts(
     reference_id: voiceId,
     format,
     latency: opts.latency ?? "normal",
-    normalize: true,
+    normalize: opts.normalize ?? true,
   };
   if (format === "mp3") body.mp3_bitrate = 128;
   if (opts.chunkLength !== undefined) body.chunk_length = opts.chunkLength;

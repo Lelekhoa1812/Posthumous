@@ -17,6 +17,7 @@
     "@posthumous/store-scope": "workspace:*",
     "@posthumous/router": "workspace:*",
     "@upstash/redis": "1.41.1",
+    "onnxruntime-node": "1.31.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

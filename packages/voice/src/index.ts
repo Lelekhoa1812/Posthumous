@@ -19,7 +19,40 @@ export { createSynthesiser, MAX_SYNTHESIS_CHARS, type Synthesiser, type SpeakOpt
 export { normalizeSpeechText, splitSpeechSentences } from "./sentences";
 export { speechCacheDigest, type SpeechCacheSettings } from "./cache-key";
 export { createCloner, replicaLabelPrefix, type Cloner, type CloneRequest, type CloneResult } from "./clone";
-export { evaluateClone, type CloneEvaluation, type ProbeScore } from "./quality";
+export { evaluateClone, cloneRoundTripThresholds, type CloneEvaluation, type ProbeScore } from "./quality";
+export { SPEAKER_SIMILARITY_FLOOR, type SpeakerVerifier } from "./speaker";
+export {
+  ECAPA_ONNX_SHA256,
+  loadEcapaSpeakerVerifier,
+  speakerModelFromEnv,
+  type EcapaSpeakerVerifier,
+  type LoadEcapaOptions,
+} from "./speaker-onnx";
+export { spokenProbeLanguages, toProbeLanguage, type ProbeLanguage, type SpokenLanguageInput } from "./spoken";
+export {
+  CUT_MAX_MS,
+  CUT_MIN_MS,
+  HELD_OUT_MIN_MS,
+  SPEAKER_WINDOW_MS,
+  selectCleanCut,
+  type CleanCut,
+  type CutCandidate,
+  type CutSpan,
+  type HeldOutPiece,
+  type SpeakerSpan,
+} from "./cut";
+export {
+  TARGET_LUFS,
+  TARGET_TRUE_PEAK_DBTP,
+  kWeightHighPass,
+  kWeightShelf,
+  measureLoudness,
+  normaliseLoudness,
+  truePeakDbtp,
+  type LoudnessReading,
+  type NormalisedAudio,
+} from "./loudness";
+export { renderPlaybackWav, type PlaybackWav } from "./playback-level";
 export {
   FISH_FREE_MODEL,
   FISH_PAID_MODEL,

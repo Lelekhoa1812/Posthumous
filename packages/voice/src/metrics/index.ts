@@ -17,4 +17,11 @@ export {
   type RoundTripScore,
   type ViTone,
 } from "./text";
-export { ROUND_TRIP_PROBES, ENROLMENT_SCRIPT, toneCoverage, type ToneCoverageKey } from "./probes";
+export {
+  EN_EXTRA_PROBES,
+  ENROLMENT_SCRIPT,
+  ROUND_TRIP_PROBES,
+  VI_TONE_CARRIER_PROBES,
+  toneCoverage,
+  type ToneCoverageKey,
+} from "./probes";

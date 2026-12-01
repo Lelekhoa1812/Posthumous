@@ -4,24 +4,28 @@ import {
   ConfirmVoiceTermsRequestSchema,
   CreateVoiceReplicaRequestSchema,
   POSTHUMOUS_TERMS_VERSION,
+  PreviewEndedRequestSchema,
   PreviewVoiceRequestSchema,
   ReplicaRefRequestSchema,
   SampleRefRequestSchema,
   SubjectVoiceRequestSchema,
+  TONE_PREVIEW_IDS,
   VOICE_TERMS_VERSION,
   VoiceOverviewSchema,
   VoiceQualitySchema,
   VoiceReplicaSchema,
   VoiceSampleSchema,
+  activationGaps,
   type AddVoiceSampleRequest,
   type ConfirmVoiceTermsRequest,
   type CreateVoiceReplicaRequest,
+  type PreviewEndedRequest,
   type PreviewVoiceRequest,
   type ReplicaRefRequest,
   type ReplicaState,
   type SampleRefRequest,
   type SubjectVoiceRequest,
-  type VoiceLanguage,
+  type TonePreviewId,
   type VoiceOverview,
   type VoicePreviewId,
   type VoiceQuality,
@@ -31,30 +35,49 @@ import {
 import { redisKeyNamespace } from "@posthumous/store-scope";
 import { decide, isTransitionOk, transition, type TransitionContext } from "@posthumous/core";
 import { sql, withActor, withJob, type Tx } from "@posthumous/db";
-import { putObjectBytes, readObjectBytes, sha256Hex, voiceSampleObjectKey, voiceSpeechCacheObjectKey } from "@posthumous/storage";
 import {
+  presignRangeGet,
+  putObjectBytes,
+  readObjectBytes,
+  sha256Hex,
+  voiceCutObjectKey,
+  voiceSampleObjectKey,
+  voiceSpeechCacheObjectKey,
+} from "@posthumous/storage";
+import {
+  HELD_OUT_MIN_MS,
   PHONE_MIN_SAMPLE_RATE,
   RedisKeyStateStore,
+  VI_TONE_CARRIER_PROBES,
   analyseSpeech,
+  cloneRoundTripThresholds,
   createCloner,
   createSynthesiser,
   createTranscriber,
+  encodeWav,
   evaluateClone,
   formatVoiceRef,
   isBandLimitedSampleRate,
   isVoiceError,
   judgeSample,
   memorialFishPlayback,
+  normaliseLoudness,
   parseVoiceRef,
   parseWav,
+  renderPlaybackWav,
   replicaLabelPrefix,
+  selectCleanCut,
   speechCacheDigest,
   splitSpeechSentences,
+  spokenProbeLanguages,
   voiceSettings,
+  type CutCandidate,
   type FetchLike,
   type FishSample,
   type KeyStateStore,
   type SampleMetrics,
+  type SpeakerSpan,
+  type SpeakerVerifier,
   type UsageEvent,
   type UsageSink,
   type VoiceDeps,
@@ -67,6 +90,8 @@ import { mapPgError } from "./pg-errors";
 import { activateTermsConsent, activeTermsVersion } from "./terms";
 import type { ServiceActor, ServiceOpts } from "./types";
 import { objectByteCache, readThroughByteCache, type ByteCache } from "./voice-cache";
+import { loadedSpeakerVerifier } from "./voice-speaker";
+import { PLAYBACK_TOKEN_TTL_MS, checkPlaybackToken, signPlaybackToken } from "./voice-token";
 
 /** 60 s of 24 kHz mono 16-bit is about 2.9 MB; the cap stays under the 4.5 MB function body limit. */
 export const MAX_SAMPLE_BYTES = 4_000_000;
@@ -76,7 +101,19 @@ export const RECOMMENDED_CLONE_SPEECH_MS = 90_000;
 const CLONE_SPEECH_CAP_MS = 180_000;
 const CLONE_MAX_FILES = 10;
 
-const PREVIEW_TEXT: Record<"en" | "vi", Record<VoicePreviewId, string>> = {
+const CALM_PREVIEW_IDS = ["greeting", "everyday", "warm", "question"] as const;
+type CalmPreviewId = (typeof CALM_PREVIEW_IDS)[number];
+
+const TONE_LINE: Record<TonePreviewId, string> = {
+  tone_ngang: VI_TONE_CARRIER_PROBES[0] ?? "",
+  tone_huyen: VI_TONE_CARRIER_PROBES[1] ?? "",
+  tone_sac: VI_TONE_CARRIER_PROBES[2] ?? "",
+  tone_hoi: VI_TONE_CARRIER_PROBES[3] ?? "",
+  tone_nga: VI_TONE_CARRIER_PROBES[4] ?? "",
+  tone_nang: VI_TONE_CARRIER_PROBES[5] ?? "",
+};
+
+const PREVIEW_TEXT: Record<"en" | "vi", Record<CalmPreviewId, string>> = {
   en: {
     greeting: "Hello. It's good to hear from you.",
     everyday: "This is a short preview, read at a natural, everyday pace.",
@@ -98,6 +135,9 @@ type VoiceRuntime = {
   env?: Record<string, string | undefined>;
   fetchImpl?: FetchLike;
   previewCache?: ByteCache;
+  /** Production leaves this unset until a speaker model is constructed. */
+  speaker?: SpeakerVerifier;
+  playbackSecret?: string;
 };
 let runtime: VoiceRuntime = {};
 let sharedState: KeyStateStore | null = null;
@@ -137,7 +177,24 @@ function usageSink(actor: ServiceActor, workspaceId: string): UsageSink {
 }
 
 function voiceDeps(actor: ServiceActor, workspaceId: string): VoiceDeps {
-  return { state: stateStore(), usage: usageSink(actor, workspaceId), env: runtime.env, fetchImpl: runtime.fetchImpl };
+  return {
+    state: stateStore(),
+    usage: usageSink(actor, workspaceId),
+    env: runtime.env,
+    fetchImpl: runtime.fetchImpl,
+    speaker: runtime.speaker ?? loadedSpeakerVerifier(),
+  };
+}
+
+function playbackSecret(): string | null {
+  return (
+    runtime.playbackSecret ??
+    runtime.env?.VOICE_PLAYBACK_TOKEN_SECRET ??
+    process.env.VOICE_PLAYBACK_TOKEN_SECRET ??
+    runtime.env?.NEON_AUTH_COOKIE_SECRET ??
+    process.env.NEON_AUTH_COOKIE_SECRET ??
+    null
+  );
 }
 
 /** Scheduled jobs record speech usage against the workspace with no account. */
@@ -234,9 +291,13 @@ function toSampleDto(r: SampleRow): VoiceSampleDto {
   });
 }
 
-/** Fixed preview lines. The probe script must keep the same English strings. */
+/** Fixed preview lines. The probe script must keep the same English strings. Tone lines exist only in Vietnamese. */
 export function voicePreviewText(language: "en" | "vi", previewId: VoicePreviewId): string {
-  return PREVIEW_TEXT[language][previewId];
+  if ((TONE_PREVIEW_IDS as readonly string[]).includes(previewId)) {
+    if (language !== "vi") throw new ServiceError("invalid", "invalid_line");
+    return TONE_LINE[previewId as TonePreviewId];
+  }
+  return PREVIEW_TEXT[language][previewId as CalmPreviewId];
 }
 
 const REPLICA_COLUMNS = [
@@ -456,13 +517,13 @@ export async function addVoiceSample(
   if (duplicate) throw new ServiceError("conflict", "sample_duplicate");
 
   const deps = voiceDeps(actor, gate.workspaceId);
-  let transcript: { text: string; language: string | null } | null = null;
+  let transcript: { text: string; language: string | null; speakers?: SpeakerSpan[] } | null = null;
   try {
     const t = await createTranscriber(deps).transcribe(
       { bytes, mime: "audio/wav", filename: "sample.wav", durationMs: Math.round(parsed.wav.durationMs) },
       {},
     );
-    transcript = { text: t.text, language: t.language };
+    transcript = { text: t.text, language: t.language, speakers: speakerSpans(t.words) };
   } catch (e) {
     if (!isVoiceError(e, "exhausted", "not_configured", "rate_limited", "timeout", "provider_error")) throw mapVoiceError(e);
   }
@@ -491,6 +552,7 @@ export async function addVoiceSample(
             verdict: verdict.verdict,
             reasons: verdict.reasons,
             bandLimited: isBandLimitedSampleRate(parsed.wav.sampleRate),
+            ...(transcript?.speakers ? { speakers: transcript.speakers } : {}),
           }),
         ),
         status: "ACCEPTED",
@@ -577,19 +639,36 @@ export async function createVoiceReplica(
       .where("state", "in", ["ELIGIBILITY_PENDING", "PROVISIONING", "VALIDATING"])
       .executeTakeFirst();
     if (busy) throw new ServiceError("conflict", "voice_build_in_progress");
+    const subject = await tx
+      .selectFrom("subjects")
+      .select(["locale"])
+      .where("id", "=", validated.subjectId)
+      .executeTakeFirstOrThrow();
     const samples = await tx
       .selectFrom("voice_samples")
       .select(["id", "object_key", "duration_ms", "metrics", "transcript", "transcript_language"])
       .where("subject_id", "=", validated.subjectId)
       .where("status", "=", "ACCEPTED")
       .execute();
-    const chosen = chooseCloneSamples(samples);
-    const speechMs = chosen.reduce((s, x) => s + x.activeMs, 0);
+    const speechMs = samples.reduce((sum, row) => {
+      const active = (row.metrics as { metrics?: SampleMetrics } | null)?.metrics?.activeSpeechMs ?? 0;
+      return sum + Math.round(active);
+    }, 0);
     if (speechMs < MIN_CLONE_SPEECH_MS) throw new ServiceError("conflict", "not_enough_speech");
-    return { workspaceId, consentVersion: consent.version, chosen };
+    return { workspaceId, consentVersion: consent.version, locale: subject.locale, samples };
   }).catch(rethrowService);
 
   const deps = voiceDeps(actor, prep.workspaceId);
+  const candidates: CutCandidate[] = [];
+  for (const row of prep.samples) {
+    const bytes = await readObjectBytes({ key: row.object_key, maxBytes: MAX_SAMPLE_BYTES });
+    const parsed = parseWav(bytes, { minMs: 1000, maxMs: MAX_SAMPLE_MS, minRate: PHONE_MIN_SAMPLE_RATE, maxChannels: 2 });
+    if (!parsed.ok) continue;
+    candidates.push(toCutCandidate(row, parsed.wav.samples, parsed.wav.sampleRate));
+  }
+  const cut = await selectCleanCut(candidates, deps.speaker);
+  if (!cut) throw new ServiceError("conflict", "cut_too_short");
+
   const cloner = createCloner(deps);
   const provider = "fish_audio";
 
@@ -617,11 +696,20 @@ export async function createVoiceReplica(
     return row;
   }).catch(rethrowService);
 
-  const samples: FishSample[] = [];
-  for (const s of prep.chosen) {
-    const bytes = await readObjectBytes({ key: s.objectKey, maxBytes: MAX_SAMPLE_BYTES });
-    samples.push({ bytes, mime: "audio/wav", filename: `${s.id}.wav`, durationMs: s.durationMs, transcript: s.transcript ?? undefined });
-  }
+  const listening = normaliseLoudness(cut.samples, cut.sampleRate);
+  const listeningWav = encodeWav(listening.samples, cut.sampleRate);
+  const cutKey = voiceCutObjectKey(prep.workspaceId, validated.subjectId, replica.id);
+  await putObjectBytes({ key: cutKey, bytes: listeningWav, contentType: "audio/wav" });
+
+  const samples: FishSample[] = [
+    {
+      bytes: cut.wav,
+      mime: "audio/wav",
+      filename: "cut.wav",
+      durationMs: cut.totalMs,
+      transcript: trainingTranscript(cut.spans, prep.samples),
+    },
+  ];
 
   let cloned: Awaited<ReturnType<typeof cloner.clone>>;
   try {
@@ -662,42 +750,99 @@ export async function createVoiceReplica(
     return { ...toReplicaDto(row), requestId };
   }
 
-  const quality = await evaluateVoice(deps, cloned.ref, validated.language, prep.chosen.some((sample) => sample.bandLimited)).catch((e: unknown) => e);
-  if (!(quality && typeof quality === "object" && "pass" in quality)) {
-    const code = isVoiceError(quality) ? `evaluation_${quality.code}` : "evaluation_error";
+  const spoken = spokenLanguagesFor(validated.language, prep.locale, prep.samples.map((row) => row.transcript_language));
+  const referenceAudio =
+    cut.heldOutMs >= HELD_OUT_MIN_MS ? cut.heldOut.map((piece) => encodeWav(piece.samples, piece.sampleRate)) : [];
+  let quality: VoiceQuality;
+  try {
+    quality = await evaluateVoice(deps, cloned.ref, spoken, {
+      bandLimited: cut.bandLimited,
+      referenceAudio,
+      heldOutShort: cut.heldOutMs < HELD_OUT_MIN_MS,
+      cut: {
+        verification: cut.verification,
+        spans: cut.spans,
+        totalMs: cut.totalMs,
+        sha256: cut.sha256,
+        objectKey: cutKey,
+        heldOutMs: cut.heldOutMs,
+        acceptedBy: null,
+        acceptedAt: null,
+      },
+    });
+  } catch (e) {
+    const code = isVoiceError(e) ? `evaluation_${e.code}` : "evaluation_error";
     await cloner.remove(cloned.ref).catch(() => undefined);
     const failed = await withActor(actor, (tx) => moveReplica(tx, replica.id, "VALIDATING", "fail", {}, { failure_code: code })).catch(rethrowService);
     return { ...toReplicaDto(failed), requestId };
   }
 
-  if (!quality.pass) await cloner.remove(cloned.ref).catch(() => undefined);
+  const drop = quality.roundTripPass !== true || quality.speakerCriterion === "fail";
+  if (drop) await cloner.remove(cloned.ref).catch(() => undefined);
   const done = await withActor(actor, (tx) =>
-    quality.pass
-      ? moveReplica(tx, replica.id, "VALIDATING", "approve", {}, { quality })
-      : moveReplica(tx, replica.id, "VALIDATING", "fail", {}, { quality, failure_code: "quality_below_bar" }),
+    drop
+      ? moveReplica(tx, replica.id, "VALIDATING", "fail", {}, { quality, failure_code: "quality_below_bar" })
+      : moveReplica(tx, replica.id, "VALIDATING", "approve", {}, { quality }),
   ).catch(rethrowService);
   return { ...toReplicaDto(done), requestId };
 }
 
-async function evaluateVoice(deps: VoiceDeps, ref: VoiceRef, language: VoiceLanguage, bandLimited: boolean): Promise<VoiceQuality> {
+async function evaluateVoice(
+  deps: VoiceDeps,
+  ref: VoiceRef,
+  languages: readonly ("en" | "vi")[],
+  input: {
+    bandLimited: boolean;
+    referenceAudio: readonly Uint8Array[];
+    heldOutShort: boolean;
+    cut: VoiceQuality["cut"];
+  },
+): Promise<VoiceQuality> {
   const raw = createSynthesiser(deps);
   const tts: typeof raw = {
     speak: (voice, text, opts) => raw.speak(voice, text, { ...opts, audience: "memorial" }),
   };
   const stt = createTranscriber(deps);
-  const langs: ("en" | "vi")[] = language === "multi" ? ["vi", "en"] : [language];
+  const measure = !input.heldOutShort && input.referenceAudio.length > 0 && deps.speaker;
   const runs = [];
-  for (const lang of langs) runs.push(await evaluateClone(tts, stt, ref, lang, { probes: 3 }));
-  const probes = runs.flatMap((r) => r.probes);
-  const tones = runs.map((r) => r.meanToneErrorRate).filter((x): x is number => x !== null);
+  for (const lang of languages) {
+    runs.push(
+      await evaluateClone(tts, stt, ref, lang, {
+        speaker: measure ? deps.speaker : undefined,
+        referenceAudio: measure ? input.referenceAudio : undefined,
+      }),
+    );
+  }
+  const probes = runs.flatMap((run) => run.probes.map((probe) => ({ ...probe, lang: run.lang })));
+  const tones = runs.map((run) => run.meanToneErrorRate).filter((x): x is number => x !== null);
+  const roundTripPass = runs.every((run) => {
+    const bar = cloneRoundTripThresholds(run.lang).maxTokenErrorRate;
+    return run.probes.length > 0 && run.probes.every((probe) => probe.pass && probe.scriptOk) && run.meanTokenErrorRate <= bar;
+  });
+  const measured = runs.filter((run) => run.speakerCriterion !== "not_measured" && typeof run.speakerSimilarity === "number");
+  const speakerUnmeasured = !measure || measured.length !== runs.length;
+  const speakerSimilarity = speakerUnmeasured ? null : Math.min(...measured.map((run) => run.speakerSimilarity as number));
+  const speakerCriterion = speakerUnmeasured ? "not_measured" : measured.every((run) => run.speakerCriterion === "pass") ? "pass" : "fail";
+  const flags = new Set<"similarity_unmeasured" | "band_limited" | "held_out_short">();
+  if (speakerUnmeasured) flags.add("similarity_unmeasured");
+  if (input.heldOutShort) flags.add("held_out_short");
+  if (input.bandLimited) flags.add("band_limited");
+  const pass = roundTripPass && speakerCriterion !== "fail";
   return VoiceQualitySchema.parse({
-    lang: langs[0],
-    pass: runs.every((r) => r.pass),
-    meanTokenErrorRate: Math.max(...runs.map((r) => r.meanTokenErrorRate)),
+    lang: languages[0] ?? "en",
+    pass,
+    roundTripPass,
+    meanTokenErrorRate: runs.length ? Math.max(...runs.map((run) => run.meanTokenErrorRate)) : 1,
     meanToneErrorRate: tones.length ? Math.max(...tones) : null,
-    bandLimited,
+    bandLimited: input.bandLimited,
+    speakerSimilarity,
+    speakerCriterion,
+    flags: [...flags],
+    spokenLanguages: [...languages],
     probes,
     evaluatedAt: new Date().toISOString(),
+    cut: input.cut,
+    playedLines: [],
   });
 }
 
@@ -754,6 +899,8 @@ export async function activateVoice(actor: ServiceActor, input: ReplicaRefReques
     body: async (tx, requestId, validated) => {
       const replica = await loadReplica(tx, validated.replicaId, true);
       await requireAbac(tx, actor.accountId, replica.subject_id, "provision_replica", abacAudit(actor, "voice.replica_activate", "replica", replica.id));
+      const gaps = activationGaps(activationInput(replica.quality));
+      if (gaps.length > 0) throw new ServiceError("conflict", "activation_blocked", gaps);
       const others = await tx
         .selectFrom("replicas")
         .select("id")
@@ -819,12 +966,12 @@ export async function deleteVoice(actor: ServiceActor, input: ReplicaRefRequest)
 export async function previewVoice(
   actor: ServiceActor,
   input: PreviewVoiceRequest,
-): Promise<{ bytes: Uint8Array; mime: string; aiLabel: true; requestId: string }> {
+): Promise<{ bytes: Uint8Array; mime: string; aiLabel: true; playbackToken?: string; requestId: string }> {
   const validated = PreviewVoiceRequestSchema.parse(input);
   const replica = await withActor(actor, async (tx) => {
     const r = await loadReplica(tx, validated.replicaId);
     await requireAbac(tx, actor.accountId, r.subject_id, "provision_replica", abacAudit(actor, "voice.preview", "replica", r.id));
-    if (r.state !== "APPROVED" && r.state !== "ACTIVE") throw new ServiceError("conflict", "voice_not_ready");
+    if (r.state !== "APPROVED" && r.state !== "ACTIVE" && r.state !== "SUSPENDED") throw new ServiceError("conflict", "voice_not_ready");
     return r;
   }).catch(rethrowService);
   const ref = replica.opaque_provider_ref ? parseVoiceRef(replica.opaque_provider_ref) : null;
@@ -833,28 +980,255 @@ export async function previewVoice(
   const deps = voiceDeps(actor, replica.workspace_id);
   const settings = voiceSettings(deps.env ?? process.env);
   const model = ref.provider === "fish_audio" ? settings.fishTtsModel : settings.elevenTtsModel;
-  const cacheSettings =
-    ref.provider === "fish_audio"
-      ? memorialFishPlayback(1)
-      : { latency: "normal" as const, format: "mp3" as const, normalize: true, speed: 1, sampleRate: 44100, chunkLength: null };
-  const digest = speechCacheDigest({ model, replicaId: replica.id, text, settings: cacheSettings });
-  const objectKey = voiceSpeechCacheObjectKey(replica.workspace_id, replica.subject_id, digest, "mp3");
-  const cache = runtime.previewCache ?? objectByteCache(2_000_000);
+  const fish = ref.provider === "fish_audio";
+  const cacheSettings = fish
+    ? { ...memorialFishPlayback(1), format: "wav" as const, normalize: false, sampleRate: null }
+    : { latency: "normal" as const, format: "mp3" as const, normalize: true, speed: 1, sampleRate: 44100, chunkLength: null };
+  const digest = speechCacheDigest({ model: `${model}|lufs-16`, replicaId: replica.id, text, settings: cacheSettings });
+  const ext = fish ? "wav" : "mp3";
+  const objectKey = voiceSpeechCacheObjectKey(replica.workspace_id, replica.subject_id, digest, ext);
+  const cache = runtime.previewCache ?? objectByteCache(4_000_000);
   try {
-    const stored = await readThroughByteCache(cache, objectKey, "audio/mpeg", async () => {
+    const stored = await readThroughByteCache(cache, objectKey, fish ? "audio/wav" : "audio/mpeg", async () => {
       const synth = createSynthesiser(deps);
       const parts = splitSpeechSentences(text);
       const chunks: Uint8Array[] = [];
       for (const part of parts) {
-        const out = await synth.speak(ref, part, { language: validated.language, audience: "memorial" });
+        const out = await synth.speak(ref, part, {
+          language: validated.language,
+          audience: "memorial",
+          ...(fish ? { format: "wav" as const, normalize: false } : {}),
+        });
         chunks.push(out.bytes);
       }
+      if (fish) return renderPlaybackWav(chunks).bytes;
       return concatBytes(chunks);
     });
-    return { bytes: stored.bytes, mime: "audio/mpeg", aiLabel: true, requestId: randomUUID() };
+    const secret = playbackSecret();
+    const playbackToken = secret
+      ? signPlaybackToken(
+          {
+            replicaId: replica.id,
+            previewId: validated.previewId,
+            language: validated.language,
+            accountId: actor.accountId,
+            exp: Date.now() + PLAYBACK_TOKEN_TTL_MS,
+          },
+          secret,
+        )
+      : undefined;
+    return {
+      bytes: stored.bytes,
+      mime: fish ? "audio/wav" : "audio/mpeg",
+      aiLabel: true,
+      ...(playbackToken ? { playbackToken } : {}),
+      requestId: randomUUID(),
+    };
   } catch (e) {
     throw mapVoiceError(e);
   }
+}
+
+/** Short-lived URL for the clean minute. This is the person's own audio, not a synthetic voice. */
+export async function getVoiceCutPlayback(
+  actor: ServiceActor,
+  input: ReplicaRefRequest,
+): Promise<{ url: string; expiresInSeconds: number; disclosure: "ORIGINAL_RECORDING"; requestId: string }> {
+  const validated = ReplicaRefRequestSchema.parse(input);
+  return runRead(actor, async ({ requestId, tx }) => {
+    const replica = await loadReplica(tx, validated.replicaId);
+    await requireAbac(tx, actor.accountId, replica.subject_id, "provision_replica", abacAudit(actor, "voice.cut_play", "replica", replica.id));
+    if (replica.state !== "APPROVED" && replica.state !== "ACTIVE" && replica.state !== "SUSPENDED") {
+      throw new ServiceError("conflict", "voice_not_ready");
+    }
+    const quality = VoiceQualitySchema.safeParse(replica.quality);
+    const key = quality.success ? quality.data.cut?.objectKey : null;
+    if (!key) throw new ServiceError("conflict", "cut_missing");
+    const signed = await presignRangeGet({ key, expiresInSeconds: 60 });
+    return { url: signed.url, expiresInSeconds: signed.expiresInSeconds, disclosure: "ORIGINAL_RECORDING" as const, requestId };
+  });
+}
+
+/** The keeper heard the clean minute and accepts it. Records who and when. */
+export async function acceptVoiceCut(
+  actor: ServiceActor,
+  input: ReplicaRefRequest,
+  opts?: ServiceOpts,
+): Promise<VoiceReplicaDto & { requestId: string }> {
+  return runMutation(actor, input, ReplicaRefRequestSchema, opts, {
+    route: "voice.cut_accept",
+    auditAction: "voice.cut_accept",
+    targetType: "replica",
+    targetId: input.replicaId,
+  }, {
+    body: async (tx, requestId, validated) => {
+      const replica = await loadReplica(tx, validated.replicaId, true);
+      await requireAbac(tx, actor.accountId, replica.subject_id, "provision_replica", abacAudit(actor, "voice.cut_accept", "replica", replica.id));
+      if (replica.state !== "APPROVED" && replica.state !== "SUSPENDED" && replica.state !== "ACTIVE") {
+        throw new ServiceError("conflict", "voice_not_ready");
+      }
+      const quality = VoiceQualitySchema.safeParse(replica.quality);
+      if (!quality.success || !quality.data.cut) throw new ServiceError("conflict", "cut_missing");
+      const cut = quality.data.cut.acceptedAt
+        ? quality.data.cut
+        : { ...quality.data.cut, acceptedBy: actor.accountId, acceptedAt: new Date().toISOString() };
+      const next = VoiceQualitySchema.parse({ ...quality.data, cut });
+      const updated = await tx
+        .updateTable("replicas")
+        .set({ quality: JSON.parse(JSON.stringify(next)) })
+        .where("id", "=", replica.id)
+        .returning(REPLICA_COLUMNS)
+        .executeTakeFirstOrThrow();
+      return { ...toReplicaDto(updated), requestId, workspaceId: replica.workspace_id };
+    },
+  });
+}
+
+/** The keeper played one fixed line to the end. The token must match that line. */
+export async function recordPreviewEnded(
+  actor: ServiceActor,
+  input: PreviewEndedRequest,
+  opts?: ServiceOpts,
+): Promise<{ replicaId: string; previewId: VoicePreviewId; requestId: string }> {
+  return runMutation(actor, input, PreviewEndedRequestSchema, opts, {
+    route: "voice.preview_ended",
+    auditAction: "voice.preview_ended",
+    targetType: "replica",
+    targetId: input.replicaId,
+  }, {
+    body: async (tx, requestId, validated) => {
+      const replica = await loadReplica(tx, validated.replicaId, true);
+      await requireAbac(
+        tx,
+        actor.accountId,
+        replica.subject_id,
+        "provision_replica",
+        abacAudit(actor, "voice.preview_ended", "replica", replica.id),
+      );
+      if (replica.state !== "APPROVED" && replica.state !== "ACTIVE" && replica.state !== "SUSPENDED") {
+        throw new ServiceError("conflict", "voice_not_ready");
+      }
+      const secret = playbackSecret();
+      if (!secret) throw new ServiceError("conflict", "playback_token");
+      const check = checkPlaybackToken(validated.token, secret, {
+        replicaId: replica.id,
+        previewId: validated.previewId,
+        language: validated.language,
+        accountId: actor.accountId,
+      });
+      if (!check.ok) throw new ServiceError("invalid", check.reason);
+      const quality = VoiceQualitySchema.safeParse(replica.quality);
+      if (!quality.success) throw new ServiceError("conflict", "voice_not_ready");
+      const played = quality.data.playedLines ?? [];
+      const already = played.some((line) => line.previewId === validated.previewId && line.language === validated.language);
+      const playedLines = already
+        ? played
+        : [
+            ...played,
+            {
+              previewId: validated.previewId,
+              language: validated.language,
+              accountId: actor.accountId,
+              endedAt: new Date().toISOString(),
+            },
+          ];
+      const next = VoiceQualitySchema.parse({ ...quality.data, playedLines });
+      await tx
+        .updateTable("replicas")
+        .set({ quality: JSON.parse(JSON.stringify(next)) })
+        .where("id", "=", replica.id)
+        .execute();
+      return { replicaId: replica.id, previewId: validated.previewId, requestId, workspaceId: replica.workspace_id };
+    },
+  });
+}
+
+function spokenLanguagesFor(
+  language: "en" | "vi" | "multi",
+  locale: string,
+  transcripts: readonly (string | null)[],
+): ("en" | "vi")[] {
+  const keeper = language === "multi" ? null : [language];
+  const spoken = spokenProbeLanguages({
+    subjectLocale: locale,
+    transcriptLanguages: transcripts,
+    keeperLanguages: keeper,
+  });
+  if (spoken.length > 0) return spoken;
+  return language === "vi" ? ["vi"] : ["en"];
+}
+
+function trainingTranscript(
+  spans: readonly { sampleId: string; startMs: number; endMs: number }[],
+  rows: readonly { id: string; duration_ms: number; transcript: string | null }[],
+): string | undefined {
+  if (spans.length !== 1) return undefined;
+  const span = spans[0];
+  if (!span) return undefined;
+  const row = rows.find((item) => item.id === span.sampleId);
+  if (!row?.transcript) return undefined;
+  if (span.startMs > 50) return undefined;
+  if (span.endMs < row.duration_ms - 50) return undefined;
+  return row.transcript;
+}
+
+function toCutCandidate(
+  row: { id: string; metrics: unknown },
+  samples: Float32Array,
+  sampleRate: number,
+): CutCandidate {
+  const blob = row.metrics as { metrics?: SampleMetrics; verdict?: string } | null;
+  return {
+    id: row.id,
+    sampleRate,
+    snrDb: blob?.metrics?.snrDb ?? 0,
+    bandLimited: isBandLimitedSampleRate(sampleRate),
+    clean: blob?.verdict !== "warn",
+    samples,
+    speakers: readSpeakers(row.metrics),
+  };
+}
+
+function readSpeakers(metrics: unknown): SpeakerSpan[] | undefined {
+  const rows = (metrics as { speakers?: unknown } | null)?.speakers;
+  if (!Array.isArray(rows)) return undefined;
+  const spans: SpeakerSpan[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const speaker = (row as { speaker?: unknown }).speaker;
+    const startMs = (row as { startMs?: unknown }).startMs;
+    const endMs = (row as { endMs?: unknown }).endMs;
+    if (typeof speaker !== "string" || typeof startMs !== "number" || typeof endMs !== "number") continue;
+    spans.push({ speaker, startMs, endMs });
+  }
+  return spans.length > 0 ? spans : undefined;
+}
+
+function speakerSpans(words: readonly { speaker: string | null; startMs: number; endMs: number }[]): SpeakerSpan[] | undefined {
+  const spans: SpeakerSpan[] = [];
+  for (const word of words) {
+    if (!word.speaker) continue;
+    const last = spans[spans.length - 1];
+    if (last && last.speaker === word.speaker && word.startMs - last.endMs <= 500) {
+      last.endMs = Math.max(last.endMs, word.endMs);
+    } else {
+      spans.push({ speaker: word.speaker, startMs: word.startMs, endMs: word.endMs });
+    }
+  }
+  return spans.length > 0 ? spans : undefined;
+}
+
+function activationInput(quality: unknown) {
+  const parsed = VoiceQualitySchema.safeParse(quality);
+  const data = parsed.success ? parsed.data : null;
+  return {
+    cutAccepted: Boolean(data?.cut?.acceptedAt && data.cut.acceptedBy),
+    spokenLanguages: data?.spokenLanguages ?? [],
+    playedPreviewIds: (data?.playedLines ?? []).map((line) => line.previewId),
+    probes: data?.probes ?? [],
+    roundTripPass: data?.roundTripPass,
+    speakerCriterion: data?.speakerCriterion ?? ("not_measured" as const),
+  };
 }
 
 function concatBytes(parts: readonly Uint8Array[]): Uint8Array {

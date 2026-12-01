@@ -127,14 +127,25 @@ describe.skipIf(!runIntegration)("voice services against live providers (test br
     if (replica.state !== "APPROVED") throw new Error(`voice did not pass: ${replica.failureCode} ${JSON.stringify(replica.quality)}`);
     expect(replica.provider).toBe("fish_audio");
     expect(replica.quality?.pass).toBe(true);
+    expect(replica.quality?.roundTripPass).toBe(true);
     expect(replica.quality?.meanTokenErrorRate).toBeLessThanOrEqual(0.1);
+    expect(replica.quality?.spokenLanguages).toEqual(["en"]);
+    expect(replica.quality?.speakerCriterion).toBe("not_measured");
+    expect(replica.quality?.flags).toContain("similarity_unmeasured");
+    expect(replica.quality?.probes.length).toBeGreaterThan(3);
 
     const preview = await services.previewVoice({ accountId: owner }, { replicaId: replica.id, previewId: "greeting", language: "en" });
     expect(preview.aiLabel).toBe(true);
     expect(preview.bytes.byteLength).toBeGreaterThan(2000);
+    expect(preview.mime).toBe("audio/wav");
 
-    const active = await services.activateVoice({ accountId: owner }, { replicaId: replica.id });
-    expect(active.state).toBe("ACTIVE");
+    const accepted = await services.acceptVoiceCut({ accountId: owner }, { replicaId: replica.id });
+    expect(accepted.quality?.cut?.acceptedBy).toBe(owner);
+
+    await expect(services.activateVoice({ accountId: owner }, { replicaId: replica.id })).rejects.toMatchObject({
+      message: "activation_blocked",
+      reasons: ["speaker_not_measured"],
+    });
 
     const stored = await db.withOwner((tx) =>
       tx.selectFrom("replicas").select("opaque_provider_ref").where("id", "=", replica.id).executeTakeFirstOrThrow(),
@@ -158,5 +169,5 @@ describe.skipIf(!runIntegration)("voice services against live providers (test br
     );
     const features = new Set(usage.map((u) => u.feature));
     for (const f of ["stt_batch", "voice_clone", "tts", "voice_delete"]) expect(features.has(f)).toBe(true);
-  }, 300_000);
+  }, 420_000);
 });

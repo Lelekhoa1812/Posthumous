@@ -19,6 +19,10 @@ export interface SpeakOptions {
    * Omit this for the bench. The bench may still select `s2.1-pro-free`.
    */
   audience?: "memorial" | "bench";
+  /** Fish output container. Probes stay on the default mp3. Playback asks for wav. */
+  format?: "mp3" | "wav" | "opus" | "pcm";
+  /** Pass false so Fish does not change level before our loudness step. */
+  normalize?: boolean;
 }
 
 export interface Synthesiser {
@@ -65,6 +69,8 @@ export function createSynthesiser(deps: VoiceDeps): Synthesiser {
                   ...(playback
                     ? { latency: playback.latency, chunkLength: playback.chunkLength ?? undefined }
                     : { latency: "normal" as const }),
+                  ...(opts.format ? { format: opts.format } : {}),
+                  ...(opts.normalize !== undefined ? { normalize: opts.normalize } : {}),
                   ...(speed ? { speed } : {}),
                 },
                 deps.fetchImpl,

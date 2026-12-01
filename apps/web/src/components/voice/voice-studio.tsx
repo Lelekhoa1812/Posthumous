@@ -1,8 +1,10 @@
 "use client";
 
 import {
+  TONE_PREVIEW_IDS,
   VOICE_PREVIEW_IDS,
   VOICE_TERMS_VERSION,
+  activationGaps,
   type VoiceLanguage,
   type VoiceOverview,
   type VoicePreviewId,
@@ -416,7 +418,15 @@ const PREVIEW_LABEL: Record<VoicePreviewId, keyof NavMessages> = {
   everyday: "previewEveryday",
   warm: "previewWarm",
   question: "previewQuestion",
+  tone_ngang: "previewToneNgang",
+  tone_huyen: "previewToneHuyen",
+  tone_sac: "previewToneSac",
+  tone_hoi: "previewToneHoi",
+  tone_nga: "previewToneNga",
+  tone_nang: "previewToneNang",
 };
+
+const TONE_IDS = new Set<string>(TONE_PREVIEW_IDS);
 
 function ReplicaCard({
   t,
@@ -434,8 +444,8 @@ function ReplicaCard({
   const state = replicaStateLabel(t, replica.state);
   const [pending, setPending] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const playable = replica.state === "APPROVED" || replica.state === "ACTIVE";
-  const langs: ("en" | "vi")[] = replica.language === "multi" ? ["en", "vi"] : [replica.language === "vi" ? "vi" : "en"];
+  const playable = replica.state === "APPROVED" || replica.state === "ACTIVE" || replica.state === "SUSPENDED";
+  const langs = spokenOf(replica);
   const dateFormat = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
   async function act(path: string, method: "POST" | "DELETE") {
@@ -456,16 +466,15 @@ function ReplicaCard({
         <StatusPill tone={state.tone}>{state.label}</StatusPill>
       </header>
 
-      {replica.quality ? (
-        <div className={styles.quality}>
-          <span className={styles.qualityLabel}>{t.quality}</span>
-          <StatusPill tone={replica.quality.pass ? "ok" : "danger"}>{replica.quality.pass ? t.qualityPass : t.qualityFail}</StatusPill>
-        </div>
+      {replica.quality?.bandLimited || replica.quality?.flags?.includes("band_limited") ? (
+        <p className={styles.notice}>{t.qualityPhone}</p>
       ) : null}
 
       {replica.state === "FAILED" && replica.failureCode ? <p className={styles.notice}>{reasonText(locale, replica.failureCode)}</p> : null}
 
-      {replica.quality?.bandLimited ? <p className={styles.notice}>{t.qualityPhone}</p> : null}
+      {playable && replica.quality?.cut ? (
+        <CleanMinute t={t} replicaId={replica.id} accepted={Boolean(replica.quality.cut.acceptedAt)} unverified={replica.quality.cut.verification === "unverified"} onChanged={onChanged} onError={onError} />
+      ) : null}
 
       {playable ? (
         <div className={styles.previews}>
@@ -473,19 +482,28 @@ function ReplicaCard({
           {langs.map((lang) => (
             <div key={lang} className={styles.previewRow}>
               {langs.length > 1 ? <span className={styles.langTag}>{lang.toUpperCase()}</span> : null}
-              {VOICE_PREVIEW_IDS.map((id) => (
-                <PreviewButton key={id} replicaId={replica.id} line={id} lang={lang} label={t[PREVIEW_LABEL[id]]} aiLabel={t.aiLabel} onError={onError} />
+              {VOICE_PREVIEW_IDS.filter((id) => lang === "vi" || !TONE_IDS.has(id)).map((id) => (
+                <PreviewButton
+                  key={id}
+                  replicaId={replica.id}
+                  line={id}
+                  lang={lang}
+                  label={t[PREVIEW_LABEL[id]]}
+                  aiLabel={t.aiLabel}
+                  onError={onError}
+                  onEnded={onChanged}
+                />
               ))}
             </div>
           ))}
         </div>
       ) : null}
 
+      {playable ? <ActivationList t={t} locale={locale} replica={replica} /> : null}
+
       <footer className={styles.replicaActions}>
         {replica.state === "APPROVED" || replica.state === "SUSPENDED" ? (
-          <Button onClick={() => act(`/voice/replicas/${replica.id}/activate`, "POST")} disabled={pending}>
-            {t.activate}
-          </Button>
+          <ActivateControl t={t} locale={locale} replica={replica} pending={pending} onActivate={() => act(`/voice/replicas/${replica.id}/activate`, "POST")} />
         ) : null}
         {replica.state === "ACTIVE" ? (
           <Button variant="ghost" onClick={() => act(`/voice/replicas/${replica.id}/suspend`, "POST")} disabled={pending}>
@@ -528,24 +546,112 @@ function ReplicaCard({
   );
 }
 
-/** Fetches one fixed preview line; the AI label shows while it plays. */
-function PreviewButton({
+function spokenOf(replica: VoiceReplicaDto): ("en" | "vi")[] {
+  const spoken = replica.quality?.spokenLanguages;
+  if (spoken && spoken.length > 0) return spoken;
+  if (replica.language === "multi") return ["en", "vi"];
+  return [replica.language === "vi" ? "vi" : "en"];
+}
+
+function gapsFor(replica: VoiceReplicaDto) {
+  const quality = replica.quality;
+  return activationGaps({
+    cutAccepted: Boolean(quality?.cut?.acceptedAt),
+    spokenLanguages: spokenOf(replica),
+    playedPreviewIds: (quality?.playedLines ?? []).map((line) => line.previewId),
+    probes: quality?.probes ?? [],
+    roundTripPass: quality?.roundTripPass,
+    speakerCriterion: quality?.speakerCriterion ?? "not_measured",
+  });
+}
+
+function ActivationList({ t, locale, replica }: { t: NavMessages; locale: "en-AU" | "vi-VN"; replica: VoiceReplicaDto }) {
+  const gaps = new Set(gapsFor(replica));
+  const tone = spokenOf(replica).includes("vi");
+  const speakerFlag = replica.quality?.flags?.includes("held_out_short") ? "held_out_short" : "speaker_not_measured";
+  const rows: { key: string; label: string; done: boolean; missing: string }[] = [
+    { key: "cut", label: t.gateCut, done: !gaps.has("cut_not_accepted"), missing: reasonText(locale, "cut_not_accepted") },
+  ];
+  if (tone) {
+    rows.push({
+      key: "tone",
+      label: t.gateTone,
+      done: !gaps.has("tone_lines_unplayed"),
+      missing: reasonText(locale, "tone_lines_unplayed"),
+    });
+  }
+  rows.push(
+    { key: "words", label: t.gateWords, done: !gaps.has("round_trip_failed"), missing: reasonText(locale, "round_trip_failed") },
+    {
+      key: "speaker",
+      label: t.gateSpeaker,
+      done: !gaps.has("speaker_not_measured") && !gaps.has("speaker_failed"),
+      missing: reasonText(locale, gaps.has("speaker_failed") ? "speaker_failed" : speakerFlag),
+    },
+  );
+  return (
+    <section className={styles.checklist} aria-labelledby={`gate-${replica.id}`}>
+      <h4 id={`gate-${replica.id}`} className={styles.previewSectionLabel}>
+        {t.gateTitle}
+      </h4>
+      <ul>
+        {rows.map((row) => (
+          <li key={row.key} data-done={row.done ? "true" : "false"}>
+            <span>{row.done ? row.label : row.missing}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function ActivateControl({
+  t,
+  locale,
+  replica,
+  pending,
+  onActivate,
+}: {
+  t: NavMessages;
+  locale: "en-AU" | "vi-VN";
+  replica: VoiceReplicaDto;
+  pending: boolean;
+  onActivate: () => void;
+}) {
+  const gaps = gapsFor(replica);
+  const blocked = gaps.length > 0;
+  return (
+    <div className={styles.activateBlock}>
+      <Button onClick={onActivate} disabled={pending || blocked}>
+        {t.activate}
+      </Button>
+      {blocked ? (
+        <p className={styles.notice}>
+          {t.gateNeed} {reasonText(locale, gaps[0] ?? "activation_blocked")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function CleanMinute({
+  t,
   replicaId,
-  line,
-  lang,
-  label,
-  aiLabel,
+  accepted,
+  unverified,
+  onChanged,
   onError,
 }: {
+  t: NavMessages;
   replicaId: string;
-  line: VoicePreviewId;
-  lang: "en" | "vi";
-  label: string;
-  aiLabel: string;
+  accepted: boolean;
+  unverified: boolean;
+  onChanged: () => Promise<void>;
   onError: (code: string) => void;
 }) {
   const audio = useRef<HTMLAudioElement | null>(null);
-  const [state, setState] = useState<"idle" | "loading" | "playing">("idle");
+  const [state, setState] = useState<"idle" | "loading" | "playing" | "heard">("idle");
+  const [busy, setBusy] = useState(false);
 
   useEffect(
     () => () => {
@@ -556,6 +662,104 @@ function PreviewButton({
     },
     [],
   );
+
+  async function play() {
+    if (state === "playing" && audio.current) {
+      audio.current.pause();
+      setState("heard");
+      return;
+    }
+    setState("loading");
+    const res = await api<{ url: string; disclosure: "ORIGINAL_RECORDING" }>(`/voice/replicas/${replicaId}/cut`);
+    if (!res.ok) {
+      setState("idle");
+      onError(res.code);
+      return;
+    }
+    if (audio.current) {
+      audio.current.pause();
+    }
+    const el = new Audio(res.data.url);
+    el.onended = () => setState("heard");
+    audio.current = el;
+    await el.play();
+    setState("playing");
+  }
+
+  async function accept() {
+    setBusy(true);
+    const res = await api(`/voice/replicas/${replicaId}/cut`, { method: "POST" });
+    setBusy(false);
+    if (!res.ok) return onError(res.code);
+    await onChanged();
+  }
+
+  return (
+    <div className={styles.previews}>
+      <span className={styles.previewSectionLabel}>{t.originalRecording}</span>
+      {unverified ? <p className={styles.notice}>{t.cutUnverified}</p> : null}
+      <div className={styles.previewRow}>
+        <button type="button" className={styles.preview} data-state={state === "playing" ? "playing" : "idle"} onClick={play}>
+          {state === "playing" ? <Pause size={14} aria-hidden /> : <Play size={14} aria-hidden />}
+          {t.hearCut}
+          <span className={styles.originalTag}>{t.originalRecording}</span>
+        </button>
+        {accepted ? (
+          <span className={styles.qualityWords}>{t.cutAccepted}</span>
+        ) : (
+          <Button onClick={accept} disabled={busy || state !== "heard"}>
+            {t.acceptCut}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Fetches one fixed preview line. The AI label stays on the control. */
+function PreviewButton({
+  replicaId,
+  line,
+  lang,
+  label,
+  aiLabel,
+  onError,
+  onEnded,
+}: {
+  replicaId: string;
+  line: VoicePreviewId;
+  lang: "en" | "vi";
+  label: string;
+  aiLabel: string;
+  onError: (code: string) => void;
+  onEnded: () => Promise<void>;
+}) {
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const token = useRef<string | null>(null);
+  const [state, setState] = useState<"idle" | "loading" | "playing">("idle");
+
+  useEffect(
+    () => () => {
+      if (audio.current) {
+        audio.current.pause();
+        if (audio.current.src.startsWith("blob:")) URL.revokeObjectURL(audio.current.src);
+      }
+    },
+    [],
+  );
+
+  async function reportEnded() {
+    const playback = token.current;
+    if (!playback) return;
+    const res = await api(`/voice/replicas/${replicaId}/playback`, {
+      json: { previewId: line, language: lang, token: playback },
+    });
+    if (!res.ok) {
+      onError(res.code);
+      return;
+    }
+    await onEnded();
+  }
 
   async function toggle() {
     if (state === "playing" && audio.current) {
@@ -572,8 +776,12 @@ function PreviewButton({
         onError(res ? (body?.error ?? "error") : "offline");
         return;
       }
+      token.current = res.headers.get("x-playback-token");
       const el = new Audio(URL.createObjectURL(await res.blob()));
-      el.onended = () => setState("idle");
+      el.onended = () => {
+        setState("idle");
+        void reportEnded();
+      };
       audio.current = el;
     }
     await audio.current.play();
@@ -584,7 +792,7 @@ function PreviewButton({
     <button type="button" className={styles.preview} data-state={state} onClick={toggle} aria-pressed={state === "playing"}>
       {state === "playing" ? <Pause size={14} aria-hidden /> : <Play size={14} aria-hidden />}
       {label}
-      {state === "playing" ? <span className={styles.aiTag}>{aiLabel}</span> : null}
+      <span className={styles.aiTag}>{aiLabel}</span>
     </button>
   );
 }
