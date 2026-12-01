@@ -1,0 +1,396 @@
+/**
+ * One turn. The ledger runs each model step at most once. A moved generation cancels the likeness.
+ * Retrieval is injected until `retrieve` is exported from ./retrieve.
+ */
+import type { Tx } from "@posthumous/db";
+import { StyleProfileSchema, type StyleProfile } from "@posthumous/memory";
+import type { Router } from "@posthumous/router";
+import {
+  OutcomeUnknown,
+  SessionUnavailable,
+  acceptTurn,
+  claimTurn,
+  commitTurn,
+  openSession,
+  runStep,
+  type LeaseStore,
+  type Mode,
+  type Run,
+} from "@posthumous/runtime";
+import { answerEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
+import { planAnswer } from "./plan";
+import { extractQuery } from "./query";
+import * as retrieval from "./retrieve/index";
+import { classify } from "./safety";
+import { suggestQuestions } from "./suggest";
+import { composeStyle, type StyleContext } from "./style";
+import { stoppedLine } from "./templates";
+import type { AnswerPlan, BlockReason, EvidencePack, Locale, NeutralReason, RetrievalQuery, Route, StageTimings, TurnResult, TurnScope } from "./types";
+import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type VerifyResult } from "./verify";
+import { withDeadline } from "./deadline";
+
+const PLAN_MS = 900;
+const REPAIR_MS = 4_000;
+const ENTAIL_MS = 500;
+const STYLE_MS = 2_000;
+const EMBED_MS = 400;
+
+export class ConversationUnavailable extends Error {
+  override name = "ConversationUnavailable";
+}
+
+export type TurnListener = (event: { type: "processing"; turnId: string } | { type: "completed"; outcome: string } | { type: "cancelled"; turnId: string }) => void;
+
+export type RetrieveFn = (tx: Tx, scope: TurnScope, query: RetrievalQuery, queryEmbedding: number[] | null) => Promise<EvidencePack>;
+
+export type TurnDeps = {
+  router: Router;
+  embedQuery: (text: string, opts: { signal?: AbortSignal; deadlineMs: number }) => Promise<number[] | null>;
+  retrieve?: RetrieveFn;
+  run: Run;
+  leases: LeaseStore;
+  clock: { now: () => number };
+  loadStyle: (tx: Tx, ref: { subjectId: string; personaVersionId: string }) => Promise<StyleProfile | null>;
+};
+
+export type TurnInput = {
+  accountId: string;
+  sessionId: string;
+  requestId: string;
+  text: string;
+  locale: Locale;
+  listener?: TurnListener;
+};
+
+type StoredRoute = { kind: Route["kind"]; reason: string | null; highRisk: boolean };
+type ModelNote = { task: string; provider: string; model: string };
+
+function bundledRetrieve(): RetrieveFn | null {
+  const candidate = (retrieval as { retrieve?: RetrieveFn }).retrieve;
+  return typeof candidate === "function" ? candidate : null;
+}
+
+function resolveRetrieve(deps: TurnDeps): RetrieveFn {
+  const retrieve = deps.retrieve ?? bundledRetrieve();
+  if (!retrieve) throw new Error("retrieve is not configured");
+  return retrieve;
+}
+
+function plain<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (typeof value === "string") {
+    try {
+      return asRecord(JSON.parse(value));
+    } catch {
+      return null;
+    }
+  }
+  if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
+  return null;
+}
+
+function routeFrom(stored: StoredRoute): Route {
+  if (stored.kind === "CRISIS") return { kind: "CRISIS" };
+  if (stored.kind === "BLOCK" && stored.reason) return { kind: "BLOCK", reason: stored.reason as BlockReason };
+  if (stored.kind === "NEUTRAL" && stored.reason) return { kind: "NEUTRAL", reason: stored.reason as NeutralReason };
+  return { kind: "MEMORIAL" };
+}
+
+function storeRoute(decision: ReturnType<typeof classify>): StoredRoute {
+  const reason = "reason" in decision.route ? decision.route.reason : null;
+  return { kind: decision.route.kind, reason, highRisk: decision.highRisk };
+}
+
+export async function loadApprovedStyle(tx: Tx, ref: { subjectId: string; personaVersionId: string }): Promise<StyleProfile | null> {
+  const row = await tx
+    .selectFrom("persona_versions")
+    .select(["style_json", "state", "subject_id"])
+    .where("id", "=", ref.personaVersionId)
+    .executeTakeFirst();
+  if (!row || row.state !== "APPROVED" || row.subject_id !== ref.subjectId) return null;
+  try {
+    const raw = typeof row.style_json === "string" ? JSON.parse(row.style_json) : row.style_json;
+    const parsed = StyleProfileSchema.safeParse(raw);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function startConversation(
+  deps: { run: Run },
+  input: { accountId: string; subjectId: string; mode: Mode },
+): Promise<{ sessionId: string; snapshotId: string; personaVersionId: string | null; policyEpoch: number }> {
+  return deps.run(async (tx) => {
+    const subject = await tx
+      .selectFrom("subjects")
+      .select(["id", "workspace_id", "active_snapshot_id"])
+      .where("id", "=", input.subjectId)
+      .executeTakeFirst();
+    if (!subject?.active_snapshot_id) throw new ConversationUnavailable("no active snapshot");
+    const snapshot = await tx
+      .selectFrom("snapshots")
+      .select(["id", "status", "persona_version_id"])
+      .where("id", "=", subject.active_snapshot_id)
+      .executeTakeFirst();
+    if (!snapshot || snapshot.status !== "PUBLISHED") throw new ConversationUnavailable("snapshot is not published");
+    let personaVersionId: string | null = null;
+    if (snapshot.persona_version_id) {
+      const persona = await tx
+        .selectFrom("persona_versions")
+        .select(["id", "state"])
+        .where("id", "=", snapshot.persona_version_id)
+        .executeTakeFirst();
+      if (persona?.state === "APPROVED") personaVersionId = persona.id;
+    }
+    const session = await openSession(tx, {
+      workspaceId: subject.workspace_id,
+      subjectId: subject.id,
+      viewerId: input.accountId,
+      snapshotId: snapshot.id,
+      requestedMode: input.mode,
+      effectiveMode: input.mode,
+      ttlMinutes: 30,
+    });
+    return {
+      sessionId: session.id,
+      snapshotId: snapshot.id,
+      personaVersionId,
+      policyEpoch: Number(session.policy_epoch),
+    };
+  });
+}
+
+export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnResult> {
+  const locale: Locale = input.locale === "vi" ? "vi" : "en";
+  const tell = (event: Parameters<TurnListener>[0]) => {
+    try {
+      input.listener?.(event);
+    } catch {
+      /* a listener must not change the committed result */
+    }
+  };
+  const accepted = await deps.run((tx) =>
+    acceptTurn(tx, { sessionId: input.sessionId, requestId: input.requestId, body: { text: input.text, locale }, inputText: input.text }),
+  );
+  if (accepted.replay && accepted.turn.state === "COMMITTED" && accepted.turn.output_envelope) {
+    const envelope = asRecord(accepted.turn.output_envelope);
+    if (!envelope) throw new OutcomeUnknown("stored turn has no envelope");
+    const timings = (asRecord(accepted.turn.stage_timings) ?? {}) as StageTimings;
+    return { envelope: envelope as TurnResult["envelope"], route: classify(input.text).route, timings, suggestions: [] };
+  }
+  if (accepted.replay && accepted.turn.state !== "PROCESSING") throw new OutcomeUnknown(`turn is ${accepted.turn.state}`);
+
+  const claim = await claimTurn(deps.run, deps.leases, accepted.turn.id);
+  const timings: StageTimings = {};
+  const models: ModelNote[] = [];
+  const stop = new AbortController();
+  const timer = setInterval(() => {
+    void deps
+      .run(async (tx) => {
+        const row = await tx.selectFrom("sessions").select("generation_id").where("id", "=", input.sessionId).executeTakeFirst();
+        if (!row || row.generation_id !== accepted.turn.generation_id) stop.abort();
+      })
+      .catch(() => stop.abort());
+  }, 250);
+  const note = (task: string, provider: string | null, model: string | null) => {
+    if (provider && model) models.push({ task, provider, model });
+  };
+  const timed = async <T>(key: keyof StageTimings, idx: number, task: string, idempotent: boolean, fn: () => Promise<T>): Promise<T> => {
+    const start = deps.clock.now();
+    try {
+      return await runStep(deps.run, claim, { stepIdx: idx, task, idempotent, config: { task, v: 1 } }, fn);
+    } finally {
+      timings[key] = (timings[key] ?? 0) + (deps.clock.now() - start);
+    }
+  };
+  let pinnedSnapshot = accepted.turn.session_id;
+  const stopped = (): TurnResult => ({
+    envelope: abstainEnvelope({
+      turnId: accepted.turn.id,
+      snapshotId: pinnedSnapshot,
+      policyEpoch: Number(accepted.turn.policy_epoch),
+      locale,
+      text: stoppedLine(locale),
+    }),
+    route: { kind: "MEMORIAL" },
+    timings,
+    suggestions: [],
+    cancelled: true,
+    models,
+  });
+
+  try {
+    tell({ type: "processing", turnId: accepted.turn.id });
+    const session = await deps.run((tx) => tx.selectFrom("sessions").selectAll().where("id", "=", input.sessionId).executeTakeFirst());
+    if (!session?.snapshot_id) throw new SessionUnavailable("session has no snapshot");
+    pinnedSnapshot = session.snapshot_id;
+    const snapshot = await deps.run((tx) =>
+      tx.selectFrom("snapshots").select(["id", "status", "embedding_model_id", "persona_version_id"]).where("id", "=", session.snapshot_id).executeTakeFirst(),
+    );
+    const storedSafety = await timed("safety", 0, "safety", true, async () => storeRoute(classify(input.text)));
+    const decision = { route: routeFrom(storedSafety), highRisk: storedSafety.highRisk };
+    const finish = async (result: TurnResult): Promise<TurnResult> => {
+      if (stop.signal.aborted) {
+        await commitTurn(deps.run, claim, {
+          envelope: result.envelope,
+          responseClass: "ABSTAIN",
+          evidenceManifest: [],
+          stageTimings: timings,
+          events: [{ kind: "turn.cancelled", payload: { outcome: "ABSTAIN" } }],
+        });
+        tell({ type: "cancelled", turnId: accepted.turn.id });
+        return { ...stopped(), route: result.route };
+      }
+      const committed = await commitTurn(deps.run, claim, {
+        envelope: result.envelope,
+        responseClass: result.envelope.outcome,
+        evidenceManifest: result.envelope.utterances.flatMap((item) => item.evidence.map((ref) => ({ segmentId: ref.segmentId, assetId: ref.assetId, version: ref.version }))),
+        stageTimings: timings,
+        events: [{ kind: "turn.completed", payload: { outcome: result.envelope.outcome, disclosure: result.envelope.disclosure, utterances: result.envelope.utterances.length } }],
+      });
+      if (committed.status !== "committed") {
+        tell({ type: "cancelled", turnId: accepted.turn.id });
+        return { ...stopped(), route: result.route };
+      }
+      tell({ type: "completed", outcome: result.envelope.outcome });
+      return result;
+    };
+    const base = { turnId: accepted.turn.id, snapshotId: session.snapshot_id, policyEpoch: Number(accepted.turn.policy_epoch) };
+    if (decision.route.kind !== "MEMORIAL") {
+      return await finish({
+        envelope: refusalEnvelope({ ...base, route: decision.route, locale }),
+        route: decision.route,
+        timings,
+        suggestions: [],
+        models,
+      });
+    }
+    if (!snapshot || snapshot.status !== "PUBLISHED") {
+      return await finish({
+        envelope: abstainEnvelope({ ...base, locale }),
+        route: decision.route,
+        timings,
+        suggestions: [],
+        models,
+      });
+    }
+
+    const queryPromise = timed("query", 1, "query", true, async () => extractQuery(input.text));
+    const embedPromise = timed("embed", 2, "embed", false, async () => {
+      try {
+        const vector = await withDeadline(EMBED_MS, stop.signal, (signal) => deps.embedQuery(input.text, { signal, deadlineMs: EMBED_MS }));
+        return vector ?? null;
+      } catch {
+        return null;
+      }
+    });
+    const [query, embedding] = await Promise.all([queryPromise, embedPromise]);
+    const scope: TurnScope = {
+      accountId: input.accountId,
+      workspaceId: session.workspace_id,
+      subjectId: session.subject_id,
+      snapshotId: session.snapshot_id,
+      policyEpoch: Number(session.policy_epoch),
+      embeddingModelId: snapshot.embedding_model_id ?? "unknown",
+    };
+    const retrieve = resolveRetrieve(deps);
+    const pack = await timed("retrieve", 3, "retrieve", true, async () => plain(await deps.run((tx) => retrieve(tx, scope, query, embedding))));
+    if (pack.units.length === 0) {
+      return await finish({ envelope: abstainEnvelope({ ...base, locale }), route: decision.route, timings, suggestions: [], models });
+    }
+
+    if (stop.signal.aborted) return await finish(stopped());
+    const profile = await timed("authorize", 4, "style_profile", true, async () => {
+      if (!snapshot.persona_version_id) return null;
+      try {
+        const loaded = await deps.run((tx) => deps.loadStyle(tx, { subjectId: session.subject_id, personaVersionId: snapshot.persona_version_id as string }));
+        return loaded ? plain(loaded) : null;
+      } catch {
+        return null;
+      }
+    });
+    if (stop.signal.aborted) return await finish(stopped());
+    const first = await timed("plan", 5, "answer_planning", false, () => planAnswer(deps.router, { question: input.text, pack }, { signal: stop.signal, deadlineMs: PLAN_MS }));
+    note("answer_planning", first.provider, first.model);
+    let plan: AnswerPlan | null = first.plan;
+    if (!plan) {
+      return await finish({ envelope: abstainEnvelope({ ...base, locale }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models });
+    }
+
+    let verified = verifyPlan(plan, pack, { highRisk: decision.highRisk });
+    let repairedOnce = false;
+    if (verified.needsRepair && !stop.signal.aborted) {
+      const repaired = await repairPlan(7);
+      repairedOnce = true;
+      if (repaired) verified = repaired;
+    }
+    let entail = await entailStep(repairedOnce ? 8 : 6);
+    verified = { ...verified, propositions: entail.propositions, checks: entail.checks };
+    const entailFailed = entail.checks.some((check) => !check.accepted && !check.gap && check.failures.some((code) => code !== "TOO_MANY" && code !== "TOO_LONG"));
+    if (entailFailed && !repairedOnce && !stop.signal.aborted) {
+      const repaired = await repairPlan(7);
+      if (repaired) {
+        verified = repaired;
+        entail = await entailStep(8);
+        verified = { ...verified, propositions: entail.propositions, checks: entail.checks, needsRepair: false };
+      }
+    }
+
+    async function repairPlan(stepIdx: number): Promise<VerifyResult | null> {
+      const failures = failureCodes(verified.checks);
+      const repaired = await timed("plan", stepIdx, "answer_planning_repair", false, () =>
+        planAnswer(deps.router, { question: input.text, pack, failures }, { signal: stop.signal, deadlineMs: REPAIR_MS }),
+      );
+      note("answer_planning_repair", repaired.provider, repaired.model);
+      if (!repaired.plan) return null;
+      plan = repaired.plan;
+      return verifyPlan(plan, pack, { highRisk: decision.highRisk });
+    }
+
+    async function entailStep(stepIdx: number) {
+      const needs = verified.checks.some((check) => check.needsEntailment && check.accepted);
+      if (!needs || stop.signal.aborted) {
+        return applyEntailment(verified.propositions, verified.checks, needs ? null : new Set());
+      }
+      const result = await timed("entail", stepIdx, "claim_verification", false, async () => {
+        const outcome = await entailParaphrases(deps.router, verified.propositions, pack, { signal: stop.signal, deadlineMs: ENTAIL_MS });
+        return { ids: outcome.entailedIds ? [...outcome.entailedIds] : null, provider: outcome.provider, model: outcome.model };
+      });
+      note("claim_verification", result.provider, result.model);
+      return applyEntailment(verified.propositions, verified.checks, result.ids ? new Set(result.ids) : null);
+    }
+
+    const sources = new Map(pack.units.map((unit) => [unit.unitId, { relation: unit.contributorRelation, title: unit.sourceTitle }]));
+    const ctx: StyleContext = { profile, listenerScope: null, locale, sources };
+    const styled = await timed("style", 9, "style_composition", false, () =>
+      composeStyle(stop.signal.aborted ? null : deps.router, verified.propositions, ctx, { signal: stop.signal, deadlineMs: STYLE_MS, allowModel: !stop.signal.aborted }),
+    );
+    note("style_composition", styled.provider, styled.model);
+    const byId = new Map(styled.lines.map((line) => [line.id, line.text]));
+    const lines = verified.propositions.map((prop) => ({ ...prop, text: byId.get(prop.id) ?? prop.text }));
+    const droppedFact = verified.checks.some(
+      (check) => !check.accepted && !check.gap && check.failures.some((code) => code !== "TOO_MANY" && code !== "TOO_LONG"),
+    );
+    const gap = plan.outcome === "PARTIAL" || verified.checks.some((check) => check.gap) || droppedFact;
+    const envelope = answerEnvelope({
+      ...base,
+      requestedMode: session.effective_mode,
+      locale,
+      pack,
+      lines,
+      gap: gap && lines.length > 0,
+      clipUnitId: plan.outcome === "ORIGINAL_PLAYBACK" ? plan.clipUnitId : null,
+      highRisk: decision.highRisk,
+    });
+    const suggestions = envelope.outcome === "ABSTAIN" ? suggestQuestions(pack.units, locale) : [];
+    return await finish({ envelope, route: decision.route, timings, suggestions, models });
+  } finally {
+    clearInterval(timer);
+    await deps.leases.release(claim.lease);
+  }
+}
+

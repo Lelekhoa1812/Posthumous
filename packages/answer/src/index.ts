@@ -1,2 +1,13 @@
 export * from "./types";
 export * from "./retrieve/index";
+export { classify, isHighRiskTopic } from "./safety";
+export { extractQuery } from "./query";
+export { PLANNER_PROMPT, ENTAILMENT_PROMPT, STYLE_PROMPT, fenceData } from "./prompts";
+export { planAnswer, coercePlan } from "./plan";
+export { checkProposition, verifyPlan, applyEntailment, entailParaphrases, failureCodes } from "./verify";
+export { composeStyle, templateLine, driftReasons, addressAllowed } from "./style";
+export { unknownLine, abstainLine, refusalText, catalogTexts, stoppedLine } from "./templates";
+export { suggestQuestions } from "./suggest";
+export { answerEnvelope, refusalEnvelope, abstainEnvelope, memorialMode } from "./envelope";
+export { runTurn, startConversation, loadApprovedStyle, ConversationUnavailable } from "./turn";
+export type { TurnDeps, TurnInput, TurnListener, RetrieveFn } from "./turn";

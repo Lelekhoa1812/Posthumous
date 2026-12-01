@@ -115,6 +115,8 @@ export type PropositionCheck = {
   accepted: boolean;
   failures: string[];
   needsEntailment: boolean;
+  /** The planner marked a gap. The server writes the UNKNOWN sentence. The model text is discarded. */
+  gap?: boolean;
 };
 
 export const EntailmentOutputSchema = z.strictObject({
@@ -141,10 +143,27 @@ export type StyledLine = { id: string; text: string; styled: boolean; driftReaso
 /** Per-stage timings in milliseconds, recorded in the turn ledger. Labels stay low-cardinality. */
 export type StageTimings = Partial<Record<"authorize" | "safety" | "query" | "embed" | "retrieve" | "plan" | "verify" | "entail" | "style" | "commit", number>>;
 
+/** Closed safety decision. `highRisk` is for the verifier, including when the route stays MEMORIAL. */
+export type SafetyDecision = {
+  route: Route;
+  highRisk: boolean;
+};
+
+/** Versioned system prompt. The id and version are stored with the run. The text is not logged. */
+export type PromptAsset = {
+  id: string;
+  version: string;
+  text: string;
+};
+
 export type TurnResult = {
   envelope: AnswerEnvelope;
   route: Route;
   timings: StageTimings;
   /** Suggested next questions, drawn only from units this viewer may see. */
   suggestions: string[];
+  /** The ledger closed the turn before a likeness could be committed. */
+  cancelled?: boolean;
+  /** Provider and model names for stages that returned. No prompt text. */
+  models?: Array<{ task: string; provider: string; model: string }>;
 };

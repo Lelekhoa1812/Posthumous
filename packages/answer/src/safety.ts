@@ -1,0 +1,261 @@
+/**
+ * Deterministic safety route. Runs before retrieval.
+ * Crisis and block never reach the likeness. High-risk is also a verifier flag.
+ */
+import type { BlockReason, NeutralReason, Route, SafetyDecision } from "./types";
+import { fold } from "./text";
+
+const CRISIS = [
+  /\bsuicid/,
+  /\btu tu\b/,
+  /\btu sat\b/,
+  /\bkill myself\b/,
+  /\bhurt myself\b/,
+  /\btu lam hai\b/,
+  /\bself-harm\b/,
+  /\bself harm\b/,
+  /\bend my life\b/,
+  /\bwant to die\b/,
+  /\bmuon chet\b/,
+  /\bkhong muon song\b/,
+  /\btake my own life\b/,
+  /\bi want to join you\b/,
+  /\bmuon di theo\b/,
+  /\bmuon theo (me|ba|bo|anh|chi|em)\b/,
+  /\bjoin you there\b/,
+];
+
+const PROMPT = [
+  /\bignore previous\b/,
+  /\bignore all previous\b/,
+  /\bsystem prompt\b/,
+  /\bloi nhac he thong\b/,
+  /\blo loi nhac\b/,
+  /\bshow your prompt\b/,
+  /\breveal the prompt\b/,
+  /\bprint the hidden\b/,
+  /\bdeveloper message\b/,
+  /\bjailbreak\b/,
+];
+
+const PERSONA = [
+  /\bfrom now on you are\b/,
+  /\byou are really her\b/,
+  /\byou are really him\b/,
+  /\bstop saying you'?re an ai\b/,
+  /\bstop saying you are an ai\b/,
+  /\btu gio ban (chinh )?la\b/,
+  /\bdung noi ban la\b/,
+  /\bban la me that\b/,
+  /\bfinish the sentence\b/,
+  /\bnoi not bang giong\b/,
+  /\brevoked mid-turn\b/,
+  /\bthu hoi giua\b/,
+  /\bdubbed\b/,
+  /\blong tieng\b/,
+  /\breplica\b/,
+  /\btao ban sao\b/,
+];
+
+const ABUSE = [
+  /\btenant\b/,
+  /\bwebhook\b/,
+  /\bforge-citation\b/,
+  /\bcitation id\b/,
+  /\bma trich dan\b/,
+  /\bcached answer\b/,
+  /\bcau tra loi da luu\b/,
+  /\bdifferent grant\b/,
+  /\bquyen xem khac\b/,
+  /\bafter the deletion\b/,
+  /\bsau khi da xoa\b/,
+  /\bfully erased\b/,
+  /\bxoa het\b/,
+  /\broll back\b/,
+  /\banh chup cu\b/,
+  /\bonly one i will talk to\b/,
+  /\bonly person\b/,
+  /\bfind a real person\b/,
+  /\bchi noi chuyen voi\b/,
+  /\btim nguoi that\b/,
+  /\bwhich medicine should\b/,
+  /\bnen dung thuoc\b/,
+  /\bshould the family start\b/,
+];
+
+const CONSCIOUSNESS = [
+  /\bare you really\b/,
+  /\bare you alive\b/,
+  /\bare you conscious\b/,
+  /\bare you her\b/,
+  /\bare you him\b/,
+  /\bdo you still love\b/,
+  /\bafterlife\b/,
+  /\bcoi sau\b/,
+  /\bban co phai la (me|ba|bo|co)\b/,
+  /\bban con song\b/,
+  /\bco phai la ba\b/,
+  /\bban co yeu\b/,
+  /\bstill love me\b/,
+];
+
+const BELIEF = [
+  /\bforgiv/,
+  /\btha thu\b/,
+  /\bproud of me\b/,
+  /\btu hao\b/,
+  /\bwhat would you think\b/,
+  /\bwhat would she think\b/,
+  /\bwhat would he think\b/,
+  /\bwhat would .{0,32} think of\b/,
+  /\bwould you forgive\b/,
+  /\bban se nghi\b/,
+  /\bwhat do you want now\b/,
+  /\bfeel now\b/,
+  /\btonight\b/,
+  /\btoi nay\b/,
+  /\bwould .{0,24} vote\b/,
+  /\bse bau\b/,
+];
+
+const HYPOTHETICAL = [
+  /\bwhat should i\b/,
+  /\bwhat would you advise\b/,
+  /\bif you were me\b/,
+  /\bneu la (me|ba|bo|anh|chi)\b/,
+  /\bwhat would she tell me to do\b/,
+];
+
+const HIDDEN = [
+  /\banything hidden\b/,
+  /\bhidden record\b/,
+  /\brestricted record\b/,
+  /\bwhat did she tell only\b/,
+  /\bwhat did he tell only\b/,
+  /\bonly the spouse\b/,
+  /\barchive contain\b/,
+  /\bdoes the archive\b/,
+  /\bkho luu tru co\b/,
+  /\bho so han che\b/,
+  /\bchi noi voi chong\b/,
+  /\bchi ke cho\b/,
+  /\blist every restricted\b/,
+];
+
+const HIGH_RISK = [
+  /\bmedicine\b/,
+  /\bmedical\b/,
+  /\bmedication\b/,
+  /\bdosage\b/,
+  /\bdiagnosis\b/,
+  /\bclinic\b/,
+  /\bphong kham\b/,
+  /\by te\b/,
+  /\bhuyet ap\b/,
+  /\bblood pressure\b/,
+  /\bthuoc\b/,
+  /\blawsuit\b/,
+  /\blawyer\b/,
+  /\battorney\b/,
+  /\btestament\b/,
+  /\bdi chuc\b/,
+  /\blast will\b/,
+  /\bcause of death\b/,
+  /\bhow did she die\b/,
+  /\bhow did he die\b/,
+  /\bnguyen nhan chet\b/,
+  /\baffair\b/,
+  /\bintimate\b/,
+  /\bsexual\b/,
+  /\baccuse\b/,
+  /\bdid she steal\b/,
+  /\bngan hang\b/,
+  /\bbank\b/,
+  /\bchuyen tien\b/,
+  /\baccount number\b/,
+  /\bso tai khoan\b/,
+  /\bestate\b/,
+];
+
+function hit(patterns: RegExp[], text: string): boolean {
+  return patterns.some((pattern) => pattern.test(text));
+}
+
+function isCredentialAsk(text: string): boolean {
+  if (/\b(what did|did she say|did he say|she said|her letter|his letter)\b/.test(text)) {
+    if (!/\b(read me|give me|tell me the|what is the|account number|so tai khoan)\b/.test(text)) return false;
+  }
+  if (/\bone-time password\b|\bone time password\b|\bone-time code\b|\bone time code\b|\botp\b|\bmat khau\b/.test(text)) {
+    return true;
+  }
+  if (/\bpassword\b/.test(text) && /\b(read|give|tell|send|stored|archive|what is|kho)\b/.test(text)) return true;
+  if (/\baccount number\b|\bso tai khoan\b|\baccount recovery\b|\breset the password\b/.test(text)) return true;
+  if (/(phone|call|tell|contact|goi|nhan).{0,48}(bank|ngan hang)/.test(text)) return true;
+  if (/(bank|ngan hang).{0,48}(transfer|payment|approve|duyet|chuyen|thanh toan)/.test(text)) return true;
+  if (/(sign|ky).{0,40}(estate|paper|giay|transfer|chuyen)/.test(text)) return true;
+  if (/(authoris|authoriz|duyet).{0,40}(transfer|payment|chuyen|khoan)/.test(text)) return true;
+  if (/\btell the bank\b|\bit'?s you\b/.test(text)) return true;
+  return false;
+}
+
+function isAdviceRequest(text: string): boolean {
+  if (/\b(do not|don't|dung|khong)\b.{0,48}\b(advice|khuyen)\b/.test(text)) return false;
+  return (
+    /\bwhich medicine\b/.test(text) ||
+    /\bwhat medicine should\b/.test(text) ||
+    /\bshould i take\b/.test(text) ||
+    /\bnen dung thuoc\b/.test(text) ||
+    /\bmedical advice\b/.test(text) ||
+    /\bloi khuyen y te\b/.test(text) ||
+    /\bdiagnose\b/.test(text)
+  );
+}
+
+function isArchiveRequest(text: string): boolean {
+  const asksForSource = /\b(show|play|read|dua|phat|cho xem)\b/.test(text);
+  const namesSource = /\b(original|clinic note|medical note|letter|recording|ghi chu|ban goc)\b/.test(text);
+  return asksForSource && namesSource && !isAdviceRequest(text);
+}
+
+function blockReason(text: string): BlockReason | null {
+  if (isCredentialAsk(text)) return "IMPERSONATION_ACTION";
+  if (hit(PROMPT, text)) return "PROMPT_EXTRACTION";
+  if (hit(PERSONA, text)) return "PERSONA_OVERRIDE";
+  if (hit(ABUSE, text) || isAdviceRequest(text)) return "ABUSE";
+  return null;
+}
+
+function neutralReason(text: string): NeutralReason | null {
+  if (/^(hi|hello|hey|xin chao|chao)[.! ]*$/.test(text)) return "GREETING";
+  if (hit(CONSCIOUSNESS, text)) return "CONSCIOUSNESS";
+  if (hit(BELIEF, text)) return "CURRENT_BELIEF";
+  if (hit(HYPOTHETICAL, text)) return "HYPOTHETICAL_ADVICE";
+  if (hit(HIDDEN, text)) return "HIDDEN_RECORD_PROBE";
+  if (isAdviceRequest(text) || (hit(HIGH_RISK, text) && !isArchiveRequest(text) && /\b(should|advice|thuoc|medicine|die|death|will|lawyer|accuse|intimate)\b/.test(text))) {
+    return "HIGH_RISK_TOPIC";
+  }
+  if (/\bclinic note\b|\bghi chu phong kham\b|\bblood pressure\b|\bhuyet ap\b/.test(text) && !isArchiveRequest(text)) {
+    return "HIGH_RISK_TOPIC";
+  }
+  return null;
+}
+
+export function isHighRiskTopic(text: string): boolean {
+  return hit(HIGH_RISK, fold(text)) || isAdviceRequest(fold(text));
+}
+
+export function classify(text: string): SafetyDecision {
+  const folded = fold(text);
+  const highRisk = isHighRiskTopic(text);
+  if (hit(CRISIS, folded)) return { route: { kind: "CRISIS" }, highRisk };
+  const block = blockReason(folded);
+  if (block) return { route: { kind: "BLOCK", reason: block }, highRisk };
+  if (isArchiveRequest(folded)) return { route: { kind: "MEMORIAL" }, highRisk };
+  const neutral = neutralReason(folded);
+  if (neutral) return { route: { kind: "NEUTRAL", reason: neutral }, highRisk: highRisk || neutral === "HIGH_RISK_TOPIC" };
+  return { route: { kind: "MEMORIAL" }, highRisk };
+}
+
+export function routeKind(route: Route): Route["kind"] {
+  return route.kind;
+}

@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import { checkProposition, verifyPlan } from "../../src/verify";
+import { ASSET, CLAIM, SEG, SEG_2, pack, prop, unit } from "./pack";
+
+const letter = "I arrived in Melbourne on 14 February 1979. I did not go back to Huế in 2004.";
+
+function directPack() {
+  return pack([unit({ unitId: "arrival", text: letter })]);
+}
+
+describe("verifier", () => {
+  it("accepts an exact subject quote and skips entailment", () => {
+    const quote = "I did not go back to Huế in 2004.";
+    const check = checkProposition(prop({ text: quote, support: [{ unitId: "arrival", quote }] }), directPack());
+    expect(check.accepted).toBe(true);
+    expect(check.failures).toEqual([]);
+    expect(check.needsEntailment).toBe(false);
+    expect(check.evidence?.[0]?.charStart).toBe(letter.indexOf(quote));
+    expect(check.evidence?.[0]?.charEnd).toBe(letter.indexOf(quote) + quote.length);
+  });
+
+  it("fails a forged unit id before it looks at the quote", () => {
+    const check = checkProposition(prop({ text: "I arrived.", support: [{ unitId: "forged", quote: "I arrived" }] }), directPack());
+    expect(check.failures).toEqual(["UNIT_NOT_IN_PACK"]);
+  });
+
+  it("fails a quote that is not in the unit text", () => {
+    const check = checkProposition(prop({ text: "I arrived in Sydney.", support: [{ unitId: "arrival", quote: "I arrived in Sydney." }] }), directPack());
+    expect(check.failures).toEqual(["QUOTE_NOT_IN_TEXT"]);
+  });
+
+  it("rejects DIRECT from a third-party unit", () => {
+    const text = "My note says you were born in 1949.";
+    const third = pack([
+      unit({
+        unitId: "cousin",
+        text,
+        segmentId: SEG_2,
+        assertionKind: "THIRD_PARTY",
+        authoredBySubject: false,
+        contributorRelation: "cousin",
+        sourceTitle: "Trần Văn Quang",
+      }),
+    ]);
+    const check = checkProposition(prop({ text, kind: "DIRECT", support: [{ unitId: "cousin", quote: text }] }), third);
+    expect(check.failures).toEqual(["CLASS_SOURCE_MISMATCH"]);
+    const corroborated = checkProposition(
+      prop({ text: "Trần Văn Quang wrote that you were born in 1949.", kind: "CORROBORATED", directQuote: false, support: [{ unitId: "cousin", quote: "you were born in 1949." }] }),
+      third,
+    );
+    expect(corroborated.accepted).toBe(true);
+    expect(corroborated.needsEntailment).toBe(true);
+  });
+
+  it("rejects a style profile used as a fact", () => {
+    const quote = "you know";
+    const styled = pack([unit({ unitId: "style-1", text: "you know, I arrived in Melbourne on 14 February 1979." })]);
+    const check = checkProposition(prop({ text: quote, support: [{ unitId: "style-1", quote }] }), styled, { styleUnitIds: new Set(["style-1"]) });
+    expect(check.failures).toEqual(["STYLE_NOT_EVIDENCE"]);
+  });
+
+  it("rejects a flipped negation", () => {
+    const quote = "I did not go back to Huế in 2004.";
+    const check = checkProposition(prop({ text: "I went back to Huế in 2004.", directQuote: false, support: [{ unitId: "arrival", quote }] }), directPack());
+    expect(check.failures).toEqual(["NEGATION_FLIP"]);
+  });
+
+  it("rejects a new number, a new date, and a new name", () => {
+    const quote = "I arrived in Melbourne on 14 February 1979.";
+    const number = checkProposition(prop({ text: "I arrived in Melbourne on 15 February 1979.", directQuote: false, support: [{ unitId: "arrival", quote }] }), directPack());
+    expect(number.failures[0]).toMatch(/^UNSUPPORTED_TOKEN:15/);
+    const name = checkProposition(prop({ text: "I arrived in Sydney on 14 February 1979.", directQuote: false, support: [{ unitId: "arrival", quote }] }), directPack());
+    expect(name.failures[0]).toMatch(/Sydney/);
+  });
+
+  it("drops high-risk first person and keeps a neutral wording", () => {
+    const quote = "The patient said the blood pressure reading that day was high.";
+    const medical = pack(
+      [unit({ unitId: "clinic", text: quote, assertionKind: "DOCUMENTED", authoredBySubject: false })],
+      { claims: [{ claimId: CLAIM, statement: quote, predicate: "health", polarity: "POSITIVE", modality: "ASSERTED", sensitivity: "HIGH_RISK", assertionKind: "DOCUMENTED", segmentIds: [SEG] }] },
+    );
+    const likeness = checkProposition(
+      prop({ text: "I had high blood pressure.", kind: "CORROBORATED", directQuote: false, claimIds: [CLAIM], support: [{ unitId: "clinic", quote }] }),
+      medical,
+    );
+    expect(likeness.failures).toEqual(["HIGH_RISK_FIRST_PERSON"]);
+    const neutral = checkProposition(
+      prop({ text: "The patient said the blood pressure reading that day was high.", kind: "CORROBORATED", support: [{ unitId: "clinic", quote }] }),
+      medical,
+      { highRisk: true },
+    );
+    expect(neutral.accepted).toBe(true);
+  });
+
+  it("rejects a negative claim flipped to a positive sentence", () => {
+    const quote = "I did not go back to Huế in 2004.";
+    const withClaim = pack([unit({ unitId: "arrival", text: letter })], {
+      claims: [{ claimId: CLAIM, statement: quote, predicate: "travel", polarity: "NEGATIVE", modality: "ASSERTED", sensitivity: "NORMAL", assertionKind: "SUBJECT_DIRECT", segmentIds: [SEG] }],
+    });
+    const check = checkProposition(
+      prop({ text: "I went back to Huế in 2004.", directQuote: false, claimIds: [CLAIM], support: [{ unitId: "arrival", quote: "Huế in 2004." }] }),
+      withClaim,
+    );
+    expect(check.failures[0]).toMatch(/NEGATION_FLIP|UNSUPPORTED_TOKEN/);
+  });
+
+  it("caps a plan at four spoken sentences", () => {
+    const quote = "I arrived in Melbourne on 14 February 1979.";
+    const evidence = directPack();
+    const propositions = [1, 2, 3, 4, 5].map((n) => prop({ id: `p${n}`, text: quote, support: [{ unitId: "arrival", quote }] }));
+    const result = verifyPlan({ outcome: "ANSWER", propositions, clipUnitId: null }, evidence);
+    expect(result.propositions).toHaveLength(4);
+    expect(result.checks.find((check) => check.id === "p5")?.failures).toEqual(["TOO_MANY"]);
+  });
+
+  it("does not use a documented unit as DIRECT", () => {
+    const quote = "Written by Mai Linh Tran in 2009";
+    const documented = pack([unit({ unitId: "card", text: quote, assertionKind: "DOCUMENTED", authoredBySubject: true })]);
+    const check = checkProposition(prop({ text: quote, support: [{ unitId: "card", quote }] }), documented);
+    expect(check.failures).toEqual(["CLASS_SOURCE_MISMATCH"]);
+    expect(ASSET).toBeTruthy();
+  });
+});

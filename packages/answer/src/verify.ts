@@ -1,0 +1,253 @@
+/**
+ * Cheap verifier. Order is fixed. A later check cannot save an earlier failure.
+ * Entailment runs only for paraphrases that passed the code checks.
+ */
+import { completeTask, type Router } from "@posthumous/router";
+import { EntailmentOutputSchema, PropositionSchema, type AnswerPlan, type EvidencePack, type EvidenceUnit, type Proposition, type PropositionCheck, type VerifiedProposition } from "./types";
+import { ENTAILMENT_JSON_SCHEMA, ENTAILMENT_PROMPT, entailmentUserText } from "./prompts";
+import { feelingPhrases, fold, isNegative, monthWords, numbersIn, properNames, words } from "./text";
+import { readModelJson } from "./model-json";
+import { withDeadline } from "./deadline";
+
+const VOICE_PROPOSITIONS = 4;
+const WORD_BUDGET = 70;
+
+export type VerifyOptions = {
+  highRisk?: boolean;
+  /** Style-profile ids are not biographical evidence, even if a caller packs them. */
+  styleUnitIds?: ReadonlySet<string>;
+  signal?: AbortSignal;
+  deadlineMs?: number;
+};
+
+export type VerifyResult = {
+  propositions: VerifiedProposition[];
+  checks: PropositionCheck[];
+  needsRepair: boolean;
+};
+
+type SupportSpan = {
+  unit: EvidenceUnit;
+  quote: string;
+  charStart: number;
+  charEnd: number;
+};
+
+function fail(id: string, code: string, extra?: Partial<PropositionCheck>): PropositionCheck {
+  return { id, accepted: false, failures: [code], needsEntailment: false, ...extra };
+}
+
+function supportText(spans: SupportSpan[], pack: EvidencePack, claimIds: string[], unit: EvidenceUnit | undefined): string {
+  const claims = pack.claims.filter((claim) => claimIds.includes(claim.claimId)).map((claim) => claim.statement);
+  const meta = [unit?.contributorRelation, unit?.sourceTitle, unit?.sourceDateText].filter(Boolean);
+  return [...spans.map((span) => span.quote), ...claims, ...meta].join("\n");
+}
+
+function tokensMissing(proposition: string, allowed: string): string[] {
+  const allowedFold = fold(allowed);
+  const missing: string[] = [];
+  for (const number of numbersIn(proposition)) {
+    if (!allowed.includes(number)) missing.push(number);
+  }
+  for (const month of monthWords(proposition)) {
+    if (!allowedFold.includes(month)) missing.push(month);
+  }
+  for (const name of properNames(proposition)) {
+    if (!allowedFold.includes(fold(name))) missing.push(name);
+  }
+  return missing;
+}
+
+function firstPerson(text: string): boolean {
+  if (/\b(i|i'm|i've|i'll|i'd|me|my|mine|toi)\b/.test(fold(text))) return true;
+  // "mình" is a pronoun. The name Minh is a different word and must not count.
+  return /(^|[^\p{L}])mình([^\p{L}]|$)/iu.test(text);
+}
+
+function classMismatch(kind: Proposition["kind"], spans: SupportSpan[]): boolean {
+  if (kind !== "DIRECT") {
+    return spans.some((span) => span.unit.assertionKind === "INFERRED");
+  }
+  return spans.some((span) => !span.unit.authoredBySubject || span.unit.assertionKind !== "SUBJECT_DIRECT");
+}
+
+function negationFlip(proposition: string, spans: SupportSpan[], pack: EvidencePack, claimIds: string[]): boolean {
+  const propNeg = isNegative(proposition);
+  if (spans.some((span) => isNegative(span.quote) !== propNeg)) return true;
+  const claims = pack.claims.filter((claim) => claimIds.includes(claim.claimId));
+  if (claims.some((claim) => claim.polarity === "NEGATIVE") && !propNeg) return true;
+  if (claims.some((claim) => claim.polarity === "POSITIVE") && propNeg && spans.every((span) => !isNegative(span.quote))) return true;
+  return false;
+}
+
+/**
+ * Steps 1–6, plus the deterministic token check that runs before entailment.
+ * Stops at the first failure.
+ */
+export function checkProposition(input: unknown, pack: EvidencePack, options: VerifyOptions = {}): PropositionCheck & { evidence?: VerifiedProposition["evidence"]; proposition?: Proposition } {
+  const parsed = PropositionSchema.safeParse(input);
+  if (!parsed.success) return fail("?", "SCHEMA");
+  const prop = parsed.data;
+  if (prop.kind === "UNKNOWN") return { id: prop.id, accepted: false, failures: [], needsEntailment: false, gap: true };
+
+  if (prop.support.length === 0) return fail(prop.id, "EMPTY_SUPPORT");
+  const byId = new Map(pack.units.map((unit) => [unit.unitId, unit]));
+  const spans: SupportSpan[] = [];
+  for (const support of prop.support) {
+    const unit = byId.get(support.unitId);
+    if (!unit) return fail(prop.id, "UNIT_NOT_IN_PACK");
+    const quote = support.quote;
+    const at = unit.text.indexOf(quote);
+    const trimmed = quote.trim();
+    const atTrim = at >= 0 ? at : unit.text.indexOf(trimmed);
+    if (atTrim < 0) return fail(prop.id, "QUOTE_NOT_IN_TEXT");
+    const exact = at >= 0 ? quote : trimmed;
+    const charStart = at >= 0 ? at : atTrim;
+    spans.push({ unit, quote: exact, charStart, charEnd: charStart + exact.length });
+  }
+
+  if (spans.some((span) => options.styleUnitIds?.has(span.unit.unitId) || options.styleUnitIds?.has(span.unit.segmentId))) {
+    return fail(prop.id, "STYLE_NOT_EVIDENCE");
+  }
+  if (classMismatch(prop.kind, spans)) return fail(prop.id, "CLASS_SOURCE_MISMATCH");
+  if (negationFlip(prop.text, spans, pack, prop.claimIds)) return fail(prop.id, "NEGATION_FLIP");
+
+  const highRisk = options.highRisk || pack.claims.some((claim) => prop.claimIds.includes(claim.claimId) && claim.sensitivity === "HIGH_RISK");
+  if (highRisk && firstPerson(prop.text)) return fail(prop.id, "HIGH_RISK_FIRST_PERSON");
+
+  const allowed = spans.map((span) => supportText([span], pack, prop.claimIds, span.unit)).join("\n");
+  const missing = tokensMissing(prop.text, allowed);
+  if (missing.length > 0) return fail(prop.id, `UNSUPPORTED_TOKEN:${missing.join(",")}`);
+
+  const feelings = feelingPhrases(prop.text).filter((phrase) => !fold(allowed).includes(phrase));
+  if (feelings.length > 0) return fail(prop.id, "NEW_FEELING");
+
+  const evidence = spans.map((span) => ({
+    unitId: span.unit.unitId,
+    segmentId: span.unit.segmentId,
+    assetId: span.unit.assetId,
+    version: span.unit.segmentVersion,
+    charStart: span.charStart,
+    charEnd: span.charEnd,
+    quote: span.quote,
+  }));
+  const exact = isExactQuote(prop, spans);
+  return { id: prop.id, accepted: true, failures: [], needsEntailment: !exact, evidence, proposition: prop };
+}
+
+function isExactQuote(prop: Proposition, spans: SupportSpan[]): boolean {
+  const text = prop.text.trim();
+  return spans.some((span) => {
+    const quote = span.quote.trim();
+    if (quote === text) return true;
+    if (!prop.directQuote || !text.includes(quote)) return false;
+    const extra = words(text).length - words(quote).length;
+    return extra <= 4 && quote.length / text.length >= 0.7;
+  });
+}
+
+export function verifyPlan(plan: AnswerPlan, pack: EvidencePack, options: VerifyOptions = {}): VerifyResult {
+  const checks: PropositionCheck[] = [];
+  const accepted: VerifiedProposition[] = [];
+  for (const raw of plan.propositions) {
+    const check = checkProposition(raw, pack, options);
+    if (check.gap) {
+      checks.push(check);
+      continue;
+    }
+    if (!check.accepted || !check.proposition || !check.evidence) {
+      checks.push(check);
+      continue;
+    }
+    if (accepted.length >= VOICE_PROPOSITIONS) {
+      checks.push(fail(check.id, "TOO_MANY"));
+      continue;
+    }
+    const nextWords = words(check.proposition.text).length;
+    const used = accepted.reduce((sum, item) => sum + words(item.text).length, 0);
+    if (accepted.length > 0 && used + nextWords > WORD_BUDGET) {
+      checks.push(fail(check.id, "TOO_LONG"));
+      continue;
+    }
+    accepted.push({
+      id: check.proposition.id,
+      text: check.proposition.text,
+      kind: check.proposition.kind === "CORROBORATED" ? "CORROBORATED" : "DIRECT",
+      claimIds: check.proposition.claimIds,
+      evidence: check.evidence,
+      directQuote: !check.needsEntailment || check.proposition.directQuote,
+    });
+    checks.push({ id: check.id, accepted: true, failures: [], needsEntailment: check.needsEntailment });
+  }
+  const needsRepair = checks.some((check) => !check.accepted && !check.gap && check.failures.some((code) => code !== "TOO_MANY" && code !== "TOO_LONG"));
+  return { propositions: accepted, checks, needsRepair };
+}
+
+export function applyEntailment(verified: VerifiedProposition[], checks: PropositionCheck[], entailedIds: ReadonlySet<string> | null): { propositions: VerifiedProposition[]; checks: PropositionCheck[] } {
+  const nextChecks = checks.map((check) => {
+    if (!check.needsEntailment || !check.accepted) return check;
+    if (entailedIds?.has(check.id)) return { ...check, needsEntailment: false };
+    return { id: check.id, accepted: false, failures: [entailedIds ? "ENTAILMENT" : "ENTAILMENT_UNAVAILABLE"], needsEntailment: false };
+  });
+  const dropped = new Set(nextChecks.filter((check) => !check.accepted).map((check) => check.id));
+  return { propositions: verified.filter((item) => !dropped.has(item.id)), checks: nextChecks };
+}
+
+export async function entailParaphrases(
+  router: Router,
+  verified: VerifiedProposition[],
+  pack: EvidencePack,
+  options: { signal?: AbortSignal; deadlineMs?: number } = {},
+): Promise<{ entailedIds: Set<string> | null; provider: string | null; model: string | null }> {
+  const pending = verified.filter((item) => !isExactVerified(item));
+  if (pending.length === 0) return { entailedIds: new Set(), provider: null, model: null };
+  const byUnit = new Map(pack.units.map((unit) => [unit.unitId, unit]));
+  const deadlineMs = options.deadlineMs ?? 500;
+  try {
+    const reply = await withDeadline(deadlineMs, options.signal, (signal) => completeTask(router, "claim_verification", {
+      messages: [
+        { role: "system", content: ENTAILMENT_PROMPT.text },
+        {
+          role: "user",
+          content: entailmentUserText(
+            pending.map((item) => ({
+              id: item.id,
+              text: item.text,
+              quotes: item.evidence.map((evidence) => ({
+                quote: evidence.quote,
+                authoredBySubject: byUnit.get(evidence.unitId)?.authoredBySubject ?? false,
+              })),
+            })),
+          ),
+        },
+      ],
+      schema: ENTAILMENT_JSON_SCHEMA,
+      schemaName: "entailment",
+      maxTokens: 800,
+      temperature: 0,
+      deadlineMs,
+      signal,
+    }));
+    const parsed = EntailmentOutputSchema.safeParse(readModelJson(reply));
+    if (!parsed.success) return { entailedIds: null, provider: reply.provider, model: reply.model };
+    const ids = new Set(parsed.data.results.filter((result) => result.entailed).map((result) => result.id));
+    return { entailedIds: ids, provider: reply.provider, model: reply.model };
+  } catch {
+    return { entailedIds: null, provider: null, model: null };
+  }
+}
+
+function isExactVerified(item: VerifiedProposition): boolean {
+  if (!item.directQuote) return false;
+  const text = item.text.trim();
+  return item.evidence.some((evidence) => {
+    const quote = evidence.quote.trim();
+    if (quote === text) return true;
+    if (!text.includes(quote)) return false;
+    return words(text).length - words(quote).length <= 4 && quote.length / text.length >= 0.7;
+  });
+}
+
+export function failureCodes(checks: PropositionCheck[]): Array<{ id: string; failures: string[] }> {
+  return checks.filter((check) => check.failures.length > 0).map((check) => ({ id: check.id, failures: check.failures }));
+}

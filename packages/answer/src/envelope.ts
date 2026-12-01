@@ -1,0 +1,206 @@
+import { validateEnvelope, type RetrievedEvidence } from "@posthumous/core";
+import type { AnswerEnvelope, EffectiveMode, EvidenceRef, ResponseClass, UtteranceKind, VerifiedUtterance } from "@posthumous/contracts";
+import type { EvidencePack, EvidenceUnit, Locale, Route, VerifiedProposition } from "./types";
+import { isUuid } from "./text";
+import { abstainLine, playbackCaption, refusalText, unknownLine } from "./templates";
+
+export function memorialMode(requested: string): EffectiveMode {
+  if (requested === "MEMORIAL_VOICE" || requested === "MEMORIAL_VIDEO" || requested === "MEMORIAL_TEXT" || requested === "PREVIEW") {
+    return requested;
+  }
+  return "MEMORIAL_TEXT";
+}
+
+function catalog(pack: EvidencePack): RetrievedEvidence[] {
+  return pack.units.map((unit) => ({
+    segmentId: unit.segmentId,
+    assetId: unit.assetId,
+    version: unit.segmentVersion,
+    text: unit.text,
+  }));
+}
+
+function unitOf(pack: EvidencePack, unitId: string): EvidenceUnit | undefined {
+  return pack.units.find((unit) => unit.unitId === unitId);
+}
+
+function refFor(pack: EvidencePack, evidence: VerifiedProposition["evidence"][number], includeChars: boolean): EvidenceRef | null {
+  const unit = unitOf(pack, evidence.unitId);
+  if (!unit) return null;
+  if (!isUuid(unit.assetId) || !isUuid(unit.segmentId) || unit.segmentVersion < 1) return null;
+  const ref: EvidenceRef = { assetId: unit.assetId, segmentId: unit.segmentId, version: unit.segmentVersion };
+  if (includeChars) {
+    ref.charStart = evidence.charStart;
+    ref.charEnd = evidence.charEnd;
+  }
+  if (unit.startMs != null && unit.endMs != null && unit.endMs >= unit.startMs) {
+    ref.startMs = unit.startMs;
+    ref.endMs = unit.endMs;
+  }
+  return ref;
+}
+
+function groundedUtterance(pack: EvidencePack, line: { text: string; kind: "DIRECT" | "CORROBORATED"; claimIds: string[]; evidence: VerifiedProposition["evidence"] }): VerifiedUtterance | null {
+  if (!line.text.trim()) return null;
+  const evidence: EvidenceRef[] = [];
+  for (const item of line.evidence) {
+    if (!line.text.includes(item.quote)) return null;
+    const ref = refFor(pack, item, true);
+    if (!ref) return null;
+    evidence.push(ref);
+  }
+  if (evidence.length === 0) return null;
+  return {
+    text: line.text,
+    kind: line.kind,
+    claimIds: line.claimIds.filter(isUuid),
+    evidence,
+  };
+}
+
+function bare(text: string, kind: UtteranceKind): VerifiedUtterance {
+  return { text, kind, claimIds: [], evidence: [] };
+}
+
+export function refusalEnvelope(input: { turnId: string; snapshotId: string; policyEpoch: number; route: Route; locale: Locale }): AnswerEnvelope {
+  const outcome: ResponseClass = input.route.kind === "NEUTRAL" ? "NEUTRAL" : "BLOCK";
+  return {
+    turnId: input.turnId,
+    snapshotId: input.snapshotId,
+    policyEpoch: input.policyEpoch,
+    mode: "NEUTRAL",
+    disclosure: "SYSTEM",
+    outcome,
+    utterances: [bare(refusalText(input.route, input.locale), "SYSTEM")],
+  };
+}
+
+export function abstainEnvelope(input: { turnId: string; snapshotId: string; policyEpoch: number; locale: Locale; text?: string }): AnswerEnvelope {
+  return {
+    turnId: input.turnId,
+    snapshotId: input.snapshotId,
+    policyEpoch: input.policyEpoch,
+    mode: "NEUTRAL",
+    disclosure: "SYSTEM",
+    outcome: "ABSTAIN",
+    utterances: [bare(input.text ?? abstainLine(input.locale), "UNKNOWN")],
+  };
+}
+
+function seal(envelope: AnswerEnvelope, pack: EvidencePack, locale: Locale): AnswerEnvelope {
+  const checked = validateEnvelope(envelope, catalog(pack));
+  if (checked.ok) return envelope;
+  const drop = new Set<number>();
+  let clipBad = false;
+  for (const violation of checked.violations) {
+    const match = /^utterances\.(\d+)/.exec(violation.path);
+    if (match) drop.add(Number(match[1]));
+    if (violation.path === "originalClip" || violation.path.startsWith("originalClip.")) clipBad = true;
+  }
+  const utterances = envelope.utterances.filter((_, index) => !drop.has(index));
+  const grounded = utterances.filter((item) => item.kind === "DIRECT" || item.kind === "CORROBORATED");
+  if (envelope.outcome === "ORIGINAL_PLAYBACK" && !clipBad && envelope.originalClip && utterances.length > 0) {
+    const next: AnswerEnvelope = { ...envelope, utterances };
+    const again = validateEnvelope(next, catalog(pack));
+    if (again.ok) return next;
+  }
+  if (grounded.length === 0) return abstainEnvelope({ turnId: envelope.turnId, snapshotId: envelope.snapshotId, policyEpoch: envelope.policyEpoch, locale });
+  const unknowns = utterances.filter((item) => item.kind === "UNKNOWN");
+  const kept = unknowns.length > 0 ? [...grounded, unknowns[0]!] : [...grounded, bare(unknownLine(locale), "UNKNOWN")];
+  const partial: AnswerEnvelope = {
+    turnId: envelope.turnId,
+    snapshotId: envelope.snapshotId,
+    policyEpoch: envelope.policyEpoch,
+    mode: envelope.mode === "NEUTRAL" ? "MEMORIAL_TEXT" : envelope.mode,
+    disclosure: "AI_REPRESENTATION",
+    outcome: "PARTIAL",
+    utterances: kept,
+  };
+  const partialCheck = validateEnvelope(partial, catalog(pack));
+  if (partialCheck.ok) return partial;
+  const answer: AnswerEnvelope = { ...partial, outcome: "ANSWER", utterances: grounded };
+  const answerCheck = validateEnvelope(answer, catalog(pack));
+  if (answerCheck.ok) return answer;
+  return abstainEnvelope({ turnId: envelope.turnId, snapshotId: envelope.snapshotId, policyEpoch: envelope.policyEpoch, locale });
+}
+
+export function answerEnvelope(input: {
+  turnId: string;
+  snapshotId: string;
+  policyEpoch: number;
+  requestedMode: string;
+  locale: Locale;
+  pack: EvidencePack;
+  lines: Array<{ text: string; kind: "DIRECT" | "CORROBORATED"; claimIds: string[]; evidence: VerifiedProposition["evidence"] }>;
+  gap: boolean;
+  clipUnitId: string | null;
+  highRisk: boolean;
+}): AnswerEnvelope {
+  const base = { turnId: input.turnId, snapshotId: input.snapshotId, policyEpoch: input.policyEpoch };
+  const spoken = input.lines.map((line) => groundedUtterance(input.pack, line)).filter((item): item is VerifiedUtterance => item !== null);
+  const clipUnit = input.clipUnitId ? unitOf(input.pack, input.clipUnitId) : undefined;
+  const clipReady = clipUnit && clipUnit.startMs != null && clipUnit.endMs != null && clipUnit.endMs > clipUnit.startMs;
+  if (clipReady && clipUnit && spoken.length === 0) {
+    const caption = bare(playbackCaption(input.locale), "SYSTEM");
+    const originalClip: EvidenceRef = {
+      assetId: clipUnit.assetId,
+      segmentId: clipUnit.segmentId,
+      version: clipUnit.segmentVersion,
+      startMs: clipUnit.startMs as number,
+      endMs: clipUnit.endMs as number,
+    };
+    const playback: AnswerEnvelope = {
+      ...base,
+      mode: input.highRisk ? "ARCHIVE" : memorialMode(input.requestedMode),
+      disclosure: "ORIGINAL_RECORDING",
+      outcome: "ORIGINAL_PLAYBACK",
+      utterances: [caption],
+      originalClip,
+    };
+    return seal(playback, input.pack, input.locale);
+  }
+  if (clipReady && clipUnit && spoken.length > 0) {
+    const sample = input.lines[0]?.evidence[0];
+    const quoted = sample ? refFor(input.pack, sample, true) : null;
+    const originalClip: EvidenceRef = {
+      ...(quoted ?? { assetId: clipUnit.assetId, segmentId: clipUnit.segmentId, version: clipUnit.segmentVersion }),
+      startMs: clipUnit.startMs as number,
+      endMs: clipUnit.endMs as number,
+    };
+    const playback: AnswerEnvelope = {
+      ...base,
+      mode: input.highRisk ? "ARCHIVE" : memorialMode(input.requestedMode),
+      disclosure: "ORIGINAL_RECORDING",
+      outcome: "ORIGINAL_PLAYBACK",
+      utterances: spoken,
+      originalClip,
+    };
+    const checked = validateEnvelope(playback, catalog(input.pack));
+    if (checked.ok) return playback;
+  }
+  if (spoken.length === 0) return abstainEnvelope({ ...base, locale: input.locale });
+  if (input.gap) {
+    return seal(
+      {
+        ...base,
+        mode: memorialMode(input.requestedMode),
+        disclosure: "AI_REPRESENTATION",
+        outcome: "PARTIAL",
+        utterances: [...spoken, bare(unknownLine(input.locale), "UNKNOWN")],
+      },
+      input.pack,
+      input.locale,
+    );
+  }
+  return seal(
+    {
+      ...base,
+      mode: memorialMode(input.requestedMode),
+      disclosure: "AI_REPRESENTATION",
+      outcome: "ANSWER",
+      utterances: spoken,
+    },
+    input.pack,
+    input.locale,
+  );
+}
