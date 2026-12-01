@@ -1,0 +1,19 @@
+{
+  "subject": "Frank Borman",
+  "privateTest": true,
+  "clones": [
+    {
+      "label": "bench-borman-el",
+      "provider": "elevenlabs",
+      "status": "refused",
+      "reason": "The capability probe reported instant voice cloning is off on every configured key. No ElevenLabs clone was created.",
+      "code": "capability"
+    },
+    {
+      "label": "bench-borman-fish",
+      "provider": "fish_audio",
+      "voiceId": "7468920d178b43cd89e185a59f87fcef",
+      "status": "created"
+    }
+  ]
+}

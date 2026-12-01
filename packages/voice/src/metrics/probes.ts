@@ -1,6 +1,25 @@
 import type { Lang } from "./text";
 import { viToneOfSyllable } from "./text";
 
+/** Short English lines added for the approval gate. Phoneme spread, no digits. */
+export const EN_EXTRA_PROBES = [
+  "The black cat sat on the thin red mat.",
+  "Fresh bread and jam taste better with strong tea.",
+  "She found five silver coins under the old bridge.",
+  "Bright birds fly past the quiet white house.",
+] as const;
+
+/** Six Vietnamese tone minimal pairs, then the regression line. The clone gate requires tone error 0 on every Vietnamese probe. */
+export const VI_TONE_CARRIER_PROBES = [
+  "Ba nói ma cho con.",
+  "Ba nói mà cho con.",
+  "Ba nói má cho con.",
+  "Ba nói mả cho con.",
+  "Ba nói mã cho con.",
+  "Ba nói mạ cho con.",
+  "Con nhớ ăn cơm nhé.",
+] as const;
+
 export const ROUND_TRIP_PROBES: Record<Lang, readonly string[]> = {
   en: [
     "I warm the milk, brew tea, and slice bread while the kitchen light turns gold.",
@@ -9,6 +28,7 @@ export const ROUND_TRIP_PROBES: Record<Lang, readonly string[]> = {
     "She hums a gentle tune, folds laundry, and hums again near the open window.",
     "We pack sandwiches, fill thermoses, and head to the park before noon.",
     "The radio plays softly; he taps the table, smiles, and asks about your week.",
+    ...EN_EXTRA_PROBES,
   ],
   vi: [
     "Tối nay ba mẹ bà con ăn cơm nóng, kể chuyện tuần rồi rồi cười thật vui.",
@@ -17,6 +37,7 @@ export const ROUND_TRIP_PROBES: Record<Lang, readonly string[]> = {
     "Mọi người ngồi sân, nghe ve kêu, hỏi nhau về công việc và kế hoạch cuối tuần.",
     "Bác đọc số điện thoại, ngày sinh, địa chỉ cũ để lưu vào sổ ghi chép gia đình.",
     "Trưa nắng, cả nhà nấu canh chua, xào rau, và mời ông bà ngồi mát trên hiên.",
+    ...VI_TONE_CARRIER_PROBES,
   ],
 } as const;
 
