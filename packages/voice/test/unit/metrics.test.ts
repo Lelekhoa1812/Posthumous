@@ -11,7 +11,7 @@ import {
   toneErrorRate,
   tokenErrorRate,
   viToneOfSyllable,
-} from "../../src/metrics/index.js";
+} from "../../src/metrics/index";
 
 describe("normaliseTranscript and token errors", () => {
   it("tokenises English words", () => {

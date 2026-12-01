@@ -4,9 +4,9 @@ import {
   importReportsCollection,
   providerCallsCollection,
   routerEventsCollection,
-} from "./collections.js";
-import { enqueueWrite, flushTelemetryBuffer, registerWaitUntilFlush } from "./buffer.js";
-import type { EvalArtifactDoc, ImportReportDoc, ProviderCallDoc, RouterEventDoc } from "./types.js";
+} from "./collections";
+import { enqueueWrite, flushTelemetryBuffer, registerWaitUntilFlush } from "./buffer";
+import type { EvalArtifactDoc, ImportReportDoc, ProviderCallDoc, RouterEventDoc } from "./types";
 
 export function fingerprintApiKey(keyMaterial: string): string {
   return createHash("sha256").update(keyMaterial).digest("hex").slice(0, 12);

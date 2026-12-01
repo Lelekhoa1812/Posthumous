@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildZipBomb, oversizedText } from "../../src/malicious.js";
+import { buildZipBomb, oversizedText } from "../../src/malicious";
 
 const ROOT = join(import.meta.dirname, "../../fixtures/malicious");
 

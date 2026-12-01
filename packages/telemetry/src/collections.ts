@@ -1,12 +1,12 @@
 import type { Collection, CreateCollectionOptions, IndexDescription } from "mongodb";
-import { mongoDb } from "./client.js";
+import { mongoDb } from "./client";
 import {
   COLLECTIONS,
   evalArtifactsValidator,
   importReportsValidator,
   providerCallsValidator,
   routerEventsValidator,
-} from "./schemas.js";
+} from "./schemas";
 
 type Ensured = Record<keyof typeof COLLECTIONS, boolean>;
 
@@ -38,7 +38,7 @@ async function ensureIndexes(name: string, indexes: IndexDescription[]): Promise
 }
 
 export async function ensureCollections(): Promise<Ensured> {
-  const { getMongoClient } = await import("./client.js");
+  const { getMongoClient } = await import("./client");
   await getMongoClient().connect();
   const strict: CreateCollectionOptions = { validationLevel: "strict", validationAction: "error" };
 

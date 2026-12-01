@@ -1,10 +1,10 @@
-import { keysFor, voiceSettings, type VoiceDeps } from "./config.js";
-import { VoiceError } from "./errors.js";
-import type { SpeechKey, SpeechProvider } from "./keys.js";
-import { runPinned, runPooled } from "./pool.js";
-import { elevenCreateVoice, elevenDeleteVoice, elevenSubscription } from "./providers/elevenlabs.js";
-import { fishCreateVoice, fishDeleteVoice, fishVoiceCount, type FishSample } from "./providers/fish.js";
-import type { VoiceRef } from "./types.js";
+import { keysFor, voiceSettings, type VoiceDeps } from "./config";
+import { VoiceError } from "./errors";
+import type { SpeechKey, SpeechProvider } from "./keys";
+import { runPinned, runPooled } from "./pool";
+import { elevenCreateVoice, elevenDeleteVoice, elevenSubscription } from "./providers/elevenlabs";
+import { fishCreateVoice, fishDeleteVoice, fishVoiceCount, type FishSample } from "./providers/fish";
+import type { VoiceRef } from "./types";
 
 const CAPABILITY_TTL_S = 6 * 3600;
 const VOICE_COUNT_TTL_S = 600;

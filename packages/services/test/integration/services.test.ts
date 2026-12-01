@@ -18,13 +18,13 @@ const run = randomUUID().slice(0, 8);
 describe.skipIf(!runIntegration)("services governance integration", () => {
   let closeDb: () => Promise<void>;
   let withOwner: typeof import("@posthumous/db").withOwner;
-  let services: typeof import("../../src/index.js");
-  let fixtureAccount: typeof import("./helpers.js").fixtureAccount;
-  let fixtureIdent: typeof import("./helpers.js").fixtureIdent;
-  let attestAdult: typeof import("./helpers.js").attestAdult;
-  let stepUpNow: typeof import("./helpers.js").stepUpNow;
-  let idemKey: typeof import("./helpers.js").idemKey;
-  let withOwnerTxn: typeof import("./helpers.js").withOwnerTxn;
+  let services: typeof import("../../src/index");
+  let fixtureAccount: typeof import("./helpers").fixtureAccount;
+  let fixtureIdent: typeof import("./helpers").fixtureIdent;
+  let attestAdult: typeof import("./helpers").attestAdult;
+  let stepUpNow: typeof import("./helpers").stepUpNow;
+  let idemKey: typeof import("./helpers").idemKey;
+  let withOwnerTxn: typeof import("./helpers").withOwnerTxn;
 
   let owner: string;
   let executor: string;
@@ -39,7 +39,7 @@ describe.skipIf(!runIntegration)("services governance integration", () => {
   let subjectId: string;
 
   beforeAll(async () => {
-    const helpers = await import("./helpers.js");
+    const helpers = await import("./helpers");
     fixtureAccount = helpers.fixtureAccount;
     fixtureIdent = helpers.fixtureIdent;
     attestAdult = helpers.attestAdult;
@@ -49,7 +49,7 @@ describe.skipIf(!runIntegration)("services governance integration", () => {
     const db = await import("@posthumous/db");
     closeDb = db.closeDb;
     withOwner = db.withOwner;
-    services = await import("../../src/index.js");
+    services = await import("../../src/index");
     owner = await fixtureAccount(fixtureIdent("owner", run));
     executor = await fixtureAccount(fixtureIdent("executor", run));
     viewer = await fixtureAccount(fixtureIdent("viewer", run));

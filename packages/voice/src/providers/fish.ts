@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { VoiceError } from "../errors.js";
-import { readJson, speechCall, type FetchLike } from "../http.js";
-import type { SpeechKey } from "../keys.js";
-import type { AudioInput, SynthesisOutput, Transcript } from "../types.js";
+import { VoiceError } from "../errors";
+import { readJson, speechCall, type FetchLike } from "../http";
+import type { SpeechKey } from "../keys";
+import type { AudioInput, SynthesisOutput, Transcript } from "../types";
 
 export const FISH_FREE_MODEL = "s2.1-pro-free";
 

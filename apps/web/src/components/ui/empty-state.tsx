@@ -17,7 +17,7 @@ export function EmptyState({
 }) {
   return (
     <div className={styles.wrap}>
-      <h1 className={styles.title}>{title}</h1>
+      <h2 className={styles.title}>{title}</h2>
       <p className={styles.body}>{body}</p>
       {children}
       {actionHref && actionLabel ? (

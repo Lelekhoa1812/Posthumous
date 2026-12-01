@@ -1,5 +1,5 @@
 import { Redis } from "@upstash/redis";
-import type { SpeechProvider } from "./keys.js";
+import type { SpeechProvider } from "./keys";
 
 /** Pool scopes cool independently: a quota on synthesis must not stop transcription on the same key. */
 export type KeyScope = "stt" | "tts" | "clone" | "asr" | "all";

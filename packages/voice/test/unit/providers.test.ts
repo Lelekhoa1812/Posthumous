@@ -10,8 +10,8 @@ import {
   loadSpeechKeys,
   parseVoiceRef,
   scrubKeysForTest,
-} from "./surface.js";
-import { TEST_ENV, audio, json, keyOf, mockFetch, mockUsageSink } from "./helpers.js";
+} from "./surface";
+import { TEST_ENV, audio, json, keyOf, mockFetch, mockUsageSink } from "./helpers";
 
 const wavInput = { bytes: new Uint8Array(1000), mime: "audio/wav", filename: "a.wav", durationMs: 4200 };
 const scribeOk = { language_code: "vie", language_probability: 0.99, text: " Xin chào ", words: [{ text: "Xin", start: 0.1, end: 0.4, type: "word" }, { text: " ", type: "spacing" }] };

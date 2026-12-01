@@ -12,11 +12,11 @@ import {
   type TransitionSubjectRequest,
 } from "@posthumous/contracts";
 import { isTransitionOk, transition } from "@posthumous/core";
-import { requireAbac } from "./abac-context.js";
-import { runMutation, runRead } from "./execute.js";
-import { assertStepUpFresh } from "./step-up.js";
-import { ServiceError } from "./errors.js";
-import type { ServiceActor, ServiceOpts } from "./types.js";
+import { requireAbac } from "./abac-context";
+import { runMutation, runRead } from "./execute";
+import { assertStepUpFresh } from "./step-up";
+import { ServiceError } from "./errors";
+import type { ServiceActor, ServiceOpts } from "./types";
 
 export function toSubjectResponse(row: {
   id: string;

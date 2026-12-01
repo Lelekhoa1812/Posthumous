@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MemoryStateStore } from "../../src/state/memory.js";
-import { getProvider } from "../../src/catalog.js";
+import { MemoryStateStore } from "../../src/state/memory";
+import { getProvider } from "../../src/catalog";
 
 describe("spec §5.1 pacing", () => {
   it("spec-5.1-44: pacing waits when rpm exceeded", async () => {

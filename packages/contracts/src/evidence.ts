@@ -6,8 +6,8 @@ import {
   ClaimPolaritySchema,
   ReviewStateSchema,
   SensitivitySchema,
-} from "./enums.js";
-import { UuidSchema } from "./ids.js";
+} from "./enums";
+import { UuidSchema } from "./ids";
 
 export type EnvelopeViolation = {
   code: string;

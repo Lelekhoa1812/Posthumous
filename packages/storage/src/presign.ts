@@ -1,6 +1,6 @@
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { bucketName, getS3Client } from "./config.js";
+import { bucketName, getS3Client } from "./config";
 function sha256HexToBase64(hex: string): string {
   return Buffer.from(hex, "hex").toString("base64");
 }

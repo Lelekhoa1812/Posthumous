@@ -1,5 +1,5 @@
 import { ListObjectsV2Command } from "@aws-sdk/client-s3";
-import { bucketName, getS3Client } from "./config.js";
+import { bucketName, getS3Client } from "./config";
 
 export type ObjectListing = { key: string; sizeBytes: number };
 

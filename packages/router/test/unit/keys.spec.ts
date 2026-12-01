@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { getProvider } from "../../src/catalog.js";
-import { loadProviderKeys } from "../../src/keys.js";
+import { getProvider } from "../../src/catalog";
+import { loadProviderKeys } from "../../src/keys";
 
 describe("spec §5.1", () => {
   it("spec-5.1-47: load keys dedupes list and indexed vars", () => {

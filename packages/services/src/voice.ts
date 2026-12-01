@@ -52,12 +52,12 @@ import {
   type VoiceDeps,
   type VoiceRef,
 } from "@posthumous/voice";
-import { buildAbacBundle, requireAbac } from "./abac-context.js";
-import { ServiceError } from "./errors.js";
-import { runMutation, runRead } from "./execute.js";
-import { mapPgError } from "./pg-errors.js";
-import { activateTermsConsent, activeTermsVersion } from "./terms.js";
-import type { ServiceActor, ServiceOpts } from "./types.js";
+import { buildAbacBundle, requireAbac } from "./abac-context";
+import { ServiceError } from "./errors";
+import { runMutation, runRead } from "./execute";
+import { mapPgError } from "./pg-errors";
+import { activateTermsConsent, activeTermsVersion } from "./terms";
+import type { ServiceActor, ServiceOpts } from "./types";
 
 /** 60 s of 24 kHz mono 16-bit is about 2.9 MB; the cap stays under the 4.5 MB function body limit. */
 export const MAX_SAMPLE_BYTES = 4_000_000;

@@ -1,4 +1,4 @@
-import type { Provider } from "./catalog.js";
+import type { Provider } from "./catalog";
 
 export type SchemaMode = "json_schema" | "prompt";
 
@@ -70,7 +70,7 @@ export interface CompleteOptions {
 export type FetchFn = typeof fetch;
 
 export interface RouterDeps {
-  store: import("./state/types.js").RouterStateStore;
+  store: import("./state/types").RouterStateStore;
   env: Record<string, string>;
   now?: () => number;
   rng?: () => number;

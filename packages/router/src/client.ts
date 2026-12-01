@@ -18,24 +18,24 @@ import {
   RATE_WAIT_MAX_S,
   REPAIR_PROMPT,
   TRUNCATION_TOKEN_CAP,
-} from "./constants.js";
+} from "./constants";
 import {
   getProvider,
   modelInfo,
   resolveBaseUrl,
   type Provider,
-} from "./catalog.js";
-import { keyFingerprint, keyHint, loadProviderKeys } from "./keys.js";
-import { registerSecrets, redact } from "./redact.js";
-import { AllBusy, Exhausted, NotConfigured, RouterError, SchemaViolation } from "./errors.js";
-import type { RouterStateStore } from "./state/types.js";
+} from "./catalog";
+import { keyFingerprint, keyHint, loadProviderKeys } from "./keys";
+import { registerSecrets, redact } from "./redact";
+import { AllBusy, Exhausted, NotConfigured, RouterError, SchemaViolation } from "./errors";
+import type { RouterStateStore } from "./state/types";
 import {
   buildRepairMessages,
   prepareMessages,
   runAttempt,
   type BodyOpts,
-} from "./attempt.js";
-import { joinContinuation, repeatingTail } from "./streamParse.js";
+} from "./attempt";
+import { joinContinuation, repeatingTail } from "./streamParse";
 import type {
   AttemptRecord,
   CompleteOptions,
@@ -45,7 +45,7 @@ import type {
   RouterDeps,
   ShapeState,
   StreamEvent,
-} from "./types.js";
+} from "./types";
 
 export interface Router {
   complete(opts: CompleteOptions): Promise<Reply>;
@@ -380,4 +380,4 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-import { jsonSlice } from "./schema.js";
+import { jsonSlice } from "./schema";

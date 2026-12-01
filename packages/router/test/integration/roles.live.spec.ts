@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { createRouter } from "../../src/client.js";
-import { RedisStateStore } from "../../src/state/redis.js";
-import { completeRole } from "../../src/roles.js";
+import { createRouter } from "../../src/client";
+import { RedisStateStore } from "../../src/state/redis";
+import { completeRole } from "../../src/roles";
 
 const live = process.env.ROUTER_LIVE_SMOKE === "1";
 const env = { ...process.env } as Record<string, string>;

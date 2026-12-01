@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildBody } from "../../src/buildBody.js";
-import { getProvider } from "../../src/catalog.js";
+import { buildBody } from "../../src/buildBody";
+import { getProvider } from "../../src/catalog";
 
 describe("spec §5.2", () => {
   it("spec-5.2-6: OpenAI uses max_completion_tokens", () => {

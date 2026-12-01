@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { closeDb, resolveAccount, sql, withActor, type Tx } from "@posthumous/db";
-import { fixtureCorpus } from "./corpus.js";
+import { fixtureCorpus } from "./corpus";
 
 export { fixtureCorpus };
 

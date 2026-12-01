@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { VoiceError } from "../errors.js";
-import { readJson, speechCall, type FetchLike } from "../http.js";
-import type { SpeechKey } from "../keys.js";
-import type { AudioInput, SynthesisOutput, Transcript } from "../types.js";
+import { VoiceError } from "../errors";
+import { readJson, speechCall, type FetchLike } from "../http";
+import type { SpeechKey } from "../keys";
+import type { AudioInput, SynthesisOutput, Transcript } from "../types";
 
 const STT_TIMEOUT_MS = 45_000;
 const TTS_TIMEOUT_MS = 30_000;

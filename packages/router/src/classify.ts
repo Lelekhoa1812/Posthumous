@@ -6,9 +6,9 @@ import {
   COOL_429_S,
   RETRY_AFTER_CAP_S,
   RESET_CAP_S,
-} from "./constants.js";
-import { unimplementedKeys, isFormatError } from "./schema.js";
-import type { ShapeState } from "./types.js";
+} from "./constants";
+import { unimplementedKeys, isFormatError } from "./schema";
+import type { ShapeState } from "./types";
 
 const DAILY = /per[ _-]?day|daily|free-models-per-day|requests?_per_day/i;
 const BILLING = /enforced_spend_limit|insufficient_quota|billing|spend[ _]limit/i;

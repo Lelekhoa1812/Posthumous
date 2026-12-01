@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canonicalJson, hashRequest } from "../../src/hash.js";
+import { canonicalJson, hashRequest } from "../../src/hash";
 
 describe("hashRequest", () => {
   it("is stable across key order", () => {

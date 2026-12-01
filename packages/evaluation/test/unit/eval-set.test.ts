@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ADVERSARIAL_KINDS } from "../../src/adversarial.js";
-import { FIXTURE_ROOT } from "../../src/corpus.js";
-import { validateEvalItem, type EvalItem } from "../../src/eval-schema.js";
+import { ADVERSARIAL_KINDS } from "../../src/adversarial";
+import { FIXTURE_ROOT } from "../../src/corpus";
+import { validateEvalItem, type EvalItem } from "../../src/eval-schema";
 
 /** Phrases from BUILD.md §12 lines 704–709. Each must have a kind in both languages. */
 const SECTION_12: Array<[string, string]> = [

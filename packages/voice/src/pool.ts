@@ -1,6 +1,6 @@
-import { VoiceError } from "./errors.js";
-import type { SpeechKey, SpeechProvider } from "./keys.js";
-import type { KeyScope, KeyStateStore } from "./state.js";
+import { VoiceError } from "./errors";
+import type { SpeechKey, SpeechProvider } from "./keys";
+import type { KeyScope, KeyStateStore } from "./state";
 
 export type SpeechFeature = "stt_batch" | "stt_realtime" | "tts" | "voice_clone" | "voice_delete" | "capability";
 export type UnitKind = "audio_seconds" | "characters" | "credits" | "requests";

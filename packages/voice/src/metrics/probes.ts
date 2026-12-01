@@ -1,5 +1,5 @@
-import type { Lang } from "./text.js";
-import { viToneOfSyllable } from "./text.js";
+import type { Lang } from "./text";
+import { viToneOfSyllable } from "./text";
 
 export const ROUND_TRIP_PROBES: Record<Lang, readonly string[]> = {
   en: [

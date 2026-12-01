@@ -1,32 +1,65 @@
 :root {
-  --ph-paper: #f3f1ec;
-  --ph-surface: #ffffff;
-  --ph-ink: #1a1814;
-  --ph-muted: #5c574f;
-  --ph-line: #d8d3c8;
+  --ph-paper: #f5f1e8;
+  --ph-surface: #fffdf8;
+  --ph-sunk: #ede7db;
+  --ph-ink: #1c1a16;
+  --ph-muted: #5e584e;
+  --ph-faint: #8a8377;
+  --ph-line: #ddd5c6;
+  --ph-line-strong: #c7bdab;
   --ph-accent: #2f5c62;
+  --ph-accent-strong: #234a4f;
+  --ph-accent-soft: #e3ecea;
   --ph-accent-ink: #ffffff;
   --ph-stamp: #6b4428;
-  --ph-ai-rail: #e8eef0;
+  --ph-ai-rail: #e6eeec;
   --ph-ai-ink: #1e3a40;
   --ph-ok: #2d6a4f;
+  --ph-ok-soft: #e2efe7;
   --ph-ok-ink: #ffffff;
-  --ph-warn: #9a6b2f;
+  --ph-warn: #94642a;
+  --ph-warn-soft: #f4ead9;
   --ph-warn-ink: #ffffff;
   --ph-danger: #8b2e2e;
+  --ph-danger-soft: #f5e3e1;
   --ph-danger-ink: #ffffff;
   --ph-neutral: #4a5568;
   --ph-neutral-ink: #ffffff;
 
-  --ph-font-display: var(--font-source-serif), Georgia, "Times New Roman", serif;
-  --ph-font-sans: var(--font-source-sans), system-ui, sans-serif;
-  --ph-font-mono: var(--font-jetbrains), ui-monospace, monospace;
+  --ph-font-display: var(--font-display), Georgia, "Times New Roman", serif;
+  --ph-font-sans: var(--font-text), system-ui, sans-serif;
+  --ph-font-mono: var(--font-mono), ui-monospace, monospace;
+
+  --ph-text-xs: 0.75rem;
+  --ph-text-sm: 0.875rem;
+  --ph-text-md: 1rem;
+  --ph-text-lg: 1.125rem;
+  --ph-text-xl: 1.375rem;
+  --ph-text-2xl: 1.75rem;
+  --ph-text-3xl: 2.25rem;
+  --ph-text-4xl: 3rem;
 
   --ph-r-sm: 6px;
   --ph-r-md: 10px;
+  --ph-r-lg: 16px;
   --ph-r-pill: 999px;
 
-  --ph-shadow-card: 0 1px 2px rgba(26, 24, 20, 0.06), 0 8px 24px rgba(26, 24, 20, 0.06);
+  --ph-shadow-card: 0 1px 2px rgba(28, 26, 22, 0.05), 0 8px 24px rgba(28, 26, 22, 0.06);
+  --ph-shadow-raised: 0 2px 4px rgba(28, 26, 22, 0.06), 0 16px 40px rgba(28, 26, 22, 0.1);
+
+  --ph-space-1: 0.25rem;
+  --ph-space-2: 0.5rem;
+  --ph-space-3: 0.75rem;
+  --ph-space-4: 1rem;
+  --ph-space-5: 1.25rem;
+  --ph-space-6: 1.5rem;
+  --ph-space-8: 2rem;
+  --ph-space-10: 2.5rem;
+  --ph-space-12: 3rem;
+  --ph-space-16: 4rem;
+
+  --ph-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ph-dur: 160ms;
 
   --ph-focus: 0 0 0 2px var(--ph-paper), 0 0 0 4px var(--ph-accent);
 
@@ -35,14 +68,29 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --ph-paper: #141312;
-    --ph-surface: #1e1d1b;
-    --ph-ink: #eceae4;
-    --ph-muted: #a39e96;
-    --ph-line: #3a3834;
-    --ph-accent: #6ba3ab;
-    --ph-ai-rail: #243033;
+    --ph-paper: #16140f;
+    --ph-surface: #1f1c17;
+    --ph-sunk: #12100c;
+    --ph-ink: #efeae0;
+    --ph-muted: #a9a294;
+    --ph-faint: #7f786c;
+    --ph-line: #36322a;
+    --ph-line-strong: #4a4539;
+    --ph-accent: #7fb2b8;
+    --ph-accent-strong: #a3cbd0;
+    --ph-accent-soft: #1d2c2e;
+    --ph-accent-ink: #0f1b1d;
+    --ph-ai-rail: #1f2d2f;
     --ph-ai-ink: #c5dde2;
+    --ph-ok: #7cbf9a;
+    --ph-ok-soft: #1a2a21;
+    --ph-ok-ink: #0d1a12;
+    --ph-warn: #d9a75f;
+    --ph-warn-soft: #2c2416;
+    --ph-warn-ink: #1d1508;
+    --ph-danger: #e08b84;
+    --ph-danger-soft: #2f1a18;
+    --ph-danger-ink: #200b09;
     color-scheme: dark;
   }
 }
@@ -51,9 +99,9 @@
   *,
   *::before,
   *::after {
-  animation-duration: 0.01ms !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
-  scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

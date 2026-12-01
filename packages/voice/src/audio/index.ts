@@ -6,7 +6,7 @@ export {
   type WavParse,
   type WavRejectReason,
   type WavLimits,
-} from "./wav.js";
+} from "./wav";
 export {
   analyseSpeech,
   judgeSample,
@@ -17,4 +17,4 @@ export {
   type SampleIssue,
   type SampleVerdict,
   type SampleThresholds,
-} from "./analyse.js";
+} from "./analyse";

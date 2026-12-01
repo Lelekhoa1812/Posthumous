@@ -11,7 +11,7 @@
 }
 
 .select {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 0.5rem;
   border: 1px solid var(--ph-line);
   border-radius: var(--ph-r-sm);

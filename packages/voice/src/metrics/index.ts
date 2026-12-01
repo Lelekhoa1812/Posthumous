@@ -16,5 +16,5 @@ export {
   type RoundTripThresholds,
   type RoundTripScore,
   type ViTone,
-} from "./text.js";
-export { ROUND_TRIP_PROBES, ENROLMENT_SCRIPT, toneCoverage, type ToneCoverageKey } from "./probes.js";
+} from "./text";
+export { ROUND_TRIP_PROBES, ENROLMENT_SCRIPT, toneCoverage, type ToneCoverageKey } from "./probes";

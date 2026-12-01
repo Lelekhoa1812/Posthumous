@@ -1,6 +1,6 @@
 import { loadLimits } from "@posthumous/contracts";
-import { ServiceError } from "./errors.js";
-import type { ServiceOpts } from "./types.js";
+import { ServiceError } from "./errors";
+import type { ServiceOpts } from "./types";
 
 export function assertStepUpFresh(opts: ServiceOpts | undefined): void {
   const windowMs = loadLimits().limits.step_up_window_minutes * 60_000;

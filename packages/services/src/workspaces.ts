@@ -7,8 +7,8 @@ import {
   type WorkspaceResponse,
 } from "@posthumous/contracts";
 import { sql } from "@posthumous/db";
-import { runMutation, runRead } from "./execute.js";
-import type { ServiceActor, ServiceOpts } from "./types.js";
+import { runMutation, runRead } from "./execute";
+import type { ServiceActor, ServiceOpts } from "./types";
 
 export async function createWorkspace(
   actor: ServiceActor,

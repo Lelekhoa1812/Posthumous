@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENUM_SCHEMAS, RequestedModeSchema } from "../../src/index.js";
+import { ENUM_SCHEMAS, RequestedModeSchema } from "../../src/index";
 
 const VALID: Record<keyof typeof ENUM_SCHEMAS, string> = {
   membershipRole: "SUBJECT",

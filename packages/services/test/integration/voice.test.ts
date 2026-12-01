@@ -33,7 +33,7 @@ async function fishWav(text: string): Promise<Uint8Array> {
 }
 
 describe.skipIf(!runIntegration)("voice services against live providers (test branch)", () => {
-  let services: typeof import("../../src/index.js");
+  let services: typeof import("../../src/index");
   let db: typeof import("@posthumous/db");
   let storage: typeof import("@posthumous/storage");
   let owner: string;
@@ -44,11 +44,11 @@ describe.skipIf(!runIntegration)("voice services against live providers (test br
   const objectKeys: string[] = [];
 
   beforeAll(async () => {
-    const helpers = await import("./helpers.js");
+    const helpers = await import("./helpers");
     const voice = await import("@posthumous/voice");
     db = await import("@posthumous/db");
     storage = await import("@posthumous/storage");
-    services = await import("../../src/index.js");
+    services = await import("../../src/index");
     services.configureVoiceRuntimeForTests({ state: new voice.MemoryKeyStateStore() });
     owner = await helpers.fixtureAccount(helpers.fixtureIdent("voice-owner", run));
     stranger = await helpers.fixtureAccount(helpers.fixtureIdent("voice-stranger", run));

@@ -25,7 +25,7 @@ const {
   testPrefixKey,
   uuidv7,
   verifyObjectSha256,
-} = await import("../../src/index.js");
+} = await import("../../src/index");
 
 function testKey(...parts: string[]) {
   return testPrefixKey(runId, ...parts);

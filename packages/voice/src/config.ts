@@ -1,6 +1,6 @@
-import type { FetchLike } from "./http.js";
-import { loadSpeechKeys, slotFilter, type SpeechKey, type SpeechProvider } from "./keys.js";
-import type { PoolDeps } from "./pool.js";
+import type { FetchLike } from "./http";
+import { loadSpeechKeys, slotFilter, type SpeechKey, type SpeechProvider } from "./keys";
+import type { PoolDeps } from "./pool";
 
 export interface VoiceDeps extends PoolDeps {
   env?: Record<string, string | undefined>;

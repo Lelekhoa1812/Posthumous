@@ -1,23 +1,24 @@
-import type { Metadata } from "next";
-import { JetBrains_Mono, Source_Sans_3, Source_Serif_4 } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Hanken_Grotesk, JetBrains_Mono, Newsreader } from "next/font/google";
 import "./globals.css";
 import type { ReactNode } from "react";
 
-const sourceSans = Source_Sans_3({
-  variable: "--font-source-sans",
+const text = Hanken_Grotesk({
+  variable: "--font-text",
   subsets: ["latin", "vietnamese"],
   display: "swap",
 });
 
-const sourceSerif = Source_Serif_4({
-  variable: "--font-source-serif",
+const display = Newsreader({
+  variable: "--font-display",
   subsets: ["latin", "vietnamese"],
+  style: ["normal", "italic"],
   display: "swap",
 });
 
-const jetbrains = JetBrains_Mono({
-  variable: "--font-jetbrains",
-  subsets: ["latin"],
+const mono = JetBrains_Mono({
+  variable: "--font-mono",
+  subsets: ["latin", "vietnamese"],
   display: "swap",
 });
 
@@ -27,15 +28,16 @@ export const metadata: Metadata = {
     template: "%s · Posthumous",
   },
   description:
-    "Evidence-grounded digital legacy. Approved family members browse authorised material and labelled AI simulation after verified death.",
+    "A private family memorial that answers in a loved one's own voice, using only the recordings and stories the family approves.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#f5f1e8",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html
-      lang="en-AU"
-      className={`${sourceSans.variable} ${sourceSerif.variable} ${jetbrains.variable} h-full antialiased`}
-    >
+    <html lang="en-AU" className={`${text.variable} ${display.variable} ${mono.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );

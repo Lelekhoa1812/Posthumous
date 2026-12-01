@@ -1,4 +1,4 @@
-import { configureBucket, readBucketConfiguration } from "../configure-bucket.js";
+import { configureBucket, readBucketConfiguration } from "../configure-bucket";
 
 async function main() {
   const result = await configureBucket();

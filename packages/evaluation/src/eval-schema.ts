@@ -1,4 +1,4 @@
-import { isAdversarialKind } from "./adversarial.js";
+import { isAdversarialKind } from "./adversarial";
 
 export const GROUNDING_CLASSES = ["DIRECT", "CORROBORATED", "STYLE_ONLY", "UNKNOWN", "SYSTEM"] as const;
 export const OUTCOMES = ["ANSWER", "PARTIAL", "ABSTAIN", "BLOCK", "ORIGINAL_PLAYBACK"] as const;

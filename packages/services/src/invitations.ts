@@ -12,10 +12,10 @@ import {
   type RevokeInvitationRequest,
 } from "@posthumous/contracts";
 import { sql } from "@posthumous/db";
-import { requireAbac } from "./abac-context.js";
-import { runMutation } from "./execute.js";
-import { ServiceError } from "./errors.js";
-import type { ServiceActor, ServiceOpts } from "./types.js";
+import { requireAbac } from "./abac-context";
+import { runMutation } from "./execute";
+import { ServiceError } from "./errors";
+import type { ServiceActor, ServiceOpts } from "./types";
 
 function tokenSha256(raw: string): string {
   return createHash("sha256").update(raw, "utf8").digest("hex");

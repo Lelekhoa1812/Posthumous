@@ -1,5 +1,5 @@
-import { buildBody } from "./buildBody.js";
-import type { BodyOpts } from "./buildBody.js";
+import { buildBody } from "./buildBody";
+import type { BodyOpts } from "./buildBody";
 
 export type { BodyOpts };
 
@@ -10,28 +10,28 @@ function headersRecord(h: Headers): Record<string, string> {
   });
   return out;
 }
-import { classifyHttp } from "./classify.js";
+import { classifyHttp } from "./classify";
 import {
   COOL_KEY_S,
   IN_STREAM_STATUS,
   REPAIR_PROMPT,
   SILENCE_DEMOTE_S,
   STREAM_IDLE_S,
-} from "./constants.js";
-import type { Provider } from "./catalog.js";
-import { redact, registerSecrets } from "./redact.js";
-import { jsonSlice, validate, withSchemaHint } from "./schema.js";
+} from "./constants";
+import type { Provider } from "./catalog";
+import { redact, registerSecrets } from "./redact";
+import { jsonSlice, validate, withSchemaHint } from "./schema";
 import {
   cleanText,
   contentText,
   parseUsage,
   previewText,
   readSseLines,
-} from "./streamParse.js";
-import type { AttemptRecord, FetchFn, Message, Outcome, ShapeState } from "./types.js";
-import type { RouterStateStore } from "./state/types.js";
-import { REPAIR_QUOTE_CHARS } from "./constants.js";
-import { repairHint } from "./streamParse.js";
+} from "./streamParse";
+import type { AttemptRecord, FetchFn, Message, Outcome, ShapeState } from "./types";
+import type { RouterStateStore } from "./state/types";
+import { REPAIR_QUOTE_CHARS } from "./constants";
+import { repairHint } from "./streamParse";
 
 export interface AttemptParams {
   provider: Provider;

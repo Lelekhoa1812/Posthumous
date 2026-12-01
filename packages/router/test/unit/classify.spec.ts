@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rateCooldown, classifyHttp } from "../../src/classify.js";
+import { rateCooldown, classifyHttp } from "../../src/classify";
 
 describe("spec §5.1", () => {
   it("spec-5.1-8: Retry-After capped at 120s", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadPolicies, parsePoliciesYaml, policyMatrix } from "../../src/index.js";
+import { loadPolicies, parsePoliciesYaml, policyMatrix } from "../../src/index";
 
 describe("policies", () => {
   it("loads the matrix from the repo file", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stripSchema, unimplementedKeys, validate, jsonSlice } from "../../src/schema.js";
+import { stripSchema, unimplementedKeys, validate, jsonSlice } from "../../src/schema";
 
 describe("spec §5.1 schema", () => {
   it("spec-5.1-34: local schema uses original minItems", () => {

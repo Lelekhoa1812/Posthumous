@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AnswerEnvelope } from "@posthumous/contracts";
-import { validateEnvelope } from "../../src/index.js";
+import { validateEnvelope } from "../../src/index";
 
 const A = "018f6b2e-7b6a-7000-8000-000000000001";
 const B = "018f6b2e-7b6a-7000-8000-000000000002";

@@ -17,3 +17,6 @@ playwright-report/
 graphify-out/
 .taste-skill/
 shots/
+
+# UI capture rounds
+.ui-shots/

@@ -1,18 +1,19 @@
-export { ServiceError } from "./errors.js";
-export type { ServiceErrorCode } from "./errors.js";
-export type { ServiceActor, ServiceOpts } from "./types.js";
-export { hashRequest, canonicalJson } from "./hash.js";
-export { mapPgError } from "./pg-errors.js";
-export { assertStepUpFresh, isStepUpFresh } from "./step-up.js";
+export { ServiceError } from "./errors";
+export type { ServiceErrorCode } from "./errors";
+export type { ServiceActor, ServiceOpts } from "./types";
+export { hashRequest, canonicalJson } from "./hash";
+export { mapPgError } from "./pg-errors";
+export { assertStepUpFresh, isStepUpFresh } from "./step-up";
 
-export { createWorkspace, listMyWorkspaces } from "./workspaces.js";
-export { createSubject, getSubject, transitionSubject } from "./subjects.js";
-export { createInvitation, revokeInvitation, acceptInvitation } from "./invitations.js";
-export { createGrant, revokeGrant, listGrants } from "./grants.js";
-export { recordConsentEvent, getConsentState } from "./consent.js";
-export { revokeMembership, listMembers } from "./memberships.js";
-export { openCase, recordDecision } from "./authority-cases.js";
-export { attestDeath, openPosthumousMemorial } from "./posthumous.js";
+export { createWorkspace, listMyWorkspaces } from "./workspaces";
+export { createSubject, getSubject, transitionSubject } from "./subjects";
+export { createInvitation, revokeInvitation, acceptInvitation } from "./invitations";
+export { createGrant, revokeGrant, listGrants } from "./grants";
+export { recordConsentEvent, getConsentState } from "./consent";
+export { revokeMembership, listMembers } from "./memberships";
+export { openCase, recordDecision } from "./authority-cases";
+export { attestDeath, openPosthumousMemorial } from "./posthumous";
+export { createMemorial, getMemorial, listMemorials } from "./memorials";
 export {
   MAX_SAMPLE_BYTES,
   MAX_SAMPLE_MS,
@@ -29,4 +30,4 @@ export {
   getVoiceOverview,
   previewVoice,
   suspendVoice,
-} from "./voice.js";
+} from "./voice";

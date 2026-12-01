@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AbacAction, ConsentDecision, ConsentPurpose, FeatureFlags, GrantAction, MembershipRole, PolicyCondition, RequestedMode, SubjectLifecycleState } from "@posthumous/contracts";
 import { defaultFeatureFlags } from "@posthumous/contracts";
-import { decide, type Actor, type Decision, type LiveGrant } from "../../src/index.js";
+import { decide, type Actor, type Decision, type LiveGrant } from "../../src/index";
 
 const NOW = "2026-12-01T00:00:00.000Z";
 const ACTOR = "018f6b2e-7b6a-7000-8000-000000000001";

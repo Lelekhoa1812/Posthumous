@@ -1,7 +1,7 @@
-export { VoiceError, isVoiceError, type VoiceErrorCode } from "./errors.js";
-export { loadSpeechKeys, envPrefix, type SpeechKey, type SpeechProvider } from "./keys.js";
-export { MemoryKeyStateStore, RedisKeyStateStore, type KeyStateStore, type KeyScope } from "./state.js";
-export { classify, type FetchLike } from "./http.js";
+export { VoiceError, isVoiceError, type VoiceErrorCode } from "./errors";
+export { loadSpeechKeys, envPrefix, type SpeechKey, type SpeechProvider } from "./keys";
+export { MemoryKeyStateStore, RedisKeyStateStore, type KeyStateStore, type KeyScope } from "./state";
+export { classify, type FetchLike } from "./http";
 export {
   runPooled,
   runPinned,
@@ -12,14 +12,14 @@ export {
   type SpeechFeature,
   type UnitKind,
   type PoolDeps,
-} from "./pool.js";
-export { keysFor, voiceSettings, type VoiceDeps, type VoiceSettings } from "./config.js";
-export { createTranscriber, type Transcriber, type TranscribeOptions } from "./stt.js";
-export { createSynthesiser, MAX_SYNTHESIS_CHARS, type Synthesiser, type SpeakOptions } from "./tts.js";
-export { createCloner, type Cloner, type CloneRequest, type CloneResult } from "./clone.js";
-export { evaluateClone, type CloneEvaluation, type ProbeScore } from "./quality.js";
-export { FISH_FREE_MODEL, type FishSample } from "./providers/fish.js";
-export { elevenSubscription, type ElevenCapability } from "./providers/elevenlabs.js";
+} from "./pool";
+export { keysFor, voiceSettings, type VoiceDeps, type VoiceSettings } from "./config";
+export { createTranscriber, type Transcriber, type TranscribeOptions } from "./stt";
+export { createSynthesiser, MAX_SYNTHESIS_CHARS, type Synthesiser, type SpeakOptions } from "./tts";
+export { createCloner, type Cloner, type CloneRequest, type CloneResult } from "./clone";
+export { evaluateClone, type CloneEvaluation, type ProbeScore } from "./quality";
+export { FISH_FREE_MODEL, type FishSample } from "./providers/fish";
+export { elevenSubscription, type ElevenCapability } from "./providers/elevenlabs";
 export {
   formatVoiceRef,
   parseVoiceRef,
@@ -28,6 +28,6 @@ export {
   type TranscriptWord,
   type SynthesisOutput,
   type VoiceRef,
-} from "./types.js";
-export * from "./audio/index.js";
-export * from "./metrics/index.js";
+} from "./types";
+export * from "./audio/index";
+export * from "./metrics/index";

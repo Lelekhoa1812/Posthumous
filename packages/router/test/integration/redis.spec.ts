@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-import { RedisStateStore } from "../../src/state/redis.js";
-import { getProvider } from "../../src/catalog.js";
+import { RedisStateStore } from "../../src/state/redis";
+import { getProvider } from "../../src/catalog";
 
 const hasRedis = Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
 const describeRedis = hasRedis ? describe : describe.skip;

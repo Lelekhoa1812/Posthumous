@@ -1,4 +1,4 @@
-import type { SpeechProvider } from "./keys.js";
+import type { SpeechProvider } from "./keys";
 
 export interface AudioInput {
   bytes: Uint8Array;

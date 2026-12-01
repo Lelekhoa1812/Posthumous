@@ -4,10 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const runTag = randomUUID().slice(0, 8);
 
 const { attachVercelPoolIfAvailable, closeTelemetry, ensureCollections, flushTelemetryBuffer, providerCallsCollection } =
-  await import("../../src/index.js");
-const { recordProviderCall } = await import("../../src/record.js");
-const { COLLECTIONS } = await import("../../src/schemas.js");
-const { mongoDb } = await import("../../src/client.js");
+  await import("../../src/index");
+const { recordProviderCall } = await import("../../src/record");
+const { COLLECTIONS } = await import("../../src/schemas");
+const { mongoDb } = await import("../../src/client");
 
 // CI holds only Neon test + Upstash secrets; locally a missing URI is a hard failure.
 const configured = Boolean(process.env.MONGODB_APP_URI);

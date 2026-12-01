@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { AnswerEnvelopeSchema } from "./envelope.js";
-import { EvidenceRefSchema } from "./evidence.js";
-import { ClaimSchema } from "./evidence.js";
+import { AnswerEnvelopeSchema } from "./envelope";
+import { EvidenceRefSchema } from "./evidence";
+import { ClaimSchema } from "./evidence";
 import {
   AssetKindSchema,
   AssetStateSchema,
@@ -37,9 +37,9 @@ import {
   WorkspaceStatusSchema,
   ConsentDecisionSchema,
   ConsentPurposeSchema,
-} from "./enums.js";
-import { LocaleSchema, TimestampSchema, UuidSchema } from "./ids.js";
-import { MAX_TEXT_INPUT_CHARS } from "./limits.js";
+} from "./enums";
+import { LocaleSchema, TimestampSchema, UuidSchema } from "./ids";
+import { MAX_TEXT_INPUT_CHARS } from "./limits";
 
 export const ProblemDetailsSchema = z.strictObject({
   type: z.string().min(1),

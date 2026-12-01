@@ -1,7 +1,7 @@
-import { ROUND_TRIP_PROBES, scoreRoundTrip, type Lang } from "./metrics/index.js";
-import type { Transcriber } from "./stt.js";
-import type { Synthesiser } from "./tts.js";
-import type { VoiceRef } from "./types.js";
+import { ROUND_TRIP_PROBES, scoreRoundTrip, type Lang } from "./metrics/index";
+import type { Transcriber } from "./stt";
+import type { Synthesiser } from "./tts";
+import type { VoiceRef } from "./types";
 
 export interface ProbeScore {
   probe: number;

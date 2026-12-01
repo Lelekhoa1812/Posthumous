@@ -8,9 +8,9 @@ import {
   type EffectiveMode,
   type ResponseClass,
   type UtteranceKind,
-} from "./enums.js";
-import { EvidenceRefSchema, evidenceRefViolations, issuePath, type EnvelopeViolation, type EvidenceRef } from "./evidence.js";
-import { UuidSchema } from "./ids.js";
+} from "./enums";
+import { EvidenceRefSchema, evidenceRefViolations, issuePath, type EnvelopeViolation, type EvidenceRef } from "./evidence";
+import { UuidSchema } from "./ids";
 
 const GROUNDED: ReadonlySet<UtteranceKind> = new Set(["DIRECT", "CORROBORATED"]);
 const REFUSAL: ReadonlySet<ResponseClass> = new Set(["ABSTAIN", "BLOCK", "NEUTRAL"]);

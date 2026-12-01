@@ -1,4 +1,4 @@
-import type { Provider } from "../catalog.js";
+import type { Provider } from "../catalog";
 
 export interface AcquireResult {
   fp: string | null;

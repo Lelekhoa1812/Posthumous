@@ -1,6 +1,6 @@
 import { CopyObjectCommand, DeleteObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
-import { bucketName, getS3Client } from "./config.js";
-import { originalObjectKey, quarantineObjectKey } from "./keys.js";
+import { bucketName, getS3Client } from "./config";
+import { originalObjectKey, quarantineObjectKey } from "./keys";
 
 export type PromoteResult = {
   bucket: string;

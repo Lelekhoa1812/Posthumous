@@ -1,7 +1,7 @@
-import { getProvider, probeTarget, resolveBaseUrl, PROVIDERS } from "./catalog.js";
-import { loadProviderKeys, keyFingerprint } from "./keys.js";
-import { registerSecrets } from "./redact.js";
-import type { FetchFn } from "./types.js";
+import { getProvider, probeTarget, resolveBaseUrl, PROVIDERS } from "./catalog";
+import { loadProviderKeys, keyFingerprint } from "./keys";
+import { registerSecrets } from "./redact";
+import type { FetchFn } from "./types";
 
 export async function checkKey(
   providerName: string,

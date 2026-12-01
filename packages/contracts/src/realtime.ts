@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { EffectiveModeSchema, RequestedModeSchema, ResponseClassSchema, UtteranceKindSchema } from "./enums.js";
-import { TimestampSchema, UuidSchema } from "./ids.js";
-import { MAX_TEXT_INPUT_CHARS } from "./limits.js";
+import { EffectiveModeSchema, RequestedModeSchema, ResponseClassSchema, UtteranceKindSchema } from "./enums";
+import { TimestampSchema, UuidSchema } from "./ids";
+import { MAX_TEXT_INPUT_CHARS } from "./limits";
 
 const generationId = z.number().int().nonnegative();
 const seq = z.number().int().nonnegative();

@@ -34,8 +34,8 @@ export function LocaleProvider({
   const [locale, setLocaleState] = useState<AppLocale>(initialLocale ?? DEFAULT_LOCALE);
 
   useEffect(() => {
-    document.documentElement.lang = initialLocale ?? DEFAULT_LOCALE;
-  }, [initialLocale]);
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   const setLocale = useCallback((next: AppLocale) => {
     setLocaleState(next);

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CORPUS_ROOT, fixtureCorpus, sha256File } from "../../src/corpus.js";
+import { CORPUS_ROOT, fixtureCorpus, sha256File } from "../../src/corpus";
 
 function walk(dir: string, out: string[]): void {
   for (const name of readdirSync(dir)) {

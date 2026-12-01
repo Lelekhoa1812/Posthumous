@@ -1,6 +1,6 @@
 import { redact } from "@posthumous/router";
-import { VoiceError, type VoiceErrorCode } from "./errors.js";
-import type { SpeechKey } from "./keys.js";
+import { VoiceError, type VoiceErrorCode } from "./errors";
+import type { SpeechKey } from "./keys";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 

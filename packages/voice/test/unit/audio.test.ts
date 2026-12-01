@@ -6,7 +6,7 @@ import {
   judgeSample,
   parseWav,
   CLONE_THRESHOLDS,
-} from "../../src/audio/index.js";
+} from "../../src/audio/index";
 
 const NO_LIMITS = { minMs: 0, maxMs: 10_000_000 };
 

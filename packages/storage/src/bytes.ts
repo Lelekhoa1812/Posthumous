@@ -1,6 +1,6 @@
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
-import { sha256Base64 } from "./checksum.js";
-import { bucketName, getS3Client } from "./config.js";
+import { sha256Base64 } from "./checksum";
+import { bucketName, getS3Client } from "./config";
 
 /** Server-side write of a small, already-validated object. The checksum makes the store reject a corrupted body. */
 export async function putObjectBytes(input: {

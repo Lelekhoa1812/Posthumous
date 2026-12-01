@@ -1,7 +1,7 @@
-import { GLM_MIN_TOKENS, MAX_TOKENS_DEFAULT } from "./constants.js";
-import type { Provider } from "./catalog.js";
-import { STRIP_ALWAYS, stripSchema } from "./schema.js";
-import type { ShapeState } from "./types.js";
+import { GLM_MIN_TOKENS, MAX_TOKENS_DEFAULT } from "./constants";
+import type { Provider } from "./catalog";
+import { STRIP_ALWAYS, stripSchema } from "./schema";
+import type { ShapeState } from "./types";
 
 const WIRE_NAME = /[^A-Za-z0-9_-]/g;
 

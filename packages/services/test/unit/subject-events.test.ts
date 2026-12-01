@@ -1,7 +1,7 @@
 import { SUBJECT_EVENTS } from "@posthumous/contracts";
 import { MACHINE_CATALOG } from "@posthumous/core";
 import { describe, expect, it } from "vitest";
-import { SUBJECT_EVENT_ACTIONS } from "../../src/subjects.js";
+import { SUBJECT_EVENT_ACTIONS } from "../../src/subjects";
 
 describe("subject lifecycle events", () => {
   it("contracts list exactly the core machine events", () => {

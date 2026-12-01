@@ -3,9 +3,9 @@
  * `llm` for long reasoning with thinking on. Each role tries providers in order (NIM, then OpenRouter free, then Gemini)
  * and moves to the next provider only when the current one is unconfigured, exhausted or cannot satisfy the schema.
  */
-import type { Router } from "./client.js";
-import { Exhausted, NotConfigured, RouterError, SchemaViolation } from "./errors.js";
-import type { CompleteOptions, Reply } from "./types.js";
+import type { Router } from "./client";
+import { Exhausted, NotConfigured, RouterError, SchemaViolation } from "./errors";
+import type { CompleteOptions, Reply } from "./types";
 
 export interface ProviderLeg {
   provider: string;

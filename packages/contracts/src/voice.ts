@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { ReplicaStateSchema } from "./enums.js";
-import { UuidSchema } from "./ids.js";
+import { ReplicaStateSchema } from "./enums";
+import { UuidSchema } from "./ids";
 
 export const VOICE_TERMS_VERSION = "voice-terms-2026-12";
 export const POSTHUMOUS_TERMS_VERSION = "posthumous-terms-2026-12";

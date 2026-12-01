@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MACHINE_CATALOG, MACHINE_IDS, transition, type TransitionContext, type TransitionOk } from "../../src/index.js";
+import { MACHINE_CATALOG, MACHINE_IDS, transition, type TransitionContext, type TransitionOk } from "../../src/index";
 
 const PERMISSIVE: TransitionContext = {
   frozenFromState: "ACTIVE_MEMORIAL",

@@ -1,5 +1,5 @@
 import type { DatabaseError } from "pg";
-import { ServiceError } from "./errors.js";
+import { ServiceError } from "./errors";
 
 function pgCode(err: unknown): string | undefined {
   return typeof err === "object" && err !== null && "code" in err ? String((err as DatabaseError).code) : undefined;

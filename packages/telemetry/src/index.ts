@@ -1,8 +1,8 @@
-export { mongoAppUri, mongoDbName, requireEnv } from "./config.js";
-export { attachVercelPoolIfAvailable, closeTelemetry, getMongoClient, mongoDb } from "./client.js";
-export { ensureCollections, providerCallsCollection, routerEventsCollection } from "./collections.js";
-export { COLLECTIONS } from "./schemas.js";
-export type { EvalArtifactDoc, ImportReportDoc, ProviderCallDoc, RouterEventDoc } from "./types.js";
+export { mongoAppUri, mongoDbName, requireEnv } from "./config";
+export { attachVercelPoolIfAvailable, closeTelemetry, getMongoClient, mongoDb } from "./client";
+export { ensureCollections, providerCallsCollection, routerEventsCollection } from "./collections";
+export { COLLECTIONS } from "./schemas";
+export type { EvalArtifactDoc, ImportReportDoc, ProviderCallDoc, RouterEventDoc } from "./types";
 export {
   fingerprintApiKey,
   flushTelemetryBuffer,
@@ -10,4 +10,4 @@ export {
   recordImportReport,
   recordProviderCall,
   recordRouterEvent,
-} from "./record.js";
+} from "./record";

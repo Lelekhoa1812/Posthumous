@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { sql, withActor, type Tx } from "@posthumous/db";
 import type { z } from "zod";
-import { auditAfterFailure, insertAuditDeny } from "./audit.js";
-import { hashRequest } from "./hash.js";
-import { beginIdempotent, completeIdempotent } from "./idempotency.js";
-import { mapPgError } from "./pg-errors.js";
-import { ServiceError } from "./errors.js";
-import type { ServiceActor, ServiceOpts } from "./types.js";
+import { auditAfterFailure, insertAuditDeny } from "./audit";
+import { hashRequest } from "./hash";
+import { beginIdempotent, completeIdempotent } from "./idempotency";
+import { mapPgError } from "./pg-errors";
+import { ServiceError } from "./errors";
+import type { ServiceActor, ServiceOpts } from "./types";
 
 export type MutationMeta = {
   route: string;

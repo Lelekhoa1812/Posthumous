@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LimitsConfigSchema, loadLimits, parseLimitsYaml } from "../../src/index.js";
+import { LimitsConfigSchema, loadLimits, parseLimitsYaml } from "../../src/index";
 
 describe("limits", () => {
   it("loads the repo file", () => {

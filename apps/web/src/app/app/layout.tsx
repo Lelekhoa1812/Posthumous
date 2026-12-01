@@ -1,3 +1,4 @@
+import { listMemorials } from "@posthumous/services";
 import { ToastProvider } from "@/components/ui/toast";
 import { AppShell } from "@/components/app/app-shell";
 import { LocaleProvider } from "@/components/locale/locale-provider";
@@ -12,11 +13,17 @@ export default async function SignedInAppLayout({ children }: { children: ReactN
   const cookieStore = await cookies();
   const locale = readLocaleCookie(cookieStore.get(LOCALE_COOKIE)?.value);
   const actor = await requireActor();
+  const { items: memorials } = await listMemorials({ accountId: actor.accountId });
 
   return (
     <LocaleProvider initialLocale={locale}>
       <ToastProvider>
-        <AppShell email={actor.email}>{children}</AppShell>
+        <AppShell
+          email={actor.email}
+          memorials={memorials.map((m) => ({ subjectId: m.subjectId, displayName: m.displayName, deceased: m.deceasedAttested }))}
+        >
+          {children}
+        </AppShell>
       </ToastProvider>
     </LocaleProvider>
   );

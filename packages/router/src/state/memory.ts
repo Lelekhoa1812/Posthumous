@@ -1,6 +1,6 @@
-import { OVERLOAD_BASE_S, OVERLOAD_MAX_S, OVERLOAD_WINDOW_S, PACE_WINDOW_S, RETIRE_S } from "../constants.js";
-import type { Provider } from "../catalog.js";
-import type { AcquireResult, RouterStateStore } from "./types.js";
+import { OVERLOAD_BASE_S, OVERLOAD_MAX_S, OVERLOAD_WINDOW_S, PACE_WINDOW_S, RETIRE_S } from "../constants";
+import type { Provider } from "../catalog";
+import type { AcquireResult, RouterStateStore } from "./types";
 
 type CoolKey = `${string}:${string}`;
 

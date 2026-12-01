@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { redact, registerSecrets, scrubKeys } from "../../src/redact.js";
-import { getProvider } from "../../src/catalog.js";
-import { TEST_KEY } from "./helpers.js";
-import { keyHint as kh } from "../../src/keys.js";
+import { redact, registerSecrets, scrubKeys } from "../../src/redact";
+import { getProvider } from "../../src/catalog";
+import { TEST_KEY } from "./helpers";
+import { keyHint as kh } from "../../src/keys";
 
 describe("spec §5.1", () => {
   it("spec-5.1-52: NimError redacts nvapi-like substrings", () => {
@@ -27,7 +27,7 @@ describe("speech vendor keys", () => {
   });
 
   it("addSecrets keeps earlier registrations", async () => {
-    const { addSecrets } = await import("../../src/redact.js");
+    const { addSecrets } = await import("../../src/redact");
     registerSecrets(["first-secret-literal"]);
     addSecrets(["second-secret-literal"]);
     const out = scrubKeys("first-secret-literal second-secret-literal");

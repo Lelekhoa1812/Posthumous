@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertSeedAllowed } from "../../src/seed.js";
+import { assertSeedAllowed } from "../../src/seed";
 
 describe("seed guard", () => {
   it("refuses to run unless SEED_ALLOW=1 and the URL is the test branch", () => {

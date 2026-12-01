@@ -1,10 +1,10 @@
-import { keysFor, voiceSettings, type VoiceDeps } from "./config.js";
-import { VoiceError } from "./errors.js";
-import { scriptMatches } from "./metrics/index.js";
-import { runPooled } from "./pool.js";
-import { fishAsr } from "./providers/fish.js";
-import { scribeRealtimeToken, scribeTranscribe, type ScribeOptions } from "./providers/elevenlabs.js";
-import type { AudioInput, Transcript } from "./types.js";
+import { keysFor, voiceSettings, type VoiceDeps } from "./config";
+import { VoiceError } from "./errors";
+import { scriptMatches } from "./metrics/index";
+import { runPooled } from "./pool";
+import { fishAsr } from "./providers/fish";
+import { scribeRealtimeToken, scribeTranscribe, type ScribeOptions } from "./providers/elevenlabs";
+import type { AudioInput, Transcript } from "./types";
 
 export interface TranscribeOptions extends ScribeOptions {
   /** Realtime sessions bill differently; batch is the default. */

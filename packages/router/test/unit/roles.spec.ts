@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { Exhausted, NotConfigured, SchemaViolation } from "../../src/errors.js";
-import { ROLE_PLANS, RoleExhausted, TASK_ROLES, completeRole } from "../../src/roles.js";
-import { CATALOG, PROVIDERS } from "../../src/catalog.js";
-import type { Router } from "../../src/client.js";
-import type { CompleteOptions, Reply } from "../../src/types.js";
+import { Exhausted, NotConfigured, SchemaViolation } from "../../src/errors";
+import { ROLE_PLANS, RoleExhausted, TASK_ROLES, completeRole } from "../../src/roles";
+import { CATALOG, PROVIDERS } from "../../src/catalog";
+import type { Router } from "../../src/client";
+import type { CompleteOptions, Reply } from "../../src/types";
 
 function mockRouter(behaviour: Record<string, () => Reply | Error>) {
   const calls: CompleteOptions[] = [];

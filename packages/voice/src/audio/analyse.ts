@@ -1,4 +1,4 @@
-import type { WavInfo } from "./wav.js";
+import type { WavInfo } from "./wav";
 
 const SILENCE_DB = -120;
 const FRAME_MS = 20;

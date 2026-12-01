@@ -1,0 +1,69 @@
+import type { MemorialRole, ReplicaState } from "@posthumous/contracts";
+import type { StatusTone } from "@/components/ui/status-pill";
+import type { NavMessages } from "./i18n/messages";
+
+export function roleLabel(t: NavMessages, role: MemorialRole): string {
+  const map: Record<MemorialRole, string> = {
+    keeper: t.roleKeeper,
+    self: t.roleSelf,
+    executor: t.roleExecutor,
+    contributor: t.roleContributor,
+    reviewer: t.roleReviewer,
+    listener: t.roleListener,
+    operator: t.roleOperator,
+  };
+  return map[role];
+}
+
+export function lifecycleLabel(t: NavMessages, state: string): { label: string; tone: StatusTone } {
+  switch (state) {
+    case "DRAFT":
+      return { label: t.stateDraft, tone: "neutral" };
+    case "ENROLLED":
+      return { label: t.stateEnrolled, tone: "neutral" };
+    case "ACTIVE":
+      return { label: t.stateActive, tone: "ok" };
+    case "ACTIVE_MEMORIAL":
+      return { label: t.stateMemorial, tone: "ok" };
+    default:
+      return { label: t.stateOther, tone: "warn" };
+  }
+}
+
+export function voiceSummary(t: NavMessages, state: ReplicaState | null): { label: string; tone: StatusTone } {
+  switch (state) {
+    case null:
+      return { label: t.voiceNone, tone: "neutral" };
+    case "ACTIVE":
+      return { label: t.voiceActive, tone: "ai" };
+    case "APPROVED":
+      return { label: t.voiceReady, tone: "ok" };
+    case "PROVISIONING":
+    case "VALIDATING":
+    case "ELIGIBILITY_PENDING":
+      return { label: t.voiceBuilding, tone: "warn" };
+    case "SUSPENDED":
+      return { label: t.voiceSuspended, tone: "neutral" };
+    default:
+      return { label: t.voiceFailed, tone: "danger" };
+  }
+}
+
+export function replicaStateLabel(t: NavMessages, state: ReplicaState): { label: string; tone: StatusTone } {
+  const map: Partial<Record<ReplicaState, { label: string; tone: StatusTone }>> = {
+    PROVISIONING: { label: t.replicaProvisioning, tone: "warn" },
+    VALIDATING: { label: t.replicaValidating, tone: "warn" },
+    APPROVED: { label: t.replicaApproved, tone: "ok" },
+    ACTIVE: { label: t.replicaActive, tone: "ai" },
+    SUSPENDED: { label: t.replicaSuspended, tone: "neutral" },
+    FAILED: { label: t.replicaFailed, tone: "danger" },
+    DELETING: { label: t.replicaDeleting, tone: "neutral" },
+    DELETED: { label: t.replicaDeleted, tone: "neutral" },
+  };
+  return map[state] ?? { label: state, tone: "neutral" };
+}
+
+export function formatSeconds(ms: number): string {
+  const s = Math.round(ms / 1000);
+  return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s}s`;
+}

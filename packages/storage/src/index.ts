@@ -5,8 +5,8 @@ export {
   requireEnv,
   resetS3ClientForTests,
   s3ClientConfig,
-} from "./config.js";
-export { sha256Base64, sha256Hex, sha256HexFromStream } from "./checksum.js";
+} from "./config";
+export { sha256Base64, sha256Hex, sha256HexFromStream } from "./checksum";
 export {
   derivativeObjectKey,
   exportObjectKey,
@@ -15,9 +15,9 @@ export {
   testPrefixKey,
   uuidv7,
   voiceSampleObjectKey,
-} from "./keys.js";
-export { putObjectBytes, readObjectBytes } from "./bytes.js";
-export { presignRangeGet, presignSinglePut, type PresignedRangeGet, type PresignedSinglePut } from "./presign.js";
+} from "./keys";
+export { putObjectBytes, readObjectBytes } from "./bytes";
+export { presignRangeGet, presignSinglePut, type PresignedRangeGet, type PresignedSinglePut } from "./presign";
 export {
   MIN_PART_BYTES,
   abortMultipartUpload,
@@ -28,14 +28,14 @@ export {
   type CompleteMultipartResult,
   type ListedPart,
   type MultipartSession,
-} from "./multipart.js";
-export { probePutIfNoneMatch, verifyObjectSha256, type PutImmutabilityProbe } from "./verify.js";
-export { promoteQuarantineToOriginal, type PromoteResult } from "./promote.js";
-export { deleteObjectWithReceipt, type DeletionReceipt } from "./delete.js";
+} from "./multipart";
+export { probePutIfNoneMatch, verifyObjectSha256, type PutImmutabilityProbe } from "./verify";
+export { promoteQuarantineToOriginal, type PromoteResult } from "./promote";
+export { deleteObjectWithReceipt, type DeletionReceipt } from "./delete";
 export {
   buildCorsRules,
   configureBucket,
   readBucketConfiguration,
   type ConfigureBucketResult,
-} from "./configure-bucket.js";
-export { listObjects, type ObjectListing } from "./list.js";
+} from "./configure-bucket";
+export { listObjects, type ObjectListing } from "./list";

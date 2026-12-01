@@ -11,7 +11,7 @@ import { loadLimits } from "@posthumous/contracts";
 import type { AbacContext, Actor, LiveGrant, Resource } from "@posthumous/core";
 import { decide } from "@posthumous/core";
 import type { Tx } from "@posthumous/db";
-import { ServiceError } from "./errors.js";
+import { ServiceError } from "./errors";
 
 export async function loadSubject(tx: Tx, subjectId: string) {
   return tx.selectFrom("subjects").selectAll().where("id", "=", subjectId).executeTakeFirst();

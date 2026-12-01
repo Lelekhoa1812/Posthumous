@@ -1,6 +1,6 @@
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
-import { bucketName, getS3Client } from "./config.js";
-import { sha256HexFromStream } from "./checksum.js";
+import { bucketName, getS3Client } from "./config";
+import { sha256HexFromStream } from "./checksum";
 
 export async function verifyObjectSha256(input: {
   key: string;

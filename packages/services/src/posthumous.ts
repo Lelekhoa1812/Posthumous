@@ -9,12 +9,12 @@ import {
 } from "@posthumous/contracts";
 import { isTransitionOk, transition } from "@posthumous/core";
 import { sql } from "@posthumous/db";
-import { requireAbac } from "./abac-context.js";
-import { ServiceError } from "./errors.js";
-import { runMutation } from "./execute.js";
-import { toSubjectResponse } from "./subjects.js";
-import { activateTermsConsent } from "./terms.js";
-import type { ServiceActor, ServiceOpts } from "./types.js";
+import { requireAbac } from "./abac-context";
+import { ServiceError } from "./errors";
+import { runMutation } from "./execute";
+import { toSubjectResponse } from "./subjects";
+import { activateTermsConsent } from "./terms";
+import type { ServiceActor, ServiceOpts } from "./types";
 
 /**
  * The workspace owner records that the person has died and never enrolled (ADR 0008). The database guard is the

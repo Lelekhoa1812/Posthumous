@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REALTIME_EVENT_TYPES, RealtimeEventSchema } from "../../src/index.js";
+import { REALTIME_EVENT_TYPES, RealtimeEventSchema } from "../../src/index";
 
 const A = "018f6b2e-7b6a-7000-8000-000000000001";
 const B = "018f6b2e-7b6a-7000-8000-000000000002";

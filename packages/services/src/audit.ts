@@ -1,5 +1,5 @@
 import { sql, withActor, type Tx } from "@posthumous/db";
-import type { ServiceActor } from "./types.js";
+import type { ServiceActor } from "./types";
 
 export async function insertAuditOk(
   tx: Tx,

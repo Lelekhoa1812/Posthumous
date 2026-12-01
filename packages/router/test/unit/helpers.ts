@@ -1,4 +1,4 @@
-import type { FetchFn } from "../../src/types.js";
+import type { FetchFn } from "../../src/types";
 
 export function sseBody(lines: string[]): ReadableStream<Uint8Array> {
   const text = lines.join("\n") + "\n";

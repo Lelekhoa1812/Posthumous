@@ -1,4 +1,4 @@
-import type { FetchLike, UsageEvent, UsageSink } from "../../src/index.js";
+import type { FetchLike, UsageEvent, UsageSink } from "../../src/index";
 
 export interface MockCall {
   url: string;

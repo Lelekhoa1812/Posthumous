@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldConsent, type ConsentEventInput } from "../../src/index.js";
+import { foldConsent, type ConsentEventInput } from "../../src/index";
 
 function event(patch: Partial<ConsentEventInput> & Pick<ConsentEventInput, "id" | "decision">): ConsentEventInput {
   return {

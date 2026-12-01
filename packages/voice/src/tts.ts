@@ -1,9 +1,9 @@
-import { keysFor, voiceSettings, type VoiceDeps } from "./config.js";
-import { VoiceError } from "./errors.js";
-import { runPinned } from "./pool.js";
-import { elevenTts } from "./providers/elevenlabs.js";
-import { fishTts } from "./providers/fish.js";
-import type { SynthesisOutput, VoiceRef } from "./types.js";
+import { keysFor, voiceSettings, type VoiceDeps } from "./config";
+import { VoiceError } from "./errors";
+import { runPinned } from "./pool";
+import { elevenTts } from "./providers/elevenlabs";
+import { fishTts } from "./providers/fish";
+import type { SynthesisOutput, VoiceRef } from "./types";
 
 export const MAX_SYNTHESIS_CHARS = 1500;
 

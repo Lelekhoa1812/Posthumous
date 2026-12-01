@@ -1,8 +1,8 @@
 import { Redis } from "@upstash/redis";
-import { OVERLOAD_BASE_S, OVERLOAD_MAX_S, OVERLOAD_WINDOW_S, RETIRE_S } from "../constants.js";
-import type { Provider } from "../catalog.js";
-import type { AcquireResult, RouterStateStore } from "./types.js";
-import { ACQUIRE_LUA } from "./lua.js";
+import { OVERLOAD_BASE_S, OVERLOAD_MAX_S, OVERLOAD_WINDOW_S, RETIRE_S } from "../constants";
+import type { Provider } from "../catalog";
+import type { AcquireResult, RouterStateStore } from "./types";
+import { ACQUIRE_LUA } from "./lua";
 
 export class RedisStateStore implements RouterStateStore {
   readonly namespace: string;

@@ -1,5 +1,5 @@
 import { MongoClient } from "mongodb";
-import { mongoAppUri, mongoDbName } from "./config.js";
+import { mongoAppUri, mongoDbName } from "./config";
 
 let client: MongoClient | undefined;
 let poolAttached = false;

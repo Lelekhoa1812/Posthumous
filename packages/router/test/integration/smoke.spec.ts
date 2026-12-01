@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createRouter } from "../../src/client.js";
-import { MemoryStateStore } from "../../src/state/memory.js";
-import { listConfiguredProviders } from "../../src/probe.js";
-import { catalogIds, getProvider } from "../../src/catalog.js";
-import { loadProviderKeys } from "../../src/keys.js";
+import { createRouter } from "../../src/client";
+import { MemoryStateStore } from "../../src/state/memory";
+import { listConfiguredProviders } from "../../src/probe";
+import { catalogIds, getProvider } from "../../src/catalog";
+import { loadProviderKeys } from "../../src/keys";
 
 const env = { ...process.env } as Record<string, string>;
 const live = process.env.ROUTER_LIVE_SMOKE === "1";

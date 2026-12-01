@@ -8,9 +8,9 @@ import {
   type GetSubjectRequest,
   type RecordConsentEventRequest,
 } from "@posthumous/contracts";
-import { requireAbac } from "./abac-context.js";
-import { runMutation, runRead } from "./execute.js";
-import type { ServiceActor, ServiceOpts } from "./types.js";
+import { requireAbac } from "./abac-context";
+import { runMutation, runRead } from "./execute";
+import type { ServiceActor, ServiceOpts } from "./types";
 
 export async function recordConsentEvent(
   actor: ServiceActor,

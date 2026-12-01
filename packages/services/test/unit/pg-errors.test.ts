@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapPgError } from "../../src/pg-errors.js";
+import { mapPgError } from "../../src/pg-errors";
 
 describe("mapPgError", () => {
   it("maps insufficient privilege", () => {

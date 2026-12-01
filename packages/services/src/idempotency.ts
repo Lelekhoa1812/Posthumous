@@ -1,5 +1,5 @@
 import type { Tx } from "@posthumous/db";
-import { ServiceError } from "./errors.js";
+import { ServiceError } from "./errors";
 
 export async function beginIdempotent<T extends Record<string, unknown>>(
   tx: Tx,

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { createRouter } from "../../src/client.js";
-import { MemoryStateStore } from "../../src/state/memory.js";
-import { keyFingerprint } from "../../src/keys.js";
-import { Exhausted } from "../../src/errors.js";
-import { cleanText } from "../../src/streamParse.js";
-import { makeFetch, okStream, sseResponse, jsonResponse, TEST_KEY, TEST_KEY2, TEST_KEY3 } from "./helpers.js";
+import { createRouter } from "../../src/client";
+import { MemoryStateStore } from "../../src/state/memory";
+import { keyFingerprint } from "../../src/keys";
+import { Exhausted } from "../../src/errors";
+import { cleanText } from "../../src/streamParse";
+import { makeFetch, okStream, sseResponse, jsonResponse, TEST_KEY, TEST_KEY2, TEST_KEY3 } from "./helpers";
 
 const baseEnv = {
   NVIDIA_NIM_API_KEYS: `${TEST_KEY},${TEST_KEY2},${TEST_KEY3}`,
@@ -61,7 +61,7 @@ describe("spec §5.1 transport", () => {
     await expect(
       router(fetch, store).complete({ chain: ["poolside/laguna-xs-2.1"], messages: [{ role: "user", content: "hi" }] }),
     ).rejects.toBeInstanceOf(Exhausted);
-    expect(await store.isRetired({ provider: (await import("../../src/catalog.js")).getProvider("nim"), fp: keyFingerprint(TEST_KEY), nowMs: Date.now() })).toBe(true);
+    expect(await store.isRetired({ provider: (await import("../../src/catalog")).getProvider("nim"), fp: keyFingerprint(TEST_KEY), nowMs: Date.now() })).toBe(true);
   });
 
   it("spec-5.1-13: 413 next model no demote", async () => {
@@ -86,7 +86,7 @@ describe("spec §5.1 transport", () => {
 
   it("spec-5.1-14: 404 demotes; 503 overload demote", async () => {
     const store = new MemoryStateStore();
-    const provider = (await import("../../src/catalog.js")).getProvider("nim");
+    const provider = (await import("../../src/catalog")).getProvider("nim");
     const fetch = makeFetch({
       "/chat/completions": () => jsonResponse(503, "overloaded"),
     });
@@ -119,7 +119,7 @@ describe("spec §5.1 transport", () => {
 
   it("spec-5.1-22: demoted model sorted last", async () => {
     const store = new MemoryStateStore();
-    const provider = (await import("../../src/catalog.js")).getProvider("nim");
+    const provider = (await import("../../src/catalog")).getProvider("nim");
     await store.demote({ provider, model: "m1", untilMs: Date.now() + 60_000 });
     const fetch = makeFetch({
       "/chat/completions": (_u, init) => {
@@ -136,7 +136,7 @@ describe("spec §5.1 transport", () => {
 
   it("spec-5.1-24: empty stop demotes; empty length does not", async () => {
     const store = new MemoryStateStore();
-    const provider = (await import("../../src/catalog.js")).getProvider("nim");
+    const provider = (await import("../../src/catalog")).getProvider("nim");
     const fetchStop = makeFetch({
       "/chat/completions": () => sseResponse(200, ['{"choices":[{"delta":{},"finish_reason":"stop"}]}']),
     });
@@ -202,7 +202,7 @@ describe("spec §5.1 transport", () => {
   });
 
   it("spec-5.1-48: no keys → NotConfigured", async () => {
-    const { NotConfigured } = await import("../../src/errors.js");
+    const { NotConfigured } = await import("../../src/errors");
     await expect(
       createRouter({ store: new MemoryStateStore(), env: {}, fetch: makeFetch({}) }).complete({
         chain: ["m1"],
@@ -217,7 +217,7 @@ describe("spec §5.1 transport", () => {
     const fetch = makeFetch({
       "/chat/completions": () => jsonResponse(400, "API_KEY_INVALID Please pass a valid API key"),
     });
-    const { getProvider } = await import("../../src/catalog.js");
+    const { getProvider } = await import("../../src/catalog");
     await expect(
       createRouter({ store, env, fetch }).complete({
         provider: "gemini",
@@ -232,7 +232,7 @@ describe("spec §5.1 transport", () => {
 
 describe("spec §5.2 in-stream error frames", () => {
   it("ADR 0006: third-party gateways are not in the catalog", async () => {
-    const { PROVIDERS, CATALOG } = await import("../../src/catalog.js");
+    const { PROVIDERS, CATALOG } = await import("../../src/catalog");
     for (const name of ["matilda", "freerouter", "deepseek"]) {
       expect(PROVIDERS[name]).toBeUndefined();
       expect(CATALOG.some((m) => m.provider === name)).toBe(false);
@@ -246,7 +246,7 @@ describe("spec §5.2 in-stream error frames", () => {
       "/chat/completions": () =>
         sseResponse(200, ['{"error":{"code":"invalid_api_key","message":"bad"}}']),
     });
-    const { getProvider } = await import("../../src/catalog.js");
+    const { getProvider } = await import("../../src/catalog");
     await expect(
       createRouter({ store, env, fetch }).complete({
         provider: "openrouter",

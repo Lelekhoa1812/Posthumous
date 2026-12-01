@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { z } from "zod";
-import { ResponseClassSchema } from "./enums.js";
+import { ResponseClassSchema } from "./enums";
 
 /** One condition from the §10 runtime policy matrix. */
 export const POLICY_CONDITIONS = [

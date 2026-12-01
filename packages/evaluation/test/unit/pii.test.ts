@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FIXTURE_ROOT } from "../../src/corpus.js";
+import { FIXTURE_ROOT } from "../../src/corpus";
 
 const TEXT = new Set([".md", ".txt", ".json", ".jsonl", ".eml", ".html"]);
 

@@ -17,6 +17,11 @@
   border-color: var(--ph-accent);
 }
 
+.chip[data-pressed="true"] {
+  border-color: var(--ph-accent);
+  background: color-mix(in srgb, var(--ph-accent) 12%, var(--ph-surface));
+}
+
 .chip:focus-visible {
   outline: none;
   box-shadow: var(--ph-focus);

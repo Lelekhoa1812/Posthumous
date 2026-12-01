@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Provider } from "./catalog.js";
+import type { Provider } from "./catalog";
 
 const KEY_SPLIT = /[,\s]+/;
 

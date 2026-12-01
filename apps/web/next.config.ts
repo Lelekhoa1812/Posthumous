@@ -14,6 +14,7 @@ const contentSecurityPolicy = [
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
+  "media-src 'self' blob:",
   "font-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
@@ -24,12 +25,21 @@ const contentSecurityPolicy = [
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
-  transpilePackages: ["@posthumous/db"],
+  transpilePackages: [
+    "@posthumous/db",
+    "@posthumous/contracts",
+    "@posthumous/core",
+    "@posthumous/services",
+    "@posthumous/storage",
+    "@posthumous/voice",
+    "@posthumous/router",
+  ],
   serverExternalPackages: ["pg", "mongodb", "@aws-sdk/client-s3"],
   partialPrefetching: true,
   turbopack: {
     rules: {
-      "*.css": {
+      // Only the Tailwind entry. A "*.css" glob also re-types *.module.css as global CSS and empties every class map.
+      "globals.css": {
         loaders: ["@tailwindcss/turbopack"],
         as: "*.css",
       },
@@ -46,9 +56,8 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           {
             key: "Permissions-Policy",
-            // microphone=() denies the microphone.
-            // Capture will need microphone=(self) later.
-            value: "camera=(), microphone=(), geolocation=(), payment=()",
+            // The voice portal records samples in the browser; no other origin may use the microphone.
+            value: "camera=(), microphone=(self), geolocation=(), payment=()",
           },
         ],
       },

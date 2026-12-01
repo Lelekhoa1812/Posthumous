@@ -1,4 +1,4 @@
-import { redact } from "./redact.js";
+import { redact } from "./redact";
 
 export class RouterError extends Error {
   constructor(message: unknown) {
