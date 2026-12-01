@@ -47,3 +47,4 @@ Browser → Vercel Function (session cookie, CSRF) → Postgres (RLS roles) / ob
 - Shared Neon Auth SMTP is development-only.
 - Free-tier model providers may retain prompts (owner decision, ADR 0006). Only the fictional fixture subject is in staging; paid no-retention contracts are required before real subjects.
 - Neon Auth issues sessions before email verification (observed). Privileged actions need the email one-time-code step-up (B01.4).
+- 2026-12-01: three CLI deployments uploaded the repository `.env` (all keys, including the Neon API token and Atlas admin login) to Vercel deployment source in the owner's team. Deleted within 1–4 minutes; never built or served. Owner decision: no rotation during the proof-of-concept phase. `.vercelignore` now excludes `.env*`, tool profiles and research; rotate every key before real subjects or production activation.
