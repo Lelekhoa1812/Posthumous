@@ -15,6 +15,73 @@ function linToDbfs(lin: number): number {
   return Math.max(SILENCE_DB, 20 * Math.log10(lin));
 }
 
+/**
+ * A chord under the whole file. The quiet frames stay loud, and they are not one voice harmonic series.
+ * Speech with a pause fails the floor test. One voice fails the inharmonic-peak test.
+ */
+function sustainedBed(sortedFrameRms: readonly number[], samples: Float32Array, sampleRate: number): boolean {
+  const n = sortedFrameRms.length;
+  if (n < 8 || sampleRate < 8000 || samples.length < 2048) return false;
+  const p10 = sortedFrameRms[Math.max(0, Math.floor(n * 0.1))] ?? 0;
+  const p50 = sortedFrameRms[Math.floor(n * 0.5)] ?? 0;
+  if (p50 < 1e-3 || p10 < p50 * 0.45) return false;
+  return inharmonicPeakCount(samples, sampleRate) >= 2;
+}
+
+function inharmonicPeakCount(samples: Float32Array, sampleRate: number): number {
+  let n = 1 << Math.ceil(Math.log2(Math.max(512, Math.min(samples.length, Math.round(sampleRate / 8)))));
+  if (n > samples.length) n >>= 1;
+  if (n < 512) return 0;
+  const start = Math.floor((samples.length - n) / 2);
+  const windowed = new Float64Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1));
+    windowed[i] = (samples[start + i] ?? 0) * w;
+  }
+  const binHz = sampleRate / n;
+  const b0 = Math.max(1, Math.ceil(150 / binHz));
+  const b1 = Math.min(Math.floor(n / 2) - 2, Math.floor(1500 / binHz));
+  const mags: { hz: number; mag: number }[] = [];
+  let maxMag = 0;
+  for (let k = b0; k <= b1; k += 1) {
+    let real = 0;
+    let imag = 0;
+    const angle = (-2 * Math.PI * k) / n;
+    for (let i = 0; i < n; i += 1) {
+      const phase = angle * i;
+      const x = windowed[i] ?? 0;
+      real += x * Math.cos(phase);
+      imag += x * Math.sin(phase);
+    }
+    const mag = Math.hypot(real, imag);
+    if (mag > maxMag) maxMag = mag;
+    mags.push({ hz: k * binHz, mag });
+  }
+  if (maxMag <= 0) return 0;
+  const peaks: number[] = [];
+  for (let i = 1; i < mags.length - 1; i += 1) {
+    const mag = mags[i]?.mag ?? 0;
+    if (mag < maxMag * 0.25) continue;
+    if (mag <= (mags[i - 1]?.mag ?? 0) || mag < (mags[i + 1]?.mag ?? 0)) continue;
+    const hz = mags[i]?.hz ?? 0;
+    const last = peaks[peaks.length - 1];
+    if (last !== undefined && Math.abs(hz - last) < Math.max(12, binHz * 1.5)) {
+      if (mag > (mags.find((row) => row.hz === last)?.mag ?? 0)) peaks[peaks.length - 1] = hz;
+      continue;
+    }
+    peaks.push(hz);
+  }
+  const fundamental = peaks[0];
+  if (fundamental === undefined) return 0;
+  let extra = 0;
+  for (const hz of peaks.slice(1)) {
+    const ratio = hz / fundamental;
+    const nearest = Math.round(ratio);
+    if (nearest < 2 || Math.abs(ratio - nearest) / nearest > 0.03) extra += 1;
+  }
+  return extra;
+}
+
 export interface SampleMetrics {
   durationMs: number;
   activeSpeechMs: number;
@@ -95,7 +162,7 @@ export function analyseSpeech(wav: WavInfo): SampleMetrics {
   let activeEnergySum = 0;
   for (let i = 0; i < frameEnergies.length; i += 1) {
     const e = frameEnergies[i] ?? 0;
-  const active = lowDynamic && rms > 1e-4 ? e >= p10 * 0.25 : e > thresh;
+    const active = lowDynamic && rms > 1e-4 ? e >= p10 * 0.25 : e > thresh;
     if (active) {
       activeFlags[i] = true;
       activeFrames += 1;
@@ -110,11 +177,13 @@ export function analyseSpeech(wav: WavInfo): SampleMetrics {
 
   const meanActiveRms =
     activeFrames > 0 ? Math.sqrt(activeEnergySum / activeFrames) : rms;
-  let noiseRms = Math.sqrt(
-    sorted.slice(0, Math.max(1, Math.floor(sorted.length * 0.15))).reduce((a, e) => a + e * e, 0) /
-      Math.max(1, Math.floor(sorted.length * 0.15)),
-  );
-  if (lowDynamic) {
+  const noiseCount = Math.max(1, Math.floor(sorted.length * 0.15));
+  let noiseRms = Math.sqrt(sorted.slice(0, noiseCount).reduce((a, e) => a + e * e, 0) / noiseCount);
+  if (sustainedBed(sorted, samples, sampleRate)) {
+    // A chord that never drops out is the noise. Do not cap it.
+    noiseRms = Math.max(noiseRms, rms * 0.4);
+  } else if (lowDynamic) {
+    // A steady tone has no pause to measure. The quiet frames are the tone, not a bed.
     noiseRms = Math.min(noiseRms, rms * 0.05);
   }
   const snrLin = meanActiveRms / Math.max(noiseRms, 1e-9);

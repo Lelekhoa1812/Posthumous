@@ -33,6 +33,9 @@ export interface PlaybackWav {
   after: LoudnessReading;
 }
 
+/** Silence between joined sentences. A breath is a few hundred milliseconds. */
+export const SENTENCE_GAP_MS = 250;
+
 /**
  * Join sentence WAVs in PCM, set one loudness, and encode once.
  * A join in the compressed domain clicks. This join does not.
@@ -48,16 +51,21 @@ export function renderPlaybackWav(parts: readonly Uint8Array[]): PlaybackWav {
   if (!first) throw new Error("playback wav: empty");
   const sampleRate = first.sampleRate;
   const fade = Math.max(1, Math.round(sampleRate * 0.005));
+  const gap = Math.round((SENTENCE_GAP_MS / 1000) * sampleRate);
   const pieces = decoded.map((part) => {
     const samples = resampleLinear(part.samples, part.sampleRate, sampleRate);
     const copy = new Float32Array(samples);
     fadeEdges(copy, fade);
     return copy;
   });
-  const total = pieces.reduce((sum, part) => sum + part.length, 0);
+  const gaps = Math.max(0, pieces.length - 1);
+  const total = pieces.reduce((sum, part) => sum + part.length, 0) + gap * gaps;
   const joined = new Float32Array(total);
   let offset = 0;
-  for (const piece of pieces) {
+  for (let index = 0; index < pieces.length; index += 1) {
+    const piece = pieces[index];
+    if (!piece) continue;
+    if (index > 0) offset += gap;
     joined.set(piece, offset);
     offset += piece.length;
   }

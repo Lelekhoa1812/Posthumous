@@ -65,6 +65,7 @@ import {
   parseVoiceRef,
   parseWav,
   renderPlaybackWav,
+  referenceClean,
   replicaLabelPrefix,
   selectCleanCut,
   speechCacheDigest,
@@ -800,7 +801,13 @@ async function evaluateVoice(
 ): Promise<VoiceQuality> {
   const raw = createSynthesiser(deps);
   const tts: typeof raw = {
-    speak: (voice, text, opts) => raw.speak(voice, text, { ...opts, audience: "memorial" }),
+    speak: (voice, text, opts) =>
+      raw.speak(voice, text, {
+        ...opts,
+        audience: "memorial",
+        format: opts?.format ?? "wav",
+        normalize: opts?.normalize ?? false,
+      }),
   };
   const stt = createTranscriber(deps);
   const measure = !input.heldOutShort && input.referenceAudio.length > 0 && deps.speaker;
@@ -1183,10 +1190,16 @@ function toCutCandidate(
     sampleRate,
     snrDb: blob?.metrics?.snrDb ?? 0,
     bandLimited: isBandLimitedSampleRate(sampleRate),
-    clean: blob?.verdict !== "warn",
+    clean: referenceClean(typeof blob?.verdict === "string" ? blob.verdict : undefined, readReasons(row.metrics)),
     samples,
     speakers: readSpeakers(row.metrics),
   };
+}
+
+function readReasons(metrics: unknown): string[] {
+  const reasons = (metrics as { reasons?: unknown } | null)?.reasons;
+  if (!Array.isArray(reasons)) return [];
+  return reasons.filter((reason): reason is string => typeof reason === "string");
 }
 
 function readSpeakers(metrics: unknown): SpeakerSpan[] | undefined {

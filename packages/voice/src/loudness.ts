@@ -161,15 +161,33 @@ export interface NormalisedAudio {
   gainDb: number;
 }
 
-/**
- * One gain for the whole clip. Integrated loudness lands on −16 LUFS unless the true-peak limit (−1 dBTP) is tighter.
- * Silence is left alone.
- */
-export function normaliseLoudness(samples: Float32Array, sampleRate: number): NormalisedAudio {
-  const before = measureLoudness(samples, sampleRate);
-  if (before.integratedLufs <= ABSOLUTE_GATE_LUFS) {
-    return { samples, before, after: before, gainDb: 0 };
+function applyGain(samples: Float32Array, gain: number): Float32Array {
+  const out = new Float32Array(samples.length);
+  for (let i = 0; i < samples.length; i += 1) out[i] = (samples[i] ?? 0) * gain;
+  return out;
+}
+
+function samplePeak(samples: Float32Array): number {
+  let peak = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    const mag = Math.abs(samples[i] ?? 0);
+    if (mag > peak) peak = mag;
   }
+  return peak;
+}
+
+function hardLimit(samples: Float32Array, ceiling: number): Float32Array {
+  const cap = Math.max(ceiling, 1e-6);
+  const out = new Float32Array(samples.length);
+  for (let i = 0; i < samples.length; i += 1) {
+    const x = samples[i] ?? 0;
+    const mag = Math.abs(x);
+    out[i] = mag <= cap ? x : x < 0 ? -cap : cap;
+  }
+  return out;
+}
+
+function linearGain(samples: Float32Array, before: LoudnessReading): { samples: Float32Array; gainDb: number } {
   let gainDb = TARGET_LUFS - before.integratedLufs;
   if (!Number.isFinite(gainDb)) gainDb = 0;
   gainDb = Math.max(-60, Math.min(30, gainDb));
@@ -177,8 +195,58 @@ export function normaliseLoudness(samples: Float32Array, sampleRate: number): No
   if (Number.isFinite(before.truePeakDbtp) && peakAfter > TARGET_TRUE_PEAK_DBTP) {
     gainDb -= peakAfter - TARGET_TRUE_PEAK_DBTP;
   }
-  const gain = 10 ** (gainDb / 20);
-  const out = new Float32Array(samples.length);
-  for (let i = 0; i < samples.length; i += 1) out[i] = (samples[i] ?? 0) * gain;
-  return { samples: out, before, after: measureLoudness(out, sampleRate), gainDb };
+  return { samples: applyGain(samples, 10 ** (gainDb / 20)), gainDb };
+}
+
+/**
+ * The peak limit would leave this line under −17 LUFS.
+ * Cut the peaks, then apply the loudness gain so the line still lands on −16 LUFS.
+ */
+function compressToTarget(samples: Float32Array, sampleRate: number, before: LoudnessReading): NormalisedAudio {
+  let current = samples;
+  let gainDb = 0;
+  for (let pass = 0; pass < 8; pass += 1) {
+    const reading = pass === 0 ? before : measureLoudness(current, sampleRate);
+    let step = TARGET_LUFS - reading.integratedLufs;
+    if (!Number.isFinite(step)) step = 0;
+    step = Math.max(-60, Math.min(30, step));
+    const projected = reading.truePeakDbtp + step;
+    if (Number.isFinite(reading.truePeakDbtp) && projected > TARGET_TRUE_PEAK_DBTP) {
+      const overrun = projected - TARGET_TRUE_PEAK_DBTP;
+      const peak = samplePeak(current);
+      const next = hardLimit(current, (peak / 10 ** (overrun / 20)) * 0.89);
+      if (samplePeak(next) >= peak * 0.999) break;
+      current = next;
+      continue;
+    }
+    const gained = applyGain(current, 10 ** (step / 20));
+    const after = measureLoudness(gained, sampleRate);
+    gainDb = step;
+    if (after.truePeakDbtp > TARGET_TRUE_PEAK_DBTP + 0.05) {
+      const cut = after.truePeakDbtp - TARGET_TRUE_PEAK_DBTP + 0.2;
+      current = hardLimit(gained, samplePeak(gained) / 10 ** (cut / 20));
+      continue;
+    }
+    return { samples: gained, before, after, gainDb };
+  }
+  const after = measureLoudness(current, sampleRate);
+  return { samples: current, before, after, gainDb };
+}
+
+/**
+ * One gain for the whole clip. Integrated loudness lands on −16 LUFS.
+ * When the true-peak limit (−1 dBTP) would leave the line under −17 LUFS, the peaks are compressed and the line still hits −16.
+ * Silence is left alone.
+ */
+export function normaliseLoudness(samples: Float32Array, sampleRate: number): NormalisedAudio {
+  const before = measureLoudness(samples, sampleRate);
+  if (before.integratedLufs <= ABSOLUTE_GATE_LUFS) {
+    return { samples, before, after: before, gainDb: 0 };
+  }
+  const linear = linearGain(samples, before);
+  const afterLinear = measureLoudness(linear.samples, sampleRate);
+  if (afterLinear.integratedLufs >= -17) {
+    return { samples: linear.samples, before, after: afterLinear, gainDb: linear.gainDb };
+  }
+  return compressToTarget(samples, sampleRate, before);
 }

@@ -1,5 +1,12 @@
+import { speakerWavFromProbe } from "./audio/probe-wav";
 import { ROUND_TRIP_PROBES, ROUND_TRIP_THRESHOLDS, scoreRoundTrip, type Lang, type RoundTripThresholds } from "./metrics/index";
-import { SPEAKER_SIMILARITY_FLOOR, type SpeakerVerifier } from "./speaker";
+import {
+  decideSpeakerCriterion,
+  SPEAKER_CRITERION_POLICY,
+  type SpeakerCriterionEvidence,
+  type SpeakerCriterionPolicy,
+  type SpeakerVerifier,
+} from "./speaker";
 import type { Transcriber } from "./stt";
 import type { Synthesiser } from "./tts";
 import type { VoiceRef } from "./types";
@@ -21,10 +28,12 @@ export type CloneFlag = "similarity_unmeasured";
  * `pass` is the round-trip gate: every selected probe must pass, and the mean token error
  * must sit at or under the token bar. One failed probe fails the clone. There is no n-1 waiver.
  *
- * Speaker likeness is a separate criterion. `speakerSimilarity: "not_measured"` is never a pass
+ * Speaker likeness is a separate criterion. `decideSpeakerCriterion` folds the per-line cosines.
+ * The default policy is the median against 0.25. `speakerSimilarity: "not_measured"` is never a pass
  * of that criterion (`speakerCriterion` stays `not_measured`). The overall `pass` flag still
  * follows the round trip when no verifier is configured, and `flags` contains
  * `similarity_unmeasured`. A measured cosine under the floor fails `pass`.
+ * An MP3 probe is decoded before the score. A decode failure does not throw.
  */
 export interface CloneEvaluation {
   lang: Lang;
@@ -49,8 +58,12 @@ export interface EvaluateCloneOptions {
   speaker?: SpeakerVerifier;
   /** Reference clips of the person this clone was built from. Required to measure similarity. */
   referenceAudio?: readonly Uint8Array[];
-  /** Cosine floor. Defaults to SPEAKER_SIMILARITY_FLOOR. */
+  /** Cosine floor. Overrides the policy floor for this call. */
   speakerFloor?: number;
+  /** Defaults to SPEAKER_CRITERION_POLICY. One object is the whole likeness rule. */
+  speakerPolicy?: SpeakerCriterionPolicy;
+  genuineHeldOutCloud?: readonly number[];
+  impostorReference?: readonly number[];
 }
 
 /**
@@ -126,23 +139,46 @@ async function scoreSpeaker(
   if (!opts.speaker || refs.length === 0 || clips.length === 0) {
     return { speakerSimilarity: "not_measured", speakerCriterion: "not_measured", flags: ["similarity_unmeasured"] };
   }
+  const wavs: Uint8Array[] = [];
+  for (const clip of clips) {
+    const wav = speakerWavFromProbe(clip);
+    if (!wav) return { speakerSimilarity: "not_measured", speakerCriterion: "not_measured", flags: ["similarity_unmeasured"] };
+    wavs.push(wav);
+  }
   const scores: number[] = [];
-  for (const clip of clips) scores.push(await opts.speaker.similarity(refs, clip));
-  const medianCosine = round(median(scores));
-  const floor = opts.speakerFloor ?? SPEAKER_SIMILARITY_FLOOR;
-  const ok = medianCosine >= floor;
+  try {
+    for (const wav of wavs) scores.push(await opts.speaker.similarity(refs, wav));
+  } catch (error) {
+    if (isSpeakerContainerError(error)) {
+      return { speakerSimilarity: "not_measured", speakerCriterion: "not_measured", flags: ["similarity_unmeasured"] };
+    }
+    throw error;
+  }
+  const policy: SpeakerCriterionPolicy = { ...(opts.speakerPolicy ?? SPEAKER_CRITERION_POLICY) };
+  if (opts.speakerFloor !== undefined) {
+    policy.floor = opts.speakerFloor;
+    policy.floorSource = "fixed";
+    policy.aboveImpostor = false;
+  }
+  const evidence: SpeakerCriterionEvidence = {
+    perLineScores: scores,
+    ...(opts.genuineHeldOutCloud ? { genuineHeldOutCloud: opts.genuineHeldOutCloud } : {}),
+    ...(opts.impostorReference ? { impostorReference: opts.impostorReference } : {}),
+  };
+  const decision = decideSpeakerCriterion(evidence, policy);
+  if (decision.speakerCriterion === "not_measured" || typeof decision.speakerSimilarity !== "number") {
+    return { speakerSimilarity: "not_measured", speakerCriterion: "not_measured", flags: ["similarity_unmeasured"] };
+  }
   return {
-    speakerSimilarity: medianCosine,
-    speakerCriterion: ok ? "pass" : "fail",
+    speakerSimilarity: decision.speakerSimilarity,
+    speakerCriterion: decision.speakerCriterion,
     flags: [],
   };
 }
 
-function median(xs: readonly number[]): number {
-  const s = [...xs].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  if (s.length % 2 === 1) return s[mid] ?? 0;
-  return ((s[mid - 1] ?? 0) + (s[mid] ?? 0)) / 2;
+function isSpeakerContainerError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : "";
+  return message.includes("not_riff") || message.includes("not 16-bit WAV");
 }
 
 /** Ledger estimate for synthesised probes (about 2.5 words per second of speech). */

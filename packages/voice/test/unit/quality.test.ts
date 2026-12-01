@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ROUND_TRIP_PROBES, ROUND_TRIP_THRESHOLDS, scoreRoundTrip } from "../../src/metrics/index";
 import { cloneRoundTripThresholds, evaluateClone } from "../../src/quality";
-import type { SpeakerVerifier } from "../../src/speaker";
+import { decideSpeakerCriterion, SPEAKER_CRITERION_POLICY, type SpeakerVerifier } from "../../src/speaker";
 import type { Transcriber } from "../../src/stt";
 import type { Synthesiser } from "../../src/tts";
 import type { Transcript } from "../../src/types";
@@ -130,6 +130,40 @@ describe("evaluateClone", () => {
     expect(result.speakerCriterion).toBe("pass");
     expect(result.pass).toBe(true);
     expect(result.flags).toEqual([]);
+  });
+
+  it("does not throw not_riff when the probe body is mp3", async () => {
+    const mp3 = Uint8Array.from([0xff, 0xfb, 0x90, 0xc4, 0x00, 0x00, 0x00, 0x00]);
+    const pair = fakePair((text) => text);
+    const tts: Synthesiser = {
+      async speak() {
+        return { bytes: mp3, mime: "audio/mpeg" };
+      },
+    };
+    const speaker: SpeakerVerifier = {
+      async similarity() {
+        throw new Error("speaker audio is not 16-bit WAV PCM (not_riff)");
+      },
+    };
+    const result = await evaluateClone(tts, pair.stt, ref, "en", {
+      probes: 1,
+      speaker,
+      referenceAudio: [new Uint8Array([1, 2, 3, 4])],
+    });
+    expect(result.speakerCriterion).toBe("not_measured");
+    expect(result.flags).toEqual(["similarity_unmeasured"]);
+  });
+
+  it("keeps today's median floor unless the caller passes another policy", () => {
+    const today = decideSpeakerCriterion({ perLineScores: [0.565, 0.8], impostorReference: [0.232], genuineHeldOutCloud: [0.75] });
+    expect(today.speakerCriterion).toBe("pass");
+    expect(today.floor).toBe(SPEAKER_CRITERION_POLICY.floor);
+    const stricter = decideSpeakerCriterion(
+      { perLineScores: [0.565, 0.8], genuineHeldOutCloud: [0.75, 0.846], impostorReference: [0.232] },
+      { aggregate: "min", floorSource: "genuine_minimum", floor: 0.75, aboveImpostor: true },
+    );
+    expect(stricter.speakerCriterion).toBe("fail");
+    expect(stricter.floor).toBeGreaterThanOrEqual(0.75);
   });
 
   it("stays not measured when reference audio is missing", async () => {

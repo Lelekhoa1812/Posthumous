@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CUT_MAX_MS, CUT_MIN_MS, HELD_OUT_MIN_MS, selectCleanCut, type CutCandidate } from "../../src/cut";
+import { CUT_MAX_MS, CUT_MIN_MS, HELD_OUT_MIN_MS, referenceClean, selectCleanCut, type CutCandidate } from "../../src/cut";
 import type { SpeakerVerifier } from "../../src/speaker";
 
 function tone(ms: number, rate: number, hz: number, amp: number, dc = 0): Float32Array {
@@ -40,7 +40,8 @@ describe("selectCleanCut", () => {
     const cut = await selectCleanCut([clip("long", 200_000, 16_000, 20)]);
     expect(cut).not.toBeNull();
     expect(cut!.totalMs).toBe(CUT_MAX_MS);
-    expect(cut!.spans[0]?.endMs).toBe(CUT_MAX_MS);
+    expect(cut!.spans[0]).toEqual({ sampleId: "long", startMs: 0, endMs: CUT_MIN_MS });
+    expect(cut!.heldOut.some((piece) => piece.startMs === CUT_MIN_MS && piece.endMs === CUT_MIN_MS + HELD_OUT_MIN_MS)).toBe(true);
     expect(cut!.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(cut!.heldOutMs).toBeGreaterThanOrEqual(HELD_OUT_MIN_MS);
   });
@@ -117,7 +118,19 @@ describe("selectCleanCut", () => {
     ]);
     expect(cut).not.toBeNull();
     expect(cut!.verification).toBe("unverified");
-    expect(cut!.spans).toEqual([{ sampleId: "labelled", startMs: 0, endMs: 70_000 }]);
-    expect(cut!.heldOutMs).toBe(20_000);
+    expect(cut!.spans).toEqual([{ sampleId: "labelled", startMs: 0, endMs: CUT_MIN_MS }]);
+    expect(cut!.heldOutMs).toBe(10_000);
+    expect(cut!.heldOut.every((piece) => piece.endMs <= 70_000)).toBe(true);
+  });
+});
+
+describe("referenceClean", () => {
+  it("lets 16 kHz be the reference when low_sample_rate is the only warning", () => {
+    expect(referenceClean("warn", ["low_sample_rate"])).toBe(true);
+    expect(referenceClean("accept", [])).toBe(true);
+    expect(referenceClean("reject", ["noisy"])).toBe(false);
+    expect(referenceClean("warn", ["band_limited"])).toBe(false);
+    expect(referenceClean("warn", ["low_sample_rate", "band_limited"])).toBe(false);
+    expect(referenceClean("warn", [])).toBe(false);
   });
 });

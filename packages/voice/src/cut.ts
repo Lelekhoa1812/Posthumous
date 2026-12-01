@@ -2,11 +2,21 @@ import { createHash } from "node:crypto";
 import { encodeWav } from "./audio/wav";
 import { SPEAKER_SIMILARITY_FLOOR, type SpeakerVerifier } from "./speaker";
 
-/** Training cut length. Extra clean audio stays out for the speaker check. */
+/** Training cut length. The next 20 s of clean audio stays out for the speaker check. */
 export const CUT_MIN_MS = 60_000;
 export const CUT_MAX_MS = 120_000;
 export const HELD_OUT_MIN_MS = 20_000;
 export const SPEAKER_WINDOW_MS = 2_000;
+
+/**
+ * Held-out audio may use an accept, or a warn whose only reason is `low_sample_rate`.
+ * A phone-band warn cannot be the reference. A missing verdict stays eligible, as before.
+ */
+export function referenceClean(verdict: string | undefined, reasons: readonly string[] = []): boolean {
+  if (verdict === "reject") return false;
+  if (verdict !== "warn") return true;
+  return reasons.length > 0 && reasons.every((reason) => reason === "low_sample_rate");
+}
 
 export interface SpeakerSpan {
   speaker: string;
@@ -19,7 +29,7 @@ export interface CutCandidate {
   sampleRate: number;
   snrDb: number;
   bandLimited: boolean;
-  /** An accepted take with no warn. Warn audio can fill the cut. It does not count as held-out. */
+  /** Accept, or a 16 kHz warn whose only reason is low_sample_rate. Other warns can fill the cut. They do not count as held-out. */
   clean: boolean;
   samples: Float32Array;
   speakers?: readonly SpeakerSpan[];
@@ -178,22 +188,89 @@ async function verifiedRanges(
   return mergeRanges(kept);
 }
 
-function uncovered(fullMs: number, spans: readonly Range[]): Range[] {
-  const covered = mergeRanges(spans);
-  const out: Range[] = [];
-  let cursor = 0;
-  for (const span of covered) {
-    if (span.startMs > cursor) out.push({ startMs: cursor, endMs: span.startMs });
-    cursor = Math.max(cursor, span.endMs);
+interface TakenSpan {
+  candidate: CutCandidate;
+  startMs: number;
+  endMs: number;
+}
+
+/**
+ * Fill 60 s of training audio, reserve the next 20 s of clean passing audio, then train up to 120 s
+ * from files that already entered the cut. Later files stay in the reference.
+ * Ranges are passing windows or the labelled speaker. A failed window is not in either list.
+ */
+function allocateCut(
+  sorted: readonly CutCandidate[],
+  ranges: ReadonlyMap<string, Range[]>,
+): { cut: TakenSpan[]; held: TakenSpan[]; cutMs: number } {
+  const cut: TakenSpan[] = [];
+  const held: TakenSpan[] = [];
+  let cutMs = 0;
+  let heldReserve = 0;
+  const contributors = new Set<string>();
+
+  const push = (bucket: TakenSpan[], candidate: CutCandidate, startMs: number, endMs: number) => {
+    if (endMs - startMs < 1) return;
+    bucket.push({ candidate, startMs, endMs });
+  };
+
+  for (const candidate of sorted) {
+    for (const range of ranges.get(candidate.id) ?? []) {
+      let cursor = range.startMs;
+      while (cursor < range.endMs - 0.5) {
+        const left = range.endMs - cursor;
+        if (left < 1) break;
+        if (cutMs < CUT_MIN_MS - 0.5) {
+          const take = Math.min(left, CUT_MIN_MS - cutMs);
+          if (take < 1) {
+            cutMs = CUT_MIN_MS;
+            continue;
+          }
+          push(cut, candidate, cursor, cursor + take);
+          cutMs += take;
+          cursor += take;
+          contributors.add(candidate.id);
+          continue;
+        }
+        if (heldReserve < HELD_OUT_MIN_MS - 0.5 && candidate.clean) {
+          const take = Math.min(left, HELD_OUT_MIN_MS - heldReserve);
+          if (take < 1) {
+            heldReserve = HELD_OUT_MIN_MS;
+            continue;
+          }
+          push(held, candidate, cursor, cursor + take);
+          heldReserve += take;
+          cursor += take;
+          continue;
+        }
+        if (cutMs < CUT_MAX_MS - 0.5 && contributors.has(candidate.id)) {
+          const take = Math.min(left, CUT_MAX_MS - cutMs);
+          if (take < 1) {
+            cutMs = CUT_MAX_MS;
+            continue;
+          }
+          push(cut, candidate, cursor, cursor + take);
+          cutMs += take;
+          cursor += take;
+          continue;
+        }
+        if (candidate.clean) {
+          push(held, candidate, cursor, range.endMs);
+          heldReserve += range.endMs - cursor;
+        }
+        cursor = range.endMs;
+      }
+    }
   }
-  if (cursor < fullMs) out.push({ startMs: cursor, endMs: fullMs });
-  return out.filter((range) => range.endMs - range.startMs >= 1);
+
+  return { cut, held, cutMs };
 }
 
 /**
  * Propose 60–120 s of one speaker.
+ * The cut stops at 60 s, the next 20 s of clean passing audio is held out, then the same files may train up to 120 s.
  * Wideband and clean audio come first, then higher SNR.
- * With a verifier, each 2 s window under the same-speaker floor is left out.
+ * With a verifier, each 2 s window under the same-speaker floor is left out of the cut and out of the reference.
  * Without a verifier, transcript speaker labels are used when they exist, and the cut is unverified.
  * Returns null when one speaker does not yield 60 s.
  */
@@ -216,21 +293,9 @@ export async function selectCleanCut(
     ranges.set(candidate.id, next);
   }
 
-  const chosen: { candidate: CutCandidate; startMs: number; endMs: number }[] = [];
-  let total = 0;
-  for (const candidate of sorted) {
-    if (total >= CUT_MIN_MS) break;
-    for (const range of ranges.get(candidate.id) ?? []) {
-      const room = CUT_MAX_MS - total;
-      if (room <= 0) break;
-      const len = range.endMs - range.startMs;
-      const take = Math.min(len, room);
-      if (take < 1) continue;
-      chosen.push({ candidate, startMs: range.startMs, endMs: range.startMs + take });
-      total += take;
-      if (total >= CUT_MAX_MS) break;
-    }
-  }
+  const allocated = allocateCut(sorted, ranges);
+  const chosen = allocated.cut;
+  const total = allocated.cutMs;
   if (total < CUT_MIN_MS) return null;
 
   const sampleRate = Math.max(...chosen.map((span) => span.candidate.sampleRate));
@@ -247,24 +312,18 @@ export async function selectCleanCut(
 
   const heldOut: HeldOutPiece[] = [];
   let heldOutMs = 0;
-  for (const candidate of sorted) {
-    if (!candidate.clean) continue;
-    const used = chosen
-      .filter((span) => span.candidate.id === candidate.id)
-      .map((span) => ({ startMs: span.startMs, endMs: span.endMs }));
-    for (const gap of uncovered(durationMs(candidate.samples, candidate.sampleRate), used)) {
-      const slice = sliceMs(candidate.samples, candidate.sampleRate, gap.startMs, gap.endMs);
-      if (slice.length === 0) continue;
-      const ms = gap.endMs - gap.startMs;
-      heldOut.push({
-        sampleId: candidate.id,
-        startMs: gap.startMs,
-        endMs: gap.endMs,
-        samples: slice,
-        sampleRate: candidate.sampleRate,
-      });
-      heldOutMs += ms;
-    }
+  for (const span of allocated.held) {
+    const slice = sliceMs(span.candidate.samples, span.candidate.sampleRate, span.startMs, span.endMs);
+    if (slice.length === 0) continue;
+    const ms = span.endMs - span.startMs;
+    heldOut.push({
+      sampleId: span.candidate.id,
+      startMs: span.startMs,
+      endMs: span.endMs,
+      samples: slice,
+      sampleRate: span.candidate.sampleRate,
+    });
+    heldOutMs += ms;
   }
 
   return {

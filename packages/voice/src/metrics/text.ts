@@ -293,7 +293,7 @@ export function toneErrorRate(ref: string, hyp: string): ToneErrorResult {
   return {
     aligned,
     toneErrors,
-    rate: aligned > 0 ? toneErrors / aligned : 0,
+    rate: aligned > 0 ? toneErrors / aligned : 1,
     vowelMarkErrors,
     vowelMarkErrorRate: aligned > 0 ? vowelMarkErrors / aligned : 0,
   };
@@ -383,7 +383,9 @@ export function scoreRoundTrip(
     const tone = toneErrorRate(ref, hyp);
     toneRate = tone.rate;
     vowelMarkRate = tone.vowelMarkErrorRate;
-    if (tone.rate > thr.maxToneErrorRate) {
+    if (tone.aligned === 0) {
+      reasons.push("tone_unaligned");
+    } else if (tone.rate > thr.maxToneErrorRate) {
       reasons.push("tone_error_rate");
     }
   }

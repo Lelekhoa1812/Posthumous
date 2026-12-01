@@ -10,6 +10,7 @@ import {
   toneCoverage,
   toneErrorRate,
   tokenErrorRate,
+  VI_TONE_CARRIER_PROBES,
   viToneOfSyllable,
 } from "../../src/metrics/index";
 
@@ -72,6 +73,22 @@ describe("tone and script checks", () => {
     const ref = "The kettle whistles softly on the counter.";
     const score = scoreRoundTrip(ref, ref, "en");
     expect(score.pass).toBe(true);
+  });
+
+  it("scores a ruined Vietnamese line as unaligned, and a matching carrier as tone error 0", () => {
+    const ruined = toneErrorRate("Ba nói ma cho con.", "By now I might chuck on");
+    expect(ruined.aligned).toBe(0);
+    expect(ruined.rate).toBe(1);
+    const ruinedScore = scoreRoundTrip("Ba nói ma cho con.", "By now I might chuck on", "vi");
+    expect(ruinedScore.toneErrorRate).toBe(1);
+    expect(ruinedScore.reasons).toContain("tone_unaligned");
+    const empty = toneErrorRate("Ba nói ma cho con.", "");
+    expect(empty.rate).toBe(1);
+    expect(scoreRoundTrip("Ba nói ma cho con.", "", "vi").reasons).toContain("tone_unaligned");
+    for (const line of VI_TONE_CARRIER_PROBES.slice(0, 6)) {
+      expect(toneErrorRate(line, line).rate).toBe(0);
+      expect(scoreRoundTrip(line, line, "vi").reasons).not.toContain("tone_unaligned");
+    }
   });
 });
 
