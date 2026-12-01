@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { authClient } from "@/lib/auth/client";
+import type { AuthMessages } from "@/lib/i18n/messages";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -23,7 +24,7 @@ function safeMessage(error: unknown, fallback: string): string {
   return raw;
 }
 
-export function CredentialsForm({ mode }: { mode: Mode }) {
+export function CredentialsForm({ mode, copy }: { mode: Mode; copy: AuthMessages }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -47,7 +48,7 @@ export function CredentialsForm({ mode }: { mode: Mode }) {
           callbackURL: "/app",
         });
         if (result.error) {
-          setError(safeMessage(result.error, "Sign-up failed."));
+          setError(safeMessage(result.error, copy.authSignUpFailed));
           setPending(false);
           return;
         }
@@ -62,7 +63,7 @@ export function CredentialsForm({ mode }: { mode: Mode }) {
         callbackURL: "/app",
       });
       if (result.error) {
-        setError(safeMessage(result.error, "Sign-in failed."));
+        setError(safeMessage(result.error, copy.authSignInFailed));
         setPending(false);
         return;
       }
@@ -72,20 +73,29 @@ export function CredentialsForm({ mode }: { mode: Mode }) {
         router.refresh();
       }
     } catch (caught) {
-      setError(safeMessage(caught, signUp ? "Sign-up failed." : "Sign-in failed."));
+      setError(safeMessage(caught, signUp ? copy.authSignUpFailed : copy.authSignInFailed));
       setPending(false);
     }
   }
 
+  const submitLabel = pending ? copy.authPleaseWait : signUp ? copy.authSignUpAction : copy.authSignInAction;
+
   return (
     <form className={styles.form} onSubmit={onSubmit} noValidate={false} aria-busy={pending}>
       {signUp ? (
-        <Field className={styles.control} label="Your name" name="name" type="text" autoComplete="name" required />
+        <Field
+          className={styles.control}
+          label={copy.authNameLabel}
+          name="name"
+          type="text"
+          autoComplete="name"
+          required
+        />
       ) : null}
-      <Field className={styles.control} label="Email" name="email" type="email" autoComplete="email" required />
+      <Field className={styles.control} label={copy.authEmailLabel} name="email" type="email" autoComplete="email" required />
       <Field
         className={styles.control}
-        label="Password"
+        label={copy.authPasswordLabel}
         name="password"
         type="password"
         autoComplete={signUp ? "new-password" : "current-password"}
@@ -94,15 +104,15 @@ export function CredentialsForm({ mode }: { mode: Mode }) {
         error={error}
       />
       <Button className={styles.submit} type="submit" variant="primary" fullWidth disabled={pending}>
-        {pending ? "Please wait" : signUp ? "Create account" : "Sign in"}
+        {submitLabel}
       </Button>
       {signUp ? (
         <p className={styles.switch}>
-          Already have an account? <Link href="/auth/sign-in">Sign in</Link>
+          {copy.authHaveAccount} <Link href="/auth/sign-in">{copy.authSignInLink}</Link>
         </p>
       ) : (
         <p className={styles.switch}>
-          New here? <Link href="/auth/sign-up">Create an account</Link>
+          {copy.authNewHere} <Link href="/auth/sign-up">{copy.authCreateAccountLink}</Link>
         </p>
       )}
     </form>

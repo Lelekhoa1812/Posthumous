@@ -4,6 +4,7 @@ const EN = {
   metaTitle: "Posthumous · Hear their voice again",
   metaDescription:
     "A private family memorial that keeps a loved one's voice, stories and way of speaking, so the people who miss them can listen and talk again. English and Vietnamese.",
+  skipToMain: "Skip to main content",
   navHow: "How it begins",
   navTalk: "Listening",
   navPrivacy: "Privacy",
@@ -15,6 +16,8 @@ const EN = {
   heroTitle: "Hear their voice again.",
   heroLead:
     "Posthumous keeps the voice, the stories and the little sayings of someone you love, so your family can sit with them and talk, gently and privately.",
+  heroLeadShort:
+    "Keep their voice and stories so your family can listen and talk again, gently and in private.",
   heroFact: "About thirty seconds of clear speech to begin. About ninety seconds, and the voice sounds closer.",
   heroSecondary: "How it begins",
   lanternLabel: "Release a lantern for someone you miss",
@@ -43,8 +46,8 @@ const EN = {
   talkName: "Bà Nội Lan",
   talkLine1: "Con ăn cơm chưa? Bà nhớ con lắm.",
   talkLine1En: "Have you eaten yet? Grandma misses you so much.",
-  talkAi: "AI voice · made from family recordings",
-  talkListen: "Listening",
+  talkPlay: "Play the greeting",
+  talkPause: "Pause",
   talkExample: "An example of a family's room",
 
   privacyTitle: "Yours to keep, yours to close",
@@ -72,6 +75,7 @@ const VI: LandingCopy = {
   metaTitle: "Posthumous · Nghe lại giọng nói thân thương",
   metaDescription:
     "Trang tưởng niệm riêng tư cho gia đình, giữ lại giọng nói, câu chuyện và cách nói chuyện của người thân, để những người thương nhớ có thể lắng nghe và trò chuyện. Tiếng Việt và tiếng Anh.",
+  skipToMain: "Chuyển đến nội dung chính",
   navHow: "Cách bắt đầu",
   navTalk: "Lắng nghe",
   navPrivacy: "Riêng tư",
@@ -83,6 +87,8 @@ const VI: LandingCopy = {
   heroTitle: "Nghe lại giọng nói thân thương.",
   heroLead:
     "Posthumous giữ lại giọng nói, những câu chuyện và lời quen thuộc của người bạn thương, để cả nhà có thể ngồi bên và trò chuyện, nhẹ nhàng và riêng tư.",
+  heroLeadShort:
+    "Giữ giọng nói và câu chuyện để gia đình nghe và trò chuyện lại, nhẹ nhàng và riêng tư.",
   heroFact: "Khoảng ba mươi giây nói rõ là đủ để bắt đầu. Khoảng chín mươi giây thì giọng nghe gần hơn.",
   heroSecondary: "Xem cách bắt đầu",
   lanternLabel: "Thả một chiếc đèn cho người bạn nhớ",
@@ -111,8 +117,8 @@ const VI: LandingCopy = {
   talkName: "Bà Nội Lan",
   talkLine1: "Con ăn cơm chưa? Bà nhớ con lắm.",
   talkLine1En: "Have you eaten yet? Grandma misses you so much.",
-  talkAi: "Giọng AI · tạo từ bản ghi của gia đình",
-  talkListen: "Đang nghe",
+  talkPlay: "Nghe lời chào",
+  talkPause: "Tạm dừng",
   talkExample: "Ví dụ về góc trò chuyện của một gia đình",
 
   privacyTitle: "Của bạn, do bạn gìn giữ",

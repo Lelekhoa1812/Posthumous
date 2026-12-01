@@ -36,9 +36,94 @@
   list-style: none;
   animation: rm-scroll var(--rm-dur) linear infinite;
 }
+.rail[data-paused="true"] .track,
+.region[data-paused="true"] .track {
+  animation-play-state: paused;
+}
 .region:hover .track,
 .region:focus-within .track {
   animation-play-state: paused;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  justify-content: center;
+  margin: 0 auto 8px;
+  padding-inline: var(--lp-gutter);
+  max-width: min(1240px, 100%);
+}
+
+.regionLabel {
+  margin: 0;
+  font: 600 0.92rem/1.4 var(--ph-font-sans);
+  color: var(--lp-muted);
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--lp-line);
+  border-radius: 999px;
+  background: #fffcf6;
+  color: var(--lp-ink);
+  font: 600 0.9rem/1 var(--ph-font-sans);
+  cursor: pointer;
+  transition:
+    background-color var(--ph-dur) var(--ph-ease),
+    border-color var(--ph-dur) var(--ph-ease);
+}
+
+.toggle:hover {
+  border-color: color-mix(in srgb, var(--lp-amber) 55%, var(--lp-line));
+  background: #fffaf1;
+}
+
+.toggle:focus-visible {
+  outline: 2px solid var(--lp-amber);
+  outline-offset: 3px;
+}
+
+.status {
+  flex-basis: 100%;
+  text-align: center;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--lp-muted);
+}
+
+@media (min-width: 720px) {
+  .status {
+    flex-basis: auto;
+    text-align: left;
+  }
+}
+
+.staticHead {
+  display: flex;
+  justify-content: center;
+  padding-inline: var(--lp-gutter);
+}
+
+.staticList {
+  display: grid;
+  gap: var(--rm-gap);
+  margin: 12px 0 0;
+  padding: 0 var(--lp-gutter) 12px;
+  list-style: none;
+  max-width: min(1240px, 100%);
+  margin-inline: auto;
+}
+
+.staticList .card {
+  width: 100%;
 }
 
 @keyframes rm-scroll {
@@ -164,23 +249,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .track {
-    animation: none;
-  }
-  .clone {
-    display: none;
-  }
-  .viewport {
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    scroll-padding-inline: var(--lp-gutter);
-    padding-inline: var(--lp-gutter);
-    -webkit-mask-image: none;
-    mask-image: none;
-  }
-  .card {
-    scroll-snap-align: start;
-  }
   .figure,
   .card:hover .figure {
     transform: none;

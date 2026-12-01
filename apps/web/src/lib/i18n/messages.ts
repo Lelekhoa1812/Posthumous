@@ -209,6 +209,34 @@ const EN = {
 
   errGeneric: "Something went wrong. Please try again.",
   errOffline: "You're offline. Check your connection and try again.",
+
+  authSkip: "Skip to the form",
+  authBrandAria: "Posthumous",
+  authSignInMeta: "Sign in",
+  authSignUpMeta: "Create your account",
+  authSignInTitle: "Sign in",
+  authSignUpTitle: "Create your account",
+  authSignInLead: "Visit the memorials your family keeps.",
+  authSignUpLead: "It takes a minute. You can add recordings and stories after.",
+  authSignInSentenceBefore: "Welcome back.",
+  authSignInSentenceEm: "Your family’s memorial is here when you are.",
+  authSignUpSentenceBefore: "Begin a memorial",
+  authSignUpSentenceEm: "for someone you love, or for yourself.",
+  authSignInSupport: "Only family you invite can visit.",
+  authSignUpSupport: "This stays with your family.",
+  authNameLabel: "Your name",
+  authEmailLabel: "Email",
+  authPasswordLabel: "Password",
+  authPleaseWait: "Please wait",
+  authSignInAction: "Sign in",
+  authSignUpAction: "Create account",
+  authHaveAccount: "Already have an account?",
+  authSignInLink: "Sign in",
+  authNewHere: "New here?",
+  authCreateAccountLink: "Create an account",
+  authSignInFailed: "Sign-in failed.",
+  authSignUpFailed: "Sign-up failed.",
+  authPhotoAlt: "Paper lanterns floating on still water under a night sky",
 } as const;
 
 type Messages = { [K in keyof typeof EN]: string };
@@ -421,6 +449,34 @@ const VI: Messages = {
 
   errGeneric: "Có lỗi. Hãy thử lại.",
   errOffline: "Bạn đang ngoại tuyến. Kiểm tra mạng rồi thử lại.",
+
+  authSkip: "Nhảy tới mẫu",
+  authBrandAria: "Posthumous",
+  authSignInMeta: "Đăng nhập",
+  authSignUpMeta: "Tạo tài khoản",
+  authSignInTitle: "Đăng nhập",
+  authSignUpTitle: "Tạo tài khoản",
+  authSignInLead: "Vào các trang tưởng niệm gia đình bạn đang giữ.",
+  authSignUpLead: "Chỉ một phút. Bạn có thể thêm bản ghi và câu chuyện sau.",
+  authSignInSentenceBefore: "Chào mừng trở lại.",
+  authSignInSentenceEm: "Trang tưởng niệm của gia đình bạn vẫn ở đây khi bạn sẵn sàng.",
+  authSignUpSentenceBefore: "Bắt đầu một trang tưởng niệm",
+  authSignUpSentenceEm: "cho người bạn thương, hoặc cho chính mình.",
+  authSignInSupport: "Chỉ người bạn mời mới được ghé thăm.",
+  authSignUpSupport: "Mọi thứ thuộc về gia đình bạn.",
+  authNameLabel: "Tên của bạn",
+  authEmailLabel: "Email",
+  authPasswordLabel: "Mật khẩu",
+  authPleaseWait: "Vui lòng chờ",
+  authSignInAction: "Đăng nhập",
+  authSignUpAction: "Tạo tài khoản",
+  authHaveAccount: "Đã có tài khoản?",
+  authSignInLink: "Đăng nhập",
+  authNewHere: "Mới dùng ở đây?",
+  authCreateAccountLink: "Tạo tài khoản",
+  authSignInFailed: "Đăng nhập không thành công.",
+  authSignUpFailed: "Tạo tài khoản không thành công.",
+  authPhotoAlt: "Đèn giấy trên mặt nước tĩnh dưới bầu trời đêm",
 };
 
 const REASONS: Record<AppLocale, Record<string, string>> = {
@@ -467,6 +523,44 @@ export type NavMessages = Messages;
 
 export function navMessages(locale: AppLocale): NavMessages {
   return locale === "vi-VN" ? VI : EN;
+}
+
+export type AuthMessages = Pick<
+  Messages,
+  | "authSkip"
+  | "authBrandAria"
+  | "authSignInMeta"
+  | "authSignUpMeta"
+  | "authSignInTitle"
+  | "authSignUpTitle"
+  | "authSignInLead"
+  | "authSignUpLead"
+  | "authSignInSentenceBefore"
+  | "authSignInSentenceEm"
+  | "authSignUpSentenceBefore"
+  | "authSignUpSentenceEm"
+  | "authSignInSupport"
+  | "authSignUpSupport"
+  | "authNameLabel"
+  | "authEmailLabel"
+  | "authPasswordLabel"
+  | "authPleaseWait"
+  | "authSignInAction"
+  | "authSignUpAction"
+  | "authHaveAccount"
+  | "authSignInLink"
+  | "authNewHere"
+  | "authCreateAccountLink"
+  | "authSignInFailed"
+  | "authSignUpFailed"
+  | "authPhotoAlt"
+  | "language"
+  | "english"
+  | "vietnamese"
+>;
+
+export function authMessages(locale: AppLocale): AuthMessages {
+  return navMessages(locale) as AuthMessages;
 }
 
 /** Plain-language text for a service or sample-check code. Unknown codes fall back to the generic message. */

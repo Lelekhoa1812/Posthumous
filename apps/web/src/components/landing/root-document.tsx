@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Hanken_Grotesk, JetBrains_Mono, Newsreader } from "next/font/google";
-import "./globals.css";
+import "@/app/globals.css";
 import type { ReactNode } from "react";
 
 const text = Hanken_Grotesk({
@@ -22,7 +22,7 @@ const mono = JetBrains_Mono({
   display: "swap",
 });
 
-export const metadata: Metadata = {
+export const rootMetadata: Metadata = {
   title: {
     default: "Posthumous",
     template: "%s · Posthumous",
@@ -31,13 +31,15 @@ export const metadata: Metadata = {
     "A private family memorial that answers in a loved one's own voice, using only the recordings and stories the family approves.",
 };
 
-export const viewport: Viewport = {
+export const rootViewport: Viewport = {
   themeColor: "#f5f1e8",
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+const fontClass = `${text.variable} ${display.variable} ${mono.variable} h-full antialiased`;
+
+export function RootDocument({ lang, children }: { lang: string; children: ReactNode }) {
   return (
-    <html lang="en-AU" className={`${text.variable} ${display.variable} ${mono.variable} h-full antialiased`}>
+    <html lang={lang} className={fontClass}>
       <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );

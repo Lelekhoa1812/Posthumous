@@ -3,8 +3,8 @@
 import type { CSSProperties } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Eye, Menu, Pause, Users } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Eye, Menu, Pause, Play, Users } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PosthumousMark } from "@/components/brand/posthumous-mark";
 import type { LandingCopy } from "@/lib/i18n/landing";
 import type { AppLocale } from "@/lib/i18n/locale";
@@ -94,16 +94,93 @@ function SectionMenu({ t }: { t: LandingCopy }) {
   );
 }
 
-export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number; locale: AppLocale }) {
+function QuietRoom({ t, locale }: { t: LandingCopy; locale: AppLocale }) {
+  const src = locale === "vi-VN" ? "/landing/grandma-vi.mp3?v=2" : "/landing/grandma-en.mp3?v=2";
+  const heardVi = locale === "vi-VN";
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.pause();
+    setPlaying(false);
+  }, [src]);
+
+  async function toggle() {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (!audio.paused) {
+      audio.pause();
+      return;
+    }
+    try {
+      await audio.play();
+    } catch {
+      setPlaying(false);
+    }
+  }
+
+  return (
+    <div className="lp-room">
+      <div className="lp-room-head">
+        <span className="lp-portrait" aria-hidden>
+          L
+        </span>
+        <div>
+          <p className="lp-room-name">{t.talkName}</p>
+          <p className="lp-room-example">{t.talkExample}</p>
+        </div>
+        <button
+          type="button"
+          className={playing ? "lp-play is-playing" : "lp-play"}
+          onClick={toggle}
+          aria-pressed={playing}
+          aria-label={playing ? t.talkPause : t.talkPlay}
+        >
+          {playing ? <Pause size={18} aria-hidden /> : <Play size={18} fill="currentColor" strokeWidth={0} aria-hidden />}
+        </button>
+      </div>
+      <div className={playing ? "lp-wave is-playing" : "lp-wave"} aria-hidden>
+        {Array.from({ length: 36 }, (_, i) => (
+          <span key={i} style={{ "--i": i } as CSSProperties} />
+        ))}
+      </div>
+      <audio ref={audioRef} src={src} preload="none" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
+      <p className="lp-caption" lang={heardVi ? "vi" : "en"}>
+        {heardVi ? t.talkLine1 : t.talkLine1En}
+      </p>
+      <p className="lp-caption-sub" lang={heardVi ? "en" : "vi"}>
+        {heardVi ? t.talkLine1En : t.talkLine1}
+      </p>
+    </div>
+  );
+}
+
+function footerYear() {
+  return new Date().getFullYear();
+}
+
+function subscribeYear(onChange: () => void) {
+  const id = window.setInterval(onChange, 60_000);
+  return () => window.clearInterval(id);
+}
+
+function footerYearServerSnapshot() {
+  return 2026;
+}
+
+export function LandingPage({ t, locale }: { t: LandingCopy; locale: AppLocale }) {
+  const year = useSyncExternalStore(subscribeYear, footerYear, footerYearServerSnapshot);
   return (
     <div className="lp">
       <a className="ph-skip" href="#lp-main">
-        Skip to main content
+        {t.skipToMain}
       </a>
 
       <header className="lp-nav">
         <div className="lp-wrap lp-nav-row">
-          <Link href="/" className="lp-brand" aria-label="Posthumous">
+          <Link href={locale === "vi-VN" ? "/vi" : "/"} className="lp-brand" aria-label="Posthumous">
             <PosthumousMark size={30} title="Posthumous" />
             <span>Posthumous</span>
           </Link>
@@ -142,7 +219,8 @@ export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number;
                 {t.heroTitle}
               </h1>
               <p className="lp-hero-lead lp-enter" style={{ "--d": "260ms" } as CSSProperties}>
-                {t.heroLead}
+                <span className="lp-hero-lead-full">{t.heroLead}</span>
+                <span className="lp-hero-lead-short">{t.heroLeadShort}</span>
               </p>
               <div className="lp-actions lp-enter" style={{ "--d": "420ms" } as CSSProperties}>
                 <Link href="/auth/sign-up" className="lp-btn lp-btn-glow lp-btn-lg">
@@ -215,27 +293,7 @@ export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number;
               </h2>
               <p className="lp-lead">{t.talkBody}</p>
             </div>
-            <div className="lp-room">
-              <div className="lp-room-head">
-                <span className="lp-portrait" aria-hidden>
-                  L
-                </span>
-                <div>
-                  <p className="lp-room-name">{t.talkName}</p>
-                  <p className="lp-room-example">{t.talkExample}</p>
-                </div>
-                <span className="lp-ai-chip">{t.talkAi}</span>
-              </div>
-              <div className="lp-wave" aria-hidden>
-                {Array.from({ length: 36 }, (_, i) => (
-                  <span key={i} style={{ "--i": i } as CSSProperties} />
-                ))}
-              </div>
-              <p className="lp-caption" lang="vi">
-                {t.talkLine1}
-              </p>
-              <p className="lp-caption-sub">{t.talkLine1En}</p>
-            </div>
+            <QuietRoom t={t} locale={locale} />
           </div>
         </section>
 
@@ -294,7 +352,7 @@ export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number;
       <footer className="lp-footer">
         <div className="lp-wrap lp-footer-grid">
           <div>
-            <Link href="/" className="lp-brand">
+            <Link href={locale === "vi-VN" ? "/vi" : "/"} className="lp-brand">
               <PosthumousMark size={28} title="Posthumous" />
               <span>Posthumous</span>
             </Link>

@@ -1,4 +1,7 @@
-import { Star } from "lucide-react";
+"use client";
+
+import { Pause, Play, Star } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { AppLocale } from "@/lib/i18n/locale";
 import s from "./review-marquee.module.css";
 
@@ -80,16 +83,27 @@ const ILLUSTRATIVE_REVIEWS: Review[] = [
   },
 ];
 
-const COPY: Record<AppLocale, { region: string; rating: string; note: string }> = {
+const COPY: Record<
+  AppLocale,
+  { region: string; rating: string; note: string; pause: string; play: string; paused: string; playing: string }
+> = {
   "en-AU": {
     region: "Reviews from families",
     rating: "Rated 5 out of 5",
     note: "Stories from families.",
+    pause: "Pause reviews",
+    play: "Play reviews",
+    paused: "Reviews paused",
+    playing: "Reviews moving",
   },
   "vi-VN": {
     region: "Nhận xét từ các gia đình",
     rating: "Đánh giá 5 trên 5",
     note: "Câu chuyện từ các gia đình.",
+    pause: "Tạm dừng nhận xét",
+    play: "Chạy nhận xét",
+    paused: "Đã tạm dừng nhận xét",
+    playing: "Nhận xét đang chạy",
   },
 };
 
@@ -120,13 +134,107 @@ function ReviewCards({ rating }: { rating: string }) {
   ));
 }
 
+function usePrefersReducedMotion() {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const apply = () => setReduced(mq.matches);
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, []);
+  return reduced;
+}
+
 export function ReviewMarquee({ locale }: { locale: AppLocale }) {
   const t = COPY[locale];
+  const controlId = useId();
+  const regionRef = useRef<HTMLDivElement>(null);
+  const reduced = usePrefersReducedMotion();
+  const [paused, setPaused] = useState(false);
+  const [hoverFocusPause, setHoverFocusPause] = useState(false);
+
+  const effectivePaused = reduced || paused || hoverFocusPause;
+
+  const toggle = useCallback(() => {
+    setPaused((value) => !value);
+  }, []);
+
+  useEffect(() => {
+    const node = regionRef.current;
+    if (!node || reduced) return;
+    const onFocusIn = () => setHoverFocusPause(true);
+    const onFocusOut = (event: FocusEvent) => {
+      if (event.relatedTarget instanceof Node && node.contains(event.relatedTarget)) return;
+      setHoverFocusPause(false);
+    };
+    node.addEventListener("focusin", onFocusIn);
+    node.addEventListener("focusout", onFocusOut);
+    return () => {
+      node.removeEventListener("focusin", onFocusIn);
+      node.removeEventListener("focusout", onFocusOut);
+    };
+  }, [reduced]);
+
+  const status = reduced ? t.note : effectivePaused ? t.paused : t.playing;
+
+  if (reduced) {
+    return (
+      <div className={s.block}>
+        <div className={s.staticHead}>
+          <p className={s.regionLabel}>{t.region}</p>
+        </div>
+        <ul className={s.staticList} aria-label={t.region}>
+          <ReviewCards rating={t.rating} />
+        </ul>
+        <p className={s.note}>{t.note}</p>
+      </div>
+    );
+  }
+
   return (
     <div className={s.block}>
-      <div className={s.region} role="region" aria-label={t.region} tabIndex={0}>
+      <div className={s.toolbar}>
+        <p id={controlId} className={s.regionLabel}>
+          {t.region}
+        </p>
+        <button
+          type="button"
+          className={s.toggle}
+          aria-controls="review-marquee-rail"
+          aria-pressed={effectivePaused}
+          aria-labelledby={controlId}
+          onClick={toggle}
+        >
+          {effectivePaused ? (
+            <>
+              <Play size={18} aria-hidden />
+              {t.play}
+            </>
+          ) : (
+            <>
+              <Pause size={18} aria-hidden />
+              {t.pause}
+            </>
+          )}
+        </button>
+        <span className={s.status} role="status" aria-live="polite">
+          {status}
+        </span>
+      </div>
+      <div
+        ref={regionRef}
+        className={s.region}
+        role="region"
+        aria-label={t.region}
+        aria-roledescription="carousel"
+        tabIndex={0}
+        data-paused={effectivePaused || undefined}
+        onMouseEnter={() => setHoverFocusPause(true)}
+        onMouseLeave={() => setHoverFocusPause(false)}
+      >
         <div className={s.viewport}>
-          <div className={s.rail}>
+          <div id="review-marquee-rail" className={s.rail} data-paused={effectivePaused || undefined}>
             <ul className={s.track}>
               <ReviewCards rating={t.rating} />
             </ul>

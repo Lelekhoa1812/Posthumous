@@ -5,6 +5,9 @@ const gate = auth.middleware({
   loginUrl: "/auth/sign-in",
   publicRoutes: [
     "/",
+    "/vi",
+    // Static landing audio in public/landing. Images skip the proxy through the matcher.
+    "/landing",
     "/auth",
     "/api/auth",
     "/api/health",
