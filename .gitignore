@@ -15,6 +15,7 @@ scripts/.probe-out/
 test-results/
 playwright-report/
 graphify-out/
+research_notes/answer-latency/raw/
 .taste-skill/
 shots/
 

@@ -40,6 +40,25 @@ describe("spec §5.2", () => {
     expect(body.max_tokens).toBeGreaterThanOrEqual(1024);
   });
 
+  it("bench-only reasoning_effort is omitted unless the caller sets it", () => {
+    const body = buildBody(
+      "gemini-3.5-flash-lite",
+      [{ role: "user", content: "hi" }],
+      { maxTokens: 100, schemaName: "o", thinking: false, reasoningEffort: "minimal" },
+      { mode: "strict", drop: new Set() },
+      getProvider("gemini"),
+    );
+    expect(body.reasoning_effort).toBe("minimal");
+    const plain = buildBody(
+      "gemini-3.5-flash-lite",
+      [{ role: "user", content: "hi" }],
+      { maxTokens: 100, schemaName: "o", thinking: false },
+      { mode: "strict", drop: new Set() },
+      getProvider("gemini"),
+    );
+    expect(plain.reasoning_effort).toBeUndefined();
+  });
+
   it("spec-5.2-7: Grok keeps temperature 0.2", () => {
     const body = buildBody(
       "grok-4.3",

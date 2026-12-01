@@ -176,6 +176,7 @@ export function createRouter(deps: RouterDeps): Router {
             schema: opts.schema ?? null,
             schemaName: opts.schemaName ?? "output",
             tools: null,
+            ...(opts.reasoningEffort ? { reasoningEffort: opts.reasoningEffort } : {}),
           };
           const msgs = prepareMessages(provider, messages, opts.schema ?? null, shape, false, repair);
           const t0 = nowFn();

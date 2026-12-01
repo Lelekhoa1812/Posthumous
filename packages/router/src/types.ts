@@ -55,6 +55,12 @@ export interface CompleteOptions {
   maxTokens?: number;
   temperature?: number;
   thinking?: boolean | null;
+  /**
+   * Bench and tests only. Role plans do not set this.
+   * Gemini OpenAI-compat maps it to thinking budget or thinking level.
+   * Production calls omit it, so the model default stays in force.
+   */
+  reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
   deadlineMs?: number;
   signal?: AbortSignal;
   maxDispatch?: number;

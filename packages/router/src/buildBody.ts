@@ -12,6 +12,8 @@ function wireName(name: string): string {
 
 export interface BodyOpts {
   thinking?: boolean | null;
+  /** When set, sent as reasoning_effort. Role plans leave this unset. */
+  reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
   maxTokens: number;
   schema?: Record<string, unknown> | null;
   schemaName: string;
@@ -40,6 +42,7 @@ export function buildBody(
     body.chat_template_kwargs = { enable_thinking: false };
   }
   if (isGlm) body.reasoning_effort = "low";
+  if (opts.reasoningEffort) body.reasoning_effort = opts.reasoningEffort;
   if (opts.tools?.length) {
     body.tools = opts.tools.map((t) => ({
       type: "function",
