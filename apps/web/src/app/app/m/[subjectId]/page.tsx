@@ -1,7 +1,11 @@
 import { ButtonLink } from "@/components/ui/button";
+import { peopleMessages } from "@/lib/i18n/people";
+import { readLocaleCookie, LOCALE_COOKIE } from "@/lib/i18n/locale";
+import { cookies } from "next/headers";
 import { OpenMemorialButton } from "@/components/app/open-memorial-button";
 import { Monogram } from "@/components/app/monogram";
 import { serverCopy } from "@/lib/i18n/server";
+import { ensureListenerDisclosure } from "@/components/people/listener-disclosure-gate";
 import { loadMemorial, loadVoice } from "@/lib/memorial-data";
 import { memorialStatus, speechInWords } from "@/lib/memorial-labels";
 import styles from "@/components/app/page.module.css";
@@ -12,7 +16,12 @@ type Step = { key: "open" | "voice" | "stories" | "talk"; title: string; body: s
 
 export default async function MemorialOverviewPage({ params }: PageProps<"/app/m/[subjectId]">) {
   const { subjectId } = await params;
-  const [memorial, voice, { t }] = await Promise.all([loadMemorial(subjectId), loadVoice(subjectId), serverCopy()]);
+  const memorial = await loadMemorial(subjectId);
+  if (!memorial.canManage) {
+    await ensureListenerDisclosure(subjectId, `/app/m/${subjectId}/people/disclosure`);
+  }
+  const [voice, { t }] = await Promise.all([loadVoice(subjectId), serverCopy()]);
+  const peopleCopy = peopleMessages(readLocaleCookie((await cookies()).get(LOCALE_COOKIE)?.value));
   const opened = memorial.lifecycleState === "ACTIVE_MEMORIAL" || !memorial.deceasedAttested;
   const voiceDone = memorial.voiceState === "APPROVED" || memorial.voiceState === "ACTIVE";
   const gathered = voice && voice.acceptedSpeechMs > 0 ? t.gatheredSoFar.replace("{time}", speechInWords(t, voice.acceptedSpeechMs)) : null;
@@ -64,6 +73,14 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
           </div>
         </div>
       </header>
+
+      {memorial.canManage ? (
+        <p className={styles.muted}>
+          <ButtonLink href={`/app/m/${subjectId}/people`} variant="secondary">
+            {peopleCopy.peopleNav}
+          </ButtonLink>
+        </p>
+      ) : null}
 
       {memorial.canManage ? (
         <ol className={styles.path}>

@@ -110,6 +110,12 @@ const voice = { posthumous_voice: "ACTIVE" as const, voice_replica: "ACTIVE" as 
 const face = { posthumous_video: "ACTIVE" as const, face_replica: "ACTIVE" as const };
 
 const cases: Input[] = [
+  { name: "access: owner may invite and grant on an active memorial", roles: ["OWNER"], action: "manage_access", state: "ACTIVE_MEMORIAL", allow: true, reason: "allow" },
+  { name: "access: executor may invite and grant", roles: ["EXECUTOR"], action: "manage_access", state: "ACTIVE_MEMORIAL", allow: true, reason: "allow" },
+  { name: "access: a listener may not invite", roles: ["VIEWER"], action: "manage_access", state: "ACTIVE_MEMORIAL", allow: false, reason: "role_insufficient" },
+  { name: "access: no new access while frozen", roles: ["OWNER"], action: "manage_access", state: "FROZEN", allow: false, reason: "subject_frozen" },
+  { name: "access: no new access while deletion is pending", roles: ["OWNER"], action: "manage_access", state: "DELETION_PENDING", allow: false, reason: "subject_deletion_pending" },
+  { name: "access: revocation stays open while frozen", roles: ["OWNER"], action: "open_dispute", state: "FROZEN", allow: true, reason: "allow" },
   { name: "§3 default deny", action: "archive_view", allow: false, reason: "default_deny" },
   { name: "§3 relationship label is not authority", action: "archive_view", relationship: true, allow: false, reason: "relationship_not_authority" },
   { name: "§3 adult attestation blocks a viewer", roles: ["VIEWER"], adult: false, action: "archive_view", allow: false, reason: "adult_attestation_required" },

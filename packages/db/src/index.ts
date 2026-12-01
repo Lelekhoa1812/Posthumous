@@ -89,6 +89,14 @@ export async function withJob<T>(scope: JobScope, fn: (tx: Tx) => Promise<T>): P
   });
 }
 
+/** Signed-out request code: the app role with no account, so RLS shows no rows and only granted definer functions run. */
+export async function withAnonymous<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return getDb().transaction().execute(async (tx) => {
+    await sql`set local role posthumous_app`.execute(tx);
+    return fn(tx);
+  });
+}
+
 /** Account resolution happens before an account id exists, so it runs as the app role with no actor set. */
 export async function resolveAccount(identity: { issuer: string; sub: string; email: string | null; name: string | null }): Promise<string> {
   return getDb().transaction().execute(async (tx) => {

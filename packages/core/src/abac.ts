@@ -85,7 +85,7 @@ const OWNER_STEWARD = new Set<AbacAction>([
 ]);
 
 const ROLE_ACTIONS: Record<MembershipRole, readonly AbacAction[]> = {
-  OWNER: ["read_case", "open_dispute", ...OWNER_STEWARD],
+  OWNER: ["read_case", "open_dispute", "manage_access", ...OWNER_STEWARD],
   SUBJECT: [
     "capture",
     "manage_consent",
@@ -100,6 +100,7 @@ const ROLE_ACTIONS: Record<MembershipRole, readonly AbacAction[]> = {
     "erase",
     "freeze",
     "open_dispute",
+    "manage_access",
     "suspend_replica",
     "provision_replica",
     "create_session",
@@ -114,6 +115,7 @@ const ROLE_ACTIONS: Record<MembershipRole, readonly AbacAction[]> = {
     "export",
     "erase",
     "open_dispute",
+    "manage_access",
     "read_case",
     "read_deletion_status",
     "suspend_replica",

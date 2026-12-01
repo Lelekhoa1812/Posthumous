@@ -8,6 +8,8 @@ const gate = auth.middleware({
     "/vi",
     // Static landing audio in public/landing. Images skip the proxy through the matcher.
     "/landing",
+    "/invite",
+    "/api/v1/invitations/peek",
     "/auth",
     "/api/auth",
     "/api/health",

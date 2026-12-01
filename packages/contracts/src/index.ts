@@ -8,3 +8,7 @@ export * from "./api";
 export * from "./realtime";
 export * from "./voice";
 export * from "./memorials";
+export * from "./invitations";
+export * from "./grants";
+export * from "./memberships";
+export * from "./people";

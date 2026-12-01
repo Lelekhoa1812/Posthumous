@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { authMessages } from "@/lib/i18n/messages";
 import { LOCALE_COOKIE, readLocaleCookie } from "@/lib/i18n/locale";
+import { safeReturnPath } from "@/lib/auth/return-path";
 import { AuthFrame } from "../auth-frame";
 import { CredentialsForm } from "../credentials-form";
 import styles from "../auth.module.css";
@@ -13,10 +14,11 @@ export async function generateMetadata() {
   return { title: authMessages(locale).authSignInMeta };
 }
 
-export default async function SignInPage() {
+export default async function SignInPage({ searchParams }: PageProps<"/auth/sign-in">) {
   const locale = readLocaleCookie((await cookies()).get(LOCALE_COOKIE)?.value);
   const copy = authMessages(locale);
   await connection();
+  const returnTo = safeReturnPath((await searchParams).redirect);
   return (
     <AuthFrame
       locale={locale}
@@ -34,7 +36,7 @@ export default async function SignInPage() {
         </h1>
         <p className={styles.lead}>{copy.authSignInLead}</p>
       </header>
-      <CredentialsForm mode="sign-in" copy={copy} />
+      <CredentialsForm mode="sign-in" copy={copy} returnTo={returnTo} />
     </AuthFrame>
   );
 }

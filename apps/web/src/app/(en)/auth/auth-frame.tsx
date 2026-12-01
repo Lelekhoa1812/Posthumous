@@ -1,7 +1,7 @@
 import { PosthumousMark } from "@/components/brand/posthumous-mark";
 import { LandingLocale } from "@/components/landing/landing-locale";
 import type { AuthMessages } from "@/lib/i18n/messages";
-import type { AppLocale } from "@/lib/i18n/locale";
+import { htmlLang, type AppLocale } from "@/lib/i18n/locale";
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -17,7 +17,7 @@ type AuthFrameProps = {
 
 export function AuthFrame({ locale, copy, sentence, support, children }: AuthFrameProps) {
   return (
-    <div className={styles.shell}>
+    <div className={styles.shell} lang={htmlLang(locale)}>
       <a className="ph-skip" href="#auth-main">
         {copy.authSkip}
       </a>

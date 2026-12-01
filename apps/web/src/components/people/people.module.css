@@ -1,0 +1,108 @@
+.stack {
+  display: grid;
+  gap: var(--ph-space-8);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--ph-text-sm);
+}
+
+.table th {
+  text-align: left;
+  padding: var(--ph-space-2) var(--ph-space-3);
+  color: var(--ph-muted);
+  font-weight: 500;
+}
+
+.table td {
+  padding: var(--ph-space-3);
+  border-top: 1px solid var(--ph-line);
+  vertical-align: top;
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ph-space-2);
+}
+
+.formGrid {
+  display: grid;
+  gap: var(--ph-space-4);
+}
+
+.label {
+  display: grid;
+  gap: var(--ph-space-2);
+  font-size: var(--ph-text-sm);
+}
+
+.input,
+.select {
+  width: 100%;
+  padding: var(--ph-space-3);
+  border: 1px solid var(--ph-line);
+  border-radius: var(--ph-r-md);
+  background: var(--ph-surface);
+  color: var(--ph-text);
+  font: inherit;
+}
+
+.input:focus-visible,
+.select:focus-visible,
+.checkbox:focus-visible {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 2px;
+}
+
+.inviteFrom {
+  margin: 0;
+  font-family: var(--ph-font-display);
+  font-style: italic;
+  font-size: 1.05rem;
+  color: #9a5b14;
+}
+
+.checkboxRow {
+  display: flex;
+  gap: var(--ph-space-3);
+  align-items: flex-start;
+}
+
+.hint {
+  color: var(--ph-muted);
+  font-size: var(--ph-text-xs);
+  line-height: 1.5;
+}
+
+.linkBox {
+  display: grid;
+  gap: var(--ph-space-3);
+  padding: var(--ph-space-4);
+  border: 1px dashed var(--ph-line);
+  border-radius: var(--ph-r-lg);
+  background: color-mix(in srgb, var(--ph-surface) 92%, var(--ph-accent));
+}
+
+.linkActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ph-space-2);
+}
+
+.dialog {
+  padding: var(--ph-space-5);
+  border: 1px solid var(--ph-line);
+  border-radius: var(--ph-r-xl);
+  background: var(--ph-surface);
+  box-shadow: var(--ph-shadow-pop);
+  max-width: 28rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stack {
+    animation: none;
+  }
+}

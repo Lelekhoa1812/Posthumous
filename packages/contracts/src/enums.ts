@@ -377,6 +377,7 @@ export const ABAC_ACTIONS = [
   "freeze",
   "restore",
   "open_dispute",
+  "manage_access",
   "review_dispute",
   "provision_replica",
   "suspend_replica",

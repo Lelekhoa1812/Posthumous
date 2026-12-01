@@ -7,10 +7,25 @@ export { assertStepUpFresh, isStepUpFresh } from "./step-up";
 
 export { createWorkspace, listMyWorkspaces } from "./workspaces";
 export { createSubject, getSubject, transitionSubject } from "./subjects";
-export { createInvitation, revokeInvitation, acceptInvitation } from "./invitations";
+export {
+  acceptFamilyInvitation,
+  acceptInvitation,
+  createFamilyInvitation,
+  createInvitation,
+  peekInvitation,
+  revokeInvitation,
+} from "./invitations";
 export { createGrant, revokeGrant, listGrants } from "./grants";
 export { recordConsentEvent, getConsentState } from "./consent";
 export { revokeMembership, listMembers } from "./memberships";
+export {
+  getListenerGate,
+  listAudiences,
+  listPeople,
+  recordListenerDisclosure,
+  removeFromMemorial,
+  stopTalk,
+} from "./people";
 export { openCase, recordDecision } from "./authority-cases";
 export { attestDeath, openPosthumousMemorial } from "./posthumous";
 export { createMemorial, getMemorial, listMemorials } from "./memorials";

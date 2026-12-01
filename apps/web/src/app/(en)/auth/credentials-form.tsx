@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { authClient } from "@/lib/auth/client";
+import { authHref } from "@/lib/auth/return-path";
 import type { AuthMessages } from "@/lib/i18n/messages";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -24,7 +25,7 @@ function safeMessage(error: unknown, fallback: string): string {
   return raw;
 }
 
-export function CredentialsForm({ mode, copy }: { mode: Mode; copy: AuthMessages }) {
+export function CredentialsForm({ mode, copy, returnTo }: { mode: Mode; copy: AuthMessages; returnTo: string }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -45,14 +46,14 @@ export function CredentialsForm({ mode, copy }: { mode: Mode; copy: AuthMessages
           email,
           password,
           name,
-          callbackURL: "/app",
+          callbackURL: returnTo,
         });
         if (result.error) {
           setError(safeMessage(result.error, copy.authSignUpFailed));
           setPending(false);
           return;
         }
-        router.push("/app");
+        router.push(returnTo);
         router.refresh();
         return;
       }
@@ -60,7 +61,7 @@ export function CredentialsForm({ mode, copy }: { mode: Mode; copy: AuthMessages
       const result = await authClient.signIn.email({
         email,
         password,
-        callbackURL: "/app",
+        callbackURL: returnTo,
       });
       if (result.error) {
         setError(safeMessage(result.error, copy.authSignInFailed));
@@ -69,7 +70,7 @@ export function CredentialsForm({ mode, copy }: { mode: Mode; copy: AuthMessages
       }
       const redirecting = Boolean(result.data && "redirect" in result.data && result.data.redirect);
       if (!redirecting) {
-        router.push("/app");
+        router.push(returnTo);
         router.refresh();
       }
     } catch (caught) {
@@ -108,11 +109,11 @@ export function CredentialsForm({ mode, copy }: { mode: Mode; copy: AuthMessages
       </Button>
       {signUp ? (
         <p className={styles.switch}>
-          {copy.authHaveAccount} <Link href="/auth/sign-in">{copy.authSignInLink}</Link>
+          {copy.authHaveAccount} <Link href={authHref("/auth/sign-in", returnTo)}>{copy.authSignInLink}</Link>
         </p>
       ) : (
         <p className={styles.switch}>
-          {copy.authNewHere} <Link href="/auth/sign-up">{copy.authCreateAccountLink}</Link>
+          {copy.authNewHere} <Link href={authHref("/auth/sign-up", returnTo)}>{copy.authCreateAccountLink}</Link>
         </p>
       )}
     </form>

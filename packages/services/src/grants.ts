@@ -65,7 +65,7 @@ export async function createGrant(
   }, {
     requireStepUp: assertStepUpFresh,
     precheck: async (tx) => {
-      await requireAbac(tx, actor.accountId, input.subjectId, "open_dispute", {
+      await requireAbac(tx, actor.accountId, input.subjectId, "manage_access", {
         action: "grant.create",
         targetType: "grant",
         targetId: null,
