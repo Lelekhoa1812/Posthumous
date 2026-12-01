@@ -1,3 +1,5 @@
+import { mongoDbName as resolveMongoDbName } from "@posthumous/store-scope";
+
 export function requireEnv(name: string): string {
   const v = process.env[name];
   if (!v) throw new Error(`${name} is required`);
@@ -9,5 +11,5 @@ export function mongoAppUri(): string {
 }
 
 export function mongoDbName(): string {
-  return process.env.MONGODB_DB ?? "posthumous";
+  return resolveMongoDbName();
 }

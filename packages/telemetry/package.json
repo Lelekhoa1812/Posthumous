@@ -15,6 +15,7 @@
     "test:integration": "vitest run --dir test/integration"
   },
   "dependencies": {
+    "@posthumous/store-scope": "workspace:*",
     "mongodb": "^7.0.0"
   },
   "optionalDependencies": {

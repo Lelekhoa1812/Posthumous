@@ -18,6 +18,7 @@
     "@posthumous/contracts": "workspace:*",
     "@posthumous/db": "workspace:*",
     "@posthumous/services": "workspace:*",
+    "@posthumous/store-scope": "workspace:*",
     "@react-three/fiber": "9.8.2",
     "@react-three/postprocessing": "3.2.2",
     "@upstash/redis": "1.41.1",

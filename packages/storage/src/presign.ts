@@ -1,6 +1,7 @@
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { bucketName, getS3Client } from "./config";
+import { prepareStorageWriteKey } from "./guard";
 function sha256HexToBase64(hex: string): string {
   return Buffer.from(hex, "hex").toString("base64");
 }
@@ -26,11 +27,12 @@ export async function presignSinglePut(input: {
 }): Promise<PresignedSinglePut> {
   if (input.contentLength <= 0) throw new Error("contentLength must be positive");
   const bucket = input.bucket ?? bucketName();
+  const key = prepareStorageWriteKey(input.key);
   const checksumB64 = sha256HexToBase64(input.checksumSha256Hex.toLowerCase());
   const expiresIn = input.expiresInSeconds ?? 3600;
   const cmd = new PutObjectCommand({
     Bucket: bucket,
-    Key: input.key,
+    Key: key,
     ContentLength: input.contentLength,
     ChecksumSHA256: checksumB64,
   });
@@ -41,7 +43,7 @@ export async function presignSinglePut(input: {
   });
   return {
     bucket,
-    key: input.key,
+    key,
     url,
     headers: {
       "Content-Length": String(input.contentLength),

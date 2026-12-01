@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import "@/lib/store-guard";
 import { readiness } from "@/lib/ready";
 
 export async function GET() {

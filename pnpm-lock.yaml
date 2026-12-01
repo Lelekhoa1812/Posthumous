@@ -32,6 +32,9 @@ importers:
       '@posthumous/services':
         specifier: workspace:*
         version: link:../../packages/services
+      '@posthumous/store-scope':
+        specifier: workspace:*
+        version: link:../../packages/store-scope
       '@react-three/fiber':
         specifier: 9.8.2
         version: 9.8.2(@types/react@19.3.3)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(three@0.187.0)
@@ -350,6 +353,9 @@ importers:
       '@posthumous/storage':
         specifier: workspace:*
         version: link:../storage
+      '@posthumous/store-scope':
+        specifier: workspace:*
+        version: link:../store-scope
       '@posthumous/voice':
         specifier: workspace:*
         version: link:../voice
@@ -378,6 +384,9 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: ^3.940.0
         version: 3.1181.0
+      '@posthumous/store-scope':
+        specifier: workspace:*
+        version: link:../store-scope
     devDependencies:
       '@types/node':
         specifier: 22.19.3
@@ -392,8 +401,23 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@22.19.3)(vite@8.4.0(@types/node@22.19.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/store-scope:
+    devDependencies:
+      '@types/node':
+        specifier: 22.19.3
+        version: 22.19.3
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@22.19.3)(vite@8.4.0(@types/node@22.19.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   packages/telemetry:
     dependencies:
+      '@posthumous/store-scope':
+        specifier: workspace:*
+        version: link:../store-scope
       mongodb:
         specifier: ^7.0.0
         version: 7.9.1
@@ -417,6 +441,9 @@ importers:
       '@posthumous/router':
         specifier: workspace:*
         version: link:../router
+      '@posthumous/store-scope':
+        specifier: workspace:*
+        version: link:../store-scope
       '@upstash/redis':
         specifier: 1.41.1
         version: 1.41.1

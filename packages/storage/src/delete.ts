@@ -1,4 +1,5 @@
 import { DeleteObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { assertStorageWriteKey } from "@posthumous/store-scope";
 import { bucketName, getS3Client } from "./config";
 
 export type DeletionReceipt = {
@@ -9,6 +10,7 @@ export type DeletionReceipt = {
 };
 
 export async function deleteObjectWithReceipt(input: { key: string; bucket?: string }): Promise<DeletionReceipt> {
+  assertStorageWriteKey(input.key);
   const bucket = input.bucket ?? bucketName();
   let bytes = 0;
   try {

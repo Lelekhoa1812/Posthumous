@@ -1,4 +1,9 @@
 import { randomBytes } from "node:crypto";
+import { withStorageScopePrefix } from "@posthumous/store-scope";
+
+function scopedObjectKey(key: string): string {
+  return withStorageScopePrefix(key);
+}
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -23,13 +28,13 @@ export function quarantineObjectKey(workspaceId: string, uploadId: string, objec
   assertUuid(uploadId, "uploadId");
   if (!UUID_RE.test(objectId)) throw new Error("objectId must be a UUID");
   // Top-level prefix: Neon lifecycle filters by plain prefix only, and quarantine must expire without touching originals.
-  return `quarantine/${workspaceId}/${uploadId}/${objectId}`;
+  return scopedObjectKey(`quarantine/${workspaceId}/${uploadId}/${objectId}`);
 }
 
 export function originalObjectKey(workspaceId: string, blobId: string): string {
   assertUuid(workspaceId, "workspaceId");
   assertUuid(blobId, "blobId");
-  return `ws/${workspaceId}/originals/${blobId}`;
+  return scopedObjectKey(`ws/${workspaceId}/originals/${blobId}`);
 }
 
 export function derivativeObjectKey(
@@ -43,20 +48,22 @@ export function derivativeObjectKey(
   assertUuid(assetId, "assetId");
   if (!/^[a-f0-9]{64}$/i.test(sha256Hex)) throw new Error("sha256 must be 64 hex chars");
   if (!kind || !pipelineVersion) throw new Error("kind and pipelineVersion are required");
-  return `ws/${workspaceId}/derivatives/${assetId}/${kind}/${pipelineVersion}/${sha256Hex.toLowerCase()}`;
+  return scopedObjectKey(
+    `ws/${workspaceId}/derivatives/${assetId}/${kind}/${pipelineVersion}/${sha256Hex.toLowerCase()}`,
+  );
 }
 
 export function voiceSampleObjectKey(workspaceId: string, subjectId: string, sampleId: string): string {
   assertUuid(workspaceId, "workspaceId");
   assertUuid(subjectId, "subjectId");
   assertUuid(sampleId, "sampleId");
-  return `ws/${workspaceId}/voice/${subjectId}/${sampleId}.wav`;
+  return scopedObjectKey(`ws/${workspaceId}/voice/${subjectId}/${sampleId}.wav`);
 }
 
 export function exportObjectKey(exportId: string, segment: string): string {
   assertUuid(exportId, "exportId");
   if (!segment || segment.includes("/") || segment.includes("..")) throw new Error("invalid export segment");
-  return `exports/${exportId}/${segment}`;
+  return scopedObjectKey(`exports/${exportId}/${segment}`);
 }
 
 export function testPrefixKey(runId: string, ...parts: string[]): string {

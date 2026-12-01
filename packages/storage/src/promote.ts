@@ -1,4 +1,5 @@
 import { CopyObjectCommand, DeleteObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { assertStorageWriteKey } from "@posthumous/store-scope";
 import { bucketName, getS3Client } from "./config";
 import { originalObjectKey, quarantineObjectKey } from "./keys";
 
@@ -19,6 +20,8 @@ export async function promoteQuarantineToOriginal(input: {
   const bucket = input.bucket ?? bucketName();
   const sourceKey = quarantineObjectKey(input.workspaceId, input.uploadId, input.quarantineObjectId);
   const destKey = originalObjectKey(input.workspaceId, input.blobId);
+  assertStorageWriteKey(sourceKey);
+  assertStorageWriteKey(destKey);
   const head = await getS3Client().send(new HeadObjectCommand({ Bucket: bucket, Key: sourceKey }));
   const bytes = head.ContentLength ?? 0;
   await getS3Client().send(

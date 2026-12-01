@@ -8,6 +8,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { bucketName, getS3Client } from "./config";
+import { prepareStorageWriteKey } from "./guard";
 
 export const MIN_PART_BYTES = 5 * 1024 * 1024;
 
@@ -30,15 +31,16 @@ export async function createMultipartUpload(input: {
   if (partSize < MIN_PART_BYTES) throw new Error(`partSizeBytes must be >= ${MIN_PART_BYTES}`);
   const expected = BigInt(input.expectedBytes);
   if (expected <= 0n) throw new Error("expectedBytes must be positive");
+  const key = prepareStorageWriteKey(input.key);
 
   const cmd = new CreateMultipartUploadCommand({
     Bucket: bucket,
-    Key: input.key,
+    Key: key,
     ...(input.contentType ? { ContentType: input.contentType } : {}),
   });
   const out = await getS3Client().send(cmd);
   if (!out.UploadId) throw new Error("CreateMultipartUpload did not return UploadId");
-  return { bucket, key: input.key, uploadId: out.UploadId, partSizeBytes: partSize };
+  return { bucket, key, uploadId: out.UploadId, partSizeBytes: partSize };
 }
 
 export async function presignUploadPart(input: {

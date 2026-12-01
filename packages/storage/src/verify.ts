@@ -1,5 +1,6 @@
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { bucketName, getS3Client } from "./config";
+import { prepareStorageWriteKey } from "./guard";
 import { sha256HexFromStream } from "./checksum";
 
 export async function verifyObjectSha256(input: {
@@ -28,13 +29,14 @@ export type PutImmutabilityProbe = {
 /** Probe whether Neon honours If-None-Match: * on PutObject. */
 export async function probePutIfNoneMatch(input: { key: string; bucket?: string }): Promise<PutImmutabilityProbe> {
   const bucket = input.bucket ?? bucketName();
+  const key = prepareStorageWriteKey(input.key);
   const client = getS3Client();
   const body = Buffer.from("immutability-probe");
   try {
     await client.send(
       new PutObjectCommand({
         Bucket: bucket,
-        Key: input.key,
+        Key: key,
         Body: body,
         ContentLength: body.length,
         IfNoneMatch: "*",
@@ -44,7 +46,7 @@ export async function probePutIfNoneMatch(input: { key: string; bucket?: string 
       await client.send(
         new PutObjectCommand({
           Bucket: bucket,
-          Key: input.key,
+          Key: key,
           Body: Buffer.from("overwrite-attempt"),
           ContentLength: 17,
           IfNoneMatch: "*",

@@ -1,6 +1,7 @@
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { sha256Base64 } from "./checksum";
 import { bucketName, getS3Client } from "./config";
+import { prepareStorageWriteKey } from "./guard";
 
 /** Server-side write of a small, already-validated object. The checksum makes the store reject a corrupted body. */
 export async function putObjectBytes(input: {
@@ -10,17 +11,18 @@ export async function putObjectBytes(input: {
   bucket?: string;
 }): Promise<{ bucket: string; key: string; bytes: number }> {
   const bucket = input.bucket ?? bucketName();
+  const key = prepareStorageWriteKey(input.key);
   await getS3Client().send(
     new PutObjectCommand({
       Bucket: bucket,
-      Key: input.key,
+      Key: key,
       Body: input.bytes,
       ContentType: input.contentType,
       ContentLength: input.bytes.byteLength,
       ChecksumSHA256: sha256Base64(input.bytes),
     }),
   );
-  return { bucket, key: input.key, bytes: input.bytes.byteLength };
+  return { bucket, key, bytes: input.bytes.byteLength };
 }
 
 /** Reads a whole object, refusing anything larger than `maxBytes`. */

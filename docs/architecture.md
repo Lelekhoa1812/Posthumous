@@ -127,8 +127,9 @@ Hobby allows one region, 2 GB memory, 1 vCPU, and a 300 second function maximum.
 | `NEON_POSTGRES_TOKEN` | Operator scripts | Not set | Not set | — |
 | `MONGODB_APP_URI` | App user | Same cluster | Same cluster | Yes |
 | `MONGODB_URI`, `MONGODB_USERNAME`, `MONGODB_PASSWORD` | Admin. Not deployed | Not set | Not set | — |
-| `MONGODB_DB` | `posthumous` | Same | Same | No |
-| `UPSTASH_REDIS_REST_URL` | Shared database | Shared | Shared | No |
+| `MONGODB_DB` | `posthumous` | `posthumous_preview` (target) | `posthumous` | No |
+| `STORE_SCOPE` | Not set (local tests default production) | `preview` | `production` | No |
+| `UPSTASH_REDIS_REST_URL` | Shared database | Shared (split pending) | Shared | No |
 | `UPSTASH_REDIS_REST_TOKEN` | Shared | Shared | Shared | Yes |
 | `AWS_ENDPOINT_URL_S3`, `AWS_REGION` | Shared bucket | Shared | Shared | No |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Shared bucket | Shared | Shared | Yes |
@@ -139,7 +140,7 @@ Hobby allows one region, 2 GB memory, 1 vCPU, and a 300 second function maximum.
 
 Empty key slots in `.env` are not uploaded. Integration tests set `NEON_POSTGRES_URL` from `NEON_POSTGRES_URL_TEST` and unset `NEON_POSTGRES_URL_DIRECT`. They must not open the production branch.
 
-Preview isolates Postgres. Preview still writes the same Redis database, the same object bucket, and the same Mongo database as production. A preview upload can put bytes under `quarantine/` or `test/` in the production bucket. Treat preview object and cache writes as production traffic until those stores are split.
+Preview isolates Postgres and sets `STORE_SCOPE=preview`. Code refuses preview runtimes that use the production Mongo database name and forces preview object writes under the `test/` or `preview/` prefix. Upstash Redis, the object bucket, Mongo cluster login, Neon Auth, cron secret, and provider keys are still shared credentials on Vercel until preview-only values land on the Preview target (ADR 0011, `docs/ops/preview-isolation.md`).
 
 ## Quotas and what breaks first
 
@@ -166,7 +167,7 @@ Order for this product: Neon object storage at 5 GB, then Neon compute hours if 
 | Redis unavailable | The router fails closed. It does not call a model without a key lease. Turns lose their short lease. Postgres remains the record |
 | Mongo unavailable | Telemetry for that call is dropped. User data in Postgres is unchanged |
 | Neon compute asleep | The next query waits for a cold start. Scale to zero cannot be turned off on the free plan |
-| Preview deployment | Postgres is the test branch. Redis, object storage, and Mongo are shared with production |
+| Preview deployment | Postgres is the test branch. Redis, object storage, Mongo cluster, and Auth endpoint still share production credentials; guards reduce cross-prefix and cross-db mistakes |
 | Auth proxy and internal routes | `/api/internal` is not in the proxy public list. The scheduler can be redirected to sign-in before `CRON_SECRET` is checked. `src/proxy.ts` is outside this change. Add `/api/internal` to the public routes, and keep the bearer check |
 | Workflow callback path | `/.well-known/workflow` is named public, and the proxy matcher still runs on that path. Step dispatch can fail until the matcher excludes it. `src/proxy.ts` is outside this change |
 | Schedule jitter | The 15 minute cadence equals Hobby jitter. If a deployment rejects `jitter_exceeds_cadence`, widen the schedule. Do not deploy production to test that |

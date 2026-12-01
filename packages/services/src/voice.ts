@@ -28,6 +28,7 @@ import {
   type VoiceReplicaDto,
   type VoiceSampleDto,
 } from "@posthumous/contracts";
+import { redisKeyNamespace } from "@posthumous/store-scope";
 import { decide, isTransitionOk, transition, type TransitionContext } from "@posthumous/core";
 import { sql, withActor, withJob, type Tx } from "@posthumous/db";
 import { putObjectBytes, readObjectBytes, sha256Hex, voiceSampleObjectKey } from "@posthumous/storage";
@@ -96,7 +97,7 @@ export function configureVoiceRuntimeForTests(next: VoiceRuntime): void {
 
 function stateStore(): KeyStateStore {
   if (runtime.state) return runtime.state;
-  sharedState ??= new RedisKeyStateStore(process.env.VERCEL_ENV ?? "local");
+  sharedState ??= new RedisKeyStateStore(redisKeyNamespace());
   return sharedState;
 }
 
