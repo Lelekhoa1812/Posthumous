@@ -1,6 +1,7 @@
 import { HeadBucketCommand, S3Client } from "@aws-sdk/client-s3";
 import { Redis } from "@upstash/redis";
 import { MongoClient } from "mongodb";
+import { mongoDbName } from "@posthumous/store-scope";
 import { appPool } from "@/lib/db";
 
 const TIMEOUT_MS = 2_000;
@@ -91,7 +92,14 @@ async function checkMongo(): Promise<Check> {
       connectTimeoutMS: TIMEOUT_MS,
     });
     try {
-      await client.db().admin().command({ ping: 1 }, { timeoutMS: TIMEOUT_MS });
+      // A ping passes for any user on the cluster; telemetry needs write rights on this scope's database.
+      const dbName = mongoDbName();
+      const status = await client.db(dbName).command({ connectionStatus: 1 }, { timeoutMS: TIMEOUT_MS });
+      const roles: { role: string; db: string }[] = status.authInfo?.authenticatedUserRoles ?? [];
+      const canWrite = roles.some(
+        (r) => (r.db === dbName && (r.role === "readWrite" || r.role === "dbOwner")) || r.role === "readWriteAnyDatabase",
+      );
+      if (!canWrite) throw new Error("mongo user cannot write the scoped database");
     } finally {
       await client.close();
     }
