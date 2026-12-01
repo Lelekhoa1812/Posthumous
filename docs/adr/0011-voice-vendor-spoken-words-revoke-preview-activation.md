@@ -1,0 +1,65 @@
+# ADR 0011: Voice vendor, spoken words, listener removal, Preview split and voice activation
+
+Status: accepted (owner decisions, 2026-12-01, AskQuestion `voice_vendor`, `voice_words`, `revoke_scope`, `preview_split`, `voice_activation`). Inputs: `docs/quality/critique/voice.md` and `docs/quality/critique/security-privacy.md`.
+
+## 1. Voice vendor
+
+The owner chose `fish_paid`.
+
+- Fish Audio `s2.1-pro` (paid) is the only service that speaks to the family. `FISH_AUDIO_TTS_MODEL` defaults to `s2.1-pro`.
+- `s2.1-pro-free` stays available to the voice bench only. Production code refuses it for memorial playback.
+- New memorial clones use Fish only. ElevenLabs code stays for existing replicas, the reconciler and the orphan sweep. It does not create new memorial clones.
+- When Fish fails, the room falls back to text and original recordings. It never switches to another vendor's clone, because a second vendor changes the likeness.
+- A key enters the memorial pool only after a probe proves that it can call `s2.1-pro`. A key without paid credit stays bench-only.
+
+## 2. Whose words the voice may say
+
+The owner chose `own_words_only`.
+
+- The text sent to TTS is a server string. No request field carries text for the voice.
+- A sentence may play in the cloned voice only when every evidence unit behind it has `authoredBySubject = true`. That means the person's own recordings, or text that the keeper marked as written by the person.
+- A sentence backed by a contributor story shows on screen with the teller's relation. The voice says a fixed bridge line from the server allow-list, for example "Your aunt shared a story about this. It is on your screen."
+- A high-risk filter checks every sentence before TTS. These sentences stay text-only:
+  - money, payments, bank or card details;
+  - codes, passwords, one-time codes;
+  - street addresses and phone numbers;
+  - urgent requests to act ("send", "transfer", "call this number");
+  - medical or legal instructions.
+- The uploader may also approve. A second approver is not required, because most families have one keeper.
+
+## 3. What a removed listener loses
+
+The owner chose `talk_only`.
+
+- Revoking a `MEMORIAL_TEXT` or `MEMORIAL_VOICE` grant ends talk at once. The same transaction suspends live sessions and bumps `policy_epoch` (unchanged).
+- The answer index (`retrieval_units`, `unit_embeddings`) requires a live memorial grant for listeners in RLS. A missed `WHERE` clause then returns zero rows.
+- Story reading through audience membership continues until the keeper removes that membership.
+- Listener answer reads never include `RESTRICTED` or `HIGH_RISK` units. Stewards (owner, subject, executor, reviewer) keep full reads for review.
+- An epoch bump aborts the provider call in flight. The client stops playback on the suspend event. A playback token issued before the bump is refused.
+
+## 4. Preview split
+
+The owner chose `split_now`.
+
+- Preview gets its own Upstash Redis database, Mongo database and user, Neon Auth on the `test` branch, cookie secret, `CRON_SECRET`, object storage rule and one reserved Fish key.
+- A production value never sits on the Preview target. A Preview credential cannot read or write production data.
+- Until the split is complete, the threat model lists the shared stores as an open risk.
+
+## 5. When the voice may switch on
+
+The owner chose `strict`. The keeper may activate a voice only after all three checks pass:
+
+1. **Clean cut.** The server proposes 60–120 s of one speaker. The keeper hears the cut and accepts it. Extra clean audio stays in storage for the match test only.
+2. **Tone lines.** The tone carrier lines pass the round-trip transcript gate. The keeper plays each line.
+3. **Subject match.** Speaker similarity between the clone and held-out real audio passes the threshold that the voice bench sets.
+
+- A check that cannot run counts as a fail. For example, too little held-out audio means "not measured", and Activate stays locked. The screen says why and asks for more audio.
+- A pass label alone never unlocks the voice.
+
+## Consequences
+
+- The family hears one consistent voice. Cost moves from zero to the Fish paid rate.
+- A planted contributor sentence cannot play in the person's voice. Some real family stories become text-only in the room.
+- A removed listener keeps the stories they were shown. Talk ends at once.
+- Preview needs one-off set-up work for each store.
+- Activation takes longer. A wrong tone or a wrong speaker cannot reach the family.

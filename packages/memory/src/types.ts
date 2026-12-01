@@ -53,6 +53,24 @@ export type SegmentDraft = {
   endMs?: number | null;
 };
 
+/** One word from a speech-to-text pass. Offsets are found in the transcript string, not invented. */
+export type ScribeWord = {
+  text: string;
+  speakerId?: string | null;
+  speakerLabel?: string | null;
+  startMs: number;
+  endMs: number;
+};
+
+/** `segmentText` options. Native text stays the original slice. Token bounds apply after the cut. */
+export type SegmentTextOptions = {
+  mode?: "prose" | "transcript";
+  kind?: "PARAGRAPH" | "CAPTURE_ANSWER";
+  scribeWords?: readonly ScribeWord[];
+  maxTokens?: number;
+  minTokens?: number;
+};
+
 /**
  * Model output for one bounded source span. The model proposes; code validates. `quote` must be an exact substring
  * of the span; the server computes offsets itself and rejects any candidate whose quote is absent.
@@ -128,6 +146,91 @@ export type SnapshotBuildResult = {
   embedded: number;
   embeddingModelId: string;
   integrity: { ok: boolean; failures: string[] };
+};
+
+/** Result of storing one story. `replayed` means the same subject and content hash already had an asset. */
+export type AddStoryResult = {
+  assetId: string;
+  assetVersionId: string;
+  blobId: string;
+  derivativeId: string;
+  segmentIds: string[];
+  jobId: string;
+  contentSha256: string;
+  replayed: boolean;
+};
+
+/** Counts from one extraction run. Reason keys are codes. They never carry source text. */
+export type ExtractionRunResult = {
+  assetId: string;
+  jobId: string;
+  claims: number;
+  rejected: number;
+  rejectionReasons: Record<string, number>;
+  latencyMs: number[];
+  replayed: boolean;
+};
+
+export type ReviewClaimFlag = "HIGH_RISK" | "CONTRADICTS" | "DUPLICATE";
+
+export type ReviewSegmentView = {
+  segmentId: string;
+  seq: number;
+  kind: string;
+  charStart: number | null;
+  charEnd: number | null;
+  nativeText: string;
+  speakerLabel: string | null;
+  reviewState: string;
+  authoredBySubject: boolean;
+  attributionState: string;
+};
+
+export type ReviewClaimView = {
+  claimId: string;
+  statement: string;
+  predicate: string;
+  polarity: string;
+  modality: string;
+  sensitivity: string;
+  assertionKind: string;
+  reviewState: string;
+  quote: string | null;
+  quoteCharStart: number | null;
+  quoteCharEnd: number | null;
+  segmentId: string | null;
+  flags: ReviewClaimFlag[];
+};
+
+/** One story a reviewer can accept or reject, with the candidate claims still attached to quotes. */
+export type ReviewStory = {
+  assetId: string;
+  state: string;
+  title: string | null;
+  authorship: string | null;
+  authorRelation: string | null;
+  language: string | null;
+  origin: string | null;
+  text: string;
+  segments: ReviewSegmentView[];
+  claims: ReviewClaimView[];
+};
+
+export type ReviewList = { subjectId: string; stories: ReviewStory[] };
+
+export type StoryDecisionResult = {
+  assetId: string;
+  state: "APPROVED" | "REJECTED";
+  policyEpoch: number;
+  claimIds: string[];
+};
+
+export type PublishResult = {
+  snapshotId: string;
+  subjectId: string;
+  version: number;
+  policyEpoch: number;
+  replayed: boolean;
 };
 
 /**

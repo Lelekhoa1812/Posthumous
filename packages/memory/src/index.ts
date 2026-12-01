@@ -1,2 +1,18 @@
 export * from "./types";
 export * from "./idiolect/index";
+export { MemoryError } from "./errors";
+export { segmentText, estimateTokens, SEGMENT_MAX_TOKENS, SEGMENT_MIN_TOKENS } from "./segment";
+export { assertStoryText, normaliseStatement } from "./text";
+export { locateQuote, instructionRejection } from "./quotes";
+export { assertionKindFor, resolveDates, validateClaimCandidate } from "./validate";
+export { planClaimEdges } from "./edges";
+export { compileRetrievalUnits, checkSnapshotIntegrity } from "./compile";
+export { CLAIM_EXTRACTION_PROMPT_VERSION, TEXT_PIPELINE_VERSION, buildExtractionMessages } from "./prompts";
+export { addStory } from "./stories";
+export { runClaimExtraction } from "./extract";
+export { listReview, decideStory } from "./review";
+export { buildSnapshot } from "./snapshot";
+export { publishSnapshot } from "./publish";
+export { DEFAULT_EMBEDDING_MODEL_ID, routerEmbedder } from "./embedder";
+export type { PassageEmbedder } from "./embedder";
+export type { MemoryCall } from "./call";

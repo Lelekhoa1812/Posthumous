@@ -344,6 +344,9 @@ importers:
       '@posthumous/db':
         specifier: workspace:*
         version: link:../db
+      '@posthumous/memory':
+        specifier: workspace:*
+        version: link:../memory
       '@posthumous/storage':
         specifier: workspace:*
         version: link:../storage

@@ -17,6 +17,7 @@
     "@posthumous/contracts": "workspace:*",
     "@posthumous/core": "workspace:*",
     "@posthumous/db": "workspace:*",
+    "@posthumous/memory": "workspace:*",
     "@posthumous/storage": "workspace:*",
     "@posthumous/voice": "workspace:*",
     "zod": "^4.6.7"

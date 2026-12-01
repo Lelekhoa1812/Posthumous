@@ -1,0 +1,153 @@
+import type { CompiledUnit } from "./types";
+import { estimateTokens, SEGMENT_MAX_TOKENS } from "./segment";
+
+export type CompileSegment = {
+  id: string;
+  subjectId: string;
+  assetId: string;
+  seq: number;
+  nativeText: string;
+  reviewState: string;
+  authoredBySubject: boolean;
+  audienceId: string | null;
+  language: string | null;
+  timeFrom: string | null;
+  timeTo: string | null;
+  kind: string;
+  version: number;
+};
+
+export type CompileClaim = {
+  id: string;
+  subjectId: string;
+  statement: string;
+  reviewState: string;
+  sensitivity: string;
+  assertionKind: string;
+  audienceId: string | null;
+  language: string | null;
+  timeFrom: string | null;
+  timeTo: string | null;
+  version: number;
+  supportSegmentIds: string[];
+};
+
+function earlier(a: string | null, b: string | null): string | null {
+  if (!a) return b;
+  if (!b) return a;
+  return a < b ? a : b;
+}
+
+function later(a: string | null, b: string | null): string | null {
+  if (!a) return b;
+  if (!b) return a;
+  return a > b ? a : b;
+}
+
+function windowKind(kind: string): CompiledUnit["unitKind"] {
+  return kind === "CAPTURE_ANSWER" ? "CAPTURE_ANSWER" : "SEGMENT_WINDOW";
+}
+
+/** Approved segments become windows under the token cap. Approved claims become their own units. */
+export function compileRetrievalUnits(input: { segments: readonly CompileSegment[]; claims: readonly CompileClaim[] }): CompiledUnit[] {
+  const segments = [...input.segments].sort((a, b) => a.assetId.localeCompare(b.assetId) || a.seq - b.seq);
+  const units: CompiledUnit[] = [];
+  let batch: CompileSegment[] = [];
+  const flush = () => {
+    if (batch.length === 0) return;
+    const first = batch[0]!;
+    units.push({
+      unitKind: windowKind(first.kind),
+      sourceSegmentIds: batch.map((segment) => segment.id),
+      claimIds: [],
+      text: batch.map((segment) => segment.nativeText).join("\n\n"),
+      language: first.language,
+      audienceId: first.audienceId,
+      timeFrom: batch.reduce<string | null>((acc, segment) => earlier(acc, segment.timeFrom), null),
+      timeTo: batch.reduce<string | null>((acc, segment) => later(acc, segment.timeTo), null),
+      authoredBySubject: batch.every((segment) => segment.authoredBySubject),
+    });
+    batch = [];
+  };
+  for (const segment of segments) {
+    if (segment.reviewState !== "APPROVED") continue;
+    const prev = batch[batch.length - 1];
+    const contiguous = prev != null && prev.assetId === segment.assetId && segment.seq === prev.seq + 1;
+    const sameShape =
+      prev != null &&
+      prev.kind === segment.kind &&
+      prev.audienceId === segment.audienceId &&
+      prev.authoredBySubject === segment.authoredBySubject &&
+      prev.language === segment.language;
+    const joined = prev ? estimateTokens(`${batch.map((item) => item.nativeText).join("\n\n")}\n\n${segment.nativeText}`) : 0;
+    if (!prev || !contiguous || !sameShape || joined > SEGMENT_MAX_TOKENS) flush();
+    batch.push(segment);
+  }
+  flush();
+  for (const claim of input.claims) {
+    if (claim.reviewState !== "APPROVED") continue;
+    const support = claim.supportSegmentIds.filter((id) => segments.some((segment) => segment.id === id && segment.reviewState === "APPROVED"));
+    if (support.length === 0) continue;
+    units.push({
+      unitKind: "CLAIM",
+      sourceSegmentIds: support,
+      claimIds: [claim.id],
+      text: claim.statement,
+      language: claim.language,
+      audienceId: claim.audienceId,
+      timeFrom: claim.timeFrom,
+      timeTo: claim.timeTo,
+      authoredBySubject: claim.assertionKind === "SUBJECT_DIRECT",
+    });
+  }
+  return units;
+}
+
+export function checkSnapshotIntegrity(
+  units: readonly CompiledUnit[],
+  input: {
+    subjectId: string;
+    segments: readonly CompileSegment[];
+    claims: readonly CompileClaim[];
+    embeddingCount: number;
+  },
+): { ok: boolean; failures: string[] } {
+  const failures = new Set<string>();
+  const segments = new Map(input.segments.map((segment) => [segment.id, segment]));
+  const claims = new Map(input.claims.map((claim) => [claim.id, claim]));
+  if (input.embeddingCount !== units.length) failures.add("embedding_count");
+  for (const unit of units) {
+    if (unit.sourceSegmentIds.length === 0) failures.add("empty_unit");
+    for (const segmentId of unit.sourceSegmentIds) {
+      const segment = segments.get(segmentId);
+      if (!segment || segment.subjectId !== input.subjectId) {
+        failures.add("segment_missing");
+        continue;
+      }
+      if (segment.reviewState === "REJECTED") failures.add("rejected_content");
+      else if (segment.reviewState === "RESTRICTED") failures.add("restricted_content");
+      else if (segment.reviewState !== "APPROVED") failures.add("segment_not_approved");
+    }
+    const source = unit.sourceSegmentIds.map((id) => segments.get(id)).filter((segment) => segment != null);
+    if (unit.authoredBySubject && source.some((segment) => !segment.authoredBySubject)) failures.add("authored_flag");
+    for (const claimId of unit.claimIds) {
+      const claim = claims.get(claimId);
+      if (!claim || claim.subjectId !== input.subjectId) {
+        failures.add("claim_missing");
+        continue;
+      }
+      if (claim.sensitivity === "HIGH_RISK" && claim.reviewState === "RESTRICTED") failures.add("high_risk_restricted");
+      if (claim.reviewState === "REJECTED") failures.add("rejected_content");
+      else if (claim.reviewState === "RESTRICTED") failures.add("restricted_content");
+      else if (claim.reviewState !== "APPROVED") failures.add("claim_not_approved");
+      const support = new Set(claim.supportSegmentIds);
+      const approvedSupport = unit.sourceSegmentIds.some((id) => {
+        const segment = segments.get(id);
+        return support.has(id) && segment?.reviewState === "APPROVED" && segment.subjectId === input.subjectId;
+      });
+      if (!approvedSupport) failures.add("claim_missing_support");
+    }
+  }
+  const list = [...failures];
+  return { ok: list.length === 0, failures: list };
+}
