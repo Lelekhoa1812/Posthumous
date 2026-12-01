@@ -43,6 +43,7 @@ function durationFragment(ms: number, locale: "en-AU" | "vi-VN"): string {
 
 function clarityWords(t: NavMessages, sample: VoiceSampleDto): string | null {
   if (!sample.metrics || sample.status !== "ACCEPTED") return null;
+  if (sample.bandLimited && sample.reasons.every((reason) => reason === "band_limited")) return t.qualityPhone;
   if (sample.verdict === "warn") return t.qualityNoisy;
   return t.qualityClear;
 }
@@ -463,6 +464,8 @@ function ReplicaCard({
       ) : null}
 
       {replica.state === "FAILED" && replica.failureCode ? <p className={styles.notice}>{reasonText(locale, replica.failureCode)}</p> : null}
+
+      {replica.quality?.bandLimited ? <p className={styles.notice}>{t.qualityPhone}</p> : null}
 
       {playable ? (
         <div className={styles.previews}>

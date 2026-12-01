@@ -1,10 +1,39 @@
 import { z } from "zod";
+import type { SpeechCacheSettings } from "../cache-key";
 import { VoiceError } from "../errors";
 import { readJson, speechCall, type FetchLike } from "../http";
 import type { SpeechKey } from "../keys";
 import type { AudioInput, SynthesisOutput, Transcript } from "../types";
 
+/** Paid model. The `model` header selects it. Omitting the header also bills this model. */
+export const FISH_PAID_MODEL = "s2.1-pro";
+/** Bench only. Memorial playback refuses this id. */
 export const FISH_FREE_MODEL = "s2.1-pro-free";
+/**
+ * Lowest latency in the TTS schema (`low` | `balanced` | `normal`).
+ * https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech
+ */
+export const MEMORIAL_FISH_LATENCY = "low" as const;
+/** Documented minimum. Smaller chunks start audio sooner. Range is 100–300. */
+export const MEMORIAL_FISH_CHUNK_LENGTH = 100;
+
+export function assertMemorialFishModel(model: string): void {
+  if (model.trim() !== FISH_PAID_MODEL) {
+    throw new VoiceError("invalid_request", "memorial playback requires the paid fish model");
+  }
+}
+
+/** Settings memorial Fish playback sends, and the same values that enter the cache digest. */
+export function memorialFishPlayback(speed = 1): SpeechCacheSettings {
+  return {
+    latency: MEMORIAL_FISH_LATENCY,
+    format: "mp3",
+    normalize: true,
+    speed,
+    sampleRate: null,
+    chunkLength: MEMORIAL_FISH_CHUNK_LENGTH,
+  };
+}
 
 const TTS_TIMEOUT_MS = 30_000;
 const CREATE_TIMEOUT_MS = 90_000;
@@ -115,8 +144,11 @@ export async function fishDeleteVoice(
 
 export interface FishTtsOptions {
   model?: string;
-  format?: "mp3" | "wav" | "opus";
-  latency?: "normal" | "balanced";
+  format?: "mp3" | "wav" | "opus" | "pcm";
+  /** `low` is lowest latency, `balanced` is reduced, `normal` is the stable mode. */
+  latency?: "low" | "normal" | "balanced";
+  /** Fish `chunk_length`, 100–300. */
+  chunkLength?: number;
   speed?: number;
   volume?: number;
   temperature?: number;
@@ -127,7 +159,45 @@ const MIME: Record<NonNullable<FishTtsOptions["format"]>, SynthesisOutput["mime"
   mp3: "audio/mpeg",
   wav: "audio/wav",
   opus: "audio/ogg",
+  pcm: "audio/pcm",
 };
+
+async function readStreamedAudio(response: Response, startedAt: number, timeoutMs: number): Promise<{ bytes: Uint8Array; ttfbMs: number }> {
+  const body = response.body;
+  if (!body) throw new VoiceError("schema", "fish synthesis returned no audio");
+  const timer = setTimeout(() => {
+    void body.cancel().catch(() => undefined);
+  }, timeoutMs);
+  const reader = body.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  let ttfbMs: number | null = null;
+  try {
+    while (true) {
+      const step = await reader.read();
+      if (step.done) break;
+      if (!step.value || step.value.byteLength === 0) continue;
+      if (ttfbMs === null) ttfbMs = Date.now() - startedAt;
+      parts.push(step.value);
+      total += step.value.byteLength;
+    }
+  } catch (error) {
+    if (ttfbMs === null) {
+      throw new VoiceError("timeout", "fish synthesis timed out before the first audio byte", { retryable: true });
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (ttfbMs === null || total < 64) throw new VoiceError("schema", "fish synthesis returned no audio");
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    bytes.set(part, offset);
+    offset += part.byteLength;
+  }
+  return { bytes, ttfbMs };
+}
 
 export async function fishTts(
   key: SpeechKey,
@@ -145,23 +215,24 @@ export async function fishTts(
     normalize: true,
   };
   if (format === "mp3") body.mp3_bitrate = 128;
+  if (opts.chunkLength !== undefined) body.chunk_length = opts.chunkLength;
   if (opts.speed !== undefined || opts.volume !== undefined) {
     body.prosody = { speed: opts.speed ?? 1, volume: opts.volume ?? 0 };
   }
   if (opts.temperature !== undefined) body.temperature = opts.temperature;
   if (opts.topP !== undefined) body.top_p = opts.topP;
+  const started = Date.now();
   const { response, requestId } = await speechCall({
     key,
     path: "/v1/tts",
     method: "POST",
-    headers: { "content-type": "application/json", model: opts.model ?? FISH_FREE_MODEL },
+    headers: { "content-type": "application/json", model: opts.model ?? FISH_PAID_MODEL },
     body: JSON.stringify(body),
     timeoutMs: TTS_TIMEOUT_MS,
     fetchImpl,
   });
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length < 64) throw new VoiceError("schema", "fish synthesis returned no audio");
-  return { value: { bytes, mime: MIME[format] }, requestId };
+  const audio = await readStreamedAudio(response, started, Math.max(1_000, TTS_TIMEOUT_MS - (Date.now() - started)));
+  return { value: { bytes: audio.bytes, mime: MIME[format], ttfbMs: audio.ttfbMs }, requestId };
 }
 
 const FishAsr = z.object({

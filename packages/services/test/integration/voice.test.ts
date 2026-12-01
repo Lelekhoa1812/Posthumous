@@ -122,10 +122,10 @@ describe.skipIf(!runIntegration)("voice services against live providers (test br
     ).rejects.toMatchObject({ code: "not_found" });
   }, 180_000);
 
-  it("clones, passes the round-trip gate, previews, activates and deletes at the provider", async () => {
+  it.skipIf(!process.env.FISH_AUDIO_MEMORIAL_KEY_INDEXES?.trim())("clones, passes the round-trip gate, previews, activates and deletes at the provider", async () => {
     const replica = await services.createVoiceReplica({ accountId: owner }, { subjectId, displayName: "Fixture voice", language: "en" });
     if (replica.state !== "APPROVED") throw new Error(`voice did not pass: ${replica.failureCode} ${JSON.stringify(replica.quality)}`);
-    expect(replica.provider).toMatch(/^(fish_audio|elevenlabs)$/);
+    expect(replica.provider).toBe("fish_audio");
     expect(replica.quality?.pass).toBe(true);
     expect(replica.quality?.meanTokenErrorRate).toBeLessThanOrEqual(0.1);
 

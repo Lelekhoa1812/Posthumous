@@ -15,6 +15,7 @@ export {
   testPrefixKey,
   uuidv7,
   voiceSampleObjectKey,
+  voiceSpeechCacheObjectKey,
 } from "./keys";
 export { putObjectBytes, readObjectBytes } from "./bytes";
 export { presignRangeGet, presignSinglePut, type PresignedRangeGet, type PresignedSinglePut } from "./presign";

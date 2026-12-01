@@ -53,6 +53,14 @@ export function derivativeObjectKey(
   );
 }
 
+/** Content-addressed speech audio. The digest is sha256; the path stays under the voice prefix. */
+export function voiceSpeechCacheObjectKey(workspaceId: string, subjectId: string, sha256Hex: string, ext: "mp3" | "wav" | "ogg" = "mp3"): string {
+  assertUuid(workspaceId, "workspaceId");
+  assertUuid(subjectId, "subjectId");
+  if (!/^[a-f0-9]{64}$/.test(sha256Hex)) throw new Error("sha256 must be 64 hex chars");
+  return scopedObjectKey(`ws/${workspaceId}/voice/${subjectId}/cache/${sha256Hex.toLowerCase()}.${ext}`);
+}
+
 export function voiceSampleObjectKey(workspaceId: string, subjectId: string, sampleId: string): string {
   assertUuid(workspaceId, "workspaceId");
   assertUuid(subjectId, "subjectId");

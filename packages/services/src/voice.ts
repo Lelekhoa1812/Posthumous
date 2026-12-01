@@ -31,8 +31,9 @@ import {
 import { redisKeyNamespace } from "@posthumous/store-scope";
 import { decide, isTransitionOk, transition, type TransitionContext } from "@posthumous/core";
 import { sql, withActor, withJob, type Tx } from "@posthumous/db";
-import { putObjectBytes, readObjectBytes, sha256Hex, voiceSampleObjectKey } from "@posthumous/storage";
+import { putObjectBytes, readObjectBytes, sha256Hex, voiceSampleObjectKey, voiceSpeechCacheObjectKey } from "@posthumous/storage";
 import {
+  PHONE_MIN_SAMPLE_RATE,
   RedisKeyStateStore,
   analyseSpeech,
   createCloner,
@@ -40,11 +41,16 @@ import {
   createTranscriber,
   evaluateClone,
   formatVoiceRef,
+  isBandLimitedSampleRate,
   isVoiceError,
   judgeSample,
+  memorialFishPlayback,
   parseVoiceRef,
   parseWav,
   replicaLabelPrefix,
+  speechCacheDigest,
+  splitSpeechSentences,
+  voiceSettings,
   type FetchLike,
   type FishSample,
   type KeyStateStore,
@@ -60,6 +66,7 @@ import { runMutation, runRead } from "./execute";
 import { mapPgError } from "./pg-errors";
 import { activateTermsConsent, activeTermsVersion } from "./terms";
 import type { ServiceActor, ServiceOpts } from "./types";
+import { objectByteCache, readThroughByteCache, type ByteCache } from "./voice-cache";
 
 /** 60 s of 24 kHz mono 16-bit is about 2.9 MB; the cap stays under the 4.5 MB function body limit. */
 export const MAX_SAMPLE_BYTES = 4_000_000;
@@ -86,7 +93,12 @@ const PREVIEW_TEXT: Record<"en" | "vi", Record<VoicePreviewId, string>> = {
 
 // ---------- runtime ----------
 
-type VoiceRuntime = { state?: KeyStateStore; env?: Record<string, string | undefined>; fetchImpl?: FetchLike };
+type VoiceRuntime = {
+  state?: KeyStateStore;
+  env?: Record<string, string | undefined>;
+  fetchImpl?: FetchLike;
+  previewCache?: ByteCache;
+};
 let runtime: VoiceRuntime = {};
 let sharedState: KeyStateStore | null = null;
 
@@ -198,6 +210,14 @@ function toReplicaDto(r: ReplicaRow): VoiceReplicaDto {
   });
 }
 
+function storedBandLimited(metrics: unknown): boolean {
+  const stored = metrics as { metrics?: SampleMetrics; reasons?: string[]; bandLimited?: boolean } | null;
+  if (stored?.bandLimited === true) return true;
+  if (stored?.reasons?.includes("band_limited")) return true;
+  const rate = stored?.metrics?.sampleRate;
+  return typeof rate === "number" && isBandLimitedSampleRate(rate);
+}
+
 function toSampleDto(r: SampleRow): VoiceSampleDto {
   const m = r.metrics as { metrics?: SampleMetrics; verdict?: "accept" | "warn" | "reject"; reasons?: string[] } | null;
   return VoiceSampleSchema.parse({
@@ -210,7 +230,13 @@ function toSampleDto(r: SampleRow): VoiceSampleDto {
     durationMs: r.duration_ms,
     transcriptLanguage: r.transcript_language,
     createdAt: iso(r.created_at),
+    bandLimited: storedBandLimited(r.metrics),
   });
+}
+
+/** Fixed preview lines. The probe script must keep the same English strings. */
+export function voicePreviewText(language: "en" | "vi", previewId: VoicePreviewId): string {
+  return PREVIEW_TEXT[language][previewId];
 }
 
 const REPLICA_COLUMNS = [
@@ -380,7 +406,7 @@ export async function addVoiceSample(
     return { workspaceId };
   }).catch(rethrowService);
 
-  const parsed = parseWav(bytes, { minMs: 3000, maxMs: MAX_SAMPLE_MS, minRate: 16_000, maxChannels: 2 });
+  const parsed = parseWav(bytes, { minMs: 3000, maxMs: MAX_SAMPLE_MS, minRate: PHONE_MIN_SAMPLE_RATE, maxChannels: 2 });
   if (!parsed.ok) {
     return {
       ...VoiceSampleSchema.parse({
@@ -393,6 +419,7 @@ export async function addVoiceSample(
         durationMs: 0,
         transcriptLanguage: null,
         createdAt: null,
+        bandLimited: false,
       }),
       requestId: randomUUID(),
     };
@@ -411,6 +438,7 @@ export async function addVoiceSample(
         durationMs: Math.round(parsed.wav.durationMs),
         transcriptLanguage: null,
         createdAt: null,
+        bandLimited: isBandLimitedSampleRate(parsed.wav.sampleRate),
       }),
       requestId: randomUUID(),
     };
@@ -457,7 +485,14 @@ export async function addVoiceSample(
         bytes: String(bytes.byteLength),
         duration_ms: Math.max(1, Math.round(parsed.wav.durationMs)),
         sample_rate: parsed.wav.sampleRate,
-        metrics: JSON.parse(JSON.stringify({ metrics, verdict: verdict.verdict, reasons: verdict.reasons })),
+        metrics: JSON.parse(
+          JSON.stringify({
+            metrics,
+            verdict: verdict.verdict,
+            reasons: verdict.reasons,
+            bandLimited: isBandLimitedSampleRate(parsed.wav.sampleRate),
+          }),
+        ),
         status: "ACCEPTED",
         transcript: transcript?.text ?? null,
         transcript_language: transcript?.language ?? null,
@@ -556,7 +591,7 @@ export async function createVoiceReplica(
 
   const deps = voiceDeps(actor, prep.workspaceId);
   const cloner = createCloner(deps);
-  const provider = (await cloner.elevenCloneKeys().catch(() => [])).length > 0 ? "elevenlabs" : "fish_audio";
+  const provider = "fish_audio";
 
   const replica = await withActor(actor, async (tx) => {
     const inserted = await tx
@@ -590,9 +625,24 @@ export async function createVoiceReplica(
 
   let cloned: Awaited<ReturnType<typeof cloner.clone>>;
   try {
-    cloned = await cloner.clone({ label: `${replicaLabelPrefix(replica.id)}${randomUUID().slice(0, 8)}`, samples, language: validated.language, prefer: provider });
+    cloned = await cloner.clone({
+      label: `${replicaLabelPrefix(replica.id)}${randomUUID().slice(0, 8)}`,
+      samples,
+      language: validated.language,
+      prefer: "fish_audio",
+      memorial: true,
+    });
+    if (cloned.ref.provider !== "fish_audio") {
+      await cloner.remove(cloned.ref).catch(() => undefined);
+      throw new ServiceError("conflict", "clone_vendor_refused");
+    }
   } catch (e) {
-    const code = isVoiceError(e) ? `clone_${e.code}` : "clone_error";
+    const code =
+      e instanceof ServiceError && e.message === "clone_vendor_refused"
+        ? "clone_vendor_refused"
+        : isVoiceError(e)
+          ? `clone_${e.code}`
+          : "clone_error";
     const failed = await withActor(actor, (tx) => moveReplica(tx, replica.id, "PROVISIONING", "fail", {}, { failure_code: code })).catch(rethrowService);
     return { ...toReplicaDto(failed), requestId };
   }
@@ -612,7 +662,7 @@ export async function createVoiceReplica(
     return { ...toReplicaDto(row), requestId };
   }
 
-  const quality = await evaluateVoice(deps, cloned.ref, validated.language).catch((e: unknown) => e);
+  const quality = await evaluateVoice(deps, cloned.ref, validated.language, prep.chosen.some((sample) => sample.bandLimited)).catch((e: unknown) => e);
   if (!(quality && typeof quality === "object" && "pass" in quality)) {
     const code = isVoiceError(quality) ? `evaluation_${quality.code}` : "evaluation_error";
     await cloner.remove(cloned.ref).catch(() => undefined);
@@ -629,8 +679,11 @@ export async function createVoiceReplica(
   return { ...toReplicaDto(done), requestId };
 }
 
-async function evaluateVoice(deps: VoiceDeps, ref: VoiceRef, language: VoiceLanguage): Promise<VoiceQuality> {
-  const tts = createSynthesiser(deps);
+async function evaluateVoice(deps: VoiceDeps, ref: VoiceRef, language: VoiceLanguage, bandLimited: boolean): Promise<VoiceQuality> {
+  const raw = createSynthesiser(deps);
+  const tts: typeof raw = {
+    speak: (voice, text, opts) => raw.speak(voice, text, { ...opts, audience: "memorial" }),
+  };
   const stt = createTranscriber(deps);
   const langs: ("en" | "vi")[] = language === "multi" ? ["vi", "en"] : [language];
   const runs = [];
@@ -642,28 +695,49 @@ async function evaluateVoice(deps: VoiceDeps, ref: VoiceRef, language: VoiceLang
     pass: runs.every((r) => r.pass),
     meanTokenErrorRate: Math.max(...runs.map((r) => r.meanTokenErrorRate)),
     meanToneErrorRate: tones.length ? Math.max(...tones) : null,
+    bandLimited,
     probes,
     evaluatedAt: new Date().toISOString(),
   });
 }
 
-type ChosenSample = { id: string; objectKey: string; durationMs: number; activeMs: number; transcript: string | null };
+type ChosenSample = {
+  id: string;
+  objectKey: string;
+  durationMs: number;
+  activeMs: number;
+  transcript: string | null;
+  bandLimited: boolean;
+};
 
-/** Cleanest first (highest SNR), up to 3 minutes of speech and ten files. */
+/** Wideband first, then highest SNR. Up to 3 minutes of speech and ten files. */
 export function chooseCloneSamples(
   rows: readonly { id: string; object_key: string; duration_ms: number; metrics: unknown; transcript: string | null }[],
 ): ChosenSample[] {
   const scored = rows
     .map((r) => {
       const m = (r.metrics as { metrics?: SampleMetrics } | null)?.metrics;
-      return { r, snr: m?.snrDb ?? 0, active: Math.round(m?.activeSpeechMs ?? 0) };
+      const rate = m?.sampleRate;
+      return {
+        r,
+        snr: m?.snrDb ?? 0,
+        active: Math.round(m?.activeSpeechMs ?? 0),
+        bandLimited: typeof rate === "number" && isBandLimitedSampleRate(rate),
+      };
     })
-    .sort((a, b) => b.snr - a.snr);
+    .sort((a, b) => Number(a.bandLimited) - Number(b.bandLimited) || b.snr - a.snr);
   const out: ChosenSample[] = [];
   let total = 0;
   for (const s of scored) {
     if (out.length >= CLONE_MAX_FILES || total >= CLONE_SPEECH_CAP_MS) break;
-    out.push({ id: s.r.id, objectKey: s.r.object_key, durationMs: s.r.duration_ms, activeMs: s.active, transcript: s.r.transcript });
+    out.push({
+      id: s.r.id,
+      objectKey: s.r.object_key,
+      durationMs: s.r.duration_ms,
+      activeMs: s.active,
+      transcript: s.r.transcript,
+      bandLimited: s.bandLimited,
+    });
     total += s.active;
   }
   return out;
@@ -755,14 +829,43 @@ export async function previewVoice(
   }).catch(rethrowService);
   const ref = replica.opaque_provider_ref ? parseVoiceRef(replica.opaque_provider_ref) : null;
   if (!ref) throw new ServiceError("conflict", "voice_not_ready");
+  const text = voicePreviewText(validated.language, validated.previewId);
+  const deps = voiceDeps(actor, replica.workspace_id);
+  const settings = voiceSettings(deps.env ?? process.env);
+  const model = ref.provider === "fish_audio" ? settings.fishTtsModel : settings.elevenTtsModel;
+  const cacheSettings =
+    ref.provider === "fish_audio"
+      ? memorialFishPlayback(1)
+      : { latency: "normal" as const, format: "mp3" as const, normalize: true, speed: 1, sampleRate: 44100, chunkLength: null };
+  const digest = speechCacheDigest({ model, replicaId: replica.id, text, settings: cacheSettings });
+  const objectKey = voiceSpeechCacheObjectKey(replica.workspace_id, replica.subject_id, digest, "mp3");
+  const cache = runtime.previewCache ?? objectByteCache(2_000_000);
   try {
-    const out = await createSynthesiser(voiceDeps(actor, replica.workspace_id)).speak(ref, PREVIEW_TEXT[validated.language][validated.previewId], {
-      language: validated.language,
+    const stored = await readThroughByteCache(cache, objectKey, "audio/mpeg", async () => {
+      const synth = createSynthesiser(deps);
+      const parts = splitSpeechSentences(text);
+      const chunks: Uint8Array[] = [];
+      for (const part of parts) {
+        const out = await synth.speak(ref, part, { language: validated.language, audience: "memorial" });
+        chunks.push(out.bytes);
+      }
+      return concatBytes(chunks);
     });
-    return { bytes: out.bytes, mime: out.mime, aiLabel: true, requestId: randomUUID() };
+    return { bytes: stored.bytes, mime: "audio/mpeg", aiLabel: true, requestId: randomUUID() };
   } catch (e) {
     throw mapVoiceError(e);
   }
+}
+
+function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+  const total = parts.reduce((sum, part) => sum + part.byteLength, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.byteLength;
+  }
+  return out;
 }
 
 // ---------- errors ----------

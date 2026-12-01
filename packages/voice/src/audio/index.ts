@@ -10,8 +10,11 @@ export {
 export {
   analyseSpeech,
   judgeSample,
+  isBandLimitedSampleRate,
   CLONE_THRESHOLDS,
   STT_THRESHOLDS,
+  PHONE_MIN_SAMPLE_RATE,
+  WIDEBAND_MIN_SAMPLE_RATE,
   type SampleMetrics,
   type SamplePurpose,
   type SampleIssue,

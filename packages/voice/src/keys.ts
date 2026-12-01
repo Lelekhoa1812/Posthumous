@@ -35,6 +35,24 @@ export function loadSpeechKeys(
   return out;
 }
 
+/**
+ * Slots that may speak for a memorial. A blank or missing list allows no key.
+ * Keys outside the list stay available to the bench.
+ */
+export function memorialSlots(raw: string | undefined): ReadonlySet<number> {
+  if (!raw?.trim()) return new Set();
+  const slots = new Set<number>();
+  for (const part of raw.split(/[,\s]+/)) {
+    const n = Number(part);
+    if (Number.isInteger(n) && n >= 1 && n <= 9) slots.add(n);
+  }
+  return slots;
+}
+
+export function isMemorialSlot(slot: number, raw: string | undefined): boolean {
+  return memorialSlots(raw).has(slot);
+}
+
 /** Slots reserved for one feature, as a comma list of slot numbers (e.g. "1,2,3"). */
 export function slotFilter(raw: string | undefined): ((k: SpeechKey) => boolean) | null {
   if (!raw?.trim()) return null;

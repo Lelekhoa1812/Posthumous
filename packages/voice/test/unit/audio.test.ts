@@ -6,6 +6,7 @@ import {
   judgeSample,
   parseWav,
   CLONE_THRESHOLDS,
+  type SampleMetrics,
 } from "../../src/audio/index";
 
 const NO_LIMITS = { minMs: 0, maxMs: 10_000_000 };
@@ -157,6 +158,26 @@ describe("analyseSpeech and judgeSample", () => {
     const mg = analyseSpeech(p2.wav);
     expect(mg.activeSpeechMs).toBeGreaterThan(CLONE_THRESHOLDS.minActiveSpeechMsAccept);
     expect(judgeSample(mg, "clone").verdict).toBe("accept");
+  });
+
+  it("accepts phone-band audio with a band-limited flag and still rejects a lower rate", () => {
+    const base: SampleMetrics = {
+      durationMs: 20000,
+      activeSpeechMs: 15000,
+      speechRatio: 0.8,
+      rmsDbfs: -20,
+      peakDbfs: -6,
+      clipRatio: 0,
+      dcOffset: 0,
+      snrDb: 30,
+      longestSilenceMs: 200,
+      sampleRate: 8000,
+    };
+    expect(judgeSample(base, "clone")).toEqual({ verdict: "warn", reasons: ["band_limited"] });
+    expect(judgeSample({ ...base, sampleRate: 7000 }, "clone").verdict).toBe("reject");
+    expect(judgeSample({ ...base, sampleRate: 7000 }, "clone").reasons).toContain("low_sample_rate");
+    expect(judgeSample({ ...base, sampleRate: 16000 }, "clone").reasons).toEqual(["low_sample_rate"]);
+    expect(judgeSample({ ...base, sampleRate: 24000 }, "clone")).toEqual({ verdict: "accept", reasons: [] });
   });
 
   it("STT path stays lenient on short clips", () => {

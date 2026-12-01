@@ -119,6 +119,7 @@ const EN = {
   speechSoFar: "{duration} of their voice so far",
   qualityClear: "Clear enough to keep",
   qualityNoisy: "A little noisy — your choice",
+  qualityPhone: "This take is phone audio. The voice will sound like a phone call.",
   noManage: "Only the memorial keeper can change the voice here.",
   voiceTermsTitle: "About the AI voice",
   voiceTermsBody:
@@ -330,6 +331,7 @@ const VI: Messages = {
   speechSoFar: "{duration} giọng nói của họ đã có",
   qualityClear: "Đủ rõ để giữ",
   qualityNoisy: "Hơi ồn — bạn quyết định",
+  qualityPhone: "Bản này là âm thanh điện thoại. Giọng sẽ nghe như qua điện thoại.",
   noManage: "Chỉ người giữ kỷ niệm mới đổi giọng ở đây.",
   voiceTermsTitle: "Về giọng AI",
   voiceTermsBody:
@@ -429,6 +431,7 @@ const REASONS: Record<AppLocale, Record<string, string>> = {
     clipping: "Sound is breaking up — speak softer.",
     noisy: "Background noise — try a quieter room.",
     low_sample_rate: "Recording quality is too low.",
+    band_limited: "This take is phone audio. The voice will sound like a phone call.",
     dc_offset: "Microphone sounds uneven — try another mic.",
     long_silence: "Long silence — keep speaking.",
     sample_duplicate: "You already saved this one.",
@@ -447,6 +450,7 @@ const REASONS: Record<AppLocale, Record<string, string>> = {
     clipping: "Âm bị vỡ — nói nhẹ hơn.",
     noisy: "Ồn nền — thử phòng yên hơn.",
     low_sample_rate: "Chất lượng bản ghi quá thấp.",
+    band_limited: "Bản này là âm thanh điện thoại. Giọng sẽ nghe như qua điện thoại.",
     dc_offset: "Mic không đều — thử mic khác.",
     long_silence: "Im lâu — hãy nói tiếp.",
     sample_duplicate: "Bạn đã lưu bản này rồi.",

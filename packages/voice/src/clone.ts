@@ -1,6 +1,6 @@
 import { keysFor, voiceSettings, type VoiceDeps } from "./config";
 import { VoiceError } from "./errors";
-import type { SpeechKey, SpeechProvider } from "./keys";
+import { memorialSlots, type SpeechKey, type SpeechProvider } from "./keys";
 import { runPinned, runPooled } from "./pool";
 import { elevenCreateVoice, elevenDeleteVoice, elevenSubscription } from "./providers/elevenlabs";
 import { fishCreateVoice, fishDeleteVoice, fishListOwnVoices, fishVoiceCount, type FishSample } from "./providers/fish";
@@ -15,6 +15,8 @@ export interface CloneRequest {
   samples: readonly FishSample[];
   language: "en" | "vi" | "multi";
   prefer?: SpeechProvider;
+  /** New memorial clones use Fish only, and only keys in `FISH_AUDIO_MEMORIAL_KEY_INDEXES`. */
+  memorial?: boolean;
 }
 
 export interface CloneResult {
@@ -88,6 +90,27 @@ export function createCloner(deps: VoiceDeps): Cloner {
       if (!/^[a-z0-9-]{4,64}$/.test(req.label)) throw new VoiceError("invalid_request", "label must be an opaque slug");
       if (req.samples.length === 0) throw new VoiceError("invalid_audio", "at least one sample is required");
       const units = req.samples.reduce((s, x) => s + x.durationMs, 0) / 1000;
+      if (req.memorial) {
+        if (req.prefer === "elevenlabs") {
+          throw new VoiceError("invalid_request", "new memorial clones use Fish only");
+        }
+        const env = deps.env ?? process.env;
+        const slots = memorialSlots(env.FISH_AUDIO_MEMORIAL_KEY_INDEXES);
+        const fishKeys = await fishOrder(keysFor("fish_audio", "clone", deps).filter((key) => slots.has(key.slot)));
+        const { value, key } = await runPooled(deps, {
+          keys: fishKeys,
+          scope: "clone",
+          feature: "voice_clone",
+          units: Math.round(units),
+          unitKind: "audio_seconds",
+          maxInflight: settings.fishMaxInflight,
+          preserveOrder: true,
+          attempt: (k) => fishCreateVoice(k, req.label, req.samples, {}, deps.fetchImpl),
+        });
+        const n = await deps.state.getFact(key.provider, key.fp, "voices");
+        if (n !== null) await deps.state.setFact(key.provider, key.fp, "voices", n + 1, VOICE_COUNT_TTL_S);
+        return { ref: { provider: "fish_audio" as const, keyFp: key.fp, voiceId: value.voiceId }, languages: value.languages };
+      }
       const eleven = req.prefer === "fish_audio" ? [] : await this.elevenCloneKeys();
       if (eleven.length > 0) {
         const { value, key } = await runPooled(deps, {

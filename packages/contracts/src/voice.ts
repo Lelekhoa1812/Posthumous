@@ -84,6 +84,8 @@ export const VoiceSampleSchema = z.strictObject({
   durationMs: z.number().int().nonnegative(),
   transcriptLanguage: z.string().nullable(),
   createdAt: z.string().nullable(),
+  /** True when the take is telephone-band audio (8 kHz up to, but not including, 16 kHz). */
+  bandLimited: z.boolean(),
 });
 export type VoiceSampleDto = z.infer<typeof VoiceSampleSchema>;
 
@@ -92,6 +94,8 @@ export const VoiceQualitySchema = z.strictObject({
   pass: z.boolean(),
   meanTokenErrorRate: z.number(),
   meanToneErrorRate: z.number().nullable(),
+  /** True when the reference set sent to the cloner includes phone-band audio. */
+  bandLimited: z.boolean().optional(),
   probes: z.array(
     z.strictObject({
       probe: z.number().int(),

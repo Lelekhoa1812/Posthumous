@@ -27,7 +27,9 @@ export interface Transcript {
 
 export interface SynthesisOutput {
   bytes: Uint8Array;
-  mime: "audio/mpeg" | "audio/wav" | "audio/ogg";
+  mime: "audio/mpeg" | "audio/wav" | "audio/ogg" | "audio/pcm";
+  /** Milliseconds from the request start to the first audio byte, when the body was streamed. */
+  ttfbMs?: number;
 }
 
 /** What `replicas.opaque_provider_ref` holds: provider, owning key fingerprint and vendor voice id. */

@@ -152,6 +152,14 @@ export function analyseSpeech(wav: WavInfo): SampleMetrics {
 
 export type SamplePurpose = "clone" | "stt";
 
+/** Telephone band. The database allows this rate. Wideband starts at 16 kHz. */
+export const PHONE_MIN_SAMPLE_RATE = 8_000;
+export const WIDEBAND_MIN_SAMPLE_RATE = 16_000;
+
+export function isBandLimitedSampleRate(sampleRate: number): boolean {
+  return sampleRate >= PHONE_MIN_SAMPLE_RATE && sampleRate < WIDEBAND_MIN_SAMPLE_RATE;
+}
+
 export type SampleIssue =
   | "too_short"
   | "too_little_speech"
@@ -161,7 +169,8 @@ export type SampleIssue =
   | "noisy"
   | "dc_offset"
   | "long_silence"
-  | "low_sample_rate";
+  | "low_sample_rate"
+  | "band_limited";
 
 export interface SampleVerdict {
   verdict: "accept" | "warn" | "reject";
@@ -199,7 +208,7 @@ export const CLONE_THRESHOLDS: SampleThresholds = {
   clipWarnRatio: 0.001,
   snrAcceptDb: 20,
   snrWarnDb: 12,
-  minSampleRate: 16_000,
+  minSampleRate: PHONE_MIN_SAMPLE_RATE,
   preferredSampleRate: 22_050,
   maxDcOffset: 0.02,
   maxLongestSilenceMs: 5000,
@@ -277,6 +286,9 @@ export function judgeSample(m: SampleMetrics, purpose: SamplePurpose): SampleVer
     if (m.sampleRate < t.minSampleRate) {
       reasons.push("low_sample_rate");
       verdict = "reject";
+    } else if (isBandLimitedSampleRate(m.sampleRate)) {
+      reasons.push("band_limited");
+      verdict = worstVerdict(verdict, "warn");
     } else if (m.sampleRate < t.preferredSampleRate) {
       reasons.push("low_sample_rate");
       verdict = worstVerdict(verdict, "warn");

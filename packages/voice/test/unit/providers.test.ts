@@ -3,14 +3,18 @@ import {
   MemoryKeyStateStore,
   VoiceError,
   classify,
+  FISH_PAID_MODEL,
   createCloner,
   createSynthesiser,
   createTranscriber,
   formatVoiceRef,
+  isMemorialSlot,
   loadSpeechKeys,
+  memorialSlots,
   parseVoiceRef,
   replicaLabelPrefix,
   scrubKeysForTest,
+  voiceSettings,
 } from "./surface";
 import { TEST_ENV, audio, json, keyOf, mockFetch, mockUsageSink } from "./helpers";
 
@@ -25,6 +29,15 @@ function deps(route: Parameters<typeof mockFetch>[0], env: Record<string, string
 }
 
 describe("keys", () => {
+  it("keeps the paid model as the default and treats a blank memorial list as no keys", () => {
+    expect(voiceSettings({}).fishTtsModel).toBe(FISH_PAID_MODEL);
+    expect(voiceSettings({ FISH_AUDIO_TTS_MODEL: "s2.1-pro-free" }).fishTtsModel).toBe("s2.1-pro-free");
+    expect([...memorialSlots(undefined)]).toEqual([]);
+    expect([...memorialSlots("2, 4,9,0,10,x")].sort()).toEqual([2, 4, 9]);
+    expect(isMemorialSlot(2, "1,2")).toBe(true);
+    expect(isMemorialSlot(3, "")).toBe(false);
+  });
+
   it("loads numbered slots, dedupes, fingerprints and scrubs secrets", () => {
     const keys = loadSpeechKeys("elevenlabs", { ...TEST_ENV, ELEVENLABS_API_KEY_3: TEST_ENV.ELEVENLABS_API_KEY_1 });
     expect(keys.map((k) => k.slot)).toEqual([1, 2]);
@@ -147,6 +160,45 @@ describe("cloner", () => {
     expect(keyOf(calls[0]?.headers ?? {})).toBe(TEST_ENV.FISH_AUDIO_API_KEY_1);
   });
 
+  it("builds a memorial clone on Fish only, and only on a listed key", async () => {
+    const env = { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "2" };
+    const { d, calls } = deps((c) => {
+      if (c.url.includes("elevenlabs")) {
+        return json(200, {
+          tier: "creator",
+          character_count: 0,
+          character_limit: 100000,
+          can_use_instant_voice_cloning: true,
+          voice_slots_used: 0,
+          voice_limit: 30,
+          voice_id: "el_voice",
+        });
+      }
+      if (c.url.includes("/model?self=true")) return json(200, { total: 1 });
+      if (c.url.endsWith("/model") && c.method === "POST") {
+        return json(201, { _id: "voice123", state: "trained", visibility: "private", languages: ["en"] });
+      }
+      return json(500, {});
+    }, env);
+    const r = await createCloner(d).clone({ label: "replica-1a2b3c4d", samples: [sample], language: "en", memorial: true });
+    expect(r.ref.provider).toBe("fish_audio");
+    expect(r.ref.keyFp).toBe(loadSpeechKeys("fish_audio", env)[1]?.fp);
+    expect(calls.some((c) => c.url.includes("elevenlabs"))).toBe(false);
+  });
+
+  it("refuses a memorial clone that asks for ElevenLabs, and an empty memorial pool", async () => {
+    const { d, calls } = deps(() => json(200, { voice_id: "el_voice" }), { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "1,2" });
+    await expect(
+      createCloner(d).clone({ label: "replica-1a2b3c4d", samples: [sample], language: "en", memorial: true, prefer: "elevenlabs" }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    const empty = deps(() => json(500, {}), TEST_ENV);
+    await expect(createCloner(empty.d).clone({ label: "replica-1a2b3c4d", samples: [sample], language: "en", memorial: true })).rejects.toMatchObject({
+      code: "not_configured",
+    });
+    expect(calls).toHaveLength(0);
+    expect(empty.calls).toHaveLength(0);
+  });
+
   it("refuses labels that could carry a name", async () => {
     const { d } = deps(() => json(500, {}));
     await expect(createCloner(d).clone({ label: "Grandma Lan", samples: [sample], language: "vi" })).rejects.toMatchObject({ code: "invalid_request" });
@@ -186,16 +238,35 @@ describe("cloner", () => {
 });
 
 describe("synthesiser", () => {
-  it("speaks through the owning account with the free model header", async () => {
+  it("speaks through the owning account with the paid model header", async () => {
     const { d, calls, usage } = deps(() => audio());
     const fp = loadSpeechKeys("fish_audio", TEST_ENV)[1]?.fp ?? "";
     const out = await createSynthesiser(d).speak({ provider: "fish_audio", keyFp: fp, voiceId: "v1" }, "  Chào con  ", { speed: 2 });
     expect(out.mime).toBe("audio/mpeg");
-    expect(calls[0]?.headers.model).toBe("s2.1-pro-free");
+    expect(calls[0]?.headers.model).toBe(FISH_PAID_MODEL);
     expect(keyOf(calls[0]?.headers ?? {})).toBe(TEST_ENV.FISH_AUDIO_API_KEY_2);
     const body = JSON.parse(String(calls[0]?.body)) as Record<string, unknown>;
-    expect(body).toMatchObject({ text: "Chào con", reference_id: "v1", prosody: { speed: 1.3, volume: 0 } });
+    expect(body).toMatchObject({ text: "Chào con", reference_id: "v1", latency: "normal", prosody: { speed: 1.3, volume: 0 } });
+    expect(body.chunk_length).toBeUndefined();
     expect(usage.events[0]).toMatchObject({ feature: "tts", units: 8, unitKind: "characters" });
+  });
+
+  it("refuses the free model and bench-only keys for memorial playback", async () => {
+    const fp = loadSpeechKeys("fish_audio", TEST_ENV)[1]?.fp ?? "";
+    const voice = { provider: "fish_audio" as const, keyFp: fp, voiceId: "v1" };
+    const free = deps(() => audio(), { ...TEST_ENV, FISH_AUDIO_TTS_MODEL: "s2.1-pro-free", FISH_AUDIO_MEMORIAL_KEY_INDEXES: "1,2" });
+    await expect(createSynthesiser(free.d).speak(voice, "Hello.", { audience: "memorial" })).rejects.toMatchObject({ code: "invalid_request" });
+    expect(free.calls).toHaveLength(0);
+
+    const benchOnly = deps(() => audio(), { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "1" });
+    await expect(createSynthesiser(benchOnly.d).speak(voice, "Hello.", { audience: "memorial" })).rejects.toMatchObject({ code: "not_configured" });
+    expect(benchOnly.calls).toHaveLength(0);
+
+    const allowed = deps(() => audio(), { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "2" });
+    await createSynthesiser(allowed.d).speak(voice, "Hello.", { audience: "memorial" });
+    const body = JSON.parse(String(allowed.calls[0]?.body)) as Record<string, unknown>;
+    expect(allowed.calls[0]?.headers.model).toBe(FISH_PAID_MODEL);
+    expect(body).toMatchObject({ latency: "low", chunk_length: 100, normalize: true, format: "mp3" });
   });
 
   it("refuses a voice whose account is not configured, and over-long text", async () => {

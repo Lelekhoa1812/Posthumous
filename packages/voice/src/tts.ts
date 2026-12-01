@@ -1,8 +1,9 @@
 import { keysFor, voiceSettings, type VoiceDeps } from "./config";
 import { VoiceError } from "./errors";
+import { isMemorialSlot } from "./keys";
 import { runPinned } from "./pool";
 import { elevenTts } from "./providers/elevenlabs";
-import { fishTts } from "./providers/fish";
+import { assertMemorialFishModel, fishTts, memorialFishPlayback } from "./providers/fish";
 import type { SynthesisOutput, VoiceRef } from "./types";
 
 export const MAX_SYNTHESIS_CHARS = 1500;
@@ -13,6 +14,11 @@ export interface SpeakOptions {
   speed?: number;
   previousText?: string;
   pronunciationDictionaries?: readonly { id: string; versionId: string }[];
+  /**
+   * `memorial` speaks to the family: paid Fish model, memorial key pool, latency `low`, streamed body.
+   * Omit this for the bench. The bench may still select `s2.1-pro-free`.
+   */
+  audience?: "memorial" | "bench";
 }
 
 export interface Synthesiser {
@@ -32,7 +38,16 @@ export function createSynthesiser(deps: VoiceDeps): Synthesiser {
       if ([...clean].length > MAX_SYNTHESIS_CHARS) throw new VoiceError("invalid_request", "text is too long to speak");
       const key = keysFor(ref.provider, "any", deps).find((k) => k.fp === ref.keyFp);
       if (!key) throw new VoiceError("not_configured", "the account that holds this voice is not configured");
+      const memorial = opts.audience === "memorial";
       const speed = opts.speed === undefined ? undefined : Math.max(0.7, Math.min(1.3, opts.speed));
+      if (memorial && ref.provider === "fish_audio") {
+        assertMemorialFishModel(settings.fishTtsModel);
+        const env = deps.env ?? process.env;
+        if (!isMemorialSlot(key.slot, env.FISH_AUDIO_MEMORIAL_KEY_INDEXES)) {
+          throw new VoiceError("not_configured", "this fish key is bench-only");
+        }
+      }
+      const playback = memorial && ref.provider === "fish_audio" ? memorialFishPlayback(speed ?? 1) : null;
       return runPinned(deps, key, {
         scope: "tts",
         feature: "tts",
@@ -41,7 +56,19 @@ export function createSynthesiser(deps: VoiceDeps): Synthesiser {
         maxInflight: ref.provider === "fish_audio" ? settings.fishMaxInflight : settings.sttMaxInflight,
         attempt: () =>
           ref.provider === "fish_audio"
-            ? fishTts(key, ref.voiceId, clean, { model: settings.fishTtsModel, ...(speed ? { speed } : {}) }, deps.fetchImpl)
+            ? fishTts(
+                key,
+                ref.voiceId,
+                clean,
+                {
+                  model: settings.fishTtsModel,
+                  ...(playback
+                    ? { latency: playback.latency, chunkLength: playback.chunkLength ?? undefined }
+                    : { latency: "normal" as const }),
+                  ...(speed ? { speed } : {}),
+                },
+                deps.fetchImpl,
+              )
             : elevenTts(
                 key,
                 ref.voiceId,
