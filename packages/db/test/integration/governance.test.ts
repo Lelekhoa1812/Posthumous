@@ -167,7 +167,8 @@ describe("two tenants (BUILD.md §13 B01 acceptance)", () => {
 
 describe("subject lifecycle guard (BUILD.md §3 state machines)", () => {
   it("rejects skipping states and remembers the pre-freeze state", async () => {
-    await expect(setLifecycle(owner, subj, "ACTIVE_MEMORIAL")).rejects.toThrow(/not allowed/);
+    await expect(setLifecycle(owner, subj, "ACTIVE_MEMORIAL")).rejects.toThrow(/death attestation/);
+    await expect(setLifecycle(owner, subj, "CAPTURING")).rejects.toThrow(/not allowed/);
     for (const s of ["ENROLLED", "CAPTURING", "REVIEW_READY"]) await setLifecycle(owner, subj, s);
     const e0 = await epochOf(subj);
     await setLifecycle(owner, subj, "FROZEN");

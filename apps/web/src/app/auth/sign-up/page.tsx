@@ -1,21 +1,28 @@
+import { AuthFrame } from "../auth-frame";
 import { CredentialsForm } from "../credentials-form";
+import styles from "../auth.module.css";
 
 export const metadata = {
-  title: "Create account",
+  title: "Create your account",
 };
 
 export default function SignUpPage() {
   return (
-    <div style={{ display: "grid", gap: "1rem" }}>
-      <header style={{ display: "grid", gap: "0.35rem" }}>
-        <h1 style={{ margin: 0, fontFamily: "var(--ph-font-display)", fontSize: "1.75rem", fontWeight: 500 }}>
-          Create account
+    <AuthFrame
+      sentence={
+        <>
+          Begin a memorial <em>for someone you love.</em>
+        </>
+      }
+      support="This stays with your family."
+    >
+      <header className={styles.intro}>
+        <h1 id="auth-heading" className={styles.heading}>
+          Create your account
         </h1>
-        <p style={{ margin: 0, color: "var(--ph-muted)", lineHeight: 1.5 }}>
-          Adult subjects and invited family members only. Enrollment records consent before capture begins.
-        </p>
+        <p className={styles.lead}>It takes a minute. You can add recordings and stories after.</p>
       </header>
       <CredentialsForm mode="sign-up" />
-    </div>
+    </AuthFrame>
   );
 }

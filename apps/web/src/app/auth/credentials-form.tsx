@@ -6,6 +6,7 @@ import { authClient } from "@/lib/auth/client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import styles from "./auth.module.css";
 
 type Mode = "sign-in" | "sign-up";
 
@@ -77,12 +78,13 @@ export function CredentialsForm({ mode }: { mode: Mode }) {
   }
 
   return (
-    <form onSubmit={onSubmit} style={{ display: "grid", gap: "0.85rem" }} noValidate={false}>
+    <form className={styles.form} onSubmit={onSubmit} noValidate={false} aria-busy={pending}>
       {signUp ? (
-        <Field label="Name" name="name" type="text" autoComplete="name" required />
+        <Field className={styles.control} label="Your name" name="name" type="text" autoComplete="name" required />
       ) : null}
-      <Field label="Email" name="email" type="email" autoComplete="email" required />
+      <Field className={styles.control} label="Email" name="email" type="email" autoComplete="email" required />
       <Field
+        className={styles.control}
         label="Password"
         name="password"
         type="password"
@@ -91,16 +93,16 @@ export function CredentialsForm({ mode }: { mode: Mode }) {
         required
         error={error}
       />
-      <Button type="submit" variant="primary" fullWidth disabled={pending}>
+      <Button className={styles.submit} type="submit" variant="primary" fullWidth disabled={pending}>
         {pending ? "Please wait" : signUp ? "Create account" : "Sign in"}
       </Button>
       {signUp ? (
-        <p style={{ margin: 0, fontSize: "0.875rem" }}>
-          <Link href="/auth/sign-in">Sign in</Link>
+        <p className={styles.switch}>
+          Already have an account? <Link href="/auth/sign-in">Sign in</Link>
         </p>
       ) : (
-        <p style={{ margin: 0, fontSize: "0.875rem" }}>
-          <Link href="/auth/sign-up">Create an account</Link>
+        <p className={styles.switch}>
+          New here? <Link href="/auth/sign-up">Create an account</Link>
         </p>
       )}
     </form>

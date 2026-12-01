@@ -1,4 +1,6 @@
+import { AuthFrame } from "../auth-frame";
 import { CredentialsForm } from "../credentials-form";
+import styles from "../auth.module.css";
 
 export const metadata = {
   title: "Sign in",
@@ -6,16 +8,21 @@ export const metadata = {
 
 export default function SignInPage() {
   return (
-    <div style={{ display: "grid", gap: "1rem" }}>
-      <header style={{ display: "grid", gap: "0.35rem" }}>
-        <h1 style={{ margin: 0, fontFamily: "var(--ph-font-display)", fontSize: "1.75rem", fontWeight: 500 }}>
+    <AuthFrame
+      sentence={
+        <>
+          Welcome back. <em>Their voice is waiting for you.</em>
+        </>
+      }
+      support="Come in when you are ready."
+    >
+      <header className={styles.intro}>
+        <h1 id="auth-heading" className={styles.heading}>
           Sign in
         </h1>
-        <p style={{ margin: 0, color: "var(--ph-muted)", lineHeight: 1.5 }}>
-          Access your private workspace. Memorial answers always show AI disclosure and citations.
-        </p>
+        <p className={styles.lead}>Sign in to visit the memorials your family keeps.</p>
       </header>
       <CredentialsForm mode="sign-in" />
-    </div>
+    </AuthFrame>
   );
 }

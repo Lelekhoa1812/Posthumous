@@ -51,26 +51,3 @@ h3 {
   transform: translateY(0);
   box-shadow: var(--ph-focus);
 }
-
-.ph-auth-shell {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
-
-.ph-auth-main {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2rem 1.25rem;
-}
-
-.ph-auth-card {
-  width: min(28rem, 100%);
-  padding: 1.5rem;
-  border: 1px solid var(--ph-line);
-  border-radius: var(--ph-r-md);
-  background: var(--ph-surface);
-  box-shadow: var(--ph-shadow-card);
-}

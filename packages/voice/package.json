@@ -11,7 +11,7 @@
     "typecheck": "tsc -p .",
     "lint": "tsc -p .",
     "test": "vitest run --dir test/unit",
-    "test:integration": "vitest run --dir test/integration"
+    "test:integration": "vitest run --dir test/integration --passWithNoTests"
   },
   "dependencies": {
     "@posthumous/router": "workspace:*",
