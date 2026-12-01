@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Exhausted, NotConfigured, SchemaViolation } from "../../src/errors";
-import { ROLE_PLANS, RoleExhausted, TASK_ROLES, completeRole } from "../../src/roles";
+import { Exhausted, NotConfigured, RouterError, SchemaViolation } from "../../src/errors";
+import { ROLE_PLANS, RoleExhausted, TASK_ROLES, completeRole, type RoleName, type RolePlan } from "../../src/roles";
 import { CATALOG, PROVIDERS } from "../../src/catalog";
 import type { Router } from "../../src/client";
 import type { CompleteOptions, Reply } from "../../src/types";
@@ -37,7 +37,16 @@ describe("role plans (Prophet NIM.md §2)", () => {
     expect(ROLE_PLANS.llm.legs[0].provider).toBe("nim");
     expect(ROLE_PLANS.slm.thinking).toBe(false);
     expect(ROLE_PLANS.llm.thinking).toBe(true);
-    expect(TASK_ROLES.claim_verification).toBe("llm");
+  });
+
+  it("answer tasks use the answer roles: Gemini first at minimal reasoning, NIM second", () => {
+    expect(TASK_ROLES).toMatchObject({ answer_planning: "answer_plan", claim_verification: "answer_verify", style_composition: "answer_style" });
+    for (const role of ["answer_plan", "answer_verify", "answer_style"] as const) {
+      expect(ROLE_PLANS[role].thinking).toBe(false);
+      expect(ROLE_PLANS[role].legs[0]).toMatchObject({ provider: "gemini", reasoningEffort: "minimal" });
+      expect(ROLE_PLANS[role].legs[1]!.provider).toBe("nim");
+    }
+    expect(ROLE_PLANS.answer_style).not.toHaveProperty("hedgeMs");
   });
 
   it("answers from the first provider and passes the role's thinking flag and cap", async () => {
@@ -77,5 +86,115 @@ describe("role plans (Prophet NIM.md §2)", () => {
     const { router, calls } = mockRouter({ nim: () => { ac.abort(); return new Exhausted("x"); } });
     await expect(completeRole(router, "slm", { ...msg, signal: ac.signal })).rejects.toBeInstanceOf(RoleExhausted);
     expect(calls).toHaveLength(1);
+  });
+});
+
+type LegScript = { ms: number; result: Reply | Error };
+
+/** Test router whose providers answer after a delay and honour the per-call abort signal. */
+function delayedRouter(script: Record<string, LegScript>) {
+  const started: string[] = [];
+  const cancelled: string[] = [];
+  const efforts: Record<string, string | undefined> = {};
+  const router: Router = {
+    complete(opts) {
+      const provider = opts.provider!;
+      started.push(provider);
+      efforts[provider] = opts.reasoningEffort;
+      const step = script[provider] ?? { ms: 0, result: new Exhausted("no script") };
+      return new Promise<Reply>((resolve, reject) => {
+        let done = false;
+        const t = setTimeout(() => {
+          done = true;
+          if (step.result instanceof Error) reject(step.result);
+          else resolve(step.result);
+        }, step.ms);
+        opts.signal?.addEventListener("abort", () => {
+          if (done) return;
+          done = true;
+          clearTimeout(t);
+          cancelled.push(provider);
+          reject(new RouterError("aborted"));
+        });
+      });
+    },
+    // eslint-disable-next-line require-yield
+    async *stream() { throw new Error("not used"); },
+  };
+  return { router, started, cancelled, efforts };
+}
+
+const hedgePlan = (hedgeMs: number): Record<RoleName, RolePlan> => ({
+  ...ROLE_PLANS,
+  answer_plan: {
+    thinking: false,
+    maxOutputTokens: 100,
+    hedgeMs,
+    legs: [
+      { provider: "gemini", chain: ["gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
+      { provider: "nim", chain: ["nvidia/nemotron-3.5-lightning-30b-a3b"] },
+      { provider: "openrouter", chain: ["nvidia/nemotron-3.5-super-vl:free"] },
+    ],
+  },
+});
+
+describe("hedged answer roles", () => {
+  it("a fast first leg answers alone", async () => {
+    const { router, started } = delayedRouter({ gemini: { ms: 5, result: reply("gemini") } });
+    expect((await completeRole(router, "answer_plan", msg, hedgePlan(50))).provider).toBe("gemini");
+    expect(started).toEqual(["gemini"]);
+  });
+
+  it("a slow first leg starts the second at the hedge time; the first reply wins and the loser is cancelled", async () => {
+    const { router, started, cancelled, efforts } = delayedRouter({
+      gemini: { ms: 200, result: reply("gemini") },
+      nim: { ms: 10, result: reply("nim") },
+    });
+    expect((await completeRole(router, "answer_plan", msg, hedgePlan(20))).provider).toBe("nim");
+    expect(started).toEqual(["gemini", "nim"]);
+    expect(cancelled).toEqual(["gemini"]);
+    expect(efforts).toEqual({ gemini: "minimal", nim: undefined });
+  });
+
+  it("a first-leg failover starts the second leg at once", async () => {
+    const t0 = Date.now();
+    const { router, started } = delayedRouter({
+      gemini: { ms: 1, result: new Exhausted("429") },
+      nim: { ms: 1, result: reply("nim") },
+    });
+    expect((await completeRole(router, "answer_plan", msg, hedgePlan(5_000))).provider).toBe("nim");
+    expect(started).toEqual(["gemini", "nim"]);
+    expect(Date.now() - t0).toBeLessThan(1_000);
+  });
+
+  it("when both hedged legs fail over, the remaining legs run in order", async () => {
+    const { router, started } = delayedRouter({
+      gemini: { ms: 30, result: new SchemaViolation("bad") },
+      nim: { ms: 5, result: new Exhausted("busy") },
+      openrouter: { ms: 1, result: reply("openrouter") },
+    });
+    expect((await completeRole(router, "answer_plan", msg, hedgePlan(10))).provider).toBe("openrouter");
+    expect(started).toEqual(["gemini", "nim", "openrouter"]);
+  });
+
+  it("a non-failover error rejects at once and cancels the other leg", async () => {
+    const { router, cancelled } = delayedRouter({
+      gemini: { ms: 100, result: reply("gemini") },
+      nim: { ms: 5, result: new TypeError("bug") },
+    });
+    await expect(completeRole(router, "answer_plan", msg, hedgePlan(10))).rejects.toBeInstanceOf(TypeError);
+    expect(cancelled).toEqual(["gemini"]);
+  });
+
+  it("a caller abort cancels both legs and starts no more", async () => {
+    const ac = new AbortController();
+    const { router, started, cancelled } = delayedRouter({
+      gemini: { ms: 200, result: reply("gemini") },
+      nim: { ms: 200, result: reply("nim") },
+    });
+    setTimeout(() => ac.abort(), 30);
+    await expect(completeRole(router, "answer_plan", { ...msg, signal: ac.signal }, hedgePlan(10))).rejects.toBeInstanceOf(RouterError);
+    expect(started).toEqual(["gemini", "nim"]);
+    expect(cancelled.sort()).toEqual(["gemini", "nim"]);
   });
 });

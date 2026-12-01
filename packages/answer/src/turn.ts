@@ -32,9 +32,9 @@ import type { AnswerPlan, BlockReason, EvidencePack, Locale, NeutralReason, Retr
 import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type VerifyResult } from "./verify";
 import { withDeadline } from "./deadline";
 
-const PLAN_MS = 900;
+const PLAN_MS = 2_200;
 const REPAIR_MS = 4_000;
-const ENTAIL_MS = 500;
+const ENTAIL_MS = 900;
 const STYLE_MS = 2_000;
 const EMBED_MS = 400;
 

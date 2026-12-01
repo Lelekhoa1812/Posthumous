@@ -221,7 +221,7 @@ export async function entailParaphrases(
   const pending = verified.filter((item) => !isExactVerified(item));
   if (pending.length === 0) return { entailedIds: new Set(), provider: null, model: null };
   const byUnit = new Map(pack.units.map((unit) => [unit.unitId, unit]));
-  const deadlineMs = options.deadlineMs ?? 500;
+  const deadlineMs = options.deadlineMs ?? 900;
   try {
     const reply = await withDeadline(deadlineMs, options.signal, (signal) => completeTask(router, "claim_verification", {
       messages: [

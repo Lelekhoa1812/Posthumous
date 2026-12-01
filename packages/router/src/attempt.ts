@@ -210,6 +210,8 @@ export async function runAttempt(p: AttemptParams): Promise<Outcome> {
     };
   } catch (e) {
     const name = e instanceof Error ? e.name : "Error";
+    // The caller cancelled (stage deadline, barge-in, hedge loser). The key and the model are healthy.
+    if (p.signal?.aborted) return { kind: "budget", reason: "cancelled" };
     if (name === "AbortError") {
       if (emitted) return { kind: "cut", reason: "interrupted", partial: parts.join("") };
       if (budgetBound) return { kind: "budget", reason: "budget timeout" };

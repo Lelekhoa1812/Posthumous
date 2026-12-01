@@ -214,6 +214,7 @@ export function createRouter(deps: RouterDeps): Router {
           attempts.push(rec);
           opts.onAttempt?.(rec);
           yield { type: "attempt", attempt: rec };
+          if (opts.signal?.aborted) throw new RouterError("aborted");
 
           if (out.kind === "ok" && out.reply) {
             await deps.store.clearOverload({ provider, model });

@@ -7,7 +7,7 @@ Status: accepted (owner decision, 2026-12-01). Evidence: `docs/research/provider
 | Need | Choice | Fallback |
 |---|---|---|
 | Chat roles | Prophet role plans, inherited directly (`packages/router/src/roles.ts`): `slm` thinking off, 16k output; `llm` thinking on, 32k output | NIM chain → OpenRouter `:free` Nemotron → Gemini Flash / Flash-Lite |
-| Task mapping | claim extraction, answer planning, titles → `slm`; claim verification, style composition → `llm` | — |
+| Task mapping | claim extraction, titles → `slm`; answer planning, claim verification, style composition → answer roles (amendment below) | — |
 | Embeddings | Two registered candidates, both 2048 dimensions (migration 0016): NIM `nvidia/nemotron-3.5-embed-1b` (native 2048) and `nvidia/nemotron-3.5-embed-8b` with `dimensions: 2048` (native 4096). Retrieval evaluation (Recall@10 on the fictional and public-record suites) picks the active model; 8b is the build default until then | None. One model per index; an outage queues embedding work instead of switching spaces |
 | Rerank | NIM `nvidia/nemotron-3.5-rerank-8b`, offline comparison only: 2.5 s per call (probe 2026-12-01) does not fit the 3 s first-sentence budget | Skip rerank (FTS + vector fusion order) |
 | Speech-to-text | Superseded by ADR 0007: ElevenLabs `scribe_v2` through the six-key pool | None; Gemini credit stays reserved for model calls |
@@ -25,6 +25,23 @@ The owner chose to allow free tiers for all content. Free tiers (NIM API catalog
 - Accepted residual risk R-06: subject content sent to a free-tier provider may be retained by that provider.
 - The staging pilot holds only the fictional fixture subject, so no real person's data is exposed today.
 - Before real subjects: move each role to a paid, no-retention contract and record it here. The `activation.real_subjects` flag stays off until then.
+
+## Amendment 2026-12-01: answer roles
+
+Owner decision: use NIM and Gemini together for the answer path. Both providers may read prompts while only test memorials exist. Evidence: `research_notes/answer-latency/REPORT.md` (30 items per model, Wilson intervals).
+
+| Task | Role | First leg | Second leg | Hedge |
+|---|---|---|---|---|
+| Answer planning | `answer_plan` | Gemini `gemini-3.5-flash-lite`, reasoning `minimal` | NIM Lightning 30B → Bolt E4B → Super VL 120B | 1,000 ms |
+| Claim verification (entailment) | `answer_verify` | Gemini `gemini-3.5-flash-lite`, reasoning `minimal` | NIM Super VL 120B → Lightning 30B → Laguna XS 2.1 | 700 ms |
+| Style composition | `answer_style` | Gemini `gemini-3.5-flash` → `gemini-3.5-flash-lite`, reasoning `minimal` | NIM Super VL 120B | none |
+
+- Hedge: when the first leg has not answered by the hedge time, the second leg starts too. The first valid reply wins, and the router cancels the other call. A first-leg failover starts the second leg at once.
+- Style has no hedge. A race takes the first reply, and NIM style lines pass the drift check in only 0–13% of bench items.
+- Stage caps: plan 2,200 ms (was 900 ms), entailment 900 ms (was 500 ms). The first verified chunk stays inside the 3 s text budget on the exact-quote path.
+- A caller cancel (stage deadline, barge-in, hedge loser) no longer cools the key or demotes the model.
+- Claim extraction and titles stay on `slm`. The judge in the evaluation harness stays on `llm`.
+- Live smoke at production caps, 1,000 ms hedge (3 runs, 36 turns): plan p50 1.08–1.29 s, p95 1.66–2.20 s. 4 of 36 plans hit the cap and abstained. That rate is an open defect.
 
 ## Consequences
 

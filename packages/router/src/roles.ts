@@ -10,12 +10,16 @@ import type { CompleteOptions, Reply } from "./types";
 export interface ProviderLeg {
   provider: string;
   chain: readonly string[];
+  /** Gemini 3 cannot turn reasoning fully off; "minimal" is the floor. */
+  reasoningEffort?: CompleteOptions["reasoningEffort"];
 }
 
 export interface RolePlan {
   thinking: boolean;
   maxOutputTokens: number;
   legs: readonly ProviderLeg[];
+  /** When the first leg has not answered by then, the second leg starts too. The first valid reply wins. */
+  hedgeMs?: number;
 }
 
 const OPENROUTER_FREE = [
@@ -43,17 +47,45 @@ export const ROLE_PLANS = {
       { provider: "gemini", chain: ["gemini-3.5-flash", "gemini-3.5-flash-lite"] },
     ],
   },
+  // Answer roles: ADR 0006 amendment 2026-12-01, measured in research_notes/answer-latency/REPORT.md.
+  answer_plan: {
+    thinking: false,
+    maxOutputTokens: 16_384,
+    hedgeMs: 1_000,
+    legs: [
+      { provider: "gemini", chain: ["gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
+      { provider: "nim", chain: ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3.5-bolt-e4b", "nvidia/nemotron-3.5-super-vl-120b-a12b"] },
+    ],
+  },
+  answer_verify: {
+    thinking: false,
+    maxOutputTokens: 16_384,
+    hedgeMs: 700,
+    legs: [
+      { provider: "gemini", chain: ["gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
+      { provider: "nim", chain: ["nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3.5-lightning-30b-a3b", "poolside/laguna-xs-2.1"] },
+    ],
+  },
+  // No hedge: the first reply wins a race, and NIM style lines almost always fail the drift check.
+  answer_style: {
+    thinking: false,
+    maxOutputTokens: 16_384,
+    legs: [
+      { provider: "gemini", chain: ["gemini-3.5-flash", "gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
+      { provider: "nim", chain: ["nvidia/nemotron-3.5-super-vl-120b-a12b"] },
+    ],
+  },
 } as const satisfies Record<string, RolePlan>;
 
 export type RoleName = keyof typeof ROLE_PLANS;
 
-/** Posthumous pipeline tasks mapped onto the two Prophet roles. */
+/** Posthumous pipeline tasks mapped onto role plans. */
 export const TASK_ROLES = {
   claim_extraction: "slm",
-  answer_planning: "slm",
+  answer_planning: "answer_plan",
   title: "slm",
-  claim_verification: "llm",
-  style_composition: "llm",
+  claim_verification: "answer_verify",
+  style_composition: "answer_style",
 } as const satisfies Record<string, RoleName>;
 
 export type TaskName = keyof typeof TASK_ROLES;
@@ -71,20 +103,82 @@ function failsOver(e: unknown): boolean {
   return e instanceof NotConfigured || e instanceof Exhausted || e instanceof SchemaViolation;
 }
 
+type Cause = { provider: string; error: string };
+
+function callLeg(router: Router, role: RoleName, plan: RolePlan, leg: ProviderLeg, opts: RoleCallOptions, signal: AbortSignal | undefined): Promise<Reply> {
+  return router.complete({
+    ...opts,
+    role,
+    provider: leg.provider,
+    chain: [...leg.chain],
+    thinking: plan.thinking,
+    maxTokens: Math.min(opts.maxTokens ?? plan.maxOutputTokens, plan.maxOutputTokens),
+    ...(leg.reasoningEffort ? { reasoningEffort: leg.reasoningEffort } : {}),
+    ...(signal ? { signal } : {}),
+  });
+}
+
+/** First valid reply from legs 0 and 1, or null when both fail over. The loser is cancelled. */
+async function hedged(router: Router, role: RoleName, plan: RolePlan, hedgeMs: number, opts: RoleCallOptions, causes: Cause[]): Promise<Reply | null> {
+  const legs: [ProviderLeg, ProviderLeg] = [plan.legs[0]!, plan.legs[1]!];
+  const controllers = [new AbortController(), new AbortController()];
+  const cancelAll = () => controllers.forEach((c) => c.abort());
+  opts.signal?.addEventListener("abort", cancelAll, { once: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await new Promise<Reply | null>((resolve, reject) => {
+      let settled = false;
+      let pending = 0;
+      let secondStarted = false;
+      const finish = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        fn();
+      };
+      const run = (idx: 0 | 1) => {
+        pending++;
+        callLeg(router, role, plan, legs[idx], opts, controllers[idx]!.signal).then(
+          (reply) => finish(() => resolve(reply)),
+          (e: unknown) => {
+            pending--;
+            if (settled) return;
+            if (!failsOver(e)) return finish(() => reject(e));
+            causes.push({ provider: legs[idx].provider, error: (e as Error).name });
+            if (idx === 0) startSecond();
+            if (pending === 0) finish(() => resolve(null));
+          },
+        );
+      };
+      const startSecond = () => {
+        if (secondStarted || settled || opts.signal?.aborted) return;
+        secondStarted = true;
+        clearTimeout(timer);
+        run(1);
+      };
+      if (opts.signal?.aborted) return resolve(null);
+      run(0);
+      timer = setTimeout(startSecond, hedgeMs);
+    });
+  } finally {
+    clearTimeout(timer);
+    cancelAll();
+    opts.signal?.removeEventListener("abort", cancelAll);
+  }
+}
+
 export async function completeRole(router: Router, role: RoleName, opts: RoleCallOptions, plans: Record<RoleName, RolePlan> = ROLE_PLANS): Promise<Reply> {
   const plan = plans[role];
-  const causes: { provider: string; error: string }[] = [];
-  for (const leg of plan.legs) {
+  const causes: Cause[] = [];
+  let rest = plan.legs;
+  if (plan.hedgeMs !== undefined && plan.legs.length >= 2) {
+    const reply = await hedged(router, role, plan, plan.hedgeMs, opts, causes);
+    if (reply) return reply;
+    rest = plan.legs.slice(2);
+  }
+  for (const leg of rest) {
     if (opts.signal?.aborted) break;
     try {
-      return await router.complete({
-        ...opts,
-        role,
-        provider: leg.provider,
-        chain: [...leg.chain],
-        thinking: plan.thinking,
-        maxTokens: Math.min(opts.maxTokens ?? plan.maxOutputTokens, plan.maxOutputTokens),
-      });
+      return await callLeg(router, role, plan, leg, opts, opts.signal);
     } catch (e) {
       if (!failsOver(e)) throw e;
       causes.push({ provider: leg.provider, error: (e as Error).name });

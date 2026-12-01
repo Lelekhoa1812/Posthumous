@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createRouter } from "../../src/client";
 import { MemoryStateStore } from "../../src/state/memory";
 import { keyFingerprint } from "../../src/keys";
@@ -257,4 +257,36 @@ describe("spec §5.2 in-stream error frames", () => {
     ).rejects.toBeInstanceOf(Exhausted);
     expect(await store.isRetired({ provider: getProvider("openrouter"), fp: keyFingerprint(TEST_KEY), nowMs: Date.now() })).toBe(true);
   });
+});
+describe("caller cancel", () => {
+  const hanging = () =>
+    makeFetch({
+      "/chat/completions": (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        }),
+    });
+
+  for (const [provider, env, model] of [
+    ["nim", baseEnv, "nvidia/nemotron-3.5-lightning-30b-a3b"],
+    ["gemini", { GOOGLE_API_KEY: TEST_KEY }, "gemini-3.5-flash-lite"],
+  ] as const) {
+    it(`a caller abort on ${provider} neither cools the key nor demotes the model`, async () => {
+      const store = new MemoryStateStore();
+      const cool = vi.spyOn(store, "cool");
+      const demote = vi.spyOn(store, "demote");
+      const ac = new AbortController();
+      setTimeout(() => ac.abort(), 20);
+      await expect(
+        createRouter({ store, env, fetch: hanging() }).complete({
+          provider,
+          chain: [model],
+          messages: [{ role: "user", content: "hi" }],
+          signal: ac.signal,
+        }),
+      ).rejects.toThrow("aborted");
+      expect(cool).not.toHaveBeenCalled();
+      expect(demote).not.toHaveBeenCalled();
+    });
+  }
 });
