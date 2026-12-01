@@ -25,3 +25,13 @@ export { buildBody } from "./buildBody";
 export { cleanText, repeatingTail, joinContinuation } from "./streamParse";
 export * from "./constants";
 export type { Reply, StreamEvent, CompleteOptions, AttemptRecord, Message, RouterDeps } from "./types";
+export {
+  EMBEDDING_MODELS,
+  embed,
+  rerank,
+  type EmbeddingModel,
+  type EmbedOptions,
+  type EmbedResult,
+  type RerankOptions,
+  type RerankResult,
+} from "./embed";

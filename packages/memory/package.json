@@ -10,7 +10,7 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "lint": "tsc -p .",
-    "test": "vitest run --dir test/unit --passWithNoTests",
+    "test": "vitest run --dir test/unit",
     "test:integration": "vitest run --dir test/integration --passWithNoTests"
   },
   "dependencies": {
