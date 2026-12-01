@@ -1,5 +1,24 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { checkSnapshotIntegrity, compileRetrievalUnits, type CompileClaim, type CompileSegment } from "../../src/compile";
+import type { CompiledUnit } from "../../src/types";
+
+function compiled(partial: Partial<CompiledUnit>): CompiledUnit {
+  return {
+    unitKind: "CLAIM",
+    sourceSegmentIds: ["s0"],
+    claimIds: ["c1"],
+    text: "x",
+    textSha256: "00",
+    sensitivity: "NORMAL",
+    language: null,
+    audienceId: null,
+    timeFrom: null,
+    timeTo: null,
+    authoredBySubject: false,
+    ...partial,
+  };
+}
 
 function segment(partial: Partial<CompileSegment> & Pick<CompileSegment, "id" | "seq">): CompileSegment {
   return {
@@ -62,7 +81,7 @@ describe("snapshot compile and integrity", () => {
     expect(rejected.failures).toContain("rejected_content");
 
     const restricted = checkSnapshotIntegrity(
-      [{ unitKind: "CLAIM", sourceSegmentIds: ["s0"], claimIds: ["c1"], text: "secret", language: "en", audienceId: null, timeFrom: null, timeTo: null, authoredBySubject: false }],
+      [compiled({ text: "secret", language: "en", sensitivity: "HIGH_RISK" })],
       {
         subjectId: "sub",
         segments: [approved],
@@ -73,7 +92,7 @@ describe("snapshot compile and integrity", () => {
     expect(restricted.failures).toContain("high_risk_restricted");
 
     const unsupported = checkSnapshotIntegrity(
-      [{ unitKind: "CLAIM", sourceSegmentIds: ["s0"], claimIds: ["c1"], text: "x", language: null, audienceId: null, timeFrom: null, timeTo: null, authoredBySubject: false }],
+      [compiled({})],
       {
         subjectId: "sub",
         segments: [approved],
@@ -85,5 +104,46 @@ describe("snapshot compile and integrity", () => {
 
     const counted = checkSnapshotIntegrity(units, { subjectId: "sub", segments: [approved], claims: [claim({ id: "c1" })], embeddingCount: 0 });
     expect(counted.failures).toContain("embedding_count");
+  });
+
+  it("sets sensitivity from linked claims and hashes NFC text", () => {
+    const units = compileRetrievalUnits({
+      segments: [
+        segment({ id: "s0", seq: 0, nativeText: "e\u0301" }),
+        segment({ id: "s1", seq: 1, assetId: "other" }),
+      ],
+      claims: [
+        claim({ id: "c1", sensitivity: "HIGH_RISK" }),
+        claim({ id: "c2", sensitivity: "RESTRICTED", supportSegmentIds: ["s1"], reviewState: "RESTRICTED" }),
+      ],
+    });
+    const first = units.find((unit) => unit.sourceSegmentIds.includes("s0") && unit.unitKind === "SEGMENT_WINDOW");
+    const second = units.find((unit) => unit.sourceSegmentIds.includes("s1") && unit.unitKind === "SEGMENT_WINDOW");
+    expect(first?.sensitivity).toBe("HIGH_RISK");
+    expect(second?.sensitivity).toBe("RESTRICTED");
+    expect(units.filter((unit) => unit.unitKind === "CLAIM").map((unit) => unit.sensitivity)).toEqual(["HIGH_RISK"]);
+    expect(first?.text).toBe("e\u0301");
+    expect(first?.textSha256).toBe(createHash("sha256").update("é").digest("hex"));
+  });
+
+  it("marks subject letters and subject speech, and leaves contributor text unmarked", () => {
+    const subject = compileRetrievalUnits({
+      segments: [segment({ id: "s0", seq: 0, authorship: "SUBJECT", kind: "PARAGRAPH" })],
+      claims: [claim({ id: "c1" })],
+    });
+    expect(subject.find((unit) => unit.unitKind === "SEGMENT_WINDOW")?.authoredBySubject).toBe(true);
+    expect(subject.find((unit) => unit.unitKind === "CLAIM")?.authoredBySubject).toBe(true);
+
+    const speech = compileRetrievalUnits({
+      segments: [segment({ id: "s0", seq: 0, kind: "UTTERANCE", authoredBySubject: true })],
+      claims: [],
+    });
+    expect(speech[0]?.authoredBySubject).toBe(true);
+
+    const contributor = compileRetrievalUnits({
+      segments: [segment({ id: "s0", seq: 0, authorship: "CONTRIBUTOR", authoredBySubject: true })],
+      claims: [claim({ id: "c1", assertionKind: "SUBJECT_DIRECT" })],
+    });
+    expect(contributor.every((unit) => unit.authoredBySubject === false)).toBe(true);
   });
 });

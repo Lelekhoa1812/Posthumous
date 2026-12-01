@@ -5,6 +5,7 @@ import { checkSnapshotIntegrity, compileRetrievalUnits, type CompileClaim, type 
 import { DEFAULT_EMBEDDING_MODEL_ID, type PassageEmbedder } from "./embedder";
 import { MemoryError } from "./errors";
 import { TEXT_PIPELINE_VERSION } from "./prompts";
+import { planEmbeddingCopy } from "./scope";
 import type { CompiledUnit, SnapshotBuildResult } from "./types";
 
 type Loaded = {
@@ -60,10 +61,14 @@ async function loadApproved(tx: Tx, scope: JobScope, subjectId: string): Promise
     .select(["asset_versions.asset_id", "asset_versions.version", "asset_versions.metadata_json"])
     .where("assets.subject_id", "=", subjectId)
     .execute();
-  const languageByAsset = new Map<string, string | null>();
+  const metaByAsset = new Map<string, { language: string | null; authorship: "SUBJECT" | "CONTRIBUTOR" | null }>();
   for (const version of versions.sort((a, b) => a.version - b.version)) {
-    const language = version.metadata_json && typeof version.metadata_json === "object" ? (version.metadata_json as Record<string, unknown>).language : null;
-    languageByAsset.set(version.asset_id, typeof language === "string" ? language : null);
+    const meta = version.metadata_json && typeof version.metadata_json === "object" ? (version.metadata_json as Record<string, unknown>) : {};
+    const authorship = meta.authorship;
+    metaByAsset.set(version.asset_id, {
+      language: typeof meta.language === "string" ? meta.language : null,
+      authorship: authorship === "SUBJECT" || authorship === "CONTRIBUTOR" ? authorship : null,
+    });
   }
 
   const segments: CompileSegment[] = segmentRows.rows.map((row) => ({
@@ -74,8 +79,9 @@ async function loadApproved(tx: Tx, scope: JobScope, subjectId: string): Promise
     nativeText: row.native_text ?? "",
     reviewState: row.review_state,
     authoredBySubject: row.authored_by_subject,
+    authorship: metaByAsset.get(row.asset_id)?.authorship ?? null,
     audienceId: row.audience_id,
-    language: languageByAsset.get(row.asset_id) ?? null,
+    language: metaByAsset.get(row.asset_id)?.language ?? null,
     timeFrom: row.time_from,
     timeTo: row.time_to,
     kind: row.kind,
@@ -100,7 +106,7 @@ async function loadApproved(tx: Tx, scope: JobScope, subjectId: string): Promise
       e.segment_id
     from claims c
     join claim_evidence e on e.claim_id = c.id and e.role = 'supports'
-    where c.subject_id = ${subjectId}::uuid and c.review_state = 'APPROVED'
+    where c.subject_id = ${subjectId}::uuid and c.review_state in ('APPROVED', 'RESTRICTED')
   `.execute(tx);
 
   const byClaim = new Map<string, CompileClaim>();
@@ -126,7 +132,7 @@ async function loadApproved(tx: Tx, scope: JobScope, subjectId: string): Promise
   }
   const claims = [...byClaim.values()];
   const fingerprint = sha256Canonical({
-    segments: segments.map((segment) => [segment.id, segment.reviewState, segment.authoredBySubject, segment.seq, sha256Hex(segment.nativeText)]),
+    segments: segments.map((segment) => [segment.id, segment.reviewState, segment.authoredBySubject, segment.authorship ?? "", segment.seq, sha256Hex(segment.nativeText)]),
     claims: claims.map((claim) => [claim.id, claim.reviewState, claim.sensitivity, sha256Hex(claim.statement), [...claim.supportSegmentIds].sort()]),
   });
   return { workspaceId: subject.workspace_id, segments, claims, fingerprint };
@@ -140,6 +146,7 @@ async function insertSnapshot(
   vectors: number[][],
   modelId: string,
   dimensions: number,
+  copy: { hits: number; misses: number },
 ): Promise<SnapshotBuildResult> {
   await tx.selectFrom("subjects").select("id").where("id", "=", subjectId).forUpdate().executeTakeFirst();
   const again = await loadApproved(tx, { workspaceId: loaded.workspaceId, subjectId }, subjectId);
@@ -203,6 +210,8 @@ async function insertSnapshot(
           time_from: unit.timeFrom,
           time_to: unit.timeTo,
           authored_by_subject: unit.authoredBySubject,
+          sensitivity: unit.sensitivity,
+          text_sha256: Buffer.from(unit.textSha256, "hex"),
           state: "ACTIVE",
         })
         .returning("id")
@@ -256,7 +265,12 @@ async function insertSnapshot(
       component: "snapshot_integrity",
       dataset_version: TEXT_PIPELINE_VERSION,
       config_sha256: configSha,
-      metrics_json: { units: units.length, embedded: integrity.ok ? unitIds.length : 0, failures: integrity.failures },
+      metrics_json: {
+        units: units.length,
+        embedded: integrity.ok ? copy.misses : 0,
+        embeddingCopyHits: integrity.ok ? copy.hits : 0,
+        failures: integrity.failures,
+      },
       gate_result: integrity.ok ? "PASS" : "FAIL",
       report_ref: null,
     })
@@ -277,13 +291,51 @@ async function insertSnapshot(
     snapshotId: snapshot.id,
     version,
     units: integrity.ok ? unitIds.length : 0,
-    embedded: integrity.ok ? unitIds.length : 0,
+    embedded: integrity.ok ? copy.misses : 0,
+    embeddingCopyHits: integrity.ok ? copy.hits : 0,
     embeddingModelId: modelId,
     integrity,
   };
 }
 
-/** Compile approved evidence into a new draft snapshot, embed it, and record the integrity gate. */
+function parseVector(text: string): number[] | null {
+  const body = text.trim().replace(/^\[/, "").replace(/\]$/, "");
+  if (!body) return [];
+  const values = body.split(",").map((part) => Number(part.trim()));
+  if (values.some((value) => !Number.isFinite(value))) return null;
+  return values;
+}
+
+/** Latest vector for each text hash of this subject and embedding model. */
+async function loadPriorVectors(
+  tx: Tx,
+  workspaceId: string,
+  subjectId: string,
+  modelId: string,
+  units: readonly CompiledUnit[],
+): Promise<Map<string, number[]>> {
+  const hashes = [...new Set(units.map((unit) => unit.textSha256))];
+  if (hashes.length === 0) return new Map();
+  const rows = await sql<{ hash: string; embedding: string }>`
+    select distinct on (u.text_sha256)
+      encode(u.text_sha256, 'hex') as hash,
+      e.embedding::text as embedding
+    from retrieval_units u
+    join unit_embeddings e on e.unit_id = u.id and e.embedding_model_id = ${modelId}
+    where u.workspace_id = ${workspaceId}::uuid
+      and u.subject_id = ${subjectId}::uuid
+      and u.text_sha256 in (select decode(h, 'hex') from unnest(${hashes}::text[]) as h)
+    order by u.text_sha256, u.created_at desc
+  `.execute(tx);
+  const priors = new Map<string, number[]>();
+  for (const row of rows.rows) {
+    const values = parseVector(row.embedding);
+    if (values) priors.set(row.hash, values);
+  }
+  return priors;
+}
+
+/** Compile approved evidence into a new draft snapshot. Copy unchanged vectors. Embed the misses. */
 export async function buildSnapshot(
   jobScope: JobScope,
   subjectId: string,
@@ -294,10 +346,45 @@ export async function buildSnapshot(
   const scope = { ...jobScope, subjectId };
   const loaded = await withJob(scope, (tx) => loadApproved(tx, scope, subjectId));
   const units = compileRetrievalUnits({ segments: loaded.segments, claims: loaded.claims });
-  const vectors = units.length === 0 ? [] : await deps.embed(units.map((unit) => unit.text), "passage");
+  const model = await withJob(scope, (tx) =>
+    tx.selectFrom("embedding_models").select(["dimensions", "state"]).where("id", "=", modelId).executeTakeFirst(),
+  );
+  if (!model || model.state !== "ACTIVE") throw new MemoryError("invalid", "embedding_model");
+  const priors = await withJob(scope, (tx) => loadPriorVectors(tx, loaded.workspaceId, subjectId, modelId, units));
+  const plan = planEmbeddingCopy(units, priors, model.dimensions);
+  const missAt = new Map<string, number>();
+  const missTexts: string[] = [];
+  for (const index of plan.missIndexes) {
+    const unit = units[index];
+    if (!unit || missAt.has(unit.textSha256)) continue;
+    missAt.set(unit.textSha256, missTexts.length);
+    missTexts.push(unit.text);
+  }
+  const fresh = missTexts.length === 0 ? [] : await deps.embed(missTexts, "passage");
+  if (fresh.length !== missTexts.length) throw new MemoryError("invalid", "embedding_missing");
+  const freshByHash = new Map<string, number[]>();
+  for (const [hash, at] of missAt) {
+    const vector = fresh[at];
+    if (!vector || vector.length !== model.dimensions || vector.some((value) => !Number.isFinite(value))) {
+      throw new MemoryError("invalid", "embedding_missing");
+    }
+    freshByHash.set(hash, vector);
+  }
+  const vectors = units.map((unit, index) => {
+    const copied = plan.vectors[index];
+    if (copied) return copied;
+    const vector = freshByHash.get(unit.textSha256);
+    if (!vector) throw new MemoryError("invalid", "embedding_missing");
+    return vector;
+  });
   return withJob(scope, async (tx) => {
-    const model = await tx.selectFrom("embedding_models").select(["dimensions", "state"]).where("id", "=", modelId).executeTakeFirst();
-    if (!model || model.state !== "ACTIVE") throw new MemoryError("invalid", "embedding_model");
-    return insertSnapshot(tx, subjectId, loaded, units, vectors, modelId, model.dimensions);
+    const current = await tx.selectFrom("embedding_models").select(["dimensions", "state"]).where("id", "=", modelId).executeTakeFirst();
+    if (!current || current.state !== "ACTIVE" || current.dimensions !== model.dimensions) {
+      throw new MemoryError("invalid", "embedding_model");
+    }
+    return insertSnapshot(tx, subjectId, loaded, units, vectors, modelId, model.dimensions, {
+      hits: plan.hits,
+      misses: units.length - plan.hits,
+    });
   });
 }

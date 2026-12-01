@@ -7,6 +7,9 @@ import {
   decideStory as applyStoryDecision,
   listReview as readStoryReview,
   publishSnapshot as releaseSnapshot,
+  restrictClaim as applyRestrictClaim,
+  RestrictClaimSchema,
+  type RestrictClaimInput,
   type StoryDecision,
   type StoryInput,
 } from "@posthumous/memory";
@@ -133,6 +136,40 @@ export async function decideStory(actor: ServiceActor, input: StoryDecision, opt
       try {
         const result = await applyStoryDecision(actor.accountId, validated, { tx, traceId: actor.traceId ?? null });
         return { ...result, requestId, id: result.assetId, workspaceId: validated.workspaceId };
+      } catch (err) {
+        asService(err);
+      }
+    },
+  });
+}
+
+export async function restrictClaim(actor: ServiceActor, input: RestrictClaimInput, opts?: ServiceOpts) {
+  return runMutation(actor, input, RestrictClaimSchema, opts, {
+    route: "memory.restrictClaim",
+    auditAction: "claim.restrict",
+    targetType: "claim",
+    workspaceId: input.workspaceId,
+    targetId: input.claimId,
+    skipSuccessAudit: true,
+  }, {
+    precheck: async (tx) => {
+      const roles = await rolesFor(tx, actor.accountId, input.subjectId);
+      if (![...roles].some((role) => REVIEW_ROLES.has(role))) throw new ServiceError("forbidden", "role_insufficient");
+      try {
+        await requireAbac(tx, actor.accountId, input.subjectId, "review_evidence", {
+          action: "claim.restrict",
+          targetType: "claim",
+          targetId: input.claimId,
+          traceId: actor.traceId,
+        }, { assigned: true });
+      } catch (err) {
+        await allowAbac(err, roles, REVIEW_ROLES);
+      }
+    },
+    body: async (tx, requestId, validated) => {
+      try {
+        const result = await applyRestrictClaim(actor.accountId, validated, { tx, traceId: actor.traceId ?? null });
+        return { ...result, requestId, id: result.claimId, workspaceId: validated.workspaceId };
       } catch (err) {
         asService(err);
       }

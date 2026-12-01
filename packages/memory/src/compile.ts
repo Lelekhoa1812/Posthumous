@@ -1,5 +1,6 @@
 import type { CompiledUnit } from "./types";
 import { estimateTokens, SEGMENT_MAX_TOKENS } from "./segment";
+import { maxSensitivity, sha256NfcHex } from "./scope";
 
 export type CompileSegment = {
   id: string;
@@ -9,6 +10,10 @@ export type CompileSegment = {
   nativeText: string;
   reviewState: string;
   authoredBySubject: boolean;
+  /** Asset metadata. Absent means the reviewed segment flag is the evidence. */
+  authorship?: "SUBJECT" | "CONTRIBUTOR" | null;
+  /** Segment-level sensitivity. Claims on the segment can raise it. */
+  sensitivity?: string;
   audienceId: string | null;
   language: string | null;
   timeFrom: string | null;
@@ -48,6 +53,22 @@ function windowKind(kind: string): CompiledUnit["unitKind"] {
   return kind === "CAPTURE_ANSWER" ? "CAPTURE_ANSWER" : "SEGMENT_WINDOW";
 }
 
+/** Subject letter, or subject speech in a recording. A contributor story is never subject-authored. */
+export function segmentIsSubjectEvidence(segment: CompileSegment): boolean {
+  return segment.authoredBySubject && segment.authorship !== "CONTRIBUTOR";
+}
+
+function claimCountsForSensitivity(claim: CompileClaim): boolean {
+  return claim.reviewState === "APPROVED" || claim.reviewState === "RESTRICTED";
+}
+
+function sensitivityOf(segment: CompileSegment, claims: readonly CompileClaim[]): string {
+  const linked = claims.filter(
+    (claim) => claimCountsForSensitivity(claim) && claim.supportSegmentIds.includes(segment.id),
+  );
+  return maxSensitivity([segment.sensitivity ?? "NORMAL", ...linked.map((claim) => claim.sensitivity)]);
+}
+
 /** Approved segments become windows under the token cap. Approved claims become their own units. */
 export function compileRetrievalUnits(input: { segments: readonly CompileSegment[]; claims: readonly CompileClaim[] }): CompiledUnit[] {
   const segments = [...input.segments].sort((a, b) => a.assetId.localeCompare(b.assetId) || a.seq - b.seq);
@@ -56,16 +77,19 @@ export function compileRetrievalUnits(input: { segments: readonly CompileSegment
   const flush = () => {
     if (batch.length === 0) return;
     const first = batch[0]!;
+    const text = batch.map((segment) => segment.nativeText).join("\n\n");
     units.push({
       unitKind: windowKind(first.kind),
       sourceSegmentIds: batch.map((segment) => segment.id),
       claimIds: [],
-      text: batch.map((segment) => segment.nativeText).join("\n\n"),
+      text,
+      textSha256: sha256NfcHex(text),
+      sensitivity: maxSensitivity(batch.map((segment) => sensitivityOf(segment, input.claims))),
       language: first.language,
       audienceId: first.audienceId,
       timeFrom: batch.reduce<string | null>((acc, segment) => earlier(acc, segment.timeFrom), null),
       timeTo: batch.reduce<string | null>((acc, segment) => later(acc, segment.timeTo), null),
-      authoredBySubject: batch.every((segment) => segment.authoredBySubject),
+      authoredBySubject: batch.every((segment) => segmentIsSubjectEvidence(segment)),
     });
     batch = [];
   };
@@ -77,7 +101,8 @@ export function compileRetrievalUnits(input: { segments: readonly CompileSegment
       prev != null &&
       prev.kind === segment.kind &&
       prev.audienceId === segment.audienceId &&
-      prev.authoredBySubject === segment.authoredBySubject &&
+      segmentIsSubjectEvidence(prev) === segmentIsSubjectEvidence(segment) &&
+      sensitivityOf(prev, input.claims) === sensitivityOf(segment, input.claims) &&
       prev.language === segment.language;
     const joined = prev ? estimateTokens(`${batch.map((item) => item.nativeText).join("\n\n")}\n\n${segment.nativeText}`) : 0;
     if (!prev || !contiguous || !sameShape || joined > SEGMENT_MAX_TOKENS) flush();
@@ -88,16 +113,21 @@ export function compileRetrievalUnits(input: { segments: readonly CompileSegment
     if (claim.reviewState !== "APPROVED") continue;
     const support = claim.supportSegmentIds.filter((id) => segments.some((segment) => segment.id === id && segment.reviewState === "APPROVED"));
     if (support.length === 0) continue;
+    const supportSegments = support
+      .map((id) => segments.find((segment) => segment.id === id))
+      .filter((segment): segment is CompileSegment => segment != null);
     units.push({
       unitKind: "CLAIM",
       sourceSegmentIds: support,
       claimIds: [claim.id],
       text: claim.statement,
+      textSha256: sha256NfcHex(claim.statement),
+      sensitivity: maxSensitivity([claim.sensitivity]),
       language: claim.language,
       audienceId: claim.audienceId,
       timeFrom: claim.timeFrom,
       timeTo: claim.timeTo,
-      authoredBySubject: claim.assertionKind === "SUBJECT_DIRECT",
+      authoredBySubject: claim.assertionKind === "SUBJECT_DIRECT" && supportSegments.every((segment) => segmentIsSubjectEvidence(segment)),
     });
   }
   return units;

@@ -4,7 +4,19 @@ import type { z } from "zod";
 import { auditOk } from "./audit";
 import { inCall, type MemoryCall } from "./call";
 import { MemoryError } from "./errors";
-import { StoryDecisionSchema, STORY_MAX_CHARS, type ReviewClaimFlag, type ReviewList, type ReviewStory, type StoryDecision, type StoryDecisionResult } from "./types";
+import { tombstoneUnitsForClaims } from "./tombstone";
+import {
+  RestrictClaimSchema,
+  StoryDecisionSchema,
+  STORY_MAX_CHARS,
+  type RestrictClaimInput,
+  type RestrictClaimResult,
+  type ReviewClaimFlag,
+  type ReviewList,
+  type ReviewStory,
+  type StoryDecision,
+  type StoryDecisionResult,
+} from "./types";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REVIEW_ROLES = new Set(["OWNER", "SUBJECT", "EXECUTOR", "REVIEWER"]);
@@ -226,6 +238,8 @@ async function writeDecision(tx: Tx, actorId: string, traceId: string | null, in
     .execute();
 
   const claimIds: string[] = [];
+  const tombstoneIds: string[] = [];
+  const hiddenIds: string[] = [];
   for (const item of decision.claims) {
     const state = reviewStateFor(item.decision);
     if (item.correctedStatement && item.decision !== "REJECT") {
@@ -274,9 +288,13 @@ async function writeDecision(tx: Tx, actorId: string, traceId: string | null, in
       }
       await tx.updateTable("claims").set({ review_state: "REJECTED" }).where("id", "=", old.id).execute();
       claimIds.push(created.id);
+      tombstoneIds.push(old.id);
+      if (state === "RESTRICTED") hiddenIds.push(created.id);
     } else {
       await tx.updateTable("claims").set({ review_state: state }).where("id", "=", item.claimId).execute();
       claimIds.push(item.claimId);
+      if (state === "REJECTED") tombstoneIds.push(item.claimId);
+      if (state === "RESTRICTED") hiddenIds.push(item.claimId);
     }
     const itemDecision = item.correctedStatement && item.decision !== "REJECT" ? "CORRECT" : item.decision;
     await tx
@@ -310,6 +328,9 @@ async function writeDecision(tx: Tx, actorId: string, traceId: string | null, in
 
   const assetState = decision.approveText ? "APPROVED" : "REJECTED";
   await tx.updateTable("assets").set({ state: assetState }).where("id", "=", asset.id).execute();
+  const scope = { workspaceId: asset.workspace_id, subjectId: asset.subject_id };
+  await tombstoneUnitsForClaims(tx, scope, tombstoneIds, "story.review", false);
+  await tombstoneUnitsForClaims(tx, scope, hiddenIds, "story.review", true);
   const policyEpoch = await bumpEpoch(tx, asset.subject_id, "story.review");
   await auditOk(tx, {
     workspaceId: asset.workspace_id,
@@ -330,4 +351,54 @@ export async function listReview(actorAccountId: string, subjectId: string, call
 /** One transaction: the story, its claims and the open review items move together. Nothing is approved by a model. */
 export async function decideStory(actorAccountId: string, decision: StoryDecision, call?: MemoryCall): Promise<StoryDecisionResult> {
   return inCall(actorAccountId, call, (tx) => writeDecision(tx, actorAccountId, call?.traceId ?? null, decision));
+}
+
+async function writeRestrict(tx: Tx, actorId: string, traceId: string | null, input: RestrictClaimInput): Promise<RestrictClaimResult> {
+  let parsed: RestrictClaimInput;
+  try {
+    parsed = RestrictClaimSchema.parse(input);
+  } catch {
+    throw new MemoryError("invalid", "validation_failed");
+  }
+  const claim = await tx
+    .selectFrom("claims")
+    .select(["id", "workspace_id", "subject_id", "review_state"])
+    .where("id", "=", parsed.claimId)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!claim) throw new MemoryError("not_found", "claim_not_found");
+  if (claim.workspace_id !== parsed.workspaceId || claim.subject_id !== parsed.subjectId) throw new MemoryError("invalid", "scope_mismatch");
+  if (!(await hasRole(tx, actorId, claim.workspace_id, claim.subject_id, REVIEW_ROLES))) throw new MemoryError("forbidden", "role_insufficient");
+  if (claim.review_state !== "APPROVED") throw new MemoryError("conflict", "claim_not_approved");
+  await tx.updateTable("claims").set({ review_state: "RESTRICTED" }).where("id", "=", claim.id).execute();
+  await tx
+    .updateTable("review_items")
+    .set({
+      state: "RESOLVED",
+      decision: "RESTRICT",
+      decision_note: parsed.note ?? null,
+      reviewer_id: actorId,
+      resolved_at: new Date(),
+    })
+    .where("target_type", "=", "CLAIM")
+    .where("target_id", "=", claim.id)
+    .where("state", "in", ["OPEN", "ASSIGNED"])
+    .execute();
+  const tombstoned = await tombstoneUnitsForClaims(tx, { workspaceId: claim.workspace_id, subjectId: claim.subject_id }, [claim.id], "claim.restrict", true);
+  const policyEpoch = await bumpEpoch(tx, claim.subject_id, "claim.restrict");
+  await auditOk(tx, {
+    workspaceId: claim.workspace_id,
+    actorId,
+    action: "claim.restrict",
+    targetType: "claim",
+    targetId: claim.id,
+    policyEpoch,
+    traceId,
+  });
+  return { claimId: claim.id, reviewState: "RESTRICTED", tombstoned, policyEpoch };
+}
+
+/** Steward only. Hides an approved claim and tombstones answer units that cite it, then bumps the epoch. */
+export async function restrictClaim(actorAccountId: string, input: RestrictClaimInput, call?: MemoryCall): Promise<RestrictClaimResult> {
+  return inCall(actorAccountId, call, (tx) => writeRestrict(tx, actorAccountId, call?.traceId ?? null, input));
 }

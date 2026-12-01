@@ -574,11 +574,13 @@ export interface RetrievalUnits {
   id: Generated<string>;
   language: string | null;
   search_tsv: Generated<string | null>;
+  sensitivity: Generated<string>;
   snapshot_id: string;
   source_segment_ids: string[];
   state: Generated<string>;
   subject_id: string;
   text: string;
+  text_sha256: Generated<Buffer | null>;
   time_from: Timestamp | null;
   time_to: Timestamp | null;
   unit_kind: string;

@@ -31,4 +31,4 @@ export {
   previewVoice,
   suspendVoice,
 } from "./voice";export { BUILD_STALE_MS, DELETE_STALE_MS, reconcileVoiceReplicas, type VoiceReconcileResult } from "./voice-reconcile";
-export { addStory, decideStory, listReview, publishSnapshot } from "./memory";
+export { addStory, decideStory, listReview, publishSnapshot, restrictClaim } from "./memory";

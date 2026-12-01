@@ -132,6 +132,9 @@ export type CompiledUnit = {
   sourceSegmentIds: string[];
   claimIds: string[];
   text: string;
+  /** sha256 hex of the NFC form of `text`. */
+  textSha256: string;
+  sensitivity: "NORMAL" | "RESTRICTED" | "HIGH_RISK";
   language: string | null;
   audienceId: string | null;
   timeFrom: string | null;
@@ -143,7 +146,10 @@ export type SnapshotBuildResult = {
   snapshotId: string;
   version: number;
   units: number;
+  /** Units whose vector came from the embedder. */
   embedded: number;
+  /** Units whose vector was copied from an older unit with the same text hash and model. */
+  embeddingCopyHits: number;
   embeddingModelId: string;
   integrity: { ok: boolean; failures: string[] };
 };
@@ -223,6 +229,22 @@ export type StoryDecisionResult = {
   state: "APPROVED" | "REJECTED";
   policyEpoch: number;
   claimIds: string[];
+};
+
+/** A steward hides an approved claim and tombstones the answer units that cite it. */
+export const RestrictClaimSchema = z.strictObject({
+  workspaceId: z.uuid(),
+  subjectId: z.uuid(),
+  claimId: z.uuid(),
+  note: z.string().max(500).optional(),
+});
+export type RestrictClaimInput = z.input<typeof RestrictClaimSchema>;
+
+export type RestrictClaimResult = {
+  claimId: string;
+  reviewState: "RESTRICTED";
+  tombstoned: number;
+  policyEpoch: number;
 };
 
 export type PublishResult = {
