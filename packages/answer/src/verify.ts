@@ -195,13 +195,21 @@ export function verifyPlan(plan: AnswerPlan, pack: EvidencePack, options: Verify
 }
 
 export function applyEntailment(verified: VerifiedProposition[], checks: PropositionCheck[], entailedIds: ReadonlySet<string> | null): { propositions: VerifiedProposition[]; checks: PropositionCheck[] } {
+  const restored = new Map<string, VerifiedProposition>();
   const nextChecks = checks.map((check) => {
     if (!check.needsEntailment || !check.accepted) return check;
     if (entailedIds?.has(check.id)) return { ...check, needsEntailment: false };
+    const item = verified.find((prop) => prop.id === check.id);
+    const quote = item?.evidence[0]?.quote;
+    if (item?.translated && quote) {
+      restored.set(item.id, { ...item, text: quote, translated: false, directQuote: true });
+      return { ...check, accepted: true, failures: [], needsEntailment: false };
+    }
     return { id: check.id, accepted: false, failures: [entailedIds ? "ENTAILMENT" : "ENTAILMENT_UNAVAILABLE"], needsEntailment: false };
   });
   const dropped = new Set(nextChecks.filter((check) => !check.accepted).map((check) => check.id));
-  return { propositions: verified.filter((item) => !dropped.has(item.id)), checks: nextChecks };
+  const propositions = verified.filter((item) => !dropped.has(item.id)).map((item) => restored.get(item.id) ?? item);
+  return { propositions, checks: nextChecks };
 }
 
 export async function entailParaphrases(

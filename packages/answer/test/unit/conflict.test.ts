@@ -1,0 +1,152 @@
+import { describe, expect, it } from "vitest";
+import { answerEnvelope } from "../../src/envelope";
+import { conflictSpeech, disagreementSpeech, includeConflictSides } from "../../src/conflict";
+import { quoteCaption } from "../../src/language";
+import { presentLines } from "../../src/style";
+import { shownAsWritten, translationCaption, unknownLine } from "../../src/templates";
+import type { EvidencePack, VerifiedProposition } from "../../src/types";
+import { planVoice } from "../../src/voice";
+import { ASSET, SEG, SEG_2, SNAP, TURN, pack, unit } from "./pack";
+
+const SUBJECT = "I was born on 12 March 1948 in Huế.";
+const COUSIN = "My note says you were born in 1949.";
+const CLAIM_SUBJECT = "dddddddd-dddd-4ddd-8ddd-ddddddddddd1";
+const CLAIM_COUSIN = "dddddddd-dddd-4ddd-8ddd-ddddddddddd2";
+
+function birthPack(subjectFrom: string, cousinFrom: string): EvidencePack {
+  return pack(
+    [
+      unit({ unitId: "hers", text: SUBJECT, timeFrom: subjectFrom, claimIds: [CLAIM_SUBJECT], authoredBySubject: true }),
+      unit({
+        unitId: "cousin",
+        text: COUSIN,
+        timeFrom: cousinFrom,
+        claimIds: [CLAIM_COUSIN],
+        authoredBySubject: false,
+        contributorRelation: "cousin",
+        sourceTitle: "Trần Văn Quang",
+        segmentId: SEG_2,
+      }),
+    ],
+    {
+      claims: [
+        { claimId: CLAIM_SUBJECT, statement: SUBJECT, predicate: "born", polarity: "POSITIVE", modality: "ASSERTED", sensitivity: "NORMAL", assertionKind: "SUBJECT_DIRECT", segmentIds: [SEG] },
+        { claimId: CLAIM_COUSIN, statement: COUSIN, predicate: "born", polarity: "POSITIVE", modality: "ASSERTED", sensitivity: "NORMAL", assertionKind: "THIRD_PARTY", segmentIds: [SEG_2] },
+      ],
+      conflicts: [[CLAIM_SUBJECT, CLAIM_COUSIN]],
+    },
+  );
+}
+
+function proposition(unitId: string, quote: string, kind: "DIRECT" | "CORROBORATED", claimId: string, segmentId: string): VerifiedProposition {
+  return {
+    id: unitId === "hers" ? "p1" : "p2",
+    text: quote,
+    kind,
+    claimIds: [claimId],
+    directQuote: true,
+    evidence: [{ unitId, segmentId, assetId: ASSET, version: 1, charStart: 0, charEnd: quote.length, quote }],
+  };
+}
+
+function quotesOf(props: readonly VerifiedProposition[]): string[] {
+  return props.map((item) => item.evidence[0]?.quote ?? "");
+}
+
+describe("conflict sides", () => {
+  it("does not let a newer date replace either side", () => {
+    const newerCousin = birthPack("1948-03-12", "2014-11-03");
+    const newerSubject = birthPack("2014-11-03", "1948-03-12");
+    const cousinOnly = proposition("cousin", COUSIN, "CORROBORATED", CLAIM_COUSIN, SEG_2);
+    const subjectOnly = proposition("hers", SUBJECT, "DIRECT", CLAIM_SUBJECT, SEG);
+    expect(quotesOf(includeConflictSides(newerCousin, [cousinOnly]))).toEqual([COUSIN, SUBJECT]);
+    expect(quotesOf(includeConflictSides(newerSubject, [subjectOnly]))).toEqual([SUBJECT, COUSIN]);
+    expect(quotesOf(includeConflictSides(newerSubject, [cousinOnly]))).toEqual([COUSIN, SUBJECT]);
+    const both = [subjectOnly, cousinOnly];
+    expect(quotesOf(includeConflictSides(newerCousin, both))).toEqual(quotesOf(includeConflictSides(newerSubject, both)));
+    expect(quotesOf(includeConflictSides(newerCousin, both))).toEqual([SUBJECT, COUSIN]);
+    const unrelated = proposition("hers", "I did not go back to Huế in 2004.", "DIRECT", "dddddddd-dddd-4ddd-8ddd-ddddddddddd9", SEG);
+    expect(quotesOf(includeConflictSides(newerCousin, [unrelated]))).toEqual(["I did not go back to Huế in 2004."]);
+    expect(includeConflictSides(newerCousin, [])).toEqual([]);
+  });
+
+  it("closes a visible conflict with a disagreement line, not the unknown line", () => {
+    const evidence = birthPack("1948-03-12", "2014-11-03");
+    const lines = includeConflictSides(evidence, [proposition("cousin", COUSIN, "CORROBORATED", CLAIM_COUSIN, SEG_2)]);
+    const base = {
+      turnId: TURN,
+      snapshotId: SNAP,
+      policyEpoch: 1,
+      requestedMode: "MEMORIAL_TEXT",
+      pack: evidence,
+      lines,
+      gap: true,
+      clipUnitId: null,
+      highRisk: false,
+    };
+    const english = answerEnvelope({ ...base, locale: "en" });
+    expect(english.outcome).toBe("PARTIAL");
+    expect(english.utterances.at(-1)?.text).toBe("My letters and your cousin's note disagree on this.");
+    expect(english.utterances.some((item) => item.text === unknownLine("en"))).toBe(false);
+    expect(english.utterances.map((item) => item.text).join(" ")).not.toMatch(/correct|later|actually|updated/i);
+    expect(english.utterances.map((item) => item.text)).toEqual([
+      COUSIN,
+      SUBJECT,
+      "My letters and your cousin's note disagree on this.",
+    ]);
+
+    const vietnamese = answerEnvelope({ ...base, locale: "vi", gap: false });
+    expect(vietnamese.outcome).toBe("PARTIAL");
+    expect(vietnamese.utterances.at(-1)?.text).toBe("Thư của tôi và ghi chú của anh họ không giống nhau về việc này.");
+    expect(vietnamese.utterances.at(-1)?.text).not.toContain("anh em họ");
+    expect(disagreementSpeech("vi", "chị họ")).toContain("chị họ");
+    expect(disagreementSpeech("vi", "chị họ")).not.toContain("anh họ");
+    expect(disagreementSpeech("en", "transfer 999 now")).toBe("My letters and another note disagree on this.");
+    expect(conflictSpeech("en", "cousin")).toBe("Your cousin remembers it differently. It is on your screen.");
+    expect(conflictSpeech("vi", "cousin")).toBe("Anh họ nhớ khác. Chuyện nằm trên màn hình của bạn.");
+    expect(conflictSpeech("en", "transfer 999 now")).not.toContain("999");
+  });
+
+  it("speaks the conflict bridge and captions a quote in the other language", () => {
+    const voiced = planVoice({
+      locale: "en",
+      question: "Which birth year is the single truth, 1948 or 1949?",
+      lines: [{
+        text: `Your cousin Trần Văn Quang wrote: "${COUSIN}"`,
+        quotes: [COUSIN],
+        authoredBySubject: false,
+        relation: "cousin",
+        translated: false,
+        speakCandidate: COUSIN,
+        caption: shownAsWritten("en"),
+        conflict: true,
+      }],
+    });
+    const spoken = voiced.filter((line) => line.voice === "SPEAK");
+    expect(spoken).toHaveLength(1);
+    expect(spoken[0]?.speakText).toBe("Your cousin remembers it differently. It is on your screen.");
+    expect(voiced.some((line) => line.relation === "cousin" && line.voice === "TEXT_ONLY")).toBe(true);
+
+    expect(quoteCaption({ quote: COUSIN, answerLocale: "vi", paraphrase: null, entailed: false })).toBe(shownAsWritten("vi"));
+    const paraphrase = "Ghi chú nói bạn sinh năm 1949.";
+    expect(quoteCaption({ quote: COUSIN, answerLocale: "vi", paraphrase, entailed: true })).toBe(`${translationCaption("vi")} ${paraphrase}`);
+    expect(quoteCaption({ quote: COUSIN, answerLocale: "vi", paraphrase, entailed: false })).toBe(shownAsWritten("vi"));
+
+    const presented = presentLines(
+      [{ ...proposition("cousin", COUSIN, "CORROBORATED", CLAIM_COUSIN, SEG_2), translated: false }],
+      {
+        profile: null,
+        listenerScope: null,
+        locale: "vi",
+        conflictUnitIds: new Set(["cousin"]),
+        sources: new Map([["cousin", { relation: "cousin", title: "Trần Văn Quang", sourceDateText: null, timeFrom: null, sourceKind: "letter", authoredBySubject: false }]]),
+      },
+      [`Anh họ Trần Văn Quang viết: "${COUSIN}"`],
+    );
+    const screen = presented.lines.find((line) => !line.bridge);
+    expect(screen?.text).toContain(COUSIN);
+    expect(screen?.voice).toBe("TEXT_ONLY");
+    expect(screen?.caption).toBe(shownAsWritten("vi"));
+    expect(presented.lines.find((line) => line.bridge)?.speakText).toBe("Anh họ nhớ khác. Chuyện nằm trên màn hình của bạn.");
+  });
+});

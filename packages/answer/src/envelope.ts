@@ -2,6 +2,7 @@ import { validateEnvelope, type RetrievedEvidence } from "@posthumous/core";
 import type { AnswerEnvelope, EffectiveMode, EvidenceRef, ResponseClass, UtteranceKind, VerifiedUtterance } from "@posthumous/contracts";
 import type { EvidencePack, EvidenceUnit, Locale, Route, VerifiedProposition } from "./types";
 import { isUuid } from "./text";
+import { disagreementSpeech, visibleConflict } from "./conflict";
 import { abstainLine, playbackCaption, refusalText, unknownLine } from "./templates";
 
 export function memorialMode(requested: string): EffectiveMode {
@@ -87,7 +88,7 @@ export function abstainEnvelope(input: { turnId: string; snapshotId: string; pol
   };
 }
 
-function seal(envelope: AnswerEnvelope, pack: EvidencePack, locale: Locale): AnswerEnvelope {
+function seal(envelope: AnswerEnvelope, pack: EvidencePack, locale: Locale, gapText = unknownLine(locale)): AnswerEnvelope {
   const checked = validateEnvelope(envelope, catalog(pack));
   if (checked.ok) return envelope;
   const drop = new Set<number>();
@@ -106,7 +107,7 @@ function seal(envelope: AnswerEnvelope, pack: EvidencePack, locale: Locale): Ans
   }
   if (grounded.length === 0) return abstainEnvelope({ turnId: envelope.turnId, snapshotId: envelope.snapshotId, policyEpoch: envelope.policyEpoch, locale });
   const unknowns = utterances.filter((item) => item.kind === "UNKNOWN");
-  const kept = unknowns.length > 0 ? [...grounded, unknowns[0]!] : [...grounded, bare(unknownLine(locale), "UNKNOWN")];
+  const kept = unknowns.length > 0 ? [...grounded, unknowns[0]!] : [...grounded, bare(gapText, "UNKNOWN")];
   const partial: AnswerEnvelope = {
     turnId: envelope.turnId,
     snapshotId: envelope.snapshotId,
@@ -179,17 +180,20 @@ export function answerEnvelope(input: {
     if (checked.ok) return playback;
   }
   if (spoken.length === 0) return abstainEnvelope({ ...base, locale: input.locale });
-  if (input.gap) {
+  const conflict = visibleConflict(input.pack, input.lines);
+  const closing = conflict ? disagreementSpeech(input.locale, conflict.relation) : input.gap ? unknownLine(input.locale) : null;
+  if (closing) {
     return seal(
       {
         ...base,
         mode: memorialMode(input.requestedMode),
         disclosure: "AI_REPRESENTATION",
         outcome: "PARTIAL",
-        utterances: [...spoken, bare(unknownLine(input.locale), "UNKNOWN")],
+        utterances: [...spoken, bare(closing, "UNKNOWN")],
       },
       input.pack,
       input.locale,
+      closing,
     );
   }
   return seal(

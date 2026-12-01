@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkProposition, verifyPlan } from "../../src/verify";
+import { applyEntailment, checkProposition, verifyPlan } from "../../src/verify";
 import { ASSET, CLAIM, SEG, SEG_2, pack, prop, unit } from "./pack";
 
 const letter = "I arrived in Melbourne on 14 February 1979. I did not go back to Huế in 2004.";
@@ -25,6 +25,24 @@ describe("verifier", () => {
     );
     expect(invented.accepted).toBe(false);
     expect(invented.failures[0]).toMatch(/UNSUPPORTED_TOKEN/);
+  });
+
+  it("keeps the original quote when a translation misses entailment", () => {
+    const quote = "I arrived in Melbourne on 14 February 1979.";
+    const plan = verifyPlan(
+      {
+        outcome: "ANSWER",
+        clipUnitId: null,
+        propositions: [prop({ text: "Tôi đến Melbourne năm 1979.", directQuote: true, support: [{ unitId: "arrival", quote }] })],
+      },
+      directPack(),
+    );
+    const applied = applyEntailment(plan.propositions, plan.checks, null);
+    expect(applied.propositions).toHaveLength(1);
+    expect(applied.propositions[0]?.text).toBe(quote);
+    expect(applied.propositions[0]?.translated).toBe(false);
+    expect(applied.checks[0]?.accepted).toBe(true);
+    expect(applied.checks[0]?.failures).toEqual([]);
   });
 
   it("accepts an exact subject quote and skips entailment", () => {

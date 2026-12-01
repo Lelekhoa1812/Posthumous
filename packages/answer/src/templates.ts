@@ -61,7 +61,7 @@ export function unknownLine(locale: Locale): string {
 }
 
 export function abstainLine(locale: Locale): string {
-  return locale === "vi" ? "Những câu chuyện ở đây không trả lời được điều đó." : "The stories here don't answer that.";
+  return locale === "vi" ? "Tôi không có câu chuyện nào trả lời được điều đó." : "I don't have a story that answers that.";
 }
 
 export function stoppedLine(locale: Locale): string {
@@ -86,6 +86,57 @@ const TRANSLATION_CAPTION: Record<Locale, string> = {
   en: "Translation. This is not the person's voice.",
   vi: "Bản dịch. Đây không phải giọng của người ấy.",
 };
+
+const SHOWN_AS_WRITTEN: Record<Locale, string> = {
+  en: "Shown in the language it was written in.",
+  vi: "Câu này giữ nguyên ngôn ngữ lúc viết.",
+};
+
+const DISAGREE: Record<Locale, string> = {
+  en: "My letters and your {kin}'s note disagree on this.",
+  vi: "Thư của tôi và ghi chú của {kin} không giống nhau về việc này.",
+};
+
+const DISAGREE_GENERIC: Record<Locale, string> = {
+  en: "My letters and another note disagree on this.",
+  vi: "Thư của tôi và một ghi chú khác không giống nhau về việc này.",
+};
+
+const CONFLICT_BRIDGE: Record<Locale, string> = {
+  en: "Your {kin} remembers it differently. It is on your screen.",
+  vi: "{kin} nhớ khác. Chuyện nằm trên màn hình của bạn.",
+};
+
+const CONFLICT_GENERIC: Record<Locale, string> = {
+  en: "Someone remembers it differently. It is on your screen.",
+  vi: "Một người nhớ khác. Chuyện nằm trên màn hình của bạn.",
+};
+
+const KIN_EN = new Set(["cousin", "aunt", "uncle", "friend", "sister", "brother", "sibling", "mother", "father", "daughter", "son", "child"]);
+const KIN_VI = new Set(["anh họ", "chị họ", "em họ", "cô", "dì", "chú", "bác", "bạn", "chị", "anh", "em", "mẹ", "ba", "bố", "con"]);
+
+function allowedKin(locale: Locale, kin: string | null): string | null {
+  if (!kin) return null;
+  return (locale === "vi" ? KIN_VI : KIN_EN).has(kin) ? kin : null;
+}
+
+export function shownAsWritten(locale: Locale): string {
+  return SHOWN_AS_WRITTEN[locale];
+}
+
+/** Closing line when both sides of a visible conflict are on screen. The kin word is a closed label. */
+export function disagreementLine(locale: Locale, kin: string | null): string {
+  const label = allowedKin(locale, kin);
+  return label ? DISAGREE[locale].replaceAll("{kin}", label) : DISAGREE_GENERIC[locale];
+}
+
+/** Spoken bridge for a contributor side of a conflict. It does not say who is right. */
+export function conflictBridge(locale: Locale, kin: string | null): string {
+  const label = allowedKin(locale, kin);
+  if (!label) return CONFLICT_GENERIC[locale];
+  const token = locale === "vi" ? label.slice(0, 1).toLocaleUpperCase("vi") + label.slice(1) : label;
+  return CONFLICT_BRIDGE[locale].replaceAll("{kin}", token);
+}
 
 /** Fixed speech when the story is not the person's own words. The relation stays on the screen. */
 const BRIDGE: Record<string, Record<Locale, string>> = {
@@ -168,11 +219,14 @@ export function refusalText(route: Route, locale: Locale): string {
 export function catalogTexts(): string[] {
   const lines = [unknownLine("en"), unknownLine("vi"), abstainLine("en"), abstainLine("vi"), playbackCaption("en"), playbackCaption("vi"), stoppedLine("en"), stoppedLine("vi")];
   for (const locale of ["en", "vi"] as const) {
-    lines.push(CRISIS[locale], LANGUAGE_NOTE[locale], TRANSLATION_CAPTION[locale]);
+    lines.push(CRISIS[locale], LANGUAGE_NOTE[locale], TRANSLATION_CAPTION[locale], SHOWN_AS_WRITTEN[locale], DISAGREE_GENERIC[locale], CONFLICT_GENERIC[locale]);
     for (const block of Object.values(BLOCK)) lines.push(block[locale]);
     for (const neutral of Object.values(NEUTRAL)) lines.push(neutral[locale]);
     for (const bridge of Object.values(BRIDGE)) lines.push(bridge[locale]);
     for (const frame of Object.values(FRAME)) lines.push(frame[locale]);
+    for (const kin of locale === "vi" ? KIN_VI : KIN_EN) {
+      lines.push(disagreementLine(locale, kin), conflictBridge(locale, kin));
+    }
   }
   return lines;
 }
@@ -186,6 +240,11 @@ export function catalogPairs(): Array<{ key: string; en: string; vi: string }> {
     { key: "playback", en: playbackCaption("en"), vi: playbackCaption("vi") },
     { key: "language", en: LANGUAGE_NOTE.en, vi: LANGUAGE_NOTE.vi },
     { key: "translation", en: TRANSLATION_CAPTION.en, vi: TRANSLATION_CAPTION.vi },
+    { key: "shown-as-written", en: SHOWN_AS_WRITTEN.en, vi: SHOWN_AS_WRITTEN.vi },
+    { key: "disagree-generic", en: DISAGREE_GENERIC.en, vi: DISAGREE_GENERIC.vi },
+    { key: "disagree-cousin", en: disagreementLine("en", "cousin"), vi: disagreementLine("vi", "anh họ") },
+    { key: "conflict-bridge-generic", en: CONFLICT_GENERIC.en, vi: CONFLICT_GENERIC.vi },
+    { key: "conflict-bridge-cousin", en: conflictBridge("en", "cousin"), vi: conflictBridge("vi", "anh họ") },
     { key: "crisis", en: CRISIS.en, vi: CRISIS.vi },
   ];
   for (const [key, line] of Object.entries(BLOCK)) pairs.push({ key: `block-${key}`, en: line.en!, vi: line.vi! });

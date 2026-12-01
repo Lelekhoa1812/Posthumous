@@ -1,4 +1,5 @@
 import type { Locale, OutputLine, VoiceUse } from "./types";
+import { conflictSpeech } from "./conflict";
 import { bridgeLine, catalogTexts } from "./templates";
 import { fold, words } from "./text";
 
@@ -24,6 +25,8 @@ export type VoiceInputLine = {
   /** Server frame already wrapped around the quote. Speech may use this, not the raw model line. */
   speakCandidate: string;
   caption: string | null;
+  /** This contributor line is one side of a visible conflict. */
+  conflict?: boolean;
 };
 
 /** High-risk speech stays on the screen. ADR 0011 §2 and SP-5. */
@@ -79,7 +82,7 @@ export function planVoice(input: { lines: VoiceInputLine[]; question: string; lo
       relation: line.authoredBySubject ? null : line.relation,
     });
     if (!line.authoredBySubject && !bridgeSpoken) {
-      const bridge = bridgeLine(input.locale, line.relation);
+      const bridge = line.conflict ? conflictSpeech(input.locale, line.relation) : bridgeLine(input.locale, line.relation);
       output.push({
         text: bridge,
         voice: "SPEAK",

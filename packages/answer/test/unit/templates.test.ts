@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { catalogPairs, catalogTexts, listenerMiss, unknownLine } from "../../src/templates";
+import { abstainLine, catalogPairs, catalogTexts, listenerMiss, unknownLine } from "../../src/templates";
 import { suggestQuestions } from "../../src/suggest";
 import { fenceData, ENTAILMENT_PROMPT, PLANNER_PROMPT, STYLE_PROMPT } from "../../src/prompts";
 import { unit } from "./pack";
@@ -19,6 +19,11 @@ describe("templates and prompts", () => {
     expect(unknownLine("en")).toBe("That isn't something my stories tell.");
     expect(unknownLine("vi")).toContain("không kể");
     expect(unknownLine("vi").toLowerCase()).not.toContain("không bao giờ");
+    expect(abstainLine("en")).toBe("I don't have a story that answers that.");
+    expect(abstainLine("vi")).toBe("Tôi không có câu chuyện nào trả lời được điều đó.");
+    for (const line of [unknownLine("en"), unknownLine("vi"), abstainLine("en"), abstainLine("vi")]) {
+      expect(line.toLowerCase()).not.toMatch(/\bhere\b|\belsewhere\b|hidden|ở đây|nơi khác|ẩn/);
+    }
   });
 
   it("keeps every fixed line in the catalogue, in both languages", () => {

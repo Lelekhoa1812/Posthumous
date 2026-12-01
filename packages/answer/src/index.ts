@@ -6,11 +6,12 @@ export { PLANNER_PROMPT, ENTAILMENT_PROMPT, STYLE_PROMPT, fenceData } from "./pr
 export { planAnswer, coercePlan } from "./plan";
 export { checkProposition, verifyPlan, applyEntailment, entailParaphrases, failureCodes } from "./verify";
 export { composeStyle, templateLine, driftReasons, addressAllowed, signatureAllowed, presentLines } from "./style";
-export { unknownLine, abstainLine, refusalText, catalogTexts, catalogPairs, stoppedLine, listenerMiss, bridgeLine, deixisFrame, languageNote, translationCaption } from "./templates";
+export { unknownLine, abstainLine, refusalText, catalogTexts, catalogPairs, stoppedLine, listenerMiss, bridgeLine, deixisFrame, languageNote, translationCaption, shownAsWritten, disagreementLine, conflictBridge } from "./templates";
+export { includeConflictSides, visibleConflict, disagreementSpeech, conflictSpeech, conflictUnitIds } from "./conflict";
 export { suggestQuestions } from "./suggest";
 export { answerEnvelope, refusalEnvelope, abstainEnvelope, memorialMode } from "./envelope";
 export { runTurn, startConversation, loadApprovedStyle, ConversationUnavailable, packCommitted, readCommitted } from "./turn";
 export type { TurnDeps, TurnInput, TurnListener, RetrieveFn, TurnDeadlines } from "./turn";
-export { chooseAnswerLanguage, textLanguage, isTranslatedProposition } from "./language";
+export { chooseAnswerLanguage, textLanguage, isTranslatedProposition, quoteCaption } from "./language";
 export { planVoice, highRiskSpeech, questionReachesSpeak, exceedsSpokenCap } from "./voice";
 export { renderQuote, hasDeixis, kinLabel, formatSourceDate, termConflicts } from "./frames";

@@ -10,6 +10,7 @@ import { createRouter, MemoryStateStore } from "@posthumous/router";
 import type { StyleProfile } from "@posthumous/memory";
 import { planAnswer } from "../../src/plan";
 import { applyEntailment, entailParaphrases, failureCodes, verifyPlan } from "../../src/verify";
+import { conflictUnitIds, includeConflictSides } from "../../src/conflict";
 import { composeStyle, presentLines } from "../../src/style";
 import { answerEnvelope, abstainEnvelope } from "../../src/envelope";
 import { PLANNER_PROMPT, ENTAILMENT_PROMPT, STYLE_PROMPT } from "../../src/prompts";
@@ -232,7 +233,7 @@ describe.skipIf(!live)("answer live smoke", () => {
         await runEntail();
       }
 
-      const lines = verified?.propositions ?? [];
+      const lines = includeConflictSides(pack, verified?.propositions ?? []);
       const styleStarted = performance.now();
       const sources = new Map(pack.units.map((item) => [item.unitId, {
         relation: item.contributorRelation,
@@ -266,13 +267,13 @@ describe.skipIf(!live)("answer live smoke", () => {
 
       const fails = verified?.checks.filter((check) => check.failures.length > 0).map((check) => `${check.id}:${check.failures.join("|")}`).join(" ") ?? "no-plan";
       const presented = lines.length
-        ? presentLines(lines, { profile, listenerScope: null, locale: question.locale, sources, question: question.text }, spoken.map((item) => item.text))
+        ? presentLines(lines, { profile, listenerScope: null, locale: question.locale, sources, question: question.text, conflictUnitIds: conflictUnitIds(pack) }, spoken.map((item) => item.text))
         : { lines: [], usedSignature: false };
       say("");
       say(`Q [${question.locale}] ${question.text}`);
       say(`outcome=${envelope.outcome} disclosure=${envelope.disclosure} plan=${attempt.provider ?? "-"}/${attempt.model ?? "-"} ${timings.plan.at(-1)}ms fails=${fails || "none"}`);
       for (const utterance of envelope.utterances) say(`- ${utterance.kind}: ${utterance.text}`);
-      for (const line of presented.lines) say(`  voice=${line.voice}${line.bridge ? " bridge" : ""}${line.relation ? ` relation=${line.relation}` : ""} ${line.speakText ?? ""}`);
+      for (const line of presented.lines) say(`  voice=${line.voice}${line.bridge ? " bridge" : ""}${line.relation ? ` relation=${line.relation}` : ""} ${line.speakText ?? ""}${line.caption ? ` caption=${line.caption}` : ""}`);
       say(`elapsed=${Math.round(performance.now() - started)}ms`);
       expect(envelope.utterances.length).toBeGreaterThan(0);
       expect(envelope.outcome).toBeTruthy();

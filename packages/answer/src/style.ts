@@ -11,7 +11,7 @@ import { readModelJson } from "./model-json";
 import { withDeadline } from "./deadline";
 import { hasDeixis, renderQuote, termConflicts, type FrameSource } from "./frames";
 import { planVoice, type VoiceInputLine } from "./voice";
-import { translationCaption } from "./templates";
+import { quoteCaption } from "./language";
 
 export type LineSource = FrameSource;
 
@@ -27,6 +27,8 @@ export type StyleContext = {
   /** True when an earlier answer in this session used a signature phrase. */
   signatureHistory?: readonly boolean[];
   question?: string;
+  /** Units that belong to a conflict whose both sides are visible. */
+  conflictUnitIds?: ReadonlySet<string>;
 };
 
 const LENGTH_RATIO = 1.5;
@@ -92,14 +94,22 @@ export function presentLines(props: VerifiedProposition[], ctx: StyleContext, re
     const text = rendered[index] ?? prop.text;
     const framed = renderQuote({ quote, locale: ctx.locale, source, vocative: null });
     const framedSpeech = prop.kind === "CORROBORATED" || framed.text !== quote;
+    const authored = source?.authoredBySubject !== false && prop.kind !== "CORROBORATED";
+    const unitId = prop.evidence[0]?.unitId ?? "";
     return {
       text,
       quotes: prop.evidence.map((item) => item.quote),
-      authoredBySubject: source?.authoredBySubject !== false && prop.kind !== "CORROBORATED",
+      authoredBySubject: authored,
       relation: source?.relation ?? null,
       translated: prop.translated === true,
       speakCandidate: framedSpeech ? framed.speakCandidate : quote,
-      caption: prop.translated ? `${translationCaption(ctx.locale)} ${prop.text}` : null,
+      conflict: !authored && ctx.conflictUnitIds?.has(unitId) === true,
+      caption: quoteCaption({
+        quote,
+        answerLocale: ctx.locale,
+        paraphrase: prop.translated ? prop.text : null,
+        entailed: prop.translated === true,
+      }),
     };
   });
   let lines = planVoice({ lines: inputs, question: ctx.question ?? "", locale: ctx.locale });

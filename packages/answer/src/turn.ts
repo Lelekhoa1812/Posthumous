@@ -18,6 +18,7 @@ import {
   type Mode,
   type Run,
 } from "@posthumous/runtime";
+import { conflictUnitIds, includeConflictSides } from "./conflict";
 import { answerEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
 import { chooseAnswerLanguage, evidenceLanguages, languageCaption } from "./language";
 import { planAnswer } from "./plan";
@@ -419,6 +420,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       return applyEntailment(verified.propositions, verified.checks, result.ids ? new Set(result.ids) : null);
     }
 
+    verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions) };
     const answerLanguage = chooseAnswerLanguage({
       listener: locale,
       subjectLocale: input.subjectLocale ?? (profile?.locale?.startsWith("vi") ? "vi" : profile?.locale ? "en" : null),
@@ -442,6 +444,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       hiddenPhrases: deps.hiddenPhrases,
       signatureHistory: deps.signatureHistory,
       question: input.text,
+      conflictUnitIds: conflictUnitIds(pack),
     };
     const styled = await timed("style", 9, "style_composition", false, () =>
       composeStyle(stop.signal.aborted ? null : deps.router, verified.propositions, ctx, { signal: stop.signal, deadlineMs: limits.style, allowModel: !stop.signal.aborted }),
@@ -462,7 +465,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const envelope = answerEnvelope({
       ...base,
       requestedMode: session.effective_mode,
-      locale,
+      locale: answerLanguage.locale,
       pack,
       lines,
       gap: gap && lines.length > 0,

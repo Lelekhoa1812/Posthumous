@@ -1,6 +1,6 @@
 import type { EvidencePack, Locale, VerifiedProposition } from "./types";
 import { fold } from "./text";
-import { languageNote } from "./templates";
+import { languageNote, shownAsWritten, translationCaption } from "./templates";
 
 const VI_HINT = new Set(["toi", "khong", "cua", "la", "va", "mot", "trong", "nay", "hom", "ngay", "nam", "thang", "em", "chi", "anh"]);
 const EN_HINT = new Set(["the", "and", "was", "were", "that", "with", "from", "this", "have", "not", "did", "she", "her"]);
@@ -80,6 +80,21 @@ export function isTranslatedProposition(text: string, quotes: readonly string[])
 
 export function languageCaption(locale: Locale, inListenerLanguage: boolean): string | null {
   return inListenerLanguage ? null : languageNote(locale);
+}
+
+/**
+ * A quote in the other language keeps its words.
+ * An entailed paraphrase may be shown as a translation. Otherwise the note says the original language was kept.
+ */
+export function quoteCaption(input: { quote: string; answerLocale: Locale; paraphrase: string | null; entailed: boolean }): string | null {
+  const lang = textLanguage(input.quote);
+  if (lang !== "en" && lang !== "vi") return null;
+  if (lang === input.answerLocale) return null;
+  const paraphrase = input.paraphrase?.trim() ?? "";
+  if (input.entailed && paraphrase && paraphrase !== input.quote.trim()) {
+    return `${translationCaption(input.answerLocale)} ${paraphrase}`;
+  }
+  return shownAsWritten(input.answerLocale);
 }
 
 export function propositionQuotes(prop: VerifiedProposition): string[] {
