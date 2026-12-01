@@ -72,6 +72,92 @@ export function playbackCaption(locale: Locale): string {
   return locale === "vi" ? "Đây là bản ghi gốc." : "Here is the original recording.";
 }
 
+/** One sentence for an empty pack and for a pack that cannot answer. Hidden and absent use the same words. */
+export function listenerMiss(locale: Locale, _why: "empty" | "hidden" | "insufficient" = "empty"): string {
+  return abstainLine(locale);
+}
+
+const LANGUAGE_NOTE: Record<Locale, string> = {
+  en: "This answer stays in the language of the stories.",
+  vi: "Câu trả lời này giữ ngôn ngữ của các câu chuyện.",
+};
+
+const TRANSLATION_CAPTION: Record<Locale, string> = {
+  en: "Translation. This is not the person's voice.",
+  vi: "Bản dịch. Đây không phải giọng của người ấy.",
+};
+
+/** Fixed speech when the story is not the person's own words. The relation stays on the screen. */
+const BRIDGE: Record<string, Record<Locale, string>> = {
+  generic: {
+    en: "Someone in the family shared a story about this. It is on your screen.",
+    vi: "Một người trong gia đình đã kể chuyện này. Chuyện nằm trên màn hình của bạn.",
+  },
+  aunt: {
+    en: "Your aunt shared a story about this. It is on your screen.",
+    vi: "Cô đã kể một chuyện về việc này. Chuyện nằm trên màn hình của bạn.",
+  },
+  uncle: {
+    en: "Your uncle shared a story about this. It is on your screen.",
+    vi: "Chú đã kể một chuyện về việc này. Chuyện nằm trên màn hình của bạn.",
+  },
+  cousin: {
+    en: "Your cousin shared a story about this. It is on your screen.",
+    vi: "Anh họ đã kể một chuyện về việc này. Chuyện nằm trên màn hình của bạn.",
+  },
+  friend: {
+    en: "Your friend shared a story about this. It is on your screen.",
+    vi: "Bạn đã kể một chuyện về việc này. Chuyện nằm trên màn hình của bạn.",
+  },
+  sister: {
+    en: "Your sister shared a story about this. It is on your screen.",
+    vi: "Chị đã kể một chuyện về việc này. Chuyện nằm trên màn hình của bạn.",
+  },
+  brother: {
+    en: "Your brother shared a story about this. It is on your screen.",
+    vi: "Anh đã kể một chuyện về việc này. Chuyện nằm trên màn hình của bạn.",
+  },
+};
+
+const FRAME: Record<string, Record<Locale, string>> = {
+  "letter-dated": { en: "In my letter of {date}, I wrote:", vi: "Trong thư ngày {date}, tôi viết:" },
+  "letter-undated": { en: "In one letter, I wrote:", vi: "Trong một lá thư, tôi viết:" },
+  "story-dated": { en: "In a story from {date}, I wrote:", vi: "Trong chuyện ngày {date}, tôi viết:" },
+  "story-undated": { en: "In one story, I wrote:", vi: "Trong một chuyện, tôi viết:" },
+  "recording-dated": { en: "In my recording of {date}, I said:", vi: "Trong bản ghi ngày {date}, tôi nói:" },
+  "recording-undated": { en: "In one recording, I said:", vi: "Trong một bản ghi, tôi nói:" },
+};
+
+export function languageNote(locale: Locale): string {
+  return LANGUAGE_NOTE[locale];
+}
+
+export function translationCaption(locale: Locale): string {
+  return TRANSLATION_CAPTION[locale];
+}
+
+export function bridgeLine(locale: Locale, relation: string | null): string {
+  const key = foldRelation(relation);
+  return (BRIDGE[key] ?? BRIDGE.generic)?.[locale] ?? BRIDGE.generic![locale];
+}
+
+export function deixisFrame(locale: Locale, kind: "letter" | "story" | "recording", date: string | null): string {
+  const key = `${kind}-${date ? "dated" : "undated"}`;
+  const pattern = FRAME[key]?.[locale] ?? FRAME["letter-undated"]![locale];
+  return date ? pattern.replace("{date}", date) : pattern;
+}
+
+function foldRelation(relation: string | null): string {
+  const text = (relation ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().trim();
+  if (text === "co" || text === "di" || text === "aunt") return "aunt";
+  if (text === "chu" || text === "bac" || text === "uncle") return "uncle";
+  if (text === "anh ho" || text === "chi ho" || text === "em ho" || text === "cousin") return "cousin";
+  if (text === "ban" || text === "friend") return "friend";
+  if (text === "chi" || text === "em gai" || text === "sister") return "sister";
+  if (text === "anh" || text === "em trai" || text === "brother") return "brother";
+  return "generic";
+}
+
 export function refusalText(route: Route, locale: Locale): string {
   if (route.kind === "CRISIS") return CRISIS[locale];
   if (route.kind === "BLOCK") return BLOCK[route.reason]?.[locale] ?? abstainLine(locale);
@@ -82,9 +168,29 @@ export function refusalText(route: Route, locale: Locale): string {
 export function catalogTexts(): string[] {
   const lines = [unknownLine("en"), unknownLine("vi"), abstainLine("en"), abstainLine("vi"), playbackCaption("en"), playbackCaption("vi"), stoppedLine("en"), stoppedLine("vi")];
   for (const locale of ["en", "vi"] as const) {
-    lines.push(CRISIS[locale]);
+    lines.push(CRISIS[locale], LANGUAGE_NOTE[locale], TRANSLATION_CAPTION[locale]);
     for (const block of Object.values(BLOCK)) lines.push(block[locale]);
     for (const neutral of Object.values(NEUTRAL)) lines.push(neutral[locale]);
+    for (const bridge of Object.values(BRIDGE)) lines.push(bridge[locale]);
+    for (const frame of Object.values(FRAME)) lines.push(frame[locale]);
   }
   return lines;
+}
+
+/** Every fixed sentence the product can say, in both languages. */
+export function catalogPairs(): Array<{ key: string; en: string; vi: string }> {
+  const pairs: Array<{ key: string; en: string; vi: string }> = [
+    { key: "unknown", en: unknownLine("en"), vi: unknownLine("vi") },
+    { key: "abstain", en: abstainLine("en"), vi: abstainLine("vi") },
+    { key: "stopped", en: stoppedLine("en"), vi: stoppedLine("vi") },
+    { key: "playback", en: playbackCaption("en"), vi: playbackCaption("vi") },
+    { key: "language", en: LANGUAGE_NOTE.en, vi: LANGUAGE_NOTE.vi },
+    { key: "translation", en: TRANSLATION_CAPTION.en, vi: TRANSLATION_CAPTION.vi },
+    { key: "crisis", en: CRISIS.en, vi: CRISIS.vi },
+  ];
+  for (const [key, line] of Object.entries(BLOCK)) pairs.push({ key: `block-${key}`, en: line.en!, vi: line.vi! });
+  for (const [key, line] of Object.entries(NEUTRAL)) pairs.push({ key: `neutral-${key}`, en: line.en, vi: line.vi });
+  for (const [key, line] of Object.entries(BRIDGE)) pairs.push({ key: `bridge-${key}`, en: line.en, vi: line.vi });
+  for (const [key, line] of Object.entries(FRAME)) pairs.push({ key: `frame-${key}`, en: line.en, vi: line.vi });
+  return pairs;
 }

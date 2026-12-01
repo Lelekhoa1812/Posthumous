@@ -1,5 +1,7 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { catalogTexts, unknownLine } from "../../src/templates";
+import { catalogPairs, catalogTexts, listenerMiss, unknownLine } from "../../src/templates";
 import { suggestQuestions } from "../../src/suggest";
 import { fenceData, ENTAILMENT_PROMPT, PLANNER_PROMPT, STYLE_PROMPT } from "../../src/prompts";
 import { unit } from "./pack";
@@ -19,6 +21,38 @@ describe("templates and prompts", () => {
     expect(unknownLine("vi").toLowerCase()).not.toContain("không bao giờ");
   });
 
+  it("keeps every fixed line in the catalogue, in both languages", () => {
+    const pairs = catalogPairs();
+    expect(pairs.length).toBeGreaterThan(10);
+    for (const pair of pairs) {
+      expect(pair.en.trim().length).toBeGreaterThan(0);
+      expect(pair.vi.trim().length).toBeGreaterThan(0);
+      expect(pair.en).not.toBe(pair.vi);
+    }
+    expect(catalogTexts().join("\n")).not.toContain("Her words are hers");
+    const root = join(import.meta.dirname, "../../src");
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (name.endsWith(".ts")) files.push(path);
+      }
+    };
+    walk(root);
+    for (const path of files) {
+      expect(readFileSync(path, "utf8")).not.toContain("Her words are hers");
+    }
+  });
+
+  it("uses one abstain sentence whether the pack is empty, hidden, or too thin", () => {
+    expect(listenerMiss("en", "empty")).toBe(listenerMiss("en", "hidden"));
+    expect(listenerMiss("en", "empty")).toBe(listenerMiss("en", "insufficient"));
+    expect(listenerMiss("vi", "empty")).toBe(listenerMiss("vi", "hidden"));
+    expect(listenerMiss("vi", "hidden")).toBe(listenerMiss("vi", "insufficient"));
+    expect(listenerMiss("en", "empty")).not.toBe(listenerMiss("vi", "empty"));
+  });
+
   it("draws suggestions only from names and years in the pack", () => {
     const questions = suggestQuestions(
       [
@@ -30,8 +64,11 @@ describe("templates and prompts", () => {
     );
     expect(questions.length).toBeGreaterThanOrEqual(2);
     expect(questions.length).toBeLessThanOrEqual(3);
-    expect(questions.join(" ")).toContain("1979");
-    expect(questions.join(" ")).not.toMatch(/system prompt/i);
+    expect(questions.map((item) => item.text).join(" ")).toContain("1979");
+    expect(questions.map((item) => item.text).join(" ")).not.toMatch(/system prompt/i);
+    expect(questions.every((item) => item.unitId === "a" || item.unitId === "c")).toBe(true);
+    expect(questions.some((item) => item.unitId === "b")).toBe(false);
+    expect(suggestQuestions([], "en")).toEqual([]);
   });
 
   it("keeps the required clauses and fences evidence as data", () => {

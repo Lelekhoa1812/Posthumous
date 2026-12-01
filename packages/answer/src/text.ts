@@ -194,7 +194,7 @@ export function properNames(input: string): string[] {
   for (const sentence of sentences) {
     const tokens = sentence.match(/[\p{L}][\p{L}'’.-]*/gu) ?? [];
     for (let i = 1; i < tokens.length; i++) {
-      const token = tokens[i] ?? "";
+      const token = (tokens[i] ?? "").replace(/\.+$/u, "");
       if (!/^\p{Lu}/u.test(token)) continue;
       if (NAME_SKIP.has(fold(token))) continue;
       if (token.length < 2) continue;

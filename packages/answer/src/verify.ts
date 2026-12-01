@@ -6,6 +6,7 @@ import { completeTask, type Router } from "@posthumous/router";
 import { EntailmentOutputSchema, PropositionSchema, type AnswerPlan, type EvidencePack, type EvidenceUnit, type Proposition, type PropositionCheck, type VerifiedProposition } from "./types";
 import { ENTAILMENT_JSON_SCHEMA, ENTAILMENT_PROMPT, entailmentUserText } from "./prompts";
 import { feelingPhrases, fold, isNegative, monthWords, numbersIn, properNames, words } from "./text";
+import { isTranslatedProposition } from "./language";
 import { readModelJson } from "./model-json";
 import { withDeadline } from "./deadline";
 
@@ -84,7 +85,7 @@ function negationFlip(proposition: string, spans: SupportSpan[], pack: EvidenceP
  * Steps 1–6, plus the deterministic token check that runs before entailment.
  * Stops at the first failure.
  */
-export function checkProposition(input: unknown, pack: EvidencePack, options: VerifyOptions = {}): PropositionCheck & { evidence?: VerifiedProposition["evidence"]; proposition?: Proposition } {
+export function checkProposition(input: unknown, pack: EvidencePack, options: VerifyOptions = {}): PropositionCheck & { evidence?: VerifiedProposition["evidence"]; proposition?: Proposition & { translated?: boolean } } {
   const parsed = PropositionSchema.safeParse(input);
   if (!parsed.success) return fail("?", "SCHEMA");
   const prop = parsed.data;
@@ -115,12 +116,20 @@ export function checkProposition(input: unknown, pack: EvidencePack, options: Ve
   const highRisk = options.highRisk || pack.claims.some((claim) => prop.claimIds.includes(claim.claimId) && claim.sensitivity === "HIGH_RISK");
   if (highRisk && firstPerson(prop.text)) return fail(prop.id, "HIGH_RISK_FIRST_PERSON");
 
+  const quotes = spans.map((span) => span.quote);
+  const translated = isTranslatedProposition(prop.text, quotes);
   const allowed = spans.map((span) => supportText([span], pack, prop.claimIds, span.unit)).join("\n");
-  const missing = tokensMissing(prop.text, allowed);
-  if (missing.length > 0) return fail(prop.id, `UNSUPPORTED_TOKEN:${missing.join(",")}`);
-
-  const feelings = feelingPhrases(prop.text).filter((phrase) => !fold(allowed).includes(phrase));
-  if (feelings.length > 0) return fail(prop.id, "NEW_FEELING");
+  if (translated) {
+    const strayNumber = numbersIn(prop.text).find((number) => !allowed.includes(number));
+    if (strayNumber) return fail(prop.id, `UNSUPPORTED_TOKEN:${strayNumber}`);
+    const strayName = properNames(prop.text).find((name) => !fold(allowed).includes(fold(name)));
+    if (strayName) return fail(prop.id, `UNSUPPORTED_TOKEN:${strayName}`);
+  } else {
+    const missing = tokensMissing(prop.text, allowed);
+    if (missing.length > 0) return fail(prop.id, `UNSUPPORTED_TOKEN:${missing.join(",")}`);
+    const feelings = feelingPhrases(prop.text).filter((phrase) => !fold(allowed).includes(phrase));
+    if (feelings.length > 0) return fail(prop.id, "NEW_FEELING");
+  }
 
   const evidence = spans.map((span) => ({
     unitId: span.unit.unitId,
@@ -132,10 +141,11 @@ export function checkProposition(input: unknown, pack: EvidencePack, options: Ve
     quote: span.quote,
   }));
   const exact = isExactQuote(prop, spans);
-  return { id: prop.id, accepted: true, failures: [], needsEntailment: !exact, evidence, proposition: prop };
+  return { id: prop.id, accepted: true, failures: [], needsEntailment: !exact || translated, evidence, proposition: { ...prop, translated } };
 }
 
 function isExactQuote(prop: Proposition, spans: SupportSpan[]): boolean {
+  if (isTranslatedProposition(prop.text, spans.map((span) => span.quote))) return false;
   const text = prop.text.trim();
   return spans.some((span) => {
     const quote = span.quote.trim();
@@ -175,7 +185,8 @@ export function verifyPlan(plan: AnswerPlan, pack: EvidencePack, options: Verify
       kind: check.proposition.kind === "CORROBORATED" ? "CORROBORATED" : "DIRECT",
       claimIds: check.proposition.claimIds,
       evidence: check.evidence,
-      directQuote: !check.needsEntailment || check.proposition.directQuote,
+      directQuote: check.proposition.translated !== true && (!check.needsEntailment || check.proposition.directQuote),
+      translated: check.proposition.translated === true,
     });
     checks.push({ id: check.id, accepted: true, failures: [], needsEntailment: check.needsEntailment });
   }
@@ -238,7 +249,7 @@ export async function entailParaphrases(
 }
 
 function isExactVerified(item: VerifiedProposition): boolean {
-  if (!item.directQuote) return false;
+  if (item.translated || !item.directQuote) return false;
   const text = item.text.trim();
   return item.evidence.some((evidence) => {
     const quote = evidence.quote.trim();

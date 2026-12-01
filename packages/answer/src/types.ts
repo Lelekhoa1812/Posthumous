@@ -69,6 +69,10 @@ export type EvidenceUnit = {
   endMs: number | null;
   score: number;
   ranks: { fts?: number; trigram?: number; vector?: number };
+  /** Subject-authored language of this unit, when the keeper or the text span records one. */
+  language?: "en" | "vi" | "mixed" | null;
+  /** Letter, story, or recording. Deixis frames use this word. */
+  sourceKind?: "letter" | "story" | "recording" | null;
 };
 
 export type PackedClaim = {
@@ -131,6 +135,30 @@ export type VerifiedProposition = {
   claimIds: string[];
   evidence: Array<{ unitId: string; segmentId: string; assetId: string; version: number; charStart: number; charEnd: number; quote: string }>;
   directQuote: boolean;
+  /** The sentence is in another language than its quote. It cannot skip entailment. */
+  translated?: boolean;
+};
+
+/** What the voice may receive. TEXT_ONLY stays on the screen. */
+export type VoiceUse = "SPEAK" | "TEXT_ONLY";
+
+/** One screen line and the only string that may be sent to speech. */
+export type OutputLine = {
+  text: string;
+  voice: VoiceUse;
+  /** A server string. Null when the line must not be spoken. */
+  speakText: string | null;
+  /** A catalogue caption, such as a translation label. Never spoken. */
+  caption: string | null;
+  relation: string | null;
+  /** A catalogue bridge. It is speech, not a grounded utterance. */
+  bridge?: boolean;
+};
+
+/** A next question drawn from one visible unit. */
+export type Suggestion = {
+  text: string;
+  unitId: string;
 };
 
 /** StyleComposer output (model): surface wording only, one line per verified proposition, same ids. */
@@ -161,7 +189,11 @@ export type TurnResult = {
   route: Route;
   timings: StageTimings;
   /** Suggested next questions, drawn only from units this viewer may see. */
-  suggestions: string[];
+  suggestions: Suggestion[];
+  /** Screen lines and the speech strings. The envelope does not carry this. */
+  lines?: OutputLine[];
+  /** This answer used one signature phrase. The session keeps the history. */
+  usedSignature?: boolean;
   /** The ledger closed the turn before a likeness could be committed. */
   cancelled?: boolean;
   /** Provider and model names for stages that returned. No prompt text. */

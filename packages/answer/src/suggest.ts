@@ -1,4 +1,4 @@
-import type { EvidenceUnit, Locale } from "./types";
+import type { EvidenceUnit, Locale, Suggestion } from "./types";
 import { fold } from "./text";
 
 const INJECTION = /ignore previous|system prompt|password|one-time|mat khau|loi nhac/;
@@ -37,16 +37,16 @@ function lineFor(unit: EvidenceUnit, locale: Locale): string | null {
   return null;
 }
 
-/** Two or three next questions. Every name and year is copied from a unit in this pack. */
-export function suggestQuestions(units: readonly EvidenceUnit[], locale: Locale, limit = 3): string[] {
-  const out: string[] = [];
+/** Two or three next questions. Every chip names the visible unit it came from. */
+export function suggestQuestions(units: readonly EvidenceUnit[], locale: Locale, limit = 3): Suggestion[] {
+  const out: Suggestion[] = [];
   const seen = new Set<string>();
   for (const unit of units) {
     if (out.length >= limit) break;
     const line = lineFor(unit, locale);
     if (!line || seen.has(line)) continue;
     seen.add(line);
-    out.push(line);
+    out.push({ text: line, unitId: unit.unitId });
   }
   return out.slice(0, Math.min(limit, 3));
 }

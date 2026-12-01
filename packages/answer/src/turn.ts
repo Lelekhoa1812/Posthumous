@@ -2,6 +2,7 @@
  * One turn. The ledger runs each model step at most once. A moved generation cancels the likeness.
  * Retrieval is injected until `retrieve` is exported from ./retrieve.
  */
+import type { AnswerEnvelope } from "@posthumous/contracts";
 import type { Tx } from "@posthumous/db";
 import { StyleProfileSchema, type StyleProfile } from "@posthumous/memory";
 import type { Router } from "@posthumous/router";
@@ -18,14 +19,15 @@ import {
   type Run,
 } from "@posthumous/runtime";
 import { answerEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
+import { chooseAnswerLanguage, evidenceLanguages, languageCaption } from "./language";
 import { planAnswer } from "./plan";
 import { extractQuery } from "./query";
 import * as retrieval from "./retrieve/index";
 import { classify } from "./safety";
 import { suggestQuestions } from "./suggest";
-import { composeStyle, type StyleContext } from "./style";
-import { stoppedLine } from "./templates";
-import type { AnswerPlan, BlockReason, EvidencePack, Locale, NeutralReason, RetrievalQuery, Route, StageTimings, TurnResult, TurnScope } from "./types";
+import { composeStyle, presentLines, type LineSource, type StyleContext } from "./style";
+import { listenerMiss, stoppedLine } from "./templates";
+import type { AnswerPlan, BlockReason, EvidencePack, Locale, NeutralReason, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope } from "./types";
 import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type VerifyResult } from "./verify";
 import { withDeadline } from "./deadline";
 
@@ -43,6 +45,14 @@ export type TurnListener = (event: { type: "processing"; turnId: string } | { ty
 
 export type RetrieveFn = (tx: Tx, scope: TurnScope, query: RetrievalQuery, queryEmbedding: number[] | null) => Promise<EvidencePack>;
 
+export type TurnDeadlines = {
+  planMs?: number;
+  repairMs?: number;
+  entailMs?: number;
+  styleMs?: number;
+  embedMs?: number;
+};
+
 export type TurnDeps = {
   router: Router;
   embedQuery: (text: string, opts: { signal?: AbortSignal; deadlineMs: number }) => Promise<number[] | null>;
@@ -51,6 +61,12 @@ export type TurnDeps = {
   leases: LeaseStore;
   clock: { now: () => number };
   loadStyle: (tx: Tx, ref: { subjectId: string; personaVersionId: string }) => Promise<StyleProfile | null>;
+  /** Earlier answers in this session. True means that answer used a signature phrase. */
+  signatureHistory?: readonly boolean[];
+  /** Phrases the keeper hid in style review. */
+  hiddenPhrases?: readonly string[];
+  /** Stage budgets. Defaults stay the turn caps. A bench may lower them. */
+  deadlines?: TurnDeadlines;
 };
 
 export type TurnInput = {
@@ -60,7 +76,39 @@ export type TurnInput = {
   text: string;
   locale: Locale;
   listener?: TurnListener;
+  subjectLocale?: Locale | null;
+  keeperLanguages?: readonly Locale[];
+  viewerRelation?: string | null;
+  viewerScope?: string | null;
 };
+
+type StoredTurn = { envelope: AnswerEnvelope; suggestions: Suggestion[] };
+
+export function packCommitted(envelope: AnswerEnvelope, suggestions: Suggestion[]): StoredTurn {
+  return { envelope, suggestions };
+}
+
+export function readCommitted(raw: unknown): StoredTurn | null {
+  const record = asRecord(raw);
+  if (!record) return null;
+  const nested = asRecord(record.envelope);
+  if (nested && Array.isArray(nested.utterances)) {
+    return { envelope: nested as unknown as AnswerEnvelope, suggestions: parseSuggestions(record.suggestions) };
+  }
+  if (Array.isArray(record.utterances)) return { envelope: record as unknown as AnswerEnvelope, suggestions: [] };
+  return null;
+}
+
+function parseSuggestions(value: unknown): Suggestion[] {
+  if (!Array.isArray(value)) return [];
+  const out: Suggestion[] = [];
+  for (const item of value) {
+    const row = asRecord(item);
+    if (!row || typeof row.text !== "string" || typeof row.unitId !== "string") continue;
+    out.push({ text: row.text, unitId: row.unitId });
+  }
+  return out;
+}
 
 type StoredRoute = { kind: Route["kind"]; reason: string | null; highRisk: boolean };
 type ModelNote = { task: string; provider: string; model: string };
@@ -177,13 +225,20 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     acceptTurn(tx, { sessionId: input.sessionId, requestId: input.requestId, body: { text: input.text, locale }, inputText: input.text }),
   );
   if (accepted.replay && accepted.turn.state === "COMMITTED" && accepted.turn.output_envelope) {
-    const envelope = asRecord(accepted.turn.output_envelope);
-    if (!envelope) throw new OutcomeUnknown("stored turn has no envelope");
+    const stored = readCommitted(accepted.turn.output_envelope);
+    if (!stored) throw new OutcomeUnknown("stored turn has no envelope");
     const timings = (asRecord(accepted.turn.stage_timings) ?? {}) as StageTimings;
-    return { envelope: envelope as TurnResult["envelope"], route: classify(input.text).route, timings, suggestions: [] };
+    return { envelope: stored.envelope, route: classify(input.text).route, timings, suggestions: stored.suggestions, lines: [] };
   }
   if (accepted.replay && accepted.turn.state !== "PROCESSING") throw new OutcomeUnknown(`turn is ${accepted.turn.state}`);
 
+  const limits = {
+    plan: deps.deadlines?.planMs ?? PLAN_MS,
+    repair: deps.deadlines?.repairMs ?? REPAIR_MS,
+    entail: deps.deadlines?.entailMs ?? ENTAIL_MS,
+    style: deps.deadlines?.styleMs ?? STYLE_MS,
+    embed: deps.deadlines?.embedMs ?? EMBED_MS,
+  };
   const claim = await claimTurn(deps.run, deps.leases, accepted.turn.id);
   const timings: StageTimings = {};
   const models: ModelNote[] = [];
@@ -236,7 +291,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const finish = async (result: TurnResult): Promise<TurnResult> => {
       if (stop.signal.aborted) {
         await commitTurn(deps.run, claim, {
-          envelope: result.envelope,
+          envelope: packCommitted(result.envelope, result.suggestions),
           responseClass: "ABSTAIN",
           evidenceManifest: [],
           stageTimings: timings,
@@ -246,7 +301,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         return { ...stopped(), route: result.route };
       }
       const committed = await commitTurn(deps.run, claim, {
-        envelope: result.envelope,
+        envelope: packCommitted(result.envelope, result.suggestions),
         responseClass: result.envelope.outcome,
         evidenceManifest: result.envelope.utterances.flatMap((item) => item.evidence.map((ref) => ({ segmentId: ref.segmentId, assetId: ref.assetId, version: ref.version }))),
         stageTimings: timings,
@@ -282,7 +337,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const queryPromise = timed("query", 1, "query", true, async () => extractQuery(input.text));
     const embedPromise = timed("embed", 2, "embed", false, async () => {
       try {
-        const vector = await withDeadline(EMBED_MS, stop.signal, (signal) => deps.embedQuery(input.text, { signal, deadlineMs: EMBED_MS }));
+        const vector = await withDeadline(limits.embed, stop.signal, (signal) => deps.embedQuery(input.text, { signal, deadlineMs: limits.embed }));
         return vector ?? null;
       } catch {
         return null;
@@ -300,7 +355,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const retrieve = resolveRetrieve(deps);
     const pack = await timed("retrieve", 3, "retrieve", true, async () => plain(await deps.run((tx) => retrieve(tx, scope, query, embedding))));
     if (pack.units.length === 0) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale }), route: decision.route, timings, suggestions: [], models });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "empty") }), route: decision.route, timings, suggestions: [], models });
     }
 
     if (stop.signal.aborted) return await finish(stopped());
@@ -314,11 +369,11 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       }
     });
     if (stop.signal.aborted) return await finish(stopped());
-    const first = await timed("plan", 5, "answer_planning", false, () => planAnswer(deps.router, { question: input.text, pack }, { signal: stop.signal, deadlineMs: PLAN_MS }));
+    const first = await timed("plan", 5, "answer_planning", false, () => planAnswer(deps.router, { question: input.text, pack }, { signal: stop.signal, deadlineMs: limits.plan }));
     note("answer_planning", first.provider, first.model);
     let plan: AnswerPlan | null = first.plan;
     if (!plan) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models });
     }
 
     let verified = verifyPlan(plan, pack, { highRisk: decision.highRisk });
@@ -343,7 +398,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     async function repairPlan(stepIdx: number): Promise<VerifyResult | null> {
       const failures = failureCodes(verified.checks);
       const repaired = await timed("plan", stepIdx, "answer_planning_repair", false, () =>
-        planAnswer(deps.router, { question: input.text, pack, failures }, { signal: stop.signal, deadlineMs: REPAIR_MS }),
+        planAnswer(deps.router, { question: input.text, pack, failures }, { signal: stop.signal, deadlineMs: limits.repair }),
       );
       note("answer_planning_repair", repaired.provider, repaired.model);
       if (!repaired.plan) return null;
@@ -357,21 +412,49 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         return applyEntailment(verified.propositions, verified.checks, needs ? null : new Set());
       }
       const result = await timed("entail", stepIdx, "claim_verification", false, async () => {
-        const outcome = await entailParaphrases(deps.router, verified.propositions, pack, { signal: stop.signal, deadlineMs: ENTAIL_MS });
+        const outcome = await entailParaphrases(deps.router, verified.propositions, pack, { signal: stop.signal, deadlineMs: limits.entail });
         return { ids: outcome.entailedIds ? [...outcome.entailedIds] : null, provider: outcome.provider, model: outcome.model };
       });
       note("claim_verification", result.provider, result.model);
       return applyEntailment(verified.propositions, verified.checks, result.ids ? new Set(result.ids) : null);
     }
 
-    const sources = new Map(pack.units.map((unit) => [unit.unitId, { relation: unit.contributorRelation, title: unit.sourceTitle }]));
-    const ctx: StyleContext = { profile, listenerScope: null, locale, sources };
+    const answerLanguage = chooseAnswerLanguage({
+      listener: locale,
+      subjectLocale: input.subjectLocale ?? (profile?.locale?.startsWith("vi") ? "vi" : profile?.locale ? "en" : null),
+      keeperLanguages: input.keeperLanguages ?? [],
+      evidenceLanguages: evidenceLanguages(pack, profile?.locale ?? null, profile?.codeSwitching?.languages ?? []),
+    });
+    const sources = new Map<string, LineSource>(pack.units.map((unit) => [unit.unitId, {
+      relation: unit.contributorRelation,
+      title: unit.sourceTitle,
+      sourceDateText: unit.sourceDateText,
+      timeFrom: unit.timeFrom,
+      sourceKind: unit.sourceKind ?? (unit.startMs != null ? "recording" : "letter"),
+      authoredBySubject: unit.authoredBySubject,
+    }]));
+    const ctx: StyleContext = {
+      profile,
+      listenerScope: input.viewerScope ?? null,
+      locale: answerLanguage.locale,
+      sources,
+      viewerRelation: input.viewerRelation ?? null,
+      hiddenPhrases: deps.hiddenPhrases,
+      signatureHistory: deps.signatureHistory,
+      question: input.text,
+    };
     const styled = await timed("style", 9, "style_composition", false, () =>
-      composeStyle(stop.signal.aborted ? null : deps.router, verified.propositions, ctx, { signal: stop.signal, deadlineMs: STYLE_MS, allowModel: !stop.signal.aborted }),
+      composeStyle(stop.signal.aborted ? null : deps.router, verified.propositions, ctx, { signal: stop.signal, deadlineMs: limits.style, allowModel: !stop.signal.aborted }),
     );
     note("style_composition", styled.provider, styled.model);
     const byId = new Map(styled.lines.map((line) => [line.id, line.text]));
-    const lines = verified.propositions.map((prop) => ({ ...prop, text: byId.get(prop.id) ?? prop.text }));
+    const presented = presentLines(verified.propositions, ctx, verified.propositions.map((prop) => byId.get(prop.id) ?? prop.text));
+    const languageLine = languageCaption(locale, answerLanguage.inListenerLanguage);
+    if (languageLine && presented.lines[0] && !presented.lines[0].bridge) {
+      presented.lines[0] = { ...presented.lines[0], caption: presented.lines[0].caption ?? languageLine };
+    }
+    const content = presented.lines.filter((line) => !line.bridge);
+    const lines = verified.propositions.map((prop, index) => ({ ...prop, text: content[index]?.text ?? prop.text }));
     const droppedFact = verified.checks.some(
       (check) => !check.accepted && !check.gap && check.failures.some((code) => code !== "TOO_MANY" && code !== "TOO_LONG"),
     );
@@ -387,7 +470,15 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       highRisk: decision.highRisk,
     });
     const suggestions = envelope.outcome === "ABSTAIN" ? suggestQuestions(pack.units, locale) : [];
-    return await finish({ envelope, route: decision.route, timings, suggestions, models });
+    return await finish({
+      envelope,
+      route: decision.route,
+      timings,
+      suggestions,
+      models,
+      lines: presented.lines,
+      usedSignature: presented.usedSignature,
+    });
   } finally {
     clearInterval(timer);
     await deps.leases.release(claim.lease);

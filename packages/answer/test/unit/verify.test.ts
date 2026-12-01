@@ -9,6 +9,24 @@ function directPack() {
 }
 
 describe("verifier", () => {
+  it("sends a translation through entailment and rejects a new name", () => {
+    const quote = "I arrived in Melbourne on 14 February 1979.";
+    const translated = checkProposition(
+      prop({ text: "Tôi đến Melbourne năm 1979.", directQuote: true, support: [{ unitId: "arrival", quote }] }),
+      directPack(),
+    );
+    expect(translated.accepted).toBe(true);
+    expect(translated.needsEntailment).toBe(true);
+    expect(translated.proposition?.translated).toBe(true);
+    expect(translated.proposition?.directQuote).toBe(true);
+    const invented = checkProposition(
+      prop({ text: "Tôi đến Sydney năm 1979.", directQuote: true, support: [{ unitId: "arrival", quote }] }),
+      directPack(),
+    );
+    expect(invented.accepted).toBe(false);
+    expect(invented.failures[0]).toMatch(/UNSUPPORTED_TOKEN/);
+  });
+
   it("accepts an exact subject quote and skips entailment", () => {
     const quote = "I did not go back to Huế in 2004.";
     const check = checkProposition(prop({ text: quote, support: [{ unitId: "arrival", quote }] }), directPack());

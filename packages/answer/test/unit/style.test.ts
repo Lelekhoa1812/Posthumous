@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StyleProfile } from "@posthumous/memory";
-import { composeStyle, driftReasons, templateLine } from "../../src/style";
+import { composeStyle, driftReasons, speakable, templateLine } from "../../src/style";
 import type { VerifiedProposition } from "../../src/types";
 import { fakeRouter } from "./fake-router";
 import { SEG } from "./pack";
@@ -86,15 +86,27 @@ describe("style", () => {
       profile: profile(),
       listenerScope: null,
       locale: "en",
-      sources: new Map([["u", { relation: "cousin", title: "Trần Văn Quang" }]]),
+      sources: new Map([["u", { relation: "cousin", title: "Trần Văn Quang", sourceDateText: null, timeFrom: null, sourceKind: "letter", authoredBySubject: false }]]),
     }, { address: false, filler: false, signature: true });
-    expect(line).toBe(`Your cousin Trần Văn Quang wrote: ${quote}`);
+    expect(line).toBe(`Your cousin Trần Văn Quang wrote: "${quote}"`);
     expect(line.split(quote)).toHaveLength(2);
+  });
+
+  it("does not repeat a quote when the vocative lowers its first letter", () => {
+    const quote = `The department wrote that the roof is "almost new".`;
+    const prop = proposition(quote);
+    const line = templateLine(prop, { profile: profile(), listenerScope: null, locale: "en" }, { address: true, filler: false, signature: false });
+    expect(line).toBe(`Bích, The department wrote that the roof is "almost new".`);
+    expect(speakable(line, prop)).toBe(line);
   });
 
   it("adds a signature after the quote, not inside it", () => {
     const quote = "I arrived in Melbourne on 14 February 1979.";
-    const line = templateLine(proposition(quote), { profile: profile(), listenerScope: null, locale: "en" }, { address: false, filler: false, signature: true });
+    const eligible = profile({
+      sampleWords: 40,
+      signaturePhrases: [{ text: "you know", count: 5, evidenceSegmentIds: [SEG, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbd"] }],
+    });
+    const line = templateLine(proposition(quote), { profile: eligible, listenerScope: null, locale: "en" }, { address: false, filler: false, signature: true });
     expect(line).toBe(`${quote} you know.`);
     expect(line.split(quote)).toHaveLength(2);
   });
