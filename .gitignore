@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.next/
+.vercel/
+.turbo/
+coverage/
+*.log
+.DS_Store
+scripts/.probe-out/
+test-results/
+playwright-report/

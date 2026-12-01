@@ -1,0 +1,24 @@
+{
+  "name": "posthumous",
+  "private": true,
+  "packageManager": "pnpm@10.34.7",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter web dev",
+    "build": "pnpm -r --workspace-concurrency=1 build",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r --if-present test",
+    "test:integration": "pnpm -r --if-present test:integration",
+    "db:migrate": "pnpm --filter @posthumous/db migrate",
+    "db:status": "pnpm --filter @posthumous/db status",
+    "seed": "pnpm --filter @posthumous/evaluation seed",
+    "eval": "pnpm --filter @posthumous/evaluation eval",
+    "probe:providers": "node scripts/probe/providers.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
