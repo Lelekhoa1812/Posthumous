@@ -11,3 +11,4 @@ coverage/
 scripts/.probe-out/
 test-results/
 playwright-report/
+graphify-out/
