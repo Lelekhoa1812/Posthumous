@@ -27,8 +27,16 @@ export async function loadMigrations(dir = MIGRATIONS_DIR): Promise<MigrationFil
   );
 }
 
-export function connectionString(): string {
-  const url = process.env.NEON_POSTGRES_URL_DIRECT || process.env.NEON_POSTGRES_URL;
+const neonEndpoint = (url: string) => new URL(url).hostname.replace("-pooler", "");
+
+export function connectionString(env: NodeJS.ProcessEnv = process.env): string {
+  const pooled = env.NEON_POSTGRES_URL;
+  const direct = env.NEON_POSTGRES_URL_DIRECT;
+  // Pointing NEON_POSTGRES_URL at the test branch must never fall through to a production direct URL.
+  if (pooled && direct && neonEndpoint(pooled) !== neonEndpoint(direct)) {
+    throw new Error("NEON_POSTGRES_URL_DIRECT and NEON_POSTGRES_URL target different endpoints; unset NEON_POSTGRES_URL_DIRECT");
+  }
+  const url = direct || pooled;
   if (!url) throw new Error("NEON_POSTGRES_URL is not set");
   return url.replace("sslmode=require", "sslmode=verify-full");
 }
