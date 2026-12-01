@@ -44,7 +44,7 @@
 
 .photo {
   object-fit: cover;
-  object-position: center 64%;
+  object-position: center 62%;
 }
 
 .veil {
@@ -133,8 +133,8 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  padding: clamp(32px, 6vh, 72px) clamp(24px, 4vw, 64px) 10vh;
+  justify-content: flex-end;
+  padding: clamp(32px, 6vh, 72px) clamp(24px, 4vw, 64px) clamp(56px, 8vh, 80px);
   background:
     radial-gradient(80% 55% at 100% 0%, rgba(233, 182, 92, 0.16), transparent 58%),
     radial-gradient(45% 40% at 0% 100%, rgba(62, 47, 85, 0.05), transparent 62%),
@@ -168,15 +168,6 @@
   color: #241e2e;
 }
 
-.heading::after {
-  content: "";
-  display: block;
-  width: 36px;
-  height: 1px;
-  margin-top: 16px;
-  background: linear-gradient(90deg, #e9b65c, rgba(233, 182, 92, 0));
-}
-
 .lead {
   margin: 0;
   color: #5f566a;
@@ -206,9 +197,9 @@
   height: 48px;
   min-height: 48px;
   padding: 0 14px;
-  border: 1px solid #cfc2ab;
+  border: 1px solid #b7a58c;
   border-radius: 12px;
-  background: #fffcf6;
+  background: #fff;
   color: #241e2e;
   font: 1rem/1.2 var(--ph-font-sans);
   box-shadow: none;
@@ -218,7 +209,7 @@
 }
 
 .form .control:hover {
-  border-color: #b7a58c;
+  border-color: #9c8a70;
 }
 
 .form .control:focus-visible {
@@ -230,13 +221,13 @@
 .form .control:-webkit-autofill {
   -webkit-text-fill-color: #241e2e;
   caret-color: #241e2e;
-  box-shadow: 0 0 0 1000px #fffcf6 inset;
+  box-shadow: 0 0 0 1000px #fff inset;
 }
 
 .form .control:-webkit-autofill:focus-visible {
   border-color: #9a5b14;
   box-shadow:
-    0 0 0 1000px #fffcf6 inset,
+    0 0 0 1000px #fff inset,
     0 0 0 2px #f8f3ea,
     0 0 0 4px #e9b65c;
 }
@@ -372,16 +363,16 @@
 @media (max-width: 959px) {
   .shell.shell {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 200px auto;
+    grid-template-rows: minmax(280px, 42svh) auto;
   }
 
   .night {
-    height: 200px;
-    min-height: 200px;
+    height: auto;
+    min-height: 280px;
   }
 
   .photo {
-    object-position: center 68%;
+    object-position: center 62%;
   }
 
   .veil {
@@ -392,8 +383,8 @@
 
   .nightInner {
     justify-content: space-between;
-    gap: 8px;
-    padding: 16px 20px 18px;
+    gap: 16px;
+    padding: 20px 20px 24px;
   }
 
   .brand {
@@ -405,8 +396,8 @@
   }
 
   .sentence {
-    font-size: 1.28rem;
-    line-height: 1.22;
+    font-size: clamp(1.85rem, 7vw, 2.5rem);
+    line-height: 1.2;
     text-shadow:
       0 1px 2px rgba(21, 18, 42, 0.75),
       0 8px 22px rgba(21, 18, 42, 0.55);
@@ -419,7 +410,7 @@
   }
 
   .main {
-    justify-content: flex-start;
-    padding: 36px 20px 56px;
+    justify-content: center;
+    padding: 36px 20px 48px;
   }
 }

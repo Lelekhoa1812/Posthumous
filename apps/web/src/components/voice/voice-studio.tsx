@@ -9,7 +9,7 @@ import {
   type VoiceReplicaDto,
   type VoiceSampleDto,
 } from "@posthumous/contracts/voice";
-import { AudioLines, FileAudio, Pause, Play, RefreshCw, Trash2 } from "lucide-react";
+import { AudioLines, Pause, Play, RefreshCw, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,28 @@ import { Recorder } from "./recorder";
 import styles from "./voice.module.css";
 
 type Props = { subjectId: string; memorialName: string; defaultLanguage: "en" | "vi"; initial: VoiceOverview };
+
+function durationFragment(ms: number, locale: "en-AU" | "vi-VN"): string {
+  const s = Math.round(ms / 1000);
+  if (locale === "vi-VN") {
+    if (s < 60) return `Khoảng ${s} giây`;
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    if (rem === 0) return `Khoảng ${m} phút`;
+    return `Khoảng ${m} phút ${rem} giây`;
+  }
+  if (s < 60) return `About ${s} seconds`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  if (rem === 0) return `About ${m} minute${m === 1 ? "" : "s"}`;
+  return `About ${m} minute${m === 1 ? "" : "s"} ${rem} seconds`;
+}
+
+function clarityWords(t: NavMessages, sample: VoiceSampleDto): string | null {
+  if (!sample.metrics || sample.status !== "ACCEPTED") return null;
+  if (sample.verdict === "warn") return t.qualityNoisy;
+  return t.qualityClear;
+}
 
 export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial }: Props) {
   const router = useRouter();
@@ -95,7 +117,7 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
           onClose={() => setTermsOpen(false)}
           footer={
             <>
-              <Button variant="secondary" onClick={() => setTermsOpen(false)} disabled={busy}>
+              <Button variant="ghost" onClick={() => setTermsOpen(false)} disabled={busy}>
                 {t.termsCancel}
               </Button>
               <Button onClick={confirmTerms} disabled={busy}>
@@ -116,10 +138,12 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
   }
 
   const building = overview.replicas.some((r) => r.state === "PROVISIONING" || r.state === "VALIDATING");
+  const hasMaterial = overview.acceptedSpeechMs > 0 || overview.samples.length > 0;
+  const enoughToBuild = overview.acceptedSpeechMs >= overview.minCloneSpeechMs;
 
   return (
     <div className={styles.studio}>
-      <SpeechProgress t={t} overview={overview} />
+      {hasMaterial ? <SpeechSoFar t={t} locale={locale} ms={overview.acceptedSpeechMs} /> : null}
 
       {error ? (
         <p className={styles.error} role="alert">
@@ -127,38 +151,36 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
         </p>
       ) : null}
 
-      <div className={styles.captureGrid}>
-        <section className={styles.panel} aria-labelledby="record-title">
-          <h2 id="record-title" className={styles.panelTitle}>
-            {t.recordTitle}
-          </h2>
-          <p className={styles.muted}>{t.recordHint}</p>
-          <PassageCard t={t} defaultLanguage={defaultLanguage} />
-          <Recorder onTake={(wav) => upload(wav, "RECORDED")} disabled={building} />
-        </section>
+      <section className={styles.capture} aria-label={t.recordTitle}>
+        <PassageCard t={t} defaultLanguage={defaultLanguage} />
+        <Recorder onTake={(wav) => upload(wav, "RECORDED")} disabled={building} />
+        <UploadAction t={t} disabled={building} onFile={(bytes) => upload(bytes, "UPLOADED")} />
+        {lastTake ? <TakeResult t={t} locale={locale} take={lastTake} /> : null}
+      </section>
 
-        <div className={styles.sideStack}>
-          <UploadPanel t={t} disabled={building} onFile={(bytes) => upload(bytes, "UPLOADED")} />
-          {lastTake ? <TakeResult t={t} locale={locale} take={lastTake} /> : null}
-        </div>
-      </div>
+      {overview.samples.length > 0 ? (
+        <Takes
+          t={t}
+          samples={overview.samples}
+          onDelete={async (id) => {
+            const res = await api(`/voice/samples/${id}`, { method: "DELETE" });
+            if (!res.ok) return say(res.code);
+            await refresh();
+          }}
+        />
+      ) : null}
 
-      <Takes t={t} samples={overview.samples} onDelete={async (id) => {
-        const res = await api(`/voice/samples/${id}`, { method: "DELETE" });
-        if (!res.ok) return say(res.code);
-        await refresh();
-      }} />
-
-      <BuildPanel
-        t={t}
-        overview={overview}
-        memorialName={memorialName}
-        defaultLanguage={defaultLanguage}
-        building={building}
-        onBuilt={refresh}
-        onError={say}
-        subjectId={subjectId}
-      />
+      {enoughToBuild ? (
+        <BuildPanel
+          t={t}
+          memorialName={memorialName}
+          defaultLanguage={defaultLanguage}
+          building={building}
+          onBuilt={refresh}
+          onError={say}
+          subjectId={subjectId}
+        />
+      ) : null}
 
       {overview.replicas.length > 0 ? (
         <section className={styles.section} aria-labelledby="versions-title">
@@ -174,39 +196,9 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
   );
 }
 
-function SpeechProgress({ t, overview }: { t: NavMessages; overview: VoiceOverview }) {
-  const { acceptedSpeechMs: have, minCloneSpeechMs: min, recommendedCloneSpeechMs: rec } = overview;
-  const pct = Math.min(100, (have / rec) * 100);
-  const minPct = (min / rec) * 100;
-  return (
-    <section className={styles.progress} aria-label={t.speechProgress}>
-      <div className={styles.progressHead}>
-        <span className={styles.progressLabel}>{t.speechProgress}</span>
-        <span className={styles.progressValue}>
-          {formatSeconds(have)} <span className={styles.muted}>/ {formatSeconds(rec)}</span>
-        </span>
-      </div>
-      <div
-        className={styles.track}
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={rec / 1000}
-        aria-valuenow={Math.round(have / 1000)}
-        aria-valuetext={`${formatSeconds(have)} / ${formatSeconds(rec)}`}
-      >
-        <div className={styles.fill} style={{ width: `${pct}%` }} data-enough={have >= min ? "true" : undefined} />
-        <span className={styles.minMark} style={{ left: `${minPct}%` }} aria-hidden />
-      </div>
-      <div className={styles.progressLegend}>
-        <span style={{ marginLeft: `calc(${minPct}% - 2.5rem)` }}>
-          {t.speechMinimum} {formatSeconds(min)}
-        </span>
-        <span>
-          {t.speechRecommended} {formatSeconds(rec)}
-        </span>
-      </div>
-    </section>
-  );
+function SpeechSoFar({ t, locale, ms }: { t: NavMessages; locale: "en-AU" | "vi-VN"; ms: number }) {
+  const line = t.speechSoFar.replace("{duration}", durationFragment(ms, locale));
+  return <p className={styles.speechSoFar}>{line}</p>;
 }
 
 function PassageCard({ t, defaultLanguage }: { t: NavMessages; defaultLanguage: "en" | "vi" }) {
@@ -216,7 +208,7 @@ function PassageCard({ t, defaultLanguage }: { t: NavMessages; defaultLanguage: 
   return (
     <figure className={styles.passage}>
       <div className={styles.passageHead}>
-        <figcaption className={styles.progressLabel}>
+        <figcaption className={styles.passageCaption}>
           {t.passage} {(index % list.length) + 1}/{list.length}
         </figcaption>
         <div className={styles.passageTools}>
@@ -240,7 +232,15 @@ function PassageCard({ t, defaultLanguage }: { t: NavMessages; defaultLanguage: 
   );
 }
 
-function UploadPanel({ t, disabled, onFile }: { t: NavMessages; disabled: boolean; onFile: (bytes: Uint8Array) => Promise<void> }) {
+function UploadAction({
+  t,
+  disabled,
+  onFile,
+}: {
+  t: NavMessages;
+  disabled: boolean;
+  onFile: (bytes: Uint8Array) => Promise<void>;
+}) {
   const [pending, setPending] = useState(false);
   async function pick(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -254,17 +254,13 @@ function UploadPanel({ t, disabled, onFile }: { t: NavMessages; disabled: boolea
     }
   }
   return (
-    <section className={styles.panel} aria-labelledby="upload-title">
-      <h2 id="upload-title" className={styles.panelTitle}>
-        {t.uploadTitle}
-      </h2>
-      <p className={styles.muted}>{t.uploadHint}</p>
-      <label className={styles.fileButton} data-disabled={disabled || pending ? "true" : undefined}>
-        <FileAudio size={17} aria-hidden />
+    <div>
+      <label className={styles.uploadGhost} data-disabled={disabled || pending ? "true" : undefined}>
         {pending ? t.checking : t.uploadAction}
         <input type="file" accept=".wav,audio/wav,audio/x-wav" onChange={pick} disabled={disabled || pending} />
       </label>
-    </section>
+      <p className={styles.uploadHint}>{t.uploadHint}</p>
+    </div>
   );
 }
 
@@ -275,15 +271,15 @@ function verdictPill(t: NavMessages, take: VoiceSampleDto) {
 }
 
 function TakeResult({ t, locale, take }: { t: NavMessages; locale: "en-AU" | "vi-VN"; take: VoiceSampleDto }) {
+  const clarity = clarityWords(t, take);
   return (
-    <section className={styles.result} data-tone={take.status === "ACCEPTED" ? "ok" : "danger"} aria-live="polite">
+    <section className={styles.result} aria-live="polite">
       <div className={styles.resultHead}>
         {verdictPill(t, take)}
         {take.metrics ? (
-          <span className={styles.metrics}>
-            {formatSeconds(take.metrics.activeSpeechMs)} {t.speech} · {Math.round(take.metrics.snrDb)} dB {t.snr}
-          </span>
+          <span className={styles.takeDuration}>{formatSeconds(take.metrics.activeSpeechMs)}</span>
         ) : null}
+        {clarity ? <span className={styles.qualityWords}>{clarity}</span> : null}
       </div>
       {take.reasons.length > 0 ? (
         <ul className={styles.reasons}>
@@ -303,45 +299,43 @@ function Takes({ t, samples, onDelete }: { t: NavMessages; samples: VoiceSampleD
       <h2 id="takes-title" className={styles.panelTitle}>
         {t.takesTitle} <span className={styles.count}>{samples.length}</span>
       </h2>
-      {samples.length === 0 ? (
-        <p className={styles.muted}>{t.takesEmpty}</p>
-      ) : (
-        <ul className={styles.takeList}>
-          {samples.map((s, i) => (
-            <li key={s.id ?? i} className={styles.take}>
-              <span className={styles.takeIndex}>{String(i + 1).padStart(2, "0")}</span>
-              <span className={styles.takeMain}>
-                {verdictPill(t, s)}
-                <span className={styles.metrics}>
-                  {s.metrics ? `${formatSeconds(s.metrics.activeSpeechMs)} ${t.speech} · ${Math.round(s.metrics.snrDb)} dB ${t.snr}` : formatSeconds(s.durationMs)}
-                </span>
-              </span>
-              <span className={styles.takeSource}>{s.source === "UPLOADED" ? t.sourceUploaded : t.sourceRecorded}</span>
-              {s.id ? (
-                <Button
-                  variant="ghost"
-                  aria-label={`${t.delete} ${i + 1}`}
-                  disabled={deleting === s.id}
-                  onClick={async () => {
-                    setDeleting(s.id);
-                    await onDelete(s.id!);
-                    setDeleting(null);
-                  }}
-                >
-                  <Trash2 size={16} aria-hidden />
-                </Button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className={styles.takeList}>
+        {samples.map((s, i) => (
+          <li key={s.id ?? i} className={styles.take}>
+            <span className={styles.takeIndex}>{String(i + 1).padStart(2, "0")}</span>
+            <span className={styles.takeMain}>
+              {verdictPill(t, s)}
+              {s.metrics ? (
+                <span className={styles.takeDuration}>{formatSeconds(s.metrics.activeSpeechMs)}</span>
+              ) : (
+                <span className={styles.takeDuration}>{formatSeconds(s.durationMs)}</span>
+              )}
+              {clarityWords(t, s) ? <span className={styles.qualityWords}>{clarityWords(t, s)}</span> : null}
+            </span>
+            <span className={styles.takeSource}>{s.source === "UPLOADED" ? t.sourceUploaded : t.sourceRecorded}</span>
+            {s.id ? (
+              <Button
+                variant="ghost"
+                aria-label={`${t.delete} ${i + 1}`}
+                disabled={deleting === s.id}
+                onClick={async () => {
+                  setDeleting(s.id);
+                  await onDelete(s.id!);
+                  setDeleting(null);
+                }}
+              >
+                <Trash2 size={16} aria-hidden />
+              </Button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
 
 function BuildPanel({
   t,
-  overview,
   memorialName,
   defaultLanguage,
   building,
@@ -350,7 +344,6 @@ function BuildPanel({
   subjectId,
 }: {
   t: NavMessages;
-  overview: VoiceOverview;
   memorialName: string;
   defaultLanguage: "en" | "vi";
   building: boolean;
@@ -362,7 +355,6 @@ function BuildPanel({
   const [language, setLanguage] = useState<VoiceLanguage>(defaultLanguage);
   const [started, setStarted] = useState<number | null>(null);
   const [now, setNow] = useState(0);
-  const enough = overview.acceptedSpeechMs >= overview.minCloneSpeechMs;
 
   useEffect(() => {
     if (started === null) return;
@@ -403,12 +395,11 @@ function BuildPanel({
             <option value="multi">{t.langMulti}</option>
           </select>
         </label>
-        <Button onClick={build} disabled={!enough || active || name.trim().length === 0}>
+        <Button onClick={build} disabled={active || name.trim().length === 0}>
           <AudioLines size={17} aria-hidden />
           {t.buildAction}
         </Button>
       </div>
-      {!enough ? <p className={styles.muted}>{t.buildNeedMore}</p> : null}
       {active ? (
         <div className={styles.building} role="status">
           <div className={styles.indeterminate} aria-hidden />
@@ -466,11 +457,8 @@ function ReplicaCard({
 
       {replica.quality ? (
         <div className={styles.quality}>
-          <span className={styles.progressLabel}>{t.quality}</span>
+          <span className={styles.qualityLabel}>{t.quality}</span>
           <StatusPill tone={replica.quality.pass ? "ok" : "danger"}>{replica.quality.pass ? t.qualityPass : t.qualityFail}</StatusPill>
-          <span className={styles.metrics}>
-            {(replica.quality.meanTokenErrorRate * 100).toFixed(1)}% {t.wordError}
-          </span>
         </div>
       ) : null}
 
@@ -478,7 +466,7 @@ function ReplicaCard({
 
       {playable ? (
         <div className={styles.previews}>
-          <span className={styles.progressLabel}>{t.previewTitle}</span>
+          <span className={styles.previewSectionLabel}>{t.previewTitle}</span>
           {langs.map((lang) => (
             <div key={lang} className={styles.previewRow}>
               {langs.length > 1 ? <span className={styles.langTag}>{lang.toUpperCase()}</span> : null}
@@ -497,7 +485,7 @@ function ReplicaCard({
           </Button>
         ) : null}
         {replica.state === "ACTIVE" ? (
-          <Button variant="secondary" onClick={() => act(`/voice/replicas/${replica.id}/suspend`, "POST")} disabled={pending}>
+          <Button variant="ghost" onClick={() => act(`/voice/replicas/${replica.id}/suspend`, "POST")} disabled={pending}>
             {t.suspend}
           </Button>
         ) : null}
@@ -515,7 +503,7 @@ function ReplicaCard({
         onClose={() => setConfirmDelete(false)}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
+            <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
               {t.termsCancel}
             </Button>
             <Button

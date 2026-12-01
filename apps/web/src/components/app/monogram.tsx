@@ -6,11 +6,12 @@ export function initials(name: string): string {
   return picked.map((p) => p[0]?.toUpperCase() ?? "").join("");
 }
 
+/** A candle flame for someone who has passed; initials for a living person's own memorial. */
 export function Monogram({ name, deceased, size = "md" }: { name: string; deceased?: boolean; size?: "md" | "lg" }) {
   return (
     <span className={styles.orb} data-size={size} data-deceased={deceased ? "true" : undefined} aria-hidden>
       <span className={styles.halo} />
-      <span className={styles.letters}>{initials(name)}</span>
+      {deceased ? <span className={styles.flame} /> : <span className={styles.letters}>{initials(name)}</span>}
     </span>
   );
 }

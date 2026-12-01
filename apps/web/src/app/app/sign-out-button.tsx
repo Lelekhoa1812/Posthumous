@@ -12,7 +12,7 @@ export function SignOutButton({ label = "Sign out" }: { label?: string }) {
   return (
     <Button
       type="button"
-      variant="secondary"
+      variant="ghost"
       disabled={pending}
       onClick={() => {
         setPending(true);

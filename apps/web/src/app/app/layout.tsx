@@ -19,8 +19,12 @@ export default async function SignedInAppLayout({ children }: { children: ReactN
     <LocaleProvider initialLocale={locale}>
       <ToastProvider>
         <AppShell
-          email={actor.email}
-          memorials={memorials.map((m) => ({ subjectId: m.subjectId, displayName: m.displayName, deceased: m.deceasedAttested }))}
+          memorials={memorials.map((m) => ({
+            subjectId: m.subjectId,
+            displayName: m.displayName,
+            deceased: m.deceasedAttested,
+            canManage: m.canManage,
+          }))}
         >
           {children}
         </AppShell>

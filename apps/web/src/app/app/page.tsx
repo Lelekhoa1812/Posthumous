@@ -3,33 +3,27 @@ import Image from "next/image";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
-import { StatusPill } from "@/components/ui/status-pill";
 import { Monogram } from "@/components/app/monogram";
 import { requireActor } from "@/lib/auth/server";
 import { serverCopy } from "@/lib/i18n/server";
-import { lifecycleLabel, roleLabel, voiceSummary } from "@/lib/memorial-labels";
+import { memorialStatus } from "@/lib/memorial-labels";
 import styles from "@/components/app/page.module.css";
 
 export const instant = false;
 
 export default async function MemorialsHomePage() {
   const actor = await requireActor();
-  const { t, locale } = await serverCopy();
+  const { t } = await serverCopy();
   const { items } = await listMemorials({ accountId: actor.accountId });
-  const dateFormat = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
 
   if (items.length === 0) {
     return (
       <div className={styles.page}>
-        <header>
-          <h1 className={styles.title}>{t.homeTitle}</h1>
-          <p className={styles.lead}>{t.homeLead}</p>
-        </header>
         <section className={styles.empty} aria-labelledby="empty-title">
           <div className={styles.emptyBody}>
-            <h2 id="empty-title" className={styles.emptyTitle}>
+            <h1 id="empty-title" className={styles.emptyTitle}>
               {t.homeEmptyTitle}
-            </h2>
+            </h1>
             <p className={styles.lead}>{t.homeEmptyBody}</p>
             <div>
               <ButtonLink href="/app/new">
@@ -61,39 +55,24 @@ export default async function MemorialsHomePage() {
 
       <ul className={styles.grid}>
         {items.map((m) => {
-          const life = lifecycleLabel(t, m.lifecycleState);
-          const voice = voiceSummary(t, m.voiceState);
+          const status = m.canManage ? memorialStatus(t, m) : null;
           return (
             <li key={m.subjectId}>
               <Link href={`/app/m/${m.subjectId}`} className={styles.memorialCard}>
                 <div className={styles.cardSky}>
                   <Monogram name={m.displayName} deceased={m.deceasedAttested} />
+                  <p className={styles.cardKicker}>{m.deceasedAttested ? t.kindDeceased : t.kindSelf}</p>
+                  <h2 className={styles.cardName}>{m.displayName}</h2>
                 </div>
                 <div className={styles.cardBody}>
-                  <p className={styles.cardKicker}>
-                    {m.deceasedAttested ? t.kindDeceased : t.kindSelf} · {roleLabel(t, m.role)}
-                  </p>
-                  <h2 className={styles.cardName}>{m.displayName}</h2>
-                  <div className={styles.cardMeta}>
-                    <StatusPill tone={life.tone}>{life.label}</StatusPill>
-                    <StatusPill tone={voice.tone}>{voice.label}</StatusPill>
-                  </div>
-                  <p className={styles.muted}>
-                    {t.created} {dateFormat.format(new Date(m.createdAt))}
+                  <p className={styles.status} data-tone={status?.tone}>
+                    {status ? status.text : t.roleListener}
                   </p>
                 </div>
               </Link>
             </li>
           );
         })}
-        <li>
-          <Link href="/app/new" className={styles.newCard}>
-            <span className={styles.newCardIcon}>
-              <Plus size={22} aria-hidden />
-            </span>
-            {t.newMemorial}
-          </Link>
-        </li>
       </ul>
     </div>
   );

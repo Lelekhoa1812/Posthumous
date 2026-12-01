@@ -1,6 +1,7 @@
 .form {
   display: grid;
   gap: var(--ph-space-8);
+  max-width: 36rem;
 }
 
 .fieldset {
@@ -42,9 +43,11 @@
 }
 
 .choice:has(input:checked) {
-  border-color: var(--ph-accent);
-  background: var(--ph-accent-soft);
-  box-shadow: inset 0 0 0 1px var(--ph-accent);
+  border-color: transparent;
+  background: #fff;
+  box-shadow:
+    0 0 0 2px #e9b65c,
+    0 18px 40px -28px rgba(154, 91, 20, 0.65);
 }
 
 .choice:has(input:focus-visible) {
@@ -78,9 +81,9 @@
   width: 100%;
   min-height: 48px;
   padding: 0 var(--ph-space-4);
-  border: 1px solid var(--ph-line-strong);
+  border: 1px solid #b7a58c;
   border-radius: var(--ph-r-md);
-  background: var(--ph-surface);
+  background: #fff;
   color: var(--ph-ink);
   font: inherit;
   font-size: var(--ph-text-md);
@@ -94,6 +97,9 @@
 }
 
 .segmented {
+  justify-self: start;
+  width: max-content;
+  max-width: 100%;
   display: inline-flex;
   flex-wrap: wrap;
   gap: var(--ph-space-1);
@@ -141,17 +147,39 @@
 }
 
 .check input {
-  width: 20px;
-  height: 20px;
-  margin: 2px 0 0;
-  accent-color: var(--ph-accent);
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin: 1px 0 0;
+  border: 1.5px solid #b7a58c;
+  border-radius: 50%;
+  background: #fff center / 12px no-repeat;
+  cursor: pointer;
+  transition: background-color var(--ph-dur) var(--ph-ease), border-color var(--ph-dur) var(--ph-ease);
+}
+
+.check input:checked {
+  border-color: #c98a3a;
+  background-color: #e9b65c;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.6-5' fill='none' stroke='%232a1d0c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  box-shadow: 0 0 10px 1px rgba(233, 182, 92, 0.45);
+}
+
+.check input:focus-visible {
+  outline: none;
+  box-shadow: var(--ph-focus);
 }
 
 .actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  justify-items: start;
   gap: var(--ph-space-3);
+}
+
+.hint {
+  margin: 0;
+  color: var(--ph-muted);
+  font-size: var(--ph-text-sm);
 }
 
 .error {

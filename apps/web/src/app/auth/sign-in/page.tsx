@@ -11,16 +11,16 @@ export default function SignInPage() {
     <AuthFrame
       sentence={
         <>
-          Welcome back. <em>Their voice is waiting for you.</em>
+          Welcome back. <em>Your family&rsquo;s memorial is here when you are.</em>
         </>
       }
-      support="Come in when you are ready."
+      support="Only family you invite can visit."
     >
       <header className={styles.intro}>
         <h1 id="auth-heading" className={styles.heading}>
           Sign in
         </h1>
-        <p className={styles.lead}>Sign in to visit the memorials your family keeps.</p>
+        <p className={styles.lead}>Visit the memorials your family keeps.</p>
       </header>
       <CredentialsForm mode="sign-in" />
     </AuthFrame>

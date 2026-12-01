@@ -5,29 +5,28 @@
   place-items: center;
   width: 56px;
   height: 56px;
+  border: 1px solid rgba(246, 239, 226, 0.2);
   border-radius: 50%;
   background: radial-gradient(circle at 36% 30%, #3a3156, #221c3a 75%);
-  border: 1px solid rgba(246, 239, 226, 0.2);
   color: #f6efe2;
   font-family: var(--ph-font-display);
 }
 
 .orb[data-size="lg"] {
-  width: 112px;
-  height: 112px;
+  width: 128px;
+  height: 128px;
 }
 
 .orb[data-deceased="true"] {
-  border: 0;
-  background: radial-gradient(circle at 36% 28%, #fff1d2 0%, #f3c877 38%, #d48f35 78%, #a8621d 100%);
-  color: #2a1d0c;
+  border-color: rgba(246, 212, 149, 0.32);
+  background: radial-gradient(circle at 50% 62%, rgba(246, 212, 149, 0.5) 0%, rgba(233, 182, 92, 0.18) 34%, #262040 64%, #1b1730 100%);
 }
 
 .halo {
   position: absolute;
   inset: -40%;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(246, 212, 149, 0.4), rgba(233, 182, 92, 0.12) 45%, transparent 68%);
+  background: radial-gradient(circle, rgba(246, 212, 149, 0.34), rgba(233, 182, 92, 0.1) 45%, transparent 68%);
   opacity: 0;
   pointer-events: none;
 }
@@ -37,6 +36,18 @@
   animation: breathe 6s var(--ph-ease-soft) infinite;
 }
 
+.flame {
+  position: relative;
+  width: 26%;
+  height: 42%;
+  margin-top: -6%;
+  border-radius: 50% 50% 50% 50% / 64% 64% 36% 36%;
+  background: radial-gradient(circle at 50% 74%, #fffaf0 0%, #ffe6ad 30%, #f4b552 66%, rgba(244, 181, 82, 0) 100%);
+  box-shadow: 0 0 18px 6px rgba(246, 196, 110, 0.45);
+  transform-origin: 50% 92%;
+  animation: sway 4.2s ease-in-out infinite;
+}
+
 .letters {
   position: relative;
   font-size: 1.15rem;
@@ -44,7 +55,7 @@
 }
 
 .orb[data-size="lg"] .letters {
-  font-size: 2.2rem;
+  font-size: 2.4rem;
 }
 
 @keyframes breathe {
@@ -59,19 +70,33 @@
   }
 }
 
+@keyframes sway {
+  0%,
+  100% {
+    transform: rotate(-2deg) scaleY(1);
+  }
+  40% {
+    transform: rotate(2.5deg) scaleY(1.05);
+  }
+  70% {
+    transform: rotate(-1deg) scaleY(0.97);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .orb[data-deceased="true"] .halo {
+  .orb[data-deceased="true"] .halo,
+  .flame {
     animation: none;
   }
 }
 
 @media (max-width: 760px) {
   .orb[data-size="lg"] {
-    width: 84px;
-    height: 84px;
+    width: 96px;
+    height: 96px;
   }
 
   .orb[data-size="lg"] .letters {
-    font-size: 1.7rem;
+    font-size: 1.8rem;
   }
 }

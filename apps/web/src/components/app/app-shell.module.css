@@ -1,9 +1,9 @@
 .shell {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: 248px minmax(0, 1fr);
   min-height: 100dvh;
   background:
-    linear-gradient(90deg, #221c3a 0 280px, transparent 280px),
+    linear-gradient(90deg, #221c3a 0 248px, transparent 248px),
     radial-gradient(70% 380px at 72% 0%, color-mix(in srgb, var(--ph-gold) 12%, transparent), transparent 72%),
     var(--ph-paper);
   color: var(--ph-ink);
@@ -65,22 +65,12 @@
   outline-offset: 2px;
 }
 
-.brandText {
-  display: grid;
-  gap: 0.1rem;
-}
-
 .brandName {
   font-family: var(--ph-font-display);
   font-size: 1.3rem;
   font-weight: 400;
   letter-spacing: 0.005em;
   line-height: 1.1;
-}
-
-.brandTag {
-  font-size: var(--ph-text-xs);
-  color: var(--ph-muted);
 }
 
 .menuToggle {
@@ -139,7 +129,7 @@
 .navItem[data-active="true"],
 .newItem[data-active="true"],
 .sectionItem[data-active="true"] {
-  background: var(--ph-accent-soft);
+  background: transparent;
   color: var(--ph-accent-strong);
   font-weight: 600;
 }
@@ -224,27 +214,13 @@
 }
 
 .railFoot {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--ph-space-3);
-  padding: var(--ph-space-4) var(--ph-space-2) 0;
+  padding: var(--ph-space-4) 0 0 var(--ph-space-2);
   border-top: 1px solid var(--ph-line);
-}
-
-.account {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  font-size: var(--ph-text-xs);
-  color: var(--ph-muted);
-}
-
-.account strong {
-  overflow: hidden;
-  color: var(--ph-ink);
-  font-size: var(--ph-text-sm);
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .content {

@@ -30,7 +30,7 @@ The design should feel like candlelight at dusk: quiet water, paper lanterns, mo
 
 **Product invariants that shape UI**
 
-- Every voice playback carries an AI label (landing chip and the app talk room chip and notice).
+- Every voice playback carries an AI label (landing chip, app talk room chip, voice preview).
 - Captions accompany spoken answers where playback exists.
 - No arbitrary-text voice endpoint for listeners.
 - Unknown family history stays unknown in copy and in answers.
@@ -184,19 +184,19 @@ Research recommended Be Vietnam Pro at 18px/30px body. The shipped stack uses Ha
 
 ### App UI (`apps/web/src/components/ui/`)
 
-- **Button** — variants primary, secondary, ghost, danger; min-height 44px; pill radius. Primary is the candle glow: gold gradient `#f8d48f → #e6aa4f`, ink `#2a1d0c`, soft amber shadow. It reads the same on ivory and on night.
+- **Button** — variants primary, secondary, ghost, danger; min-height 44px; pill radius. Primary is the candle glow: gold gradient `#f8d48f → #e6aa4f`, ink `#2a1d0c`, soft amber shadow. It reads the same on ivory and on night. A disabled primary is a calm paper tone (`#efe4d2`, ink `#6f6254`), never a faded gold, and a one-line reason sits above it. One primary per screen; other actions are ghost text buttons.
 - **StatusPill** — sans 13px, weight 600, leading dot. One short human phrase. Never monospace.
 - **Field** — label, hint, error; `aria-describedby` wiring.
 - **Card, Tabs, Dialog, Toast, EmptyState, ErrorState, Skeleton** — use global tokens.
 
 ### App shell and memorial pages (`apps/web/src/components/app/`)
 
-- **Night rail** — dusk gradient `#1b1730 → #221c3a`, 280px wide. The rail redefines the colour tokens locally, so child controls turn light without props. The active item has a glowing gold dot.
-- **Monogram** — initials in an orb. A deceased person gets a gold candle orb with a slow breathing halo. A living person gets a dusk orb. Used in the rail, home cards, memorial hero and talk room.
-- **Home cards** — a starry dusk band with the monogram, then the name, kind, role and two status pills on ivory.
-- **Memorial hero** — a night card with the large monogram, the name in Newsreader, one lead, the status pills and exactly one primary action for the next step.
-- **Step ribbon** — four cards. A finished step shows a lit candle. The next step has a gold ring. Later steps show "Coming soon".
-- **Talk room** — a night card with the monogram, the AI voice chip, a waveform (dim until the voice is ready), the caption area, the microphone and the standing AI notice.
+- **Night rail** — dusk gradient `#1b1730 → #221c3a`, 248px wide, wordmark only. The rail redefines the colour tokens locally, so child controls turn light without props. The active item is gold text with a glowing gold dot, no filled bar. The foot holds the EN / VI pill and a ghost Sign out. Visitors do not see the voice section.
+- **Monogram** — a dusk orb. A deceased person gets a candle flame with a slow sway and a breathing halo, never initials. A living person's own memorial shows initials. The rail keeps small 30px initials.
+- **Home cards** — a 240px starry dusk band holding the flame, the italic kind and the name. The ivory foot holds one status sentence (`memorialStatus`). No dates, no twin pills, no empty "new" card.
+- **Memorial hero** — a night card, two columns (flame, then one text column). Italic kind, the name in Newsreader at line-height 1.22, one lead, one status sentence and exactly one primary action on its own row. It collapses by container width, not viewport width.
+- **Step path** — a quiet vertical list, not cards. A finished step shows a lit candle. The next step has a gold ring and no button (the hero holds the action). Later steps are dimmed; no counters, no "Coming soon" pills.
+- **Talk room** — the room is the page: a night panel the height of the viewport. Flame, the name as the only title, one state line, the AI chip with the full sentence ("AI voice · made from family recordings"), seven still bars, an empty caption area and one notice. No microphone until talk can work.
 
 ### Landing buttons (`.lp-btn`)
 

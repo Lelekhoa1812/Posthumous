@@ -11,7 +11,7 @@ export default function SignUpPage() {
     <AuthFrame
       sentence={
         <>
-          Begin a memorial <em>for someone you love.</em>
+          Begin a memorial <em>for someone you love, or for yourself.</em>
         </>
       }
       support="This stays with your family."

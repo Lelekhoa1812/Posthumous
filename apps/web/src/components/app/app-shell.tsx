@@ -11,9 +11,9 @@ import { PosthumousMark } from "@/components/brand/posthumous-mark";
 import { SignOutButton } from "@/app/app/sign-out-button";
 import styles from "./app-shell.module.css";
 
-export type ShellMemorial = { subjectId: string; displayName: string; deceased: boolean };
+export type ShellMemorial = { subjectId: string; displayName: string; deceased: boolean; canManage: boolean };
 
-export function AppShell({ children, email, memorials }: { children: ReactNode; email?: string; memorials: ShellMemorial[] }) {
+export function AppShell({ children, memorials }: { children: ReactNode; memorials: ShellMemorial[] }) {
   const pathname = usePathname();
   const { messages: t } = useLocale();
   const [navOpen, setNavOpen] = useState(false);
@@ -35,7 +35,9 @@ export function AppShell({ children, email, memorials }: { children: ReactNode; 
   const sections = currentId
     ? [
         { key: "overview", href: `/app/m/${currentId}`, label: t.overview, icon: ScrollText },
-        { key: "voice", href: `/app/m/${currentId}/voice`, label: t.voice, icon: AudioLines },
+        ...(current?.canManage
+          ? [{ key: "voice", href: `/app/m/${currentId}/voice`, label: current.deceased ? t.voice : t.voiceSelf, icon: AudioLines }]
+          : []),
         { key: "talk", href: `/app/m/${currentId}/talk`, label: t.talk, icon: MessageCircle },
       ]
     : [];
@@ -50,10 +52,7 @@ export function AppShell({ children, email, memorials }: { children: ReactNode; 
         <div className={styles.railHead}>
           <Link href="/app" className={styles.brandLink}>
             <PosthumousMark size={32} title="Posthumous" />
-            <span className={styles.brandText}>
-              <span className={styles.brandName}>Posthumous</span>
-              <span className={styles.brandTag}>{t.appTag}</span>
-            </span>
+            <span className={styles.brandName}>Posthumous</span>
           </Link>
           <button
             type="button"
@@ -128,12 +127,6 @@ export function AppShell({ children, email, memorials }: { children: ReactNode; 
 
           <div className={styles.railFoot}>
             <LocaleSwitch />
-            {email ? (
-              <p className={styles.account}>
-                <span>{t.account}</span>
-                <strong title={email}>{email}</strong>
-              </p>
-            ) : null}
             <SignOutButton label={t.signOut} />
           </div>
         </div>

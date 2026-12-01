@@ -63,7 +63,7 @@ export function NewMemorialForm() {
       </fieldset>
 
       <fieldset className={styles.fieldset}>
-        <legend className={styles.legend}>{t.stepName}</legend>
+        <legend className={styles.legend}>{kind === "self" ? t.stepNameSelf : t.stepName}</legend>
         <label className={styles.label} htmlFor="memorial-name">
           {t.nameLabel}
         </label>
@@ -80,7 +80,7 @@ export function NewMemorialForm() {
       </fieldset>
 
       <fieldset className={styles.fieldset}>
-        <legend className={styles.legend}>{t.stepLanguage}</legend>
+        <legend className={styles.legend}>{kind === "self" ? t.stepLanguageSelf : t.stepLanguage}</legend>
         <div className={styles.segmented}>
           <label>
             <input type="radio" name="language" checked={language === "en"} onChange={() => setLanguage("en")} />
@@ -114,6 +114,7 @@ export function NewMemorialForm() {
       ) : null}
 
       <div className={styles.actions}>
+        {!ready ? <p className={styles.hint}>{t.createHint}</p> : null}
         <Button type="submit" disabled={!ready || pending}>
           {pending ? t.creating : t.createAction}
         </Button>

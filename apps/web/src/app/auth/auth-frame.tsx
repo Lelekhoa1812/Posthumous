@@ -19,8 +19,8 @@ export function AuthFrame({ sentence, support, children }: AuthFrameProps) {
       <div className={styles.night}>
         <div className={styles.media}>
           <Image
-            src="/landing/candles.jpg"
-            alt="Candles burning on a windowsill at night, reflected in the glass"
+            src="/landing/hero-poster.jpg"
+            alt="Paper lanterns floating on still water under a night sky"
             fill
             priority
             sizes="(max-width: 959px) 100vw, 46vw"

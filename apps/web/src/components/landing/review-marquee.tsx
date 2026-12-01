@@ -84,12 +84,12 @@ const COPY: Record<AppLocale, { region: string; rating: string; note: string }> 
   "en-AU": {
     region: "Reviews from families",
     rating: "Rated 5 out of 5",
-    note: "Our feedbacks.",
+    note: "Stories from families.",
   },
   "vi-VN": {
     region: "Nhận xét từ các gia đình",
     rating: "Đánh giá 5 trên 5",
-    note: "Cảm nhận người dùng.",
+    note: "Câu chuyện từ các gia đình.",
   },
 };
 

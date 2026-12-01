@@ -8,9 +8,9 @@ export default async function NewMemorialPage() {
   const { t } = await serverCopy();
   return (
     <div className={`${styles.page} ${styles.narrow}`}>
-      <header>
-        <h1 className={styles.title}>{t.newTitle}</h1>
-        <p className={styles.lead}>{t.newLead}</p>
+      <header className={`${styles.hero} ${styles.band}`}>
+        <h1 className={styles.heroName}>{t.newTitle}</h1>
+        <p className={styles.heroLead}>{t.newLead}</p>
       </header>
       <NewMemorialForm />
     </div>

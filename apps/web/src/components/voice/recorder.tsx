@@ -9,9 +9,28 @@ import styles from "./voice.module.css";
 
 const MAX_TAKE_MS = 85_000;
 const MIN_TAKE_MS = 5_000;
-const HISTORY = 64;
+const BAR_REST = [10, 22, 36, 18, 40, 16, 12];
 
 type Phase = "idle" | "recording" | "encoding";
+
+function Waveform({ levels, live }: { levels: number[]; live: boolean }) {
+  return (
+    <div className={styles.waveform} aria-hidden>
+      {BAR_REST.map((rest, i) => {
+        const scale = live ? 0.55 + (levels[i] ?? 0) * 0.85 : 1;
+        const height = Math.round(rest * scale);
+        return (
+          <span
+            key={i}
+            className={styles.waveBar}
+            data-live={live ? "true" : undefined}
+            style={{ height: `${height}px` }}
+          />
+        );
+      })}
+    </div>
+  );
+}
 
 /** Captures one take with browser processing off (no echo cancel, noise suppression or AGC), so the clone hears the real voice. */
 export function Recorder({ disabled, onTake }: { disabled?: boolean; onTake: (wav: Uint8Array) => Promise<void> }) {
@@ -19,14 +38,13 @@ export function Recorder({ disabled, onTake }: { disabled?: boolean; onTake: (wa
   const [phase, setPhase] = useState<Phase>("idle");
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [levels, setLevels] = useState<number[]>(() => BAR_REST.map(() => 0));
   const live = useRef<{
     stream: MediaStream;
     ctx: AudioContext;
     recorder: MediaRecorder;
     raf: number;
     started: number;
-    history: number[];
   } | null>(null);
 
   const teardown = useCallback(() => {
@@ -39,34 +57,6 @@ export function Recorder({ disabled, onTake }: { disabled?: boolean; onTake: (wa
   }, []);
 
   useEffect(() => teardown, [teardown]);
-
-  const draw = useCallback((history: number[]) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
-    if (canvas.width !== w * dpr) {
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
-    }
-    const g = canvas.getContext("2d");
-    if (!g) return;
-    const css = getComputedStyle(canvas);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, w, h);
-    const gap = 3;
-    const bar = (w - gap * (HISTORY - 1)) / HISTORY;
-    history.forEach((v, i) => {
-      const bh = Math.max(3, v * (h - 6));
-      g.fillStyle = v > 0.92 ? css.getPropertyValue("--ph-danger") : css.getPropertyValue("--ph-accent");
-      g.globalAlpha = 0.35 + 0.65 * (i / HISTORY);
-      g.beginPath();
-      g.roundRect(i * (bar + gap), (h - bh) / 2, bar, bh, bar / 2);
-      g.fill();
-    });
-    g.globalAlpha = 1;
-  }, []);
 
   async function start() {
     setMessage(null);
@@ -110,11 +100,12 @@ export function Recorder({ disabled, onTake }: { disabled?: boolean; onTake: (wa
       } finally {
         setPhase("idle");
         setElapsed(0);
+        setLevels(BAR_REST.map(() => 0));
       }
     };
 
     const buf = new Float32Array(analyser.fftSize);
-    const state = { stream, ctx, recorder, raf: 0, started: performance.now(), history: new Array<number>(HISTORY).fill(0) };
+    const state = { stream, ctx, recorder, raf: 0, started: performance.now() };
     live.current = state;
     let lastTick = 0;
     const tick = (now: number) => {
@@ -122,13 +113,15 @@ export function Recorder({ disabled, onTake }: { disabled?: boolean; onTake: (wa
       let peak = 0;
       for (const s of buf) peak = Math.max(peak, Math.abs(s));
       const ms = now - state.started;
+      const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       if (now - lastTick > 70) {
-        state.history.push(Math.min(1, peak));
-        state.history.shift();
+        if (!reduced) {
+          const v = Math.min(1, peak * 3.2);
+          setLevels((prev) => prev.map((_, i) => Math.max(0.08, v * (0.75 + (i % 3) * 0.12))));
+        }
         lastTick = now;
         setElapsed(ms);
       }
-      draw(state.history);
       if (ms >= MAX_TAKE_MS && recorder.state === "recording") recorder.stop();
       else state.raf = requestAnimationFrame(tick);
     };
@@ -143,17 +136,12 @@ export function Recorder({ disabled, onTake }: { disabled?: boolean; onTake: (wa
   }
 
   const seconds = Math.floor(elapsed / 1000);
+  const recording = phase === "recording";
+
   return (
     <div className={styles.recorder}>
-      <div className={styles.meterRow}>
-        <canvas ref={canvasRef} className={styles.meter} data-live={phase === "recording" ? "true" : undefined} aria-hidden />
-        <span className={styles.timer} aria-live="off">
-          {phase === "recording" ? <span className={styles.recDot} aria-hidden /> : null}
-          {`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`}
-        </span>
-      </div>
-      <div className={styles.recActions}>
-        {phase === "recording" ? (
+      <div className={styles.recordRow}>
+        {recording ? (
           <Button onClick={stop}>
             <Square size={15} aria-hidden />
             {t.stop}
@@ -164,10 +152,17 @@ export function Recorder({ disabled, onTake }: { disabled?: boolean; onTake: (wa
             {phase === "encoding" ? t.checking : t.record}
           </Button>
         )}
-        <span className={styles.srOnly} role="status">
-          {phase === "recording" ? t.recording : phase === "encoding" ? t.checking : ""}
-        </span>
+        {recording ? (
+          <span className={styles.timer} aria-live="polite">
+            <span className={styles.recDot} aria-hidden />
+            {`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`}
+          </span>
+        ) : null}
+        {recording ? <Waveform levels={levels} live /> : null}
       </div>
+      <span className={styles.srOnly} role="status">
+        {recording ? t.recording : phase === "encoding" ? t.checking : ""}
+      </span>
       {message ? (
         <p className={styles.notice} role="alert">
           {message}

@@ -49,6 +49,41 @@ export function voiceSummary(t: NavMessages, state: ReplicaState | null): { labe
   }
 }
 
+/** One sentence for the keeper that joins who may visit and where the voice is. */
+export function memorialStatus(
+  t: NavMessages,
+  m: { lifecycleState: string; deceasedAttested: boolean; voiceState: ReplicaState | null },
+): { text: string; tone: StatusTone } {
+  if (m.deceasedAttested && m.lifecycleState !== "ACTIVE_MEMORIAL") return { text: t.statusPrivate, tone: "neutral" };
+  switch (m.voiceState) {
+    case null:
+    case "DELETED":
+    case "DELETING":
+    case "DISABLED":
+      return { text: t.statusVoiceNone, tone: "neutral" };
+    case "ACTIVE":
+      return { text: t.statusVoiceActive, tone: "ok" };
+    case "APPROVED":
+      return { text: t.statusVoiceReady, tone: "ok" };
+    case "PROVISIONING":
+    case "VALIDATING":
+    case "ELIGIBILITY_PENDING":
+      return { text: t.statusVoiceBuilding, tone: "warn" };
+    case "SUSPENDED":
+      return { text: t.statusVoiceResting, tone: "neutral" };
+    default:
+      return { text: t.statusVoiceFailed, tone: "warn" };
+  }
+}
+
+/** "about 40 seconds", "about 2 minutes": gathered speech in words, not a counter. */
+export function speechInWords(t: NavMessages, ms: number): string {
+  const s = Math.max(1, Math.round(ms / 1000));
+  if (s < 90) return `${Math.max(5, Math.round(s / 5) * 5)} ${t.unitSeconds}`;
+  const m = Math.round(s / 60);
+  return `${m} ${m === 1 ? t.unitMinute : t.unitMinutes}`;
+}
+
 export function replicaStateLabel(t: NavMessages, state: ReplicaState): { label: string; tone: StatusTone } {
   const map: Partial<Record<ReplicaState, { label: string; tone: StatusTone }>> = {
     PROVISIONING: { label: t.replicaProvisioning, tone: "warn" },

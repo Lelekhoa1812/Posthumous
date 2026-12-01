@@ -1,8 +1,9 @@
 import { OpenMemorialButton } from "@/components/app/open-memorial-button";
 import { VoiceStudio } from "@/components/voice/voice-studio";
+import voiceStyles from "@/components/voice/voice.module.css";
 import { serverCopy } from "@/lib/i18n/server";
 import { loadMemorial, loadVoice } from "@/lib/memorial-data";
-import styles from "@/components/app/page.module.css";
+import pageStyles from "@/components/app/page.module.css";
 
 export const instant = false;
 
@@ -10,18 +11,19 @@ export default async function VoiceStudioPage({ params }: PageProps<"/app/m/[sub
   const { subjectId } = await params;
   const [memorial, voice, { t }] = await Promise.all([loadMemorial(subjectId), loadVoice(subjectId), serverCopy()]);
   const needsOpen = memorial.deceasedAttested && memorial.lifecycleState !== "ACTIVE_MEMORIAL";
+  const hasMaterial =
+    voice && (voice.acceptedSpeechMs > 0 || voice.samples.length > 0);
 
   return (
-    <div className={styles.page}>
-      <header>
-        <p className={styles.eyebrow}>{memorial.displayName}</p>
-        <h1 className={styles.title}>{t.studioTitle}</h1>
-        <p className={styles.lead}>{t.studioLead}</p>
+    <div className={`${pageStyles.page} ${voiceStyles.voicePage}`}>
+      <header className={voiceStyles.voiceHeader}>
+        <p className={voiceStyles.nameEyebrow}>{memorial.displayName}</p>
+        <h1 className={voiceStyles.voiceTitle}>{t.studioTitle}</h1>
+        <p className={voiceStyles.voiceLead}>{hasMaterial ? t.studioLeadActive : t.studioLead}</p>
       </header>
-      <p className={styles.aiRail}>{t.voiceTermsBody}</p>
       {needsOpen && memorial.canManage ? (
-        <div className={styles.panel}>
-          <p className={styles.muted}>{t.openFirst}</p>
+        <div className={pageStyles.panel}>
+          <p className={pageStyles.muted}>{t.openFirst}</p>
           <div>
             <OpenMemorialButton subjectId={subjectId} />
           </div>
@@ -29,7 +31,7 @@ export default async function VoiceStudioPage({ params }: PageProps<"/app/m/[sub
       ) : voice ? (
         <VoiceStudio subjectId={subjectId} memorialName={memorial.displayName} defaultLanguage={memorial.locale} initial={voice} />
       ) : (
-        <p className={styles.muted}>{t.noManage}</p>
+        <p className={pageStyles.muted}>{t.noManage}</p>
       )}
     </div>
   );
