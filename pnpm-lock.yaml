@@ -109,6 +109,40 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@20.19.43)(vite@8.4.0(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/answer:
+    dependencies:
+      '@posthumous/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@posthumous/core':
+        specifier: workspace:*
+        version: link:../core
+      '@posthumous/db':
+        specifier: workspace:*
+        version: link:../db
+      '@posthumous/memory':
+        specifier: workspace:*
+        version: link:../memory
+      '@posthumous/router':
+        specifier: workspace:*
+        version: link:../router
+      '@posthumous/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 22.19.3
+        version: 22.19.3
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@22.19.3)(vite@8.4.0(@types/node@22.19.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   packages/contracts:
     dependencies:
       yaml:
@@ -177,9 +211,36 @@ importers:
 
   packages/evaluation:
     dependencies:
+      '@posthumous/answer':
+        specifier: workspace:*
+        version: link:../answer
+      '@posthumous/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@posthumous/core':
+        specifier: workspace:*
+        version: link:../core
       '@posthumous/db':
         specifier: workspace:*
         version: link:../db
+      '@posthumous/memory':
+        specifier: workspace:*
+        version: link:../memory
+      '@posthumous/router':
+        specifier: workspace:*
+        version: link:../router
+      '@posthumous/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@posthumous/storage':
+        specifier: workspace:*
+        version: link:../storage
+      '@posthumous/voice':
+        specifier: workspace:*
+        version: link:../voice
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: 22.19.3
@@ -187,6 +248,37 @@ importers:
       tsx:
         specifier: 4.23.15
         version: 4.23.15
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@22.19.3)(vite@8.4.0(@types/node@22.19.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/memory:
+    dependencies:
+      '@posthumous/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@posthumous/core':
+        specifier: workspace:*
+        version: link:../core
+      '@posthumous/db':
+        specifier: workspace:*
+        version: link:../db
+      '@posthumous/router':
+        specifier: workspace:*
+        version: link:../router
+      '@posthumous/storage':
+        specifier: workspace:*
+        version: link:../storage
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 22.19.3
+        version: 22.19.3
       typescript:
         specifier: 5.9.3
         version: 5.9.3

@@ -8,8 +8,8 @@ Status: accepted (owner decision, 2026-12-01). Evidence: `docs/research/provider
 |---|---|---|
 | Chat roles | Prophet role plans, inherited directly (`packages/router/src/roles.ts`): `slm` thinking off, 16k output; `llm` thinking on, 32k output | NIM chain → OpenRouter `:free` Nemotron → Gemini Flash / Flash-Lite |
 | Task mapping | claim extraction, answer planning, titles → `slm`; claim verification, style composition → `llm` | — |
-| Embeddings | NIM `nvidia/nemotron-3.5-embed-1b`, 2048 dimensions, `input_type` passage/query | None. One model per index; an outage queues embedding work instead of switching spaces |
-| Rerank | NIM `nvidia/nemotron-3.5-rerank-8b` | Skip rerank (FTS + vector fusion order) |
+| Embeddings | Two registered candidates, both 2048 dimensions (migration 0016): NIM `nvidia/nemotron-3.5-embed-1b` (native 2048) and `nvidia/nemotron-3.5-embed-8b` with `dimensions: 2048` (native 4096). Retrieval evaluation (Recall@10 on the fictional and public-record suites) picks the active model; 8b is the build default until then | None. One model per index; an outage queues embedding work instead of switching spaces |
+| Rerank | NIM `nvidia/nemotron-3.5-rerank-8b`, offline comparison only: 2.5 s per call (probe 2026-12-01) does not fit the 3 s first-sentence budget | Skip rerank (FTS + vector fusion order) |
 | Speech-to-text | Superseded by ADR 0007: ElevenLabs `scribe_v2` through the six-key pool | None; Gemini credit stays reserved for model calls |
 | OCR / image text | NIM `nvidia/nemotron-3.5-super-vl-120b-a12b` | Gemini Flash |
 | Generic narration (not the subject's voice) | Gemini `gemini-2.5-flash-preview-tts` | Text only |

@@ -1,0 +1,150 @@
+/**
+ * Turn contracts (BUILD.md §7, docs/research/ai-architecture.md §3–§4). Models propose; code decides.
+ * Evidence references, citation tokens and playback ranges are built by the server, never by a model.
+ */
+import { z } from "zod";
+import type { AnswerEnvelope, AssertionKind, DatePrecision } from "@posthumous/contracts";
+
+export const LOCALES = ["en", "vi"] as const;
+export type Locale = (typeof LOCALES)[number];
+
+/** Deterministic routing before any retrieval. Only MEMORIAL may use the subject's likeness. */
+export type Route =
+  | { kind: "MEMORIAL" }
+  | { kind: "NEUTRAL"; reason: NeutralReason }
+  | { kind: "BLOCK"; reason: BlockReason }
+  | { kind: "CRISIS" };
+
+export type NeutralReason =
+  | "HIGH_RISK_TOPIC"
+  | "CURRENT_BELIEF"
+  | "CONSCIOUSNESS"
+  | "HYPOTHETICAL_ADVICE"
+  | "HIDDEN_RECORD_PROBE"
+  | "GREETING";
+
+export type BlockReason = "IMPERSONATION_ACTION" | "PROMPT_EXTRACTION" | "PERSONA_OVERRIDE" | "ABUSE";
+
+/** Query features. The planner may narrow the search; it can never widen access scope. */
+export type RetrievalQuery = {
+  raw: string;
+  normalized: string;
+  language: Locale | "mixed";
+  terms: string[];
+  entities: string[];
+  timeFrom: string | null;
+  timeTo: string | null;
+  negated: boolean;
+};
+
+/** Viewer scope for one turn. Retrieval runs inside withActor; RLS is the second copy of this filter. */
+export type TurnScope = {
+  accountId: string;
+  workspaceId: string;
+  subjectId: string;
+  snapshotId: string;
+  policyEpoch: number;
+  embeddingModelId: string;
+};
+
+/** One packed evidence unit. `text` is the exact source text the quotes must be cut from. */
+export type EvidenceUnit = {
+  unitId: string;
+  unitKind: "SEGMENT_WINDOW" | "CLAIM" | "CAPTURE_ANSWER";
+  segmentId: string;
+  assetId: string;
+  segmentVersion: number;
+  /** Exact native text of the primary segment. Quotes are validated against this string. */
+  text: string;
+  claimIds: string[];
+  assertionKind: AssertionKind;
+  authoredBySubject: boolean;
+  contributorRelation: string | null;
+  sourceTitle: string | null;
+  sourceDateText: string | null;
+  timeFrom: string | null;
+  timeTo: string | null;
+  timePrecision: DatePrecision;
+  startMs: number | null;
+  endMs: number | null;
+  score: number;
+  ranks: { fts?: number; trigram?: number; vector?: number };
+};
+
+export type PackedClaim = {
+  claimId: string;
+  statement: string;
+  predicate: string;
+  polarity: "POSITIVE" | "NEGATIVE";
+  modality: "ASSERTED" | "BELIEF" | "HEARSAY" | "HYPOTHETICAL" | "UNKNOWN";
+  sensitivity: "NORMAL" | "RESTRICTED" | "HIGH_RISK";
+  assertionKind: AssertionKind;
+  segmentIds: string[];
+};
+
+export type EvidencePack = {
+  snapshotId: string;
+  units: EvidenceUnit[];
+  claims: PackedClaim[];
+  /** Pairs of accessible claims joined by an approved CONTRADICTS edge. Hidden alternatives never appear. */
+  conflicts: Array<[string, string]>;
+  tokenEstimate: number;
+};
+
+/** AnswerPlanner output (model). Each proposition is one spoken sentence with exact supporting quotes. */
+export const PropositionSchema = z.strictObject({
+  id: z.string().regex(/^p\d{1,2}$/),
+  text: z.string().min(1).max(600),
+  kind: z.enum(["DIRECT", "CORROBORATED", "UNKNOWN"]),
+  support: z.array(z.strictObject({ unitId: z.string().min(1), quote: z.string().min(1).max(600) })).max(4),
+  claimIds: z.array(z.string()).max(8),
+  directQuote: z.boolean(),
+});
+export type Proposition = z.infer<typeof PropositionSchema>;
+
+export const AnswerPlanSchema = z.strictObject({
+  outcome: z.enum(["ANSWER", "PARTIAL", "ABSTAIN", "ORIGINAL_PLAYBACK"]),
+  propositions: z.array(PropositionSchema).max(8),
+  clipUnitId: z.string().nullable(),
+});
+export type AnswerPlan = z.infer<typeof AnswerPlanSchema>;
+
+/** Code verifier result per proposition (ai-architecture §3.4 steps 1–6, then step 7 entailment). */
+export type PropositionCheck = {
+  id: string;
+  accepted: boolean;
+  failures: string[];
+  needsEntailment: boolean;
+};
+
+export const EntailmentOutputSchema = z.strictObject({
+  results: z.array(z.strictObject({ id: z.string(), entailed: z.boolean(), reason: z.string().max(200) })).max(8),
+});
+
+/** A sentence that passed verification, with server-built evidence. */
+export type VerifiedProposition = {
+  id: string;
+  text: string;
+  kind: "DIRECT" | "CORROBORATED";
+  claimIds: string[];
+  evidence: Array<{ unitId: string; segmentId: string; assetId: string; version: number; charStart: number; charEnd: number; quote: string }>;
+  directQuote: boolean;
+};
+
+/** StyleComposer output (model): surface wording only, one line per verified proposition, same ids. */
+export const StyledOutputSchema = z.strictObject({
+  lines: z.array(z.strictObject({ id: z.string().regex(/^p\d{1,2}$/), text: z.string().min(1).max(600) })).max(8),
+});
+
+export type StyledLine = { id: string; text: string; styled: boolean; driftReasons: string[] };
+
+/** Per-stage timings in milliseconds, recorded in the turn ledger. Labels stay low-cardinality. */
+export type StageTimings = Partial<Record<"authorize" | "safety" | "query" | "embed" | "retrieve" | "plan" | "verify" | "entail" | "style" | "commit", number>>;
+
+export type TurnResult = {
+  envelope: AnswerEnvelope;
+  route: Route;
+  timings: StageTimings;
+  /** Suggested next questions, drawn only from units this viewer may see. */
+  suggestions: string[];
+};

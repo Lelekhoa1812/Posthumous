@@ -14,7 +14,16 @@
     "seed": "tsx src/seed.ts"
   },
   "dependencies": {
-    "@posthumous/db": "workspace:*"
+    "@posthumous/answer": "workspace:*",
+    "@posthumous/contracts": "workspace:*",
+    "@posthumous/core": "workspace:*",
+    "@posthumous/db": "workspace:*",
+    "@posthumous/memory": "workspace:*",
+    "@posthumous/router": "workspace:*",
+    "@posthumous/runtime": "workspace:*",
+    "@posthumous/storage": "workspace:*",
+    "@posthumous/voice": "workspace:*",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "22.19.3",

@@ -1,0 +1,246 @@
+[
+  {
+    "name": "Frank Borman",
+    "died": "2023-11-07",
+    "lang": "en",
+    "audio": [
+      {
+        "url": "https://archive.org/download/Oral-History_Borman_04-13-99/BormanFF_4-13-99.mp4",
+        "licence": "CC0 1.0",
+        "licenceEvidenceUrl": "https://archive.org/details/Oral-History_Borman_04-13-99",
+        "durationS": 4834,
+        "sampleRateHz": 48000,
+        "channels": 2,
+        "speechType": "oral-history interview"
+      }
+    ],
+    "facts": [
+      {
+        "url": "https://www.nasa.gov/news-release/nasa-administrator-honors-life-of-apollo-astronaut-frank-borman/",
+        "kind": "pd_bio",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://www.nasa.gov/wp-content/uploads/2024/11/bormanf-4-13-99.pdf",
+        "kind": "first_person_transcript",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://en.wikipedia.org/wiki/Frank_Borman",
+        "kind": "wikipedia",
+        "licence": "CC BY-SA 4.0"
+      }
+    ]
+  },
+  {
+    "name": "James McDivitt",
+    "died": "2022-10-13",
+    "lang": "en",
+    "audio": [
+      {
+        "url": "https://archive.org/download/Oral-History_McDivitt_06-29-99/McDivittJA_6-29-99_Part-6.mp4",
+        "licence": "US government work, 17 U.S.C. §105; item page has no separate licence tag",
+        "licenceEvidenceUrl": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+        "durationS": 896.2,
+        "sampleRateHz": 48000,
+        "channels": 2,
+        "speechType": "oral-history interview"
+      }
+    ],
+    "facts": [
+      {
+        "url": "https://www.nasa.gov/news-release/correction-apollo-astronaut-james-mcdivitt-dies-at-age-93/",
+        "kind": "pd_bio",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://www.nasa.gov/wp-content/uploads/2025/08/mcdivittja-6-29-99.pdf",
+        "kind": "first_person_transcript",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://en.wikipedia.org/wiki/James_McDivitt",
+        "kind": "wikipedia",
+        "licence": "CC BY-SA 4.0"
+      }
+    ]
+  },
+  {
+    "name": "Ruth Bader Ginsburg",
+    "died": "2020-09-18",
+    "lang": "en",
+    "audio": [
+      {
+        "url": "https://www.supremecourt.gov/media/audio/mp3files/17-1618.mp3",
+        "licence": "US government work, 17 U.S.C. §105",
+        "licenceEvidenceUrl": "https://www.supremecourt.gov/publicinfo/press/pressreleases/pr_09-28-10",
+        "durationS": 3712.24,
+        "sampleRateHz": 48000,
+        "channels": 1,
+        "speechType": "oral argument, many speakers"
+      }
+    ],
+    "facts": [
+      {
+        "url": "https://www.fjc.gov/history/judges/ginsburg-ruth-bader",
+        "kind": "pd_bio",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://www.supremecourt.gov/oral_arguments/argument_transcripts/2019/17-1618_2a34.pdf",
+        "kind": "first_person_transcript",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://en.wikipedia.org/wiki/Ruth_Bader_Ginsburg",
+        "kind": "wikipedia",
+        "licence": "CC BY-SA 4.0"
+      }
+    ]
+  },
+  {
+    "name": "Walter Schirra",
+    "died": "2007-05-02",
+    "lang": "en",
+    "audio": [
+      {
+        "url": "https://archive.org/download/Oral-History_Schirra_12-0198/SchirraWM_12-1-98_Part-2.mp4",
+        "licence": "US government work, 17 U.S.C. §105; item page has no separate licence tag",
+        "licenceEvidenceUrl": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+        "durationS": 598.34,
+        "sampleRateHz": 48000,
+        "channels": 2,
+        "speechType": "oral-history interview, jet noise"
+      }
+    ],
+    "facts": [
+      {
+        "url": "https://www.nasa.gov/people/walter-m-schirra/",
+        "kind": "pd_bio",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://www.nasa.gov/wp-content/uploads/2025/08/schirrawm-12-1-98.pdf",
+        "kind": "first_person_transcript",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://en.wikipedia.org/wiki/Wally_Schirra",
+        "kind": "wikipedia",
+        "licence": "CC BY-SA 4.0"
+      }
+    ]
+  },
+  {
+    "name": "Antonin Scalia",
+    "died": "2016-02-13",
+    "lang": "en",
+    "audio": [
+      {
+        "url": "https://www.supremecourt.gov/media/audio/mp3files/14-981.mp3",
+        "licence": "US government work, 17 U.S.C. §105",
+        "licenceEvidenceUrl": "https://www.supremecourt.gov/publicinfo/press/pressreleases/pr_09-28-10",
+        "durationS": 5704.35,
+        "sampleRateHz": 44100,
+        "channels": 1,
+        "speechType": "oral argument, many speakers"
+      }
+    ],
+    "facts": [
+      {
+        "url": "https://www.fjc.gov/history/judges/scalia-antonin",
+        "kind": "pd_bio",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://www.supremecourt.gov/oral_arguments/argument_transcripts/2015/14-981_onjq.pdf",
+        "kind": "first_person_transcript",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://en.wikipedia.org/wiki/Antonin_Scalia",
+        "kind": "wikipedia",
+        "licence": "CC BY-SA 4.0"
+      }
+    ]
+  },
+  {
+    "name": "John Glenn",
+    "died": "2016-12-08",
+    "lang": "en",
+    "audio": [
+      {
+        "url": "https://archive.org/download/FirstSevenAstronautsPressConference/491-AAF.mp3",
+        "licence": "Public Domain Mark 1.0; US government work, 17 U.S.C. §105",
+        "licenceEvidenceUrl": "https://archive.org/details/FirstSevenAstronautsPressConference",
+        "durationS": 1986.29,
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "speechType": "1959 press conference, seven astronauts"
+      }
+    ],
+    "facts": [
+      {
+        "url": "https://www.nasa.gov/people/john-glenn/",
+        "kind": "pd_bio",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://www.nasa.gov/wp-content/uploads/2025/08/glennjh-8-25-97.pdf",
+        "kind": "first_person_transcript",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://en.wikipedia.org/wiki/John_Glenn",
+        "kind": "wikipedia",
+        "licence": "CC BY-SA 4.0"
+      }
+    ]
+  },
+  {
+    "name": "Sally Ride",
+    "died": "2012-07-23",
+    "lang": "en",
+    "audio": [],
+    "facts": [
+      {
+        "url": "https://science.nasa.gov/people/sally-ride/",
+        "kind": "pd_bio",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://www.nasa.gov/wp-content/uploads/2024/11/ridesk-10-22-02.pdf",
+        "kind": "first_person_transcript",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://en.wikipedia.org/wiki/Sally_Ride",
+        "kind": "wikipedia",
+        "licence": "CC BY-SA 4.0"
+      }
+    ]
+  },
+  {
+    "name": "Neil Armstrong",
+    "died": "2012-08-25",
+    "lang": "en",
+    "audio": [],
+    "facts": [
+      {
+        "url": "https://www.nasa.gov/people/neil-a-armstrong/",
+        "kind": "pd_bio",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://www.nasa.gov/wp-content/uploads/2015/02/62281main_armstrong_oralhistory.pdf",
+        "kind": "first_person_transcript",
+        "licence": "US government work, 17 U.S.C. §105"
+      },
+      {
+        "url": "https://en.wikipedia.org/wiki/Neil_Armstrong",
+        "kind": "wikipedia",
+        "licence": "CC BY-SA 4.0"
+      }
+    ]
+  }
+]
