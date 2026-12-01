@@ -1,6 +1,6 @@
 const _KEY = /nvapi-[A-Za-z0-9_\-]+/g;
 const _VENDOR_KEY =
-  /\b(?:sk-(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{20,}|AQ\.[A-Za-z0-9_\-]{20,}|AIza[0-9A-Za-z_\-]{20,}|xai-[A-Za-z0-9_\-]{8,}|mc_live_[A-Za-z0-9_\-]{8,})/g;
+  /\b(?:sk-(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{20,}|sk_[A-Za-z0-9]{32,}|AQ\.[A-Za-z0-9_\-]{20,}|AIza[0-9A-Za-z_\-]{20,}|xai-[A-Za-z0-9_\-]{8,}|mc_live_[A-Za-z0-9_\-]{8,})/g;
 const _BEARER =
   /\bbearer\s+(?=[A-Za-z0-9._~+/=\-]*\d|[A-Za-z0-9._~+/=\-]{20})[A-Za-z0-9._~+/=\-]{8,}/gi;
 const _NAMED =
@@ -13,6 +13,12 @@ let _secretLiterals: string[] = [];
 
 export function registerSecrets(secrets: Iterable<string>): void {
   _secretLiterals = [...secrets].filter((s) => s.length >= 8);
+}
+
+export function addSecrets(secrets: Iterable<string>): void {
+  const merged = new Set(_secretLiterals);
+  for (const s of secrets) if (s.length >= 8) merged.add(s);
+  _secretLiterals = [...merged];
 }
 
 export function scrubKeys(text: string, mark = "[key]"): string {

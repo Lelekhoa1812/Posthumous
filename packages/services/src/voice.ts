@@ -1,0 +1,755 @@
+import { randomUUID } from "node:crypto";
+import {
+  AddVoiceSampleRequestSchema,
+  ConfirmVoiceTermsRequestSchema,
+  CreateVoiceReplicaRequestSchema,
+  POSTHUMOUS_TERMS_VERSION,
+  PreviewVoiceRequestSchema,
+  ReplicaRefRequestSchema,
+  SampleRefRequestSchema,
+  SubjectVoiceRequestSchema,
+  VOICE_TERMS_VERSION,
+  VoiceOverviewSchema,
+  VoiceQualitySchema,
+  VoiceReplicaSchema,
+  VoiceSampleSchema,
+  type AddVoiceSampleRequest,
+  type ConfirmVoiceTermsRequest,
+  type CreateVoiceReplicaRequest,
+  type PreviewVoiceRequest,
+  type ReplicaRefRequest,
+  type ReplicaState,
+  type SampleRefRequest,
+  type SubjectVoiceRequest,
+  type VoiceLanguage,
+  type VoiceOverview,
+  type VoicePreviewId,
+  type VoiceQuality,
+  type VoiceReplicaDto,
+  type VoiceSampleDto,
+} from "@posthumous/contracts";
+import { decide, isTransitionOk, transition, type TransitionContext } from "@posthumous/core";
+import { sql, withActor, type Tx } from "@posthumous/db";
+import { putObjectBytes, readObjectBytes, sha256Hex, voiceSampleObjectKey } from "@posthumous/storage";
+import {
+  RedisKeyStateStore,
+  analyseSpeech,
+  createCloner,
+  createSynthesiser,
+  createTranscriber,
+  evaluateClone,
+  formatVoiceRef,
+  isVoiceError,
+  judgeSample,
+  parseVoiceRef,
+  parseWav,
+  type FetchLike,
+  type FishSample,
+  type KeyStateStore,
+  type SampleMetrics,
+  type UsageEvent,
+  type UsageSink,
+  type VoiceDeps,
+  type VoiceRef,
+} from "@posthumous/voice";
+import { buildAbacBundle, requireAbac } from "./abac-context.js";
+import { ServiceError } from "./errors.js";
+import { runMutation, runRead } from "./execute.js";
+import { mapPgError } from "./pg-errors.js";
+import { activateTermsConsent, activeTermsVersion } from "./terms.js";
+import type { ServiceActor, ServiceOpts } from "./types.js";
+
+/** 60 s of 24 kHz mono 16-bit is about 2.9 MB; the cap stays under the 4.5 MB function body limit. */
+export const MAX_SAMPLE_BYTES = 4_000_000;
+export const MAX_SAMPLE_MS = 90_000;
+export const MIN_CLONE_SPEECH_MS = 30_000;
+export const RECOMMENDED_CLONE_SPEECH_MS = 90_000;
+const CLONE_SPEECH_CAP_MS = 180_000;
+const CLONE_MAX_FILES = 10;
+
+const PREVIEW_TEXT: Record<"en" | "vi", Record<VoicePreviewId, string>> = {
+  en: {
+    greeting: "Hello. It's good to hear from you.",
+    everyday: "This is a short preview, read at a natural, everyday pace.",
+    warm: "Take your time. There is no rush.",
+    question: "What would you like to talk about today?",
+  },
+  vi: {
+    greeting: "Xin chào. Rất vui được trò chuyện cùng bạn.",
+    everyday: "Đây là một đoạn nghe thử ngắn, đọc với nhịp độ tự nhiên hằng ngày.",
+    warm: "Cứ từ từ thôi. Không có gì phải vội.",
+    question: "Hôm nay bạn muốn nói chuyện về điều gì?",
+  },
+};
+
+// ---------- runtime ----------
+
+type VoiceRuntime = { state?: KeyStateStore; env?: Record<string, string | undefined>; fetchImpl?: FetchLike };
+let runtime: VoiceRuntime = {};
+let sharedState: KeyStateStore | null = null;
+
+/** Tests inject a memory key-state store and a recorded fetch; production uses Redis and the real network. */
+export function configureVoiceRuntimeForTests(next: VoiceRuntime): void {
+  runtime = next;
+}
+
+function stateStore(): KeyStateStore {
+  if (runtime.state) return runtime.state;
+  sharedState ??= new RedisKeyStateStore(process.env.VERCEL_ENV ?? "local");
+  return sharedState;
+}
+
+function usageSink(actor: ServiceActor, workspaceId: string): UsageSink {
+  return {
+    async record(e: UsageEvent) {
+      await withActor(actor, (tx) =>
+        tx
+          .insertInto("speech_usage")
+          .values({
+            workspace_id: workspaceId,
+            account_id: actor.accountId,
+            provider: e.provider,
+            key_fp: e.keyFp,
+            feature: e.feature,
+            units: String(e.units),
+            unit_kind: e.unitKind,
+            status: e.status,
+            request_id: e.requestId ?? null,
+          })
+          .execute(),
+      ).catch(() => undefined);
+    },
+  };
+}
+
+function voiceDeps(actor: ServiceActor, workspaceId: string): VoiceDeps {
+  return { state: stateStore(), usage: usageSink(actor, workspaceId), env: runtime.env, fetchImpl: runtime.fetchImpl };
+}
+
+// ---------- mapping ----------
+
+type ReplicaRow = {
+  id: string;
+  subject_id: string;
+  state: string;
+  display_name: string | null;
+  language: string | null;
+  provider_id: string;
+  failure_code: string | null;
+  quality: unknown;
+  languages: string[];
+  created_at: Date | string;
+  updated_at: Date | string;
+};
+
+type SampleRow = {
+  id: string;
+  status: string;
+  metrics: unknown;
+  source: string;
+  duration_ms: number;
+  transcript_language: string | null;
+  created_at: Date | string;
+};
+
+const iso = (d: Date | string) => new Date(d).toISOString();
+
+function toReplicaDto(r: ReplicaRow): VoiceReplicaDto {
+  const quality = VoiceQualitySchema.safeParse(r.quality);
+  return VoiceReplicaSchema.parse({
+    id: r.id,
+    subjectId: r.subject_id,
+    state: r.state,
+    displayName: r.display_name,
+    language: r.language,
+    provider: r.provider_id,
+    failureCode: r.failure_code,
+    quality: quality.success ? quality.data : null,
+    languages: r.languages ?? [],
+    createdAt: iso(r.created_at),
+    updatedAt: iso(r.updated_at),
+  });
+}
+
+function toSampleDto(r: SampleRow): VoiceSampleDto {
+  const m = r.metrics as { metrics?: SampleMetrics; verdict?: "accept" | "warn" | "reject"; reasons?: string[] } | null;
+  return VoiceSampleSchema.parse({
+    id: r.id,
+    status: r.status,
+    verdict: m?.verdict ?? "accept",
+    reasons: m?.reasons ?? [],
+    metrics: m?.metrics ?? null,
+    source: r.source,
+    durationMs: r.duration_ms,
+    transcriptLanguage: r.transcript_language,
+    createdAt: iso(r.created_at),
+  });
+}
+
+const REPLICA_COLUMNS = [
+  "id",
+  "subject_id",
+  "workspace_id",
+  "state",
+  "display_name",
+  "language",
+  "provider_id",
+  "failure_code",
+  "quality",
+  "languages",
+  "opaque_provider_ref",
+  "consent_version",
+  "created_at",
+  "updated_at",
+] as const;
+
+async function loadReplica(tx: Tx, replicaId: string, lock = false) {
+  let q = tx.selectFrom("replicas").select(REPLICA_COLUMNS).where("id", "=", replicaId).where("modality", "=", "VOICE");
+  if (lock) q = q.forUpdate();
+  const row = await q.executeTakeFirst();
+  if (!row) throw new ServiceError("not_found", "replica_not_found");
+  return row;
+}
+
+/** Applies one replica event through the core machine; the database guard checks the same table. */
+async function moveReplica(
+  tx: Tx,
+  replicaId: string,
+  from: ReplicaState,
+  event: Parameters<typeof transition>[2],
+  ctx: TransitionContext,
+  patch: Record<string, unknown> = {},
+) {
+  const next = transition("replica", from, event, ctx);
+  if (!isTransitionOk(next)) throw new ServiceError("conflict", next.reason);
+  const updated = await tx
+    .updateTable("replicas")
+    .set({ ...patch, state: next.to })
+    .where("id", "=", replicaId)
+    .where("state", "=", from)
+    .returning(REPLICA_COLUMNS)
+    .executeTakeFirst();
+  if (!updated) throw new ServiceError("conflict", "replica_state_changed");
+  return updated;
+}
+
+function abacAudit(actor: ServiceActor, action: string, targetType: string, targetId: string) {
+  return { action, targetType, targetId, traceId: actor.traceId };
+}
+
+// ---------- reads ----------
+
+export async function getVoiceOverview(actor: ServiceActor, input: SubjectVoiceRequest): Promise<VoiceOverview> {
+  const validated = SubjectVoiceRequestSchema.parse(input);
+  return runRead(actor, async ({ requestId, tx }) => {
+    const bundle = await buildAbacBundle(tx, actor.accountId, validated.subjectId);
+    if (!bundle) throw new ServiceError("not_found", "subject_not_found");
+    const subject = await tx
+      .selectFrom("subjects")
+      .select(["lifecycle_state", "deceased_attested_at"])
+      .where("id", "=", validated.subjectId)
+      .executeTakeFirstOrThrow();
+    const replicas = await tx
+      .selectFrom("replicas")
+      .select(REPLICA_COLUMNS)
+      .where("subject_id", "=", validated.subjectId)
+      .where("modality", "=", "VOICE")
+      .where("state", "<>", "DELETED")
+      .orderBy("created_at", "desc")
+      .execute();
+    const samples = await tx
+      .selectFrom("voice_samples")
+      .select(["id", "status", "metrics", "source", "duration_ms", "transcript_language", "created_at"])
+      .where("subject_id", "=", validated.subjectId)
+      .where("status", "=", "ACCEPTED")
+      .orderBy("created_at", "asc")
+      .execute();
+    const acceptedSpeechMs = samples.reduce((sum, s) => {
+      const m = (s.metrics as { metrics?: SampleMetrics } | null)?.metrics;
+      return sum + Math.round(m?.activeSpeechMs ?? 0);
+    }, 0);
+    const voiceTerms = await activeTermsVersion(tx, validated.subjectId, "voice_replica");
+    const posthumousTerms = await activeTermsVersion(tx, validated.subjectId, "posthumous_text");
+    const canManage = decide(bundle.actor, "manage_consent", bundle.resource, bundle.context).allow;
+    return VoiceOverviewSchema.parse({
+      subjectId: validated.subjectId,
+      subjectState: subject.lifecycle_state,
+      deceasedAttested: subject.deceased_attested_at != null,
+      voiceTermsAccepted: voiceTerms === VOICE_TERMS_VERSION,
+      posthumousTermsAccepted: posthumousTerms === POSTHUMOUS_TERMS_VERSION,
+      canManage,
+      replicas: replicas.map(toReplicaDto),
+      samples: samples.map(toSampleDto),
+      acceptedSpeechMs,
+      minCloneSpeechMs: MIN_CLONE_SPEECH_MS,
+      recommendedCloneSpeechMs: RECOMMENDED_CLONE_SPEECH_MS,
+      requestId,
+    });
+  });
+}
+
+// ---------- terms ----------
+
+/** The short voice terms confirmation (ADR 0007), recorded as voice_replica consent. */
+export async function confirmVoiceTerms(
+  actor: ServiceActor,
+  input: ConfirmVoiceTermsRequest,
+  opts?: ServiceOpts,
+): Promise<{ subjectId: string; version: number; requestId: string }> {
+  return runMutation(actor, input, ConfirmVoiceTermsRequestSchema, opts, {
+    route: "voice.terms",
+    auditAction: "voice.terms_confirmed",
+    targetType: "subject",
+    targetId: input.subjectId,
+  }, {
+    precheck: async (tx) => {
+      await requireAbac(tx, actor.accountId, input.subjectId, "manage_consent", abacAudit(actor, "voice.terms_confirmed", "subject", input.subjectId));
+    },
+    body: async (tx, requestId, validated) => {
+      const subject = await tx
+        .selectFrom("subjects")
+        .select(["workspace_id", "deceased_attested_at"])
+        .where("id", "=", validated.subjectId)
+        .executeTakeFirstOrThrow();
+      const version = await activateTermsConsent(tx, {
+        workspaceId: subject.workspace_id,
+        subjectId: validated.subjectId,
+        purpose: "voice_replica",
+        termsVersion: validated.termsVersion,
+        actorAccountId: actor.accountId,
+        basis: subject.deceased_attested_at != null ? "owner_for_deceased" : "subject",
+      });
+      return { subjectId: validated.subjectId, version, requestId, workspaceId: subject.workspace_id };
+    },
+  });
+}
+
+// ---------- samples ----------
+
+/**
+ * Validates a WAV sample on the server (format, level, noise, speech share), transcribes it with Scribe and
+ * stores it. A rejected sample is never stored; the verdict explains why.
+ */
+export async function addVoiceSample(
+  actor: ServiceActor,
+  input: AddVoiceSampleRequest,
+  bytes: Uint8Array,
+): Promise<VoiceSampleDto & { requestId: string }> {
+  const validated = AddVoiceSampleRequestSchema.parse(input);
+  if (bytes.byteLength === 0) throw new ServiceError("invalid", "sample_empty");
+  if (bytes.byteLength > MAX_SAMPLE_BYTES) throw new ServiceError("invalid", "sample_too_large");
+
+  const gate = await withActor(actor, async (tx) => {
+    const { workspaceId } = await requireAbac(
+      tx,
+      actor.accountId,
+      validated.subjectId,
+      "provision_replica",
+      abacAudit(actor, "voice.sample_add", "subject", validated.subjectId),
+    );
+    if ((await activeTermsVersion(tx, validated.subjectId, "voice_replica")) !== VOICE_TERMS_VERSION) {
+      throw new ServiceError("conflict", "voice_terms_required");
+    }
+    return { workspaceId };
+  }).catch(rethrowService);
+
+  const parsed = parseWav(bytes, { minMs: 3000, maxMs: MAX_SAMPLE_MS, minRate: 16_000, maxChannels: 2 });
+  if (!parsed.ok) {
+    return {
+      ...VoiceSampleSchema.parse({
+        id: null,
+        status: "REJECTED",
+        verdict: "reject",
+        reasons: [`wav_${parsed.reason}`],
+        metrics: null,
+        source: validated.source,
+        durationMs: 0,
+        transcriptLanguage: null,
+        createdAt: null,
+      }),
+      requestId: randomUUID(),
+    };
+  }
+  const metrics = analyseSpeech(parsed.wav);
+  const verdict = judgeSample(metrics, "clone");
+  if (verdict.verdict === "reject") {
+    return {
+      ...VoiceSampleSchema.parse({
+        id: null,
+        status: "REJECTED",
+        verdict: "reject",
+        reasons: verdict.reasons,
+        metrics,
+        source: validated.source,
+        durationMs: Math.round(parsed.wav.durationMs),
+        transcriptLanguage: null,
+        createdAt: null,
+      }),
+      requestId: randomUUID(),
+    };
+  }
+
+  const sha = sha256Hex(bytes);
+  const duplicate = await withActor(actor, (tx) =>
+    tx
+      .selectFrom("voice_samples")
+      .select("id")
+      .where("subject_id", "=", validated.subjectId)
+      .where("sha256", "=", sha)
+      .executeTakeFirst(),
+  );
+  if (duplicate) throw new ServiceError("conflict", "sample_duplicate");
+
+  const deps = voiceDeps(actor, gate.workspaceId);
+  let transcript: { text: string; language: string | null } | null = null;
+  try {
+    const t = await createTranscriber(deps).transcribe(
+      { bytes, mime: "audio/wav", filename: "sample.wav", durationMs: Math.round(parsed.wav.durationMs) },
+      {},
+    );
+    transcript = { text: t.text, language: t.language };
+  } catch (e) {
+    if (!isVoiceError(e, "exhausted", "not_configured", "rate_limited", "timeout", "provider_error")) throw mapVoiceError(e);
+  }
+
+  const sampleId = randomUUID();
+  const objectKey = voiceSampleObjectKey(gate.workspaceId, validated.subjectId, sampleId);
+  await putObjectBytes({ key: objectKey, bytes, contentType: "audio/wav" });
+
+  return withActor(actor, async (tx) => {
+    const row = await tx
+      .insertInto("voice_samples")
+      .values({
+        id: sampleId,
+        workspace_id: gate.workspaceId,
+        subject_id: validated.subjectId,
+        uploaded_by: actor.accountId,
+        source: validated.source,
+        object_key: objectKey,
+        sha256: sha,
+        bytes: String(bytes.byteLength),
+        duration_ms: Math.max(1, Math.round(parsed.wav.durationMs)),
+        sample_rate: parsed.wav.sampleRate,
+        metrics: JSON.parse(JSON.stringify({ metrics, verdict: verdict.verdict, reasons: verdict.reasons })),
+        status: "ACCEPTED",
+        transcript: transcript?.text ?? null,
+        transcript_language: transcript?.language ?? null,
+      })
+      .returning(["id", "status", "metrics", "source", "duration_ms", "transcript_language", "created_at"])
+      .executeTakeFirstOrThrow();
+    await sql`
+      insert into audit_events (workspace_id, actor_id, action, target_type, target_id, result, trace_id)
+      values (${gate.workspaceId}, ${actor.accountId}, ${"voice.sample_add"}, ${"voice_sample"}, ${row.id}, ${"OK"}, ${actor.traceId ?? null})
+    `.execute(tx);
+    return { ...toSampleDto(row), requestId: randomUUID() };
+  }).catch(rethrowService);
+}
+
+export async function deleteVoiceSample(
+  actor: ServiceActor,
+  input: SampleRefRequest,
+  opts?: ServiceOpts,
+): Promise<{ id: string; status: "DELETED"; requestId: string }> {
+  return runMutation(actor, input, SampleRefRequestSchema, opts, {
+    route: "voice.sample_delete",
+    auditAction: "voice.sample_delete",
+    targetType: "voice_sample",
+    targetId: input.sampleId,
+  }, {
+    body: async (tx, requestId, validated) => {
+      const sample = await tx
+        .selectFrom("voice_samples")
+        .select(["id", "subject_id", "workspace_id", "status"])
+        .where("id", "=", validated.sampleId)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!sample) throw new ServiceError("not_found", "sample_not_found");
+      await requireAbac(tx, actor.accountId, sample.subject_id, "provision_replica", abacAudit(actor, "voice.sample_delete", "voice_sample", sample.id));
+      if (sample.status !== "DELETED") {
+        await tx
+          .updateTable("voice_samples")
+          .set({ status: "DELETED", deleted_at: sql<Date>`now()`, transcript: null })
+          .where("id", "=", sample.id)
+          .execute();
+      }
+      return { id: sample.id, status: "DELETED" as const, requestId, workspaceId: sample.workspace_id };
+    },
+  });
+}
+
+// ---------- replicas ----------
+
+/**
+ * Creates the voice and runs the strict quality gate: clone from the best accepted samples, speak fixed probes
+ * in the new voice, transcribe them, and approve only when the round trip meets the bar. A voice that fails is
+ * deleted at the provider and the replica records why.
+ */
+export async function createVoiceReplica(
+  actor: ServiceActor,
+  input: CreateVoiceReplicaRequest,
+): Promise<VoiceReplicaDto & { requestId: string }> {
+  const validated = CreateVoiceReplicaRequestSchema.parse(input);
+  const requestId = randomUUID();
+
+  const prep = await withActor(actor, async (tx) => {
+    const { workspaceId } = await requireAbac(
+      tx,
+      actor.accountId,
+      validated.subjectId,
+      "provision_replica",
+      abacAudit(actor, "voice.replica_create", "subject", validated.subjectId),
+    );
+    const consent = await tx
+      .selectFrom("consent_state")
+      .select(["version", "state", "scope_json"])
+      .where("subject_id", "=", validated.subjectId)
+      .where("purpose", "=", "voice_replica")
+      .executeTakeFirst();
+    const terms = (consent?.scope_json as { terms_version?: unknown } | null)?.terms_version;
+    if (consent?.state !== "ACTIVE" || terms !== VOICE_TERMS_VERSION) throw new ServiceError("conflict", "voice_terms_required");
+    const busy = await tx
+      .selectFrom("replicas")
+      .select("id")
+      .where("subject_id", "=", validated.subjectId)
+      .where("modality", "=", "VOICE")
+      .where("state", "in", ["ELIGIBILITY_PENDING", "PROVISIONING", "VALIDATING"])
+      .executeTakeFirst();
+    if (busy) throw new ServiceError("conflict", "voice_build_in_progress");
+    const samples = await tx
+      .selectFrom("voice_samples")
+      .select(["id", "object_key", "duration_ms", "metrics", "transcript", "transcript_language"])
+      .where("subject_id", "=", validated.subjectId)
+      .where("status", "=", "ACCEPTED")
+      .execute();
+    const chosen = chooseCloneSamples(samples);
+    const speechMs = chosen.reduce((s, x) => s + x.activeMs, 0);
+    if (speechMs < MIN_CLONE_SPEECH_MS) throw new ServiceError("conflict", "not_enough_speech");
+    return { workspaceId, consentVersion: consent.version, chosen };
+  }).catch(rethrowService);
+
+  const deps = voiceDeps(actor, prep.workspaceId);
+  const cloner = createCloner(deps);
+  const provider = (await cloner.elevenCloneKeys().catch(() => [])).length > 0 ? "elevenlabs" : "fish_audio";
+
+  const replica = await withActor(actor, async (tx) => {
+    const inserted = await tx
+      .insertInto("replicas")
+      .values({
+        workspace_id: prep.workspaceId,
+        subject_id: validated.subjectId,
+        modality: "VOICE",
+        provider_id: provider,
+        consent_version: prep.consentVersion,
+        display_name: validated.displayName,
+        language: validated.language,
+        created_by: actor.accountId,
+      })
+      .returning(["id"])
+      .executeTakeFirstOrThrow();
+    await moveReplica(tx, inserted.id, "DISABLED", "request", {});
+    const row = await moveReplica(tx, inserted.id, "ELIGIBILITY_PENDING", "begin_provisioning", {});
+    await sql`
+      insert into audit_events (workspace_id, actor_id, action, target_type, target_id, result, trace_id)
+      values (${prep.workspaceId}, ${actor.accountId}, ${"voice.replica_create"}, ${"replica"}, ${inserted.id}, ${"OK"}, ${actor.traceId ?? null})
+    `.execute(tx);
+    return row;
+  }).catch(rethrowService);
+
+  const samples: FishSample[] = [];
+  for (const s of prep.chosen) {
+    const bytes = await readObjectBytes({ key: s.objectKey, maxBytes: MAX_SAMPLE_BYTES });
+    samples.push({ bytes, mime: "audio/wav", filename: `${s.id}.wav`, durationMs: s.durationMs, transcript: s.transcript ?? undefined });
+  }
+
+  let cloned: Awaited<ReturnType<typeof cloner.clone>>;
+  try {
+    cloned = await cloner.clone({ label: `pm-${replica.id.slice(0, 8)}-${randomUUID().slice(0, 8)}`, samples, language: validated.language, prefer: provider });
+  } catch (e) {
+    const code = isVoiceError(e) ? `clone_${e.code}` : "clone_error";
+    const failed = await withActor(actor, (tx) => moveReplica(tx, replica.id, "PROVISIONING", "fail", {}, { failure_code: code })).catch(rethrowService);
+    return { ...toReplicaDto(failed), requestId };
+  }
+
+  const ref = formatVoiceRef(cloned.ref);
+  const validating = await withActor(actor, async (tx) => {
+    const current = await loadReplica(tx, replica.id, true);
+    if (current.state !== "PROVISIONING") return null;
+    return moveReplica(tx, replica.id, "PROVISIONING", "provisioned", {}, {
+      opaque_provider_ref: ref,
+      languages: cloned.languages.slice(0, 16),
+    });
+  }).catch(rethrowService);
+  if (!validating) {
+    await cloner.remove(cloned.ref).catch(() => undefined);
+    const row = await withActor(actor, (tx) => loadReplica(tx, replica.id));
+    return { ...toReplicaDto(row), requestId };
+  }
+
+  const quality = await evaluateVoice(deps, cloned.ref, validated.language).catch((e: unknown) => e);
+  if (!(quality && typeof quality === "object" && "pass" in quality)) {
+    const code = isVoiceError(quality) ? `evaluation_${quality.code}` : "evaluation_error";
+    await cloner.remove(cloned.ref).catch(() => undefined);
+    const failed = await withActor(actor, (tx) => moveReplica(tx, replica.id, "VALIDATING", "fail", {}, { failure_code: code })).catch(rethrowService);
+    return { ...toReplicaDto(failed), requestId };
+  }
+
+  if (!quality.pass) await cloner.remove(cloned.ref).catch(() => undefined);
+  const done = await withActor(actor, (tx) =>
+    quality.pass
+      ? moveReplica(tx, replica.id, "VALIDATING", "approve", {}, { quality })
+      : moveReplica(tx, replica.id, "VALIDATING", "fail", {}, { quality, failure_code: "quality_below_bar" }),
+  ).catch(rethrowService);
+  return { ...toReplicaDto(done), requestId };
+}
+
+async function evaluateVoice(deps: VoiceDeps, ref: VoiceRef, language: VoiceLanguage): Promise<VoiceQuality> {
+  const tts = createSynthesiser(deps);
+  const stt = createTranscriber(deps);
+  const langs: ("en" | "vi")[] = language === "multi" ? ["vi", "en"] : [language];
+  const runs = [];
+  for (const lang of langs) runs.push(await evaluateClone(tts, stt, ref, lang, { probes: 3 }));
+  const probes = runs.flatMap((r) => r.probes);
+  const tones = runs.map((r) => r.meanToneErrorRate).filter((x): x is number => x !== null);
+  return VoiceQualitySchema.parse({
+    lang: langs[0],
+    pass: runs.every((r) => r.pass),
+    meanTokenErrorRate: Math.max(...runs.map((r) => r.meanTokenErrorRate)),
+    meanToneErrorRate: tones.length ? Math.max(...tones) : null,
+    probes,
+    evaluatedAt: new Date().toISOString(),
+  });
+}
+
+type ChosenSample = { id: string; objectKey: string; durationMs: number; activeMs: number; transcript: string | null };
+
+/** Cleanest first (highest SNR), up to 3 minutes of speech and ten files. */
+export function chooseCloneSamples(
+  rows: readonly { id: string; object_key: string; duration_ms: number; metrics: unknown; transcript: string | null }[],
+): ChosenSample[] {
+  const scored = rows
+    .map((r) => {
+      const m = (r.metrics as { metrics?: SampleMetrics } | null)?.metrics;
+      return { r, snr: m?.snrDb ?? 0, active: Math.round(m?.activeSpeechMs ?? 0) };
+    })
+    .sort((a, b) => b.snr - a.snr);
+  const out: ChosenSample[] = [];
+  let total = 0;
+  for (const s of scored) {
+    if (out.length >= CLONE_MAX_FILES || total >= CLONE_SPEECH_CAP_MS) break;
+    out.push({ id: s.r.id, objectKey: s.r.object_key, durationMs: s.r.duration_ms, activeMs: s.active, transcript: s.r.transcript });
+    total += s.active;
+  }
+  return out;
+}
+
+/** The cloner listened to the previews and accepts the voice; only one voice per person is ACTIVE. */
+export async function activateVoice(actor: ServiceActor, input: ReplicaRefRequest, opts?: ServiceOpts): Promise<VoiceReplicaDto & { requestId: string }> {
+  return runMutation(actor, input, ReplicaRefRequestSchema, opts, {
+    route: "voice.activate",
+    auditAction: "voice.replica_activate",
+    targetType: "replica",
+    targetId: input.replicaId,
+  }, {
+    body: async (tx, requestId, validated) => {
+      const replica = await loadReplica(tx, validated.replicaId, true);
+      await requireAbac(tx, actor.accountId, replica.subject_id, "provision_replica", abacAudit(actor, "voice.replica_activate", "replica", replica.id));
+      const others = await tx
+        .selectFrom("replicas")
+        .select("id")
+        .where("subject_id", "=", replica.subject_id)
+        .where("modality", "=", "VOICE")
+        .where("state", "=", "ACTIVE")
+        .where("id", "<>", replica.id)
+        .execute();
+      for (const o of others) await moveReplica(tx, o.id, "ACTIVE", "suspend", {});
+      const row = await moveReplica(tx, replica.id, replica.state as ReplicaState, "activate", {});
+      return { ...toReplicaDto(row), requestId, workspaceId: replica.workspace_id };
+    },
+  });
+}
+
+export async function suspendVoice(actor: ServiceActor, input: ReplicaRefRequest, opts?: ServiceOpts): Promise<VoiceReplicaDto & { requestId: string }> {
+  return runMutation(actor, input, ReplicaRefRequestSchema, opts, {
+    route: "voice.suspend",
+    auditAction: "voice.replica_suspend",
+    targetType: "replica",
+    targetId: input.replicaId,
+  }, {
+    body: async (tx, requestId, validated) => {
+      const replica = await loadReplica(tx, validated.replicaId, true);
+      await requireAbac(tx, actor.accountId, replica.subject_id, "suspend_replica", abacAudit(actor, "voice.replica_suspend", "replica", replica.id));
+      const row = await moveReplica(tx, replica.id, replica.state as ReplicaState, "suspend", {});
+      return { ...toReplicaDto(row), requestId, workspaceId: replica.workspace_id };
+    },
+  });
+}
+
+/** Deletes the voice at the provider, then marks the replica DELETED. Safe to call again after a failure. */
+export async function deleteVoice(actor: ServiceActor, input: ReplicaRefRequest): Promise<VoiceReplicaDto & { requestId: string }> {
+  const validated = ReplicaRefRequestSchema.parse(input);
+  const requestId = randomUUID();
+  const deleting = await withActor(actor, async (tx) => {
+    const replica = await loadReplica(tx, validated.replicaId, true);
+    await requireAbac(tx, actor.accountId, replica.subject_id, "suspend_replica", abacAudit(actor, "voice.replica_delete", "replica", replica.id));
+    let state = replica.state as ReplicaState;
+    if (state === "DELETED" || state === "DELETING") return replica;
+    if (state === "PROVISIONING" || state === "VALIDATING") throw new ServiceError("conflict", "voice_build_in_progress");
+    if (state === "ACTIVE") state = (await moveReplica(tx, replica.id, "ACTIVE", "suspend", {})).state as ReplicaState;
+    const row = await moveReplica(tx, replica.id, state, "begin_deletion", {});
+    await sql`
+      insert into audit_events (workspace_id, actor_id, action, target_type, target_id, result, trace_id)
+      values (${replica.workspace_id}, ${actor.accountId}, ${"voice.replica_delete"}, ${"replica"}, ${replica.id}, ${"OK"}, ${actor.traceId ?? null})
+    `.execute(tx);
+    return row;
+  }).catch(rethrowService);
+  if (deleting.state === "DELETED") return { ...toReplicaDto(deleting), requestId };
+
+  const ref = deleting.opaque_provider_ref ? parseVoiceRef(deleting.opaque_provider_ref) : null;
+  if (ref) await createCloner(voiceDeps(actor, deleting.workspace_id)).remove(ref).catch((e: unknown) => {
+    throw mapVoiceError(e);
+  });
+  const done = await withActor(actor, (tx) =>
+    moveReplica(tx, deleting.id, "DELETING", "purged", { erasureVerified: true }, { opaque_provider_ref: null }),
+  ).catch(rethrowService);
+  return { ...toReplicaDto(done), requestId };
+}
+
+/** Speaks one fixed preview line in the cloned voice. There is no free-text synthesis (ADR 0007). */
+export async function previewVoice(
+  actor: ServiceActor,
+  input: PreviewVoiceRequest,
+): Promise<{ bytes: Uint8Array; mime: string; aiLabel: true; requestId: string }> {
+  const validated = PreviewVoiceRequestSchema.parse(input);
+  const replica = await withActor(actor, async (tx) => {
+    const r = await loadReplica(tx, validated.replicaId);
+    await requireAbac(tx, actor.accountId, r.subject_id, "provision_replica", abacAudit(actor, "voice.preview", "replica", r.id));
+    if (r.state !== "APPROVED" && r.state !== "ACTIVE") throw new ServiceError("conflict", "voice_not_ready");
+    return r;
+  }).catch(rethrowService);
+  const ref = replica.opaque_provider_ref ? parseVoiceRef(replica.opaque_provider_ref) : null;
+  if (!ref) throw new ServiceError("conflict", "voice_not_ready");
+  try {
+    const out = await createSynthesiser(voiceDeps(actor, replica.workspace_id)).speak(ref, PREVIEW_TEXT[validated.language][validated.previewId], {
+      language: validated.language,
+    });
+    return { bytes: out.bytes, mime: out.mime, aiLabel: true, requestId: randomUUID() };
+  } catch (e) {
+    throw mapVoiceError(e);
+  }
+}
+
+// ---------- errors ----------
+
+function mapVoiceError(e: unknown): ServiceError {
+  if (e instanceof ServiceError) return e;
+  if (isVoiceError(e, "invalid_audio", "invalid_request", "wrong_language", "schema")) return new ServiceError("invalid", `voice_${(e as { code: string }).code}`);
+  if (isVoiceError(e, "not_found")) return new ServiceError("not_found", "voice_not_found");
+  if (isVoiceError(e)) return new ServiceError("conflict", `voice_${e.code}`);
+  return new ServiceError("conflict", "voice_provider_error");
+}
+
+function rethrowService(err: unknown): never {
+  if (err instanceof ServiceError) throw err;
+  if (isVoiceError(err)) throw mapVoiceError(err);
+  throw mapPgError(err);
+}

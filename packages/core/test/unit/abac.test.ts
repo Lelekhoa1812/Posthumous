@@ -193,6 +193,17 @@ const cases: Input[] = [
   { name: "§10 credentials block retrieval", roles: ["VIEWER"], action: "archive_view", consent: archive, grant: "ARCHIVE_VIEW", condition: "credentials", allow: false, reason: "block_identity_simulation" },
   { name: "§10 consent revocation freezes generation", roles: ["VIEWER"], action: "memorial_voice", flags: { synthetic_voice: true }, consent: voice, grant: "MEMORIAL_VOICE", condition: "consent_revocation", allow: false, reason: "freeze_required" },
   { name: "§3 subject can revoke consent", roles: ["SUBJECT"], action: "revoke_consent", state: "ACTIVE_MEMORIAL", allow: true, reason: "allow", obligations: ["bump_policy_epoch"] },
+  { name: "ADR8 owner cannot clone a living subject's voice", roles: ["OWNER"], action: "provision_replica", state: "ENROLLED", flags: { synthetic_voice: true, posthumous_replica_exception: true }, consent: { voice_replica: "ACTIVE" }, modality: "VOICE", allow: false, reason: "role_insufficient" },
+  { name: "ADR8 owner cannot manage a living subject's consent", roles: ["OWNER"], action: "manage_consent", state: "ENROLLED", allow: false, reason: "role_insufficient" },
+  { name: "ADR8 owner clones a deceased subject's voice in draft", roles: ["OWNER"], action: "provision_replica", state: "DRAFT", deceased: true, flags: { synthetic_voice: true, posthumous_replica_exception: true }, consent: { voice_replica: "ACTIVE" }, modality: "VOICE", allow: true, reason: "allow" },
+  { name: "ADR8 owner clone still needs voice replica consent", roles: ["OWNER"], action: "provision_replica", state: "DRAFT", deceased: true, flags: { synthetic_voice: true, posthumous_replica_exception: true }, modality: "VOICE", allow: false, reason: "consent_required" },
+  { name: "ADR8 exception flag off blocks owner opening", roles: ["OWNER"], action: "open_posthumous", state: "DRAFT", deceased: true, consent: text, allow: false, reason: "feature_blocked" },
+  { name: "ADR8 owner opens a posthumous memorial from draft", roles: ["OWNER"], action: "open_posthumous", state: "DRAFT", deceased: true, flags: { posthumous_replica_exception: true }, consent: text, allow: true, reason: "allow", obligations: ["bump_policy_epoch"] },
+  { name: "ADR8 opening needs posthumous text consent", roles: ["OWNER"], action: "open_posthumous", state: "DRAFT", deceased: true, flags: { posthumous_replica_exception: true }, allow: false, reason: "consent_required" },
+  { name: "ADR8 opening needs the death attestation", roles: ["OWNER"], action: "open_posthumous", state: "DRAFT", flags: { posthumous_replica_exception: true }, consent: text, allow: false, reason: "role_insufficient" },
+  { name: "ADR8 opening only from draft", roles: ["OWNER"], action: "open_posthumous", state: "ENROLLED", deceased: true, flags: { posthumous_replica_exception: true }, consent: text, allow: false, reason: "invalid_subject_state" },
+  { name: "ADR8 owner hears a deceased memorial voice without a grant", roles: ["OWNER"], action: "memorial_voice", deceased: true, flags: { synthetic_voice: true, posthumous_replica_exception: true }, consent: voice, allow: true, reason: "allow", obligations: ["disclose_ai", "persistent_disclosure"] },
+  { name: "ADR8 viewer still needs a grant for a posthumous memorial", roles: ["VIEWER"], action: "memorial_voice", deceased: true, flags: { synthetic_voice: true, posthumous_replica_exception: true }, consent: voice, allow: false, reason: "grant_required" },
 ];
 
 describe("ABAC", () => {

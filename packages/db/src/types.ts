@@ -554,9 +554,11 @@ export interface Replicas {
   failure_code: string | null;
   id: Generated<string>;
   language: string | null;
+  languages: Generated<string[]>;
   modality: string;
   opaque_provider_ref: string | null;
   provider_id: string;
+  quality: Json | null;
   source_manifest_sha256: string | null;
   state: Generated<string>;
   subject_id: string;
@@ -718,6 +720,8 @@ export interface Subjects {
   birth_precision: Generated<string>;
   birth_year: number | null;
   created_at: Generated<Timestamp>;
+  deceased_attested_at: Timestamp | null;
+  deceased_attested_by: string | null;
   display_name: string;
   frozen_from_state: string | null;
   id: Generated<string>;

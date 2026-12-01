@@ -1,0 +1,48 @@
+import { addSecrets, keyFingerprint } from "@posthumous/router";
+
+export type SpeechProvider = "elevenlabs" | "fish_audio";
+
+export interface SpeechKey {
+  provider: SpeechProvider;
+  slot: number;
+  fp: string;
+  secret: string;
+}
+
+const ENV_PREFIX: Record<SpeechProvider, string> = {
+  elevenlabs: "ELEVENLABS_API_KEY",
+  fish_audio: "FISH_AUDIO_API_KEY",
+};
+
+export function envPrefix(provider: SpeechProvider): string {
+  return ENV_PREFIX[provider];
+}
+
+export function loadSpeechKeys(
+  provider: SpeechProvider,
+  env: Record<string, string | undefined> = process.env,
+): SpeechKey[] {
+  const prefix = ENV_PREFIX[provider];
+  const seen = new Set<string>();
+  const out: SpeechKey[] = [];
+  for (let slot = 1; slot <= 9; slot++) {
+    const secret = env[`${prefix}_${slot}`]?.trim();
+    if (!secret || seen.has(secret)) continue;
+    seen.add(secret);
+    out.push({ provider, slot, fp: keyFingerprint(secret), secret });
+  }
+  addSecrets(out.map((k) => k.secret));
+  return out;
+}
+
+/** Slots reserved for one feature, as a comma list of slot numbers (e.g. "1,2,3"). */
+export function slotFilter(raw: string | undefined): ((k: SpeechKey) => boolean) | null {
+  if (!raw?.trim()) return null;
+  const slots = new Set(
+    raw
+      .split(/[,\s]+/)
+      .map((s) => Number(s))
+      .filter((n) => Number.isInteger(n) && n >= 1 && n <= 9),
+  );
+  return (k) => slots.has(k.slot);
+}

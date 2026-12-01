@@ -49,5 +49,9 @@ Browser → Vercel Function (session cookie, CSRF) → Postgres (RLS roles) / ob
 - Free-tier model providers may retain prompts (owner decision, ADR 0006). Only the fictional fixture subject is in staging; paid no-retention contracts are required before real subjects.
 - R-07 (ADR 0007): STT pools six free ElevenLabs accounts, which breaches the provider's multiple-accounts clause (owner decision). Suspension pauses STT; cloned voices never live on pooled accounts.
 - R-08 (ADR 0007): any voice may be cloned, including a deceased person's, on the user's terms confirmation (owner decision).
+- R-09 (ADR 0008): a false death claim lets an owner open a memorial and a voice for a living person. Controls: owner-only one-time audited attestation, authority case to contest, two kill switches, AI label. Production activation stays blocked without a death verification service.
+- R-10 (ADR 0008): attestation and posthumous opening do not require step-up until B01.4 ships.
+- R-11 (ADR 0007 amendment 1): the terms modal does not mention that Fish Audio may use uploaded audio under its terms (owner decision).
+- R-12 (ADR 0007 amendment 1): Fish clones live on pooled free Fish accounts. If an account is suspended its voices are lost. Accepted samples stay in our storage, so a voice can be rebuilt on another key or on ElevenLabs.
 - Neon Auth issues sessions before email verification (observed). Privileged actions need the email one-time-code step-up (B01.4).
 - 2026-12-01: three CLI deployments uploaded the repository `.env` (all keys, including the Neon API token and Atlas admin login) to Vercel deployment source in the owner's team. Deleted within 1–4 minutes; never built or served. Owner decision: no rotation during the proof-of-concept phase. `.vercelignore` now excludes `.env*`, tool profiles and research; rotate every key before real subjects or production activation.

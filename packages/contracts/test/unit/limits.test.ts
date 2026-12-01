@@ -8,12 +8,12 @@ describe("limits", () => {
     expect(config.limits.max_text_input_chars).toBe(8000);
     expect(config.limits.signed_media_token_ttl_seconds).toBe(60);
     expect(config.limits.microphone_raw_retention).toBe("disabled");
-    expect(config.flags.synthetic_voice).toBe(false);
+    expect(config.flags.synthetic_voice).toBe(true);
     expect(config.flags.synthetic_avatar).toBe(false);
     expect(config.flags.memorial_text).toBe(false);
     expect(config.flags.archive).toBe(true);
     expect(config.flags.original_media).toBe(true);
-    expect(config.flags.posthumous_replica_exception).toBe(false);
+    expect(config.flags.posthumous_replica_exception).toBe(true);
     expect(config.flags.style_finetuning).toBe(false);
   });
 

@@ -16,6 +16,7 @@ export const DENY_REASONS = [
   "erasure_not_verified",
   "explicit_retry_required",
   "stale_policy_epoch",
+  "death_not_attested",
 ] as const;
 export type DenyReasonCode = (typeof DENY_REASONS)[number];
 
@@ -36,6 +37,8 @@ export type TransitionContext = {
   explicitRetry?: boolean;
   policyEpoch?: number;
   sessionPolicyEpoch?: number;
+  /** The owner attested the subject died without enrolling (ADR 0008). */
+  deathAttested?: boolean;
 };
 
 type Guard = (ctx: TransitionContext) => DenyReason | null;
@@ -74,6 +77,10 @@ function activateGuard(ctx: TransitionContext): DenyReason | null {
   if (ctx.deathVerified !== true) return deny("death_not_verified");
   if (ctx.publishedSnapshot !== true) return deny("snapshot_not_published");
   return null;
+}
+
+function posthumousGuard(ctx: TransitionContext): DenyReason | null {
+  return ctx.deathAttested === true ? null : deny("death_not_attested");
 }
 
 function erasureGuard(ctx: TransitionContext): DenyReason | null {
@@ -132,6 +139,7 @@ const SUBJECT_EVENTS = [
   "restore",
   "request_deletion",
   "confirm_deleted",
+  "open_posthumous",
 ] as const;
 
 const FREEZABLE = [
@@ -266,6 +274,11 @@ function buildSubject(): Table {
     to: "ACTIVE_MEMORIAL",
     effects: ["bump_policy_epoch", "audit", "outbox:subject.activated"],
     guard: activateGuard,
+  });
+  add(table, ["DRAFT"], "open_posthumous", {
+    to: "ACTIVE_MEMORIAL",
+    effects: ["bump_policy_epoch", "audit", "outbox:subject.activated"],
+    guard: posthumousGuard,
   });
   add(table, FREEZABLE, "freeze", {
     to: "FROZEN",

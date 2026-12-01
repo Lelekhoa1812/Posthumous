@@ -14,7 +14,9 @@ export {
   quarantineObjectKey,
   testPrefixKey,
   uuidv7,
+  voiceSampleObjectKey,
 } from "./keys.js";
+export { putObjectBytes, readObjectBytes } from "./bytes.js";
 export { presignRangeGet, presignSinglePut, type PresignedRangeGet, type PresignedSinglePut } from "./presign.js";
 export {
   MIN_PART_BYTES,

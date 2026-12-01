@@ -23,7 +23,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | ID | Task | Depends | Status | Files | Verification |
 |---|---|---|---|---|---|
 | B00.1 | Monorepo, pinned toolchain (pnpm 10.34.7, Node ≥22, TS 5.9.3, Next 16.4.6) | — | VERIFIED | `package.json`, `pnpm-workspace.yaml`, `tsconfig.base.json` | `pnpm install` OK |
-| B00.2 | Forward-only checksummed migrations 0001–0011 | B00.1 | VERIFIED | `packages/db/migrations/*`, `src/migrate.ts` | `pnpm db:migrate` (direct endpoint) applied 11 on production and test branches; re-run reports up to date |
+| B00.2 | Forward-only checksummed migrations 0001–0014 | B00.1 | VERIFIED | `packages/db/migrations/*`, `src/migrate.ts` | `pnpm db:migrate` (direct endpoint) applied 11 on production and test branches; re-run reports up to date |
 | B00.3 | RLS roles, policies, scoped transactions | B00.2 | VERIFIED | `0006_rls.sql`, `0007_can_see_membership.sql`, `packages/db/src/index.ts` | `pnpm --filter @posthumous/db test:integration` → 12/12 pass (test branch) |
 | B00.4 | Typed schema (kysely-codegen) | B00.2 | VERIFIED | `packages/db/src/types.ts` | 54 tables generated (`pnpm --filter @posthumous/db codegen`); `tsc` clean |
 | B00.5 | ADRs and threat model | — | VERIFIED | `docs/adr/0001–0005`, `docs/security/threat-model.md` | reviewed against BUILD.md §2, §10, §14 |
@@ -45,7 +45,11 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | B03 | ASR/OCR (Gemini), segments, human review, lineage | B02 | PENDING | — | — |
 | B04 | Claims, events, contradictions, style, embeddings + FTS, snapshots, publish gate | B03 | PENDING | — | — |
 | B05 | Grounded text turns: retrieval, planner, verifier, citations, sessions, activation review | B04, T1.1 | PENDING | — | — |
-| B06 | Voice: original audio, push-to-talk ASR, generic narration | B05 | PENDING | — | synthetic voice BLOCKED (ADR 0005) |
+| B06a | Speech core: Scribe STT pool, Fish Audio + ElevenLabs clone/TTS adapters with per-key cooling, WAV validation and speech metrics, round-trip quality gate, usage ledger (ADR 0007 amendment 1) | B00 | VERIFIED | `packages/voice`, `0012_voice.sql`, `0014_voice_quality.sql`, `packages/router/src/redact.ts` | `pnpm --filter @posthumous/voice test` → 31/31; router 51/51 |
+| B06b | Voice services: terms confirmation, sample upload with server validation + Scribe transcript, clone + strict round-trip gate, preview (fixed lines only), activate/suspend/delete at provider | B06a, B01.3b | VERIFIED | `packages/services/src/voice.ts`, `packages/contracts/src/voice.ts`, `packages/storage/src/bytes.ts` | `cd packages/services && npx vitest run test/integration/voice.test.ts` (live Fish, Scribe, Neon S3, Neon test branch) → 4/4: clone APPROVED with mean token error ≤ 0.10, preview audio, ACTIVE, provider `GET /model/{id}` 404 after delete, ledger rows for stt_batch/voice_clone/tts/voice_delete |
+| B06c | Posthumous memorial path: owner death attestation, `open_posthumous` edge, owner-steward ABAC (ADR 0008) | B01.2, B01.3a | VERIFIED | `0013_posthumous.sql`, `packages/core/src/{transition,abac}.ts`, `packages/services/src/posthumous.ts`, `docs/adr/0008-posthumous-owner-activation.md` | core 130/130 (machine 117 legal edges, 11 ADR 8 ABAC cases); `packages/db` posthumous integration 4/4; services voice integration covers attest → open → ACTIVE_MEMORIAL with epoch bump and the unattested refusal |
+| B06d | Cloner portal and listener voice session UI (voice-first playback, captions, AI label) | B06b, U1 | PENDING | — | — |
+| B06e | Idiolect profile (phrases, fillers, address terms, tempo) feeding answer style and TTS speed | B04, B06b | PENDING | — | — |
 | B07 | Visual: original video | B05 | PENDING | — | synthetic avatar BLOCKED (ADR 0005) |
 | B08 | Export, erasure DAG, quota ledger, ops UI, restore proof | B01–B05 | PENDING | — | — |
 | B09 | Vercel staging (cle1), observability, runbooks, smoke, release report | all | PENDING | — | — |
@@ -59,7 +63,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | No malware scanner or media worker on Vercel | B02 promotion out of quarantine, B03 transcode/diarisation | Deploy an external scan/media worker with a signed callback contract |
 | Neon Auth has no MFA | Production activation, privileged actions | Email one-time-code step-up now; real second factor before production |
 | No identity/death/executor verification service | Memorial activation | Manual two-approval authority case; production activation BLOCKED |
-| No voice/avatar provider contract or enrolment consent | B06/B07 synthetic modes | ADR 0005 exit criteria |
+| No avatar provider contract | B07 synthetic avatar | ADR 0005 exit criteria (voice resolved by ADR 0007 amendment 1) |
 | Shared SMTP dev-only | Real-user sign-up | Configure custom SMTP in Neon Auth |
 
 ## Residual risks

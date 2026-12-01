@@ -32,3 +32,24 @@ ElevenLabs Prohibited Use Policy (elevenlabs.io/use-policy, read 2026-12-01) for
 - Free-plan output may not be used commercially (ElevenLabs terms). Before a commercial launch, the voice-holding account moves to a paid plan.
 - Uploaded samples are licensed to the provider for service improvement under its terms (ADR 0006 R-06 applies to voice data as well).
 - AGENTS.md invariant 6 now reads: avatar off (ADR 0005); voice per ADR 0007.
+
+## Amendment 1 (2026-12-01): Fish Audio, fallback STT, playback, owner provisioning
+
+Live probes on 2026-12-01 (fingerprints only, no key values printed):
+
+| Probe | Result |
+|---|---|
+| Fish `POST /model` (multipart, `train_mode=fast`, `visibility=private`) on $0 keys | 201, state `trained` at once, languages detected; free |
+| Fish `POST /v1/tts`, header `model: s2.1-pro-free` | 200 on $0 keys; `s2.1-pro` and `s1` return 402 |
+| Fish `DELETE /model/{id}` | 204, then `GET` returns 404 |
+| Fish `POST /v1/asr` | 402 on $0 keys; on the $1 key with `language=vi` it returned Cantonese text |
+| Fish one-shot JSON `references` | 400; persistent private models are used instead |
+
+Owner decisions (AskQuestion): `fish_terms: use_silent`, `fish_stt: en_fallback`, `listener_playback: voice-first`, `posthumous_path: immediate`.
+
+1. **Fish Audio is the free cloning provider.** A clone is a private Fish model on one pooled key, pinned to that key by its fingerprint (`fish_audio:<fp12>:<modelId>`). ElevenLabs instant cloning is used automatically when a key's subscription probe reports `can_use_instant_voice_cloning`. Our own copy of every accepted sample is the system of record, so a voice can be rebuilt on another provider.
+2. **The terms modal does not mention Fish training** (owner decision). Fish's terms may allow service improvement on uploaded audio. This is residual risk R-11.
+3. **STT fallback.** ElevenLabs Scribe handles all STT. Fish ASR is used only for English when every Scribe key is unavailable, and the server rejects any Fish result in the wrong script.
+4. **Strict clone quality gate.** Samples are validated on the server (16-bit PCM WAV, at least 16 kHz, level, clipping, SNR, speech share), and a rejected sample is never stored. At least 30 s of accepted speech is required (90 s recommended). After cloning, three fixed probes per language are spoken in the new voice and transcribed with Scribe. The voice is approved only when every probe is in the right script, all but one probe pass, and the mean token error rate is at most 0.10. A failed voice is deleted at the provider and the replica records why. The cloner must then listen to the previews and activate the voice.
+5. **Voice-first playback for listeners.** Memorial answers auto-play in the cloned voice, with captions and the "AI voice" label always shown.
+6. **The owner provisions the voice for a deceased person** under ADR 0008. `synthetic_voice` and `posthumous_replica_exception` are now on.

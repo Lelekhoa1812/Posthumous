@@ -13,7 +13,7 @@ export {
   type Provider,
 } from "./catalog.js";
 export { loadProviderKeys, keyFingerprint, keyHint } from "./keys.js";
-export { redact, scrubKeys, registerSecrets } from "./redact.js";
+export { redact, scrubKeys, registerSecrets, addSecrets } from "./redact.js";
 export { stripSchema, validate, unimplementedKeys, isFormatError, withSchemaHint, jsonSlice, STRIP_ALWAYS } from "./schema.js";
 export { rateCooldown, classifyHttp, BAD_KEY } from "./classify.js";
 export { Exhausted, NotConfigured, SchemaViolation, RouterError, AllBusy } from "./errors.js";

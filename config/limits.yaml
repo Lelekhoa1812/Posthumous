@@ -22,7 +22,7 @@ flags:
   archive: true
   memorial_text: false
   original_media: true
-  synthetic_voice: false
+  synthetic_voice: true
   synthetic_avatar: false
-  posthumous_replica_exception: false
+  posthumous_replica_exception: true
   style_finetuning: false

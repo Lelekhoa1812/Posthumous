@@ -17,6 +17,24 @@ describe("spec §5.1", () => {
   });
 });
 
+describe("speech vendor keys", () => {
+  it("scrubs ElevenLabs sk_ keys and Fish sk- keys", () => {
+    const eleven = `sk_${"ab12".repeat(12)}`;
+    const fish = `sk-fake-${"x1".repeat(20)}`;
+    const out = scrubKeys(`a ${eleven} b ${fish}`);
+    expect(out).not.toContain(eleven);
+    expect(out).not.toContain(fish);
+  });
+
+  it("addSecrets keeps earlier registrations", async () => {
+    const { addSecrets } = await import("../../src/redact.js");
+    registerSecrets(["first-secret-literal"]);
+    addSecrets(["second-secret-literal"]);
+    const out = scrubKeys("first-secret-literal second-secret-literal");
+    expect(out).toBe("[key] [key]");
+  });
+});
+
 describe("spec §5.1 exhaustion", () => {
   it("spec-5.1-32: exhaustion redacts body", () => {
     registerSecrets([TEST_KEY]);

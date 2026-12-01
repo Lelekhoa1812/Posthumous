@@ -1,0 +1,232 @@
+import { z } from "zod";
+import { VoiceError } from "../errors.js";
+import { readJson, speechCall, type FetchLike } from "../http.js";
+import type { SpeechKey } from "../keys.js";
+import type { AudioInput, SynthesisOutput, Transcript } from "../types.js";
+
+export const FISH_FREE_MODEL = "s2.1-pro-free";
+
+const TTS_TIMEOUT_MS = 30_000;
+const CREATE_TIMEOUT_MS = 90_000;
+const ASR_TIMEOUT_MS = 45_000;
+const SMALL_TIMEOUT_MS = 10_000;
+const TRAIN_POLL_MS = 1_500;
+const TRAIN_WAIT_MS = 45_000;
+
+const FishModel = z.object({
+  _id: z.string().min(1),
+  state: z.string(),
+  visibility: z.string().optional(),
+  languages: z.array(z.string()).optional(),
+});
+
+export interface FishVoice {
+  voiceId: string;
+  state: string;
+  languages: string[];
+}
+
+export interface FishSample extends AudioInput {
+  /** Exact words spoken in the sample; improves alignment when present. */
+  transcript?: string;
+}
+
+async function fishGetModel(key: SpeechKey, id: string, fetchImpl?: FetchLike): Promise<FishVoice> {
+  const { response } = await speechCall({
+    key,
+    path: `/model/${encodeURIComponent(id)}`,
+    timeoutMs: SMALL_TIMEOUT_MS,
+    fetchImpl,
+  });
+  const parsed = FishModel.safeParse(await readJson(response));
+  if (!parsed.success) throw new VoiceError("schema", "fish model response failed validation");
+  return { voiceId: parsed.data._id, state: parsed.data.state, languages: parsed.data.languages ?? [] };
+}
+
+export async function fishCreateVoice(
+  key: SpeechKey,
+  title: string,
+  samples: readonly FishSample[],
+  opts: { enhance?: boolean; sleep?: (ms: number) => Promise<void> } = {},
+  fetchImpl?: FetchLike,
+): Promise<{ value: FishVoice; requestId: string | null }> {
+  if (samples.length === 0) throw new VoiceError("invalid_audio", "at least one sample is required");
+  const allTranscribed = samples.every((s) => s.transcript && s.transcript.trim().length > 0);
+  const fd = new FormData();
+  fd.append("type", "tts");
+  fd.append("title", title);
+  fd.append("visibility", "private");
+  fd.append("train_mode", "fast");
+  fd.append("enhance_audio_quality", opts.enhance ? "true" : "false");
+  for (const s of samples) {
+    fd.append("voices", new Blob([s.bytes as BlobPart], { type: s.mime }), s.filename);
+    if (allTranscribed) fd.append("texts", (s.transcript ?? "").trim());
+  }
+  const { response, requestId } = await speechCall({
+    key,
+    path: "/model",
+    method: "POST",
+    body: fd,
+    timeoutMs: CREATE_TIMEOUT_MS,
+    fetchImpl,
+  });
+  const parsed = FishModel.safeParse(await readJson(response));
+  if (!parsed.success) throw new VoiceError("schema", "fish create response failed validation");
+  if (parsed.data.visibility && parsed.data.visibility !== "private") {
+    await fishDeleteVoice(key, parsed.data._id, fetchImpl).catch(() => undefined);
+    throw new VoiceError("provider_error", "fish created a voice that is not private");
+  }
+  let voice: FishVoice = { voiceId: parsed.data._id, state: parsed.data.state, languages: parsed.data.languages ?? [] };
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const deadline = Date.now() + TRAIN_WAIT_MS;
+  while (voice.state !== "trained" && voice.state !== "failed" && Date.now() < deadline) {
+    await sleep(TRAIN_POLL_MS);
+    voice = await fishGetModel(key, voice.voiceId, fetchImpl);
+  }
+  if (voice.state !== "trained") {
+    await fishDeleteVoice(key, voice.voiceId, fetchImpl).catch(() => undefined);
+    throw new VoiceError(voice.state === "failed" ? "invalid_audio" : "timeout", `fish voice training ended in ${voice.state}`, {
+      retryable: voice.state !== "failed",
+    });
+  }
+  return { value: voice, requestId };
+}
+
+/** Idempotent: a voice that is already gone counts as deleted. */
+export async function fishDeleteVoice(
+  key: SpeechKey,
+  voiceId: string,
+  fetchImpl?: FetchLike,
+): Promise<{ value: true; requestId: string | null }> {
+  try {
+    const { requestId } = await speechCall({
+      key,
+      path: `/model/${encodeURIComponent(voiceId)}`,
+      method: "DELETE",
+      timeoutMs: SMALL_TIMEOUT_MS,
+      fetchImpl,
+    });
+    return { value: true, requestId };
+  } catch (e) {
+    if (e instanceof VoiceError && e.code === "not_found") return { value: true, requestId: e.requestId };
+    throw e;
+  }
+}
+
+export interface FishTtsOptions {
+  model?: string;
+  format?: "mp3" | "wav" | "opus";
+  latency?: "normal" | "balanced";
+  speed?: number;
+  volume?: number;
+  temperature?: number;
+  topP?: number;
+}
+
+const MIME: Record<NonNullable<FishTtsOptions["format"]>, SynthesisOutput["mime"]> = {
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  opus: "audio/ogg",
+};
+
+export async function fishTts(
+  key: SpeechKey,
+  voiceId: string,
+  text: string,
+  opts: FishTtsOptions = {},
+  fetchImpl?: FetchLike,
+): Promise<{ value: SynthesisOutput; requestId: string | null }> {
+  const format = opts.format ?? "mp3";
+  const body: Record<string, unknown> = {
+    text,
+    reference_id: voiceId,
+    format,
+    latency: opts.latency ?? "normal",
+    normalize: true,
+  };
+  if (format === "mp3") body.mp3_bitrate = 128;
+  if (opts.speed !== undefined || opts.volume !== undefined) {
+    body.prosody = { speed: opts.speed ?? 1, volume: opts.volume ?? 0 };
+  }
+  if (opts.temperature !== undefined) body.temperature = opts.temperature;
+  if (opts.topP !== undefined) body.top_p = opts.topP;
+  const { response, requestId } = await speechCall({
+    key,
+    path: "/v1/tts",
+    method: "POST",
+    headers: { "content-type": "application/json", model: opts.model ?? FISH_FREE_MODEL },
+    body: JSON.stringify(body),
+    timeoutMs: TTS_TIMEOUT_MS,
+    fetchImpl,
+  });
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length < 64) throw new VoiceError("schema", "fish synthesis returned no audio");
+  return { value: { bytes, mime: MIME[format] }, requestId };
+}
+
+const FishAsr = z.object({
+  text: z.string(),
+  duration: z.number().optional(),
+  segments: z.array(z.object({ text: z.string(), start: z.number(), end: z.number() })).optional(),
+});
+
+export async function fishAsr(
+  key: SpeechKey,
+  audio: AudioInput,
+  language: "en",
+  fetchImpl?: FetchLike,
+): Promise<{ value: Transcript; requestId: string | null }> {
+  const fd = new FormData();
+  fd.append("audio", new Blob([audio.bytes as BlobPart], { type: audio.mime }), audio.filename);
+  fd.append("language", language);
+  fd.append("ignore_timestamps", "false");
+  const { response, requestId } = await speechCall({
+    key,
+    path: "/v1/asr",
+    method: "POST",
+    body: fd,
+    timeoutMs: ASR_TIMEOUT_MS,
+    fetchImpl,
+  });
+  const parsed = FishAsr.safeParse(await readJson(response));
+  if (!parsed.success) throw new VoiceError("schema", "fish asr response failed validation");
+  return {
+    requestId,
+    value: {
+      text: parsed.data.text.trim(),
+      language: null,
+      languageProbability: null,
+      words: (parsed.data.segments ?? []).map((s) => ({
+        text: s.text,
+        startMs: Math.round(s.start * 1000),
+        endMs: Math.round(s.end * 1000),
+        speaker: null,
+      })),
+      provider: "fish_audio",
+      keyFp: key.fp,
+    },
+  };
+}
+
+const Credit = z.object({ credit: z.union([z.string(), z.number()]) });
+const ModelList = z.object({ total: z.number() });
+
+export async function fishCredit(key: SpeechKey, fetchImpl?: FetchLike): Promise<number> {
+  const { response } = await speechCall({ key, path: "/wallet/self/api-credit", timeoutMs: SMALL_TIMEOUT_MS, fetchImpl });
+  const parsed = Credit.safeParse(await readJson(response));
+  if (!parsed.success) throw new VoiceError("schema", "fish credit response failed validation");
+  const n = Number(parsed.data.credit);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export async function fishVoiceCount(key: SpeechKey, fetchImpl?: FetchLike): Promise<number> {
+  const { response } = await speechCall({
+    key,
+    path: "/model?self=true&page_size=1",
+    timeoutMs: SMALL_TIMEOUT_MS,
+    fetchImpl,
+  });
+  const parsed = ModelList.safeParse(await readJson(response));
+  if (!parsed.success) throw new VoiceError("schema", "fish model list failed validation");
+  return parsed.data.total;
+}

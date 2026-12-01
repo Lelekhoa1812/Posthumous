@@ -54,6 +54,7 @@ export const SUBJECT_EVENTS = [
   "restore",
   "request_deletion",
   "confirm_deleted",
+  "open_posthumous",
 ] as const;
 export const SubjectEventSchema = z.enum(SUBJECT_EVENTS);
 export type SubjectEvent = z.infer<typeof SubjectEventSchema>;
@@ -384,6 +385,7 @@ export const ABAC_ACTIONS = [
   "read_case",
   "provider_transfer",
   "style_finetune",
+  "open_posthumous",
 ] as const;
 export const AbacActionSchema = z.enum(ABAC_ACTIONS);
 export type AbacAction = z.infer<typeof AbacActionSchema>;

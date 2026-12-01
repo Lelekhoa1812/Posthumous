@@ -1,0 +1,20 @@
+export {
+  normaliseTranscript,
+  tokenErrorRate,
+  charErrorRate,
+  toneErrorRate,
+  scriptShare,
+  scriptMatches,
+  scoreRoundTrip,
+  viToneOfSyllable,
+  viSyllableBase,
+  ROUND_TRIP_THRESHOLDS,
+  type Lang,
+  type TokenErrorResult,
+  type ToneErrorResult,
+  type ScriptShare,
+  type RoundTripThresholds,
+  type RoundTripScore,
+  type ViTone,
+} from "./text.js";
+export { ROUND_TRIP_PROBES, ENROLMENT_SCRIPT, toneCoverage, type ToneCoverageKey } from "./probes.js";

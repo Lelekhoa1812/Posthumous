@@ -18,7 +18,7 @@ import { assertStepUpFresh } from "./step-up.js";
 import { ServiceError } from "./errors.js";
 import type { ServiceActor, ServiceOpts } from "./types.js";
 
-function toSubjectResponse(row: {
+export function toSubjectResponse(row: {
   id: string;
   workspace_id: string;
   owner_account_id: string | null;
@@ -115,6 +115,7 @@ export const SUBJECT_EVENT_ACTIONS: Record<SubjectEvent, AbacAction | null> = {
   restore: "restore",
   request_deletion: "erase",
   confirm_deleted: null,
+  open_posthumous: "open_posthumous",
 };
 
 export async function transitionSubject(
@@ -143,13 +144,14 @@ export async function transitionSubject(
     body: async (tx, requestId, validated) => {
       const current = await tx
         .selectFrom("subjects")
-        .select(["lifecycle_state", "frozen_from_state"])
+        .select(["lifecycle_state", "frozen_from_state", "deceased_attested_at"])
         .where("id", "=", validated.subjectId)
         .forUpdate()
         .executeTakeFirst();
       if (!current) throw new ServiceError("not_found", "subject_not_found");
       const next = transition("subject", current.lifecycle_state, validated.event, {
         frozenFromState: current.frozen_from_state ?? undefined,
+        deathAttested: current.deceased_attested_at != null,
       });
       if (!isTransitionOk(next)) throw new ServiceError("conflict", next.reason);
       const updated = await tx

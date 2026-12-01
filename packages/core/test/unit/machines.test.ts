@@ -14,6 +14,7 @@ const PERMISSIVE: TransitionContext = {
   explicitRetry: true,
   policyEpoch: 4,
   sessionPolicyEpoch: 4,
+  deathAttested: true,
 };
 
 type Legal = Map<string, TransitionOk>;
@@ -32,6 +33,7 @@ function legalEdges(): Legal {
   put(legal, "subject", ["SEALED_LIVING"], "request_activation", "ACTIVATION_PENDING", ["audit", "outbox:subject.activation_requested"]);
   put(legal, "subject", ["ACTIVATION_PENDING"], "reject_activation", "SEALED_LIVING", ["audit", "outbox:subject.activation_rejected"]);
   put(legal, "subject", ["ACTIVATION_PENDING"], "activate", "ACTIVE_MEMORIAL", ["bump_policy_epoch", "audit", "outbox:subject.activated"]);
+  put(legal, "subject", ["DRAFT"], "open_posthumous", "ACTIVE_MEMORIAL", ["bump_policy_epoch", "audit", "outbox:subject.activated"]);
   put(legal, "subject", ["DRAFT", "ENROLLED", "CAPTURING", "REVIEW_READY", "SEALED_LIVING", "ACTIVATION_PENDING", "ACTIVE_MEMORIAL"], "freeze", "FROZEN", ["bump_policy_epoch", "audit", "outbox:subject.frozen", "revoke_sessions", "set_frozen_from_state"]);
   put(legal, "subject", ["FROZEN"], "restore", "ACTIVE_MEMORIAL", ["bump_policy_epoch", "audit", "outbox:subject.restored", "clear_frozen_from_state"]);
   put(legal, "subject", ["DRAFT", "ENROLLED", "CAPTURING", "REVIEW_READY", "SEALED_LIVING", "ACTIVATION_PENDING", "ACTIVE_MEMORIAL", "FROZEN"], "request_deletion", "DELETION_PENDING", ["bump_policy_epoch", "audit", "outbox:subject.deletion_pending", "revoke_sessions"]);
@@ -113,9 +115,9 @@ describe("lifecycle machines", () => {
         }
       }
     }
-    expect(legal.size).toBe(116);
-    expect(allowed).toBe(116);
-    expect(pairs).toBe(547);
+    expect(legal.size).toBe(117);
+    expect(allowed).toBe(117);
+    expect(pairs).toBe(557);
   });
 
   it("restores the recorded frozen_from_state", () => {
@@ -155,6 +157,8 @@ describe("lifecycle machines", () => {
 
   it("allows deletion when a legal hold is documented", () => {
     expect(transition("subject", "DELETION_PENDING", "confirm_deleted", { erasureVerified: false, legalHoldDocumented: true })).toMatchObject({ to: "DELETED" });
+    expect(transition("subject", "DRAFT", "open_posthumous", { ...PERMISSIVE, deathAttested: false })).toMatchObject({ reason: "death_not_attested" });
+    expect(transition("subject", "ENROLLED", "open_posthumous", PERMISSIVE)).toMatchObject({ reason: "illegal_transition" });
   });
 
   it("rejects deletion without proof", () => {

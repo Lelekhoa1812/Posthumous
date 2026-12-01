@@ -69,8 +69,23 @@ export type Decision = {
   obligations: readonly string[];
 };
 
+/** Owner actions that apply only when the subject died without enrolling (ADR 0008); a living subject decides for themselves. */
+const OWNER_STEWARD = new Set<AbacAction>([
+  "manage_consent",
+  "revoke_consent",
+  "provision_replica",
+  "suspend_replica",
+  "open_posthumous",
+  "contribute",
+  "archive_view",
+  "original_media",
+  "memorial_text",
+  "memorial_voice",
+  "create_session",
+]);
+
 const ROLE_ACTIONS: Record<MembershipRole, readonly AbacAction[]> = {
-  OWNER: ["read_case", "open_dispute"],
+  OWNER: ["read_case", "open_dispute", ...OWNER_STEWARD],
   SUBJECT: [
     "capture",
     "manage_consent",
@@ -214,6 +229,7 @@ function flagBlocked(action: AbacAction, context: AbacContext, resource: Resourc
   }
   if (action === "original_media" && !flags.original_media) return true;
   if (action === "style_finetune" && !flags.style_finetuning) return true;
+  if (action === "open_posthumous" && !flags.posthumous_replica_exception) return true;
   if (
     context.deceasedWithoutPriorAuthorization === true &&
     !flags.posthumous_replica_exception &&
@@ -250,6 +266,7 @@ function purposesFor(action: AbacAction, context: AbacContext, resource: Resourc
       return ["style_model"];
     case "request_activation":
     case "activate_memorial":
+    case "open_posthumous":
       return ["posthumous_text"];
     case "create_session":
       if (context.requestedMode === "ARCHIVE") return ["archive"];
@@ -336,6 +353,11 @@ function needsGrant(actor: Actor, action: AbacAction, resource: Resource): boole
 function stateAllows(action: AbacAction, context: AbacContext): Decision | null {
   const state = context.subjectState;
   const bad = (reason = "invalid_subject_state") => decision(false, reason);
+  const posthumousDraft = context.deceasedWithoutPriorAuthorization === true && state === "DRAFT";
+  if (action === "open_posthumous") return posthumousDraft ? null : bad();
+  if (posthumousDraft && (action === "provision_replica" || action === "contribute" || action === "archive_view" || action === "original_media")) {
+    return null;
+  }
   if (action === "restore") return state === "FROZEN" ? null : bad();
   if (action === "request_activation") return state === "SEALED_LIVING" ? null : bad();
   if (action === "activate_memorial") return state === "ACTIVATION_PENDING" ? null : bad();
@@ -374,6 +396,7 @@ function allowObligations(action: AbacAction): readonly string[] {
   if (action === "freeze") return ["bump_policy_epoch", "revoke_sessions", "audit", "outbox:subject.frozen"];
   if (action === "restore") return ["bump_policy_epoch", "audit", "clear_frozen_from_state"];
   if (action === "erase" || action === "revoke_consent") return ["bump_policy_epoch", "revoke_sessions", "audit"];
+  if (action === "open_posthumous") return ["bump_policy_epoch", "audit", "outbox:subject.activated"];
   if (action === "memorial_voice" || action === "memorial_video") {
     return ["audit", "recheck_before_delivery", "disclose_ai", "persistent_disclosure"];
   }
@@ -449,7 +472,11 @@ export function decide(
     if (action === "manage_consent" && actor.roles.includes("EXECUTOR") && !actor.roles.includes("SUBJECT")) {
       return decision(false, "cannot_expand_consent");
     }
-    const permitting = actor.roles.filter((role) => ROLE_ACTIONS[role].includes(action));
+    const permitting = actor.roles.filter(
+      (role) =>
+        ROLE_ACTIONS[role].includes(action) &&
+        !(role === "OWNER" && OWNER_STEWARD.has(action) && context.deceasedWithoutPriorAuthorization !== true),
+    );
     if (permitting.length === 0) {
       if (actor.roles.includes("TRUST_OPERATOR") && CONTENT.has(action)) {
         return decision(false, "no_blanket_content_access");

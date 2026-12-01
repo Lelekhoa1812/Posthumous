@@ -46,6 +46,13 @@ export function derivativeObjectKey(
   return `ws/${workspaceId}/derivatives/${assetId}/${kind}/${pipelineVersion}/${sha256Hex.toLowerCase()}`;
 }
 
+export function voiceSampleObjectKey(workspaceId: string, subjectId: string, sampleId: string): string {
+  assertUuid(workspaceId, "workspaceId");
+  assertUuid(subjectId, "subjectId");
+  assertUuid(sampleId, "sampleId");
+  return `ws/${workspaceId}/voice/${subjectId}/${sampleId}.wav`;
+}
+
 export function exportObjectKey(exportId: string, segment: string): string {
   assertUuid(exportId, "exportId");
   if (!segment || segment.includes("/") || segment.includes("..")) throw new Error("invalid export segment");

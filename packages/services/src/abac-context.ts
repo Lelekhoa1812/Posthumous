@@ -93,6 +93,7 @@ export async function buildAbacBundle(
       grants,
       audienceIds: audiences.map((a) => a.audience_id),
       flags,
+      deceasedWithoutPriorAuthorization: subject.deceased_attested_at != null,
     },
   };
 }

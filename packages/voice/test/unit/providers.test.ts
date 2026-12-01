@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import {
+  MemoryKeyStateStore,
+  VoiceError,
+  classify,
+  createCloner,
+  createSynthesiser,
+  createTranscriber,
+  formatVoiceRef,
+  loadSpeechKeys,
+  parseVoiceRef,
+  scrubKeysForTest,
+} from "./surface.js";
+import { TEST_ENV, audio, json, keyOf, mockFetch, mockUsageSink } from "./helpers.js";
+
+const wavInput = { bytes: new Uint8Array(1000), mime: "audio/wav", filename: "a.wav", durationMs: 4200 };
+const scribeOk = { language_code: "vie", language_probability: 0.99, text: " Xin chào ", words: [{ text: "Xin", start: 0.1, end: 0.4, type: "word" }, { text: " ", type: "spacing" }] };
+
+function deps(route: Parameters<typeof mockFetch>[0], env: Record<string, string> = TEST_ENV) {
+  const { fetchImpl, calls } = mockFetch(route);
+  const usage = mockUsageSink();
+  const state = new MemoryKeyStateStore();
+  return { d: { env, fetchImpl, usage, state, random: () => 0 }, calls, usage, state };
+}
+
+describe("keys", () => {
+  it("loads numbered slots, dedupes, fingerprints and scrubs secrets", () => {
+    const keys = loadSpeechKeys("elevenlabs", { ...TEST_ENV, ELEVENLABS_API_KEY_3: TEST_ENV.ELEVENLABS_API_KEY_1 });
+    expect(keys.map((k) => k.slot)).toEqual([1, 2]);
+    expect(keys[0]?.fp).toMatch(/^[0-9a-f]{12}$/);
+    expect(scrubKeysForTest(`x ${TEST_ENV.FISH_AUDIO_API_KEY_1} y`)).not.toContain(TEST_ENV.FISH_AUDIO_API_KEY_1);
+  });
+
+  it("round-trips voice refs and rejects malformed ones", () => {
+    const ref = { provider: "fish_audio" as const, keyFp: "0123456789ab", voiceId: "180205aae7124925" };
+    expect(parseVoiceRef(formatVoiceRef(ref))).toEqual(ref);
+    expect(parseVoiceRef("fish_audio:short:id")).toBeNull();
+    expect(parseVoiceRef("other:0123456789ab:id")).toBeNull();
+  });
+});
+
+describe("classify", () => {
+  const h = (o: Record<string, string> = {}) => new Headers(o);
+  it("maps vendor statuses", () => {
+    expect(classify(402, h(), { status: 402, message: "Insufficient API credit for this model." }).code).toBe("quota");
+    expect(classify(401, h(), { detail: { status: "quota_exceeded" } }).code).toBe("quota");
+    expect(classify(401, h(), { detail: { status: "invalid_api_key" } }).code).toBe("auth");
+    expect(classify(400, h(), { message: "Reference Audio is not valid, please check your reference audio" }).code).toBe("invalid_audio");
+    const r = classify(429, h({ "retry-after": "7" }), null);
+    expect([r.code, r.retryable, r.retryAfterS]).toEqual(["rate_limited", true, 7]);
+    expect(classify(503, h(), null).retryable).toBe(true);
+    expect(classify(422, h(), null).code).toBe("invalid_request");
+    expect(classify(403, h(), { detail: { status: "missing_permissions" } }).code).toBe("capability");
+  });
+});
+
+describe("transcriber", () => {
+  it("returns a normalised Scribe transcript and records audio seconds", async () => {
+    const { d, calls, usage } = deps(() => json(200, scribeOk));
+    const t = await createTranscriber(d).transcribe(wavInput, { language: "vi" });
+    expect(t).toMatchObject({ text: "Xin chào", language: "vi", provider: "elevenlabs" });
+    expect(t.words).toEqual([{ text: "Xin", startMs: 100, endMs: 400, speaker: null }]);
+    expect(calls[0]?.url).toBe("https://api.elevenlabs.io/v1/speech-to-text");
+    expect(usage.events).toEqual([expect.objectContaining({ status: "OK", units: 4.2, unitKind: "audio_seconds", feature: "stt_batch" })]);
+  });
+
+  it("fails over on 429 and cools the limited key", async () => {
+    const limited = TEST_ENV.ELEVENLABS_API_KEY_2;
+    const { d, usage, state } = deps((c) => (keyOf(c.headers) === limited ? json(429, {}, { "retry-after": "30" }) : json(200, scribeOk)));
+    const t = await createTranscriber(d).transcribe(wavInput, { language: "vi" });
+    expect(t.text).toBe("Xin chào");
+    expect(usage.events.map((e) => e.status)).toEqual(["RATE_LIMITED", "OK"]);
+    const fp = loadSpeechKeys("elevenlabs", TEST_ENV)[1]?.fp ?? "";
+    expect(await state.coolUntil("elevenlabs", fp, "stt")).toBeGreaterThan(Date.now());
+  });
+
+  it("does not fail over on bad audio", async () => {
+    const { d, calls } = deps(() => json(422, { detail: { status: "invalid_file" } }));
+    await expect(createTranscriber(d).transcribe(wavInput)).rejects.toMatchObject({ code: "invalid_request" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("uses Fish only for English after Scribe is exhausted, and rejects the wrong script", async () => {
+    let fishText = "hello there";
+    const { d, calls } = deps((c) =>
+      c.url.includes("elevenlabs") ? json(401, { detail: { status: "quota_exceeded" } }) : json(200, { text: fishText, duration: 2, segments: [] }),
+    );
+    const stt = createTranscriber(d);
+    await expect(stt.transcribe(wavInput, { language: "vi" })).rejects.toMatchObject({ code: "exhausted" });
+    expect(calls.some((c) => c.url.includes("fish"))).toBe(false);
+    const ok = await createTranscriber({ ...d, state: new MemoryKeyStateStore() }).transcribe(wavInput, { language: "en" });
+    expect(ok).toMatchObject({ provider: "fish_audio", language: "en", text: "hello there" });
+    fishText = "今日天氣好靚，過嚟食飯啦。";
+    await expect(createTranscriber({ ...d, state: new MemoryKeyStateStore() }).transcribe(wavInput, { language: "en" })).rejects.toMatchObject({
+      code: "wrong_language",
+    });
+  });
+
+  it("reports exhaustion with a retry hint when every key rests", async () => {
+    const { d } = deps(() => json(429, {}, { "retry-after": "40" }));
+    const err = await createTranscriber(d).transcribe(wavInput).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(VoiceError);
+    expect((err as VoiceError).code).toBe("exhausted");
+    const again = await createTranscriber(d).transcribe(wavInput).catch((e: unknown) => e);
+    expect((again as VoiceError).retryAfterS).toBeGreaterThanOrEqual(30);
+  });
+});
+
+describe("cloner", () => {
+  const sample = { ...wavInput, transcript: "Xin chào" };
+
+  it("uses Fish when no ElevenLabs key can clone, picks the least-loaded account, keeps it private", async () => {
+    const fishB = TEST_ENV.FISH_AUDIO_API_KEY_2;
+    const { d, calls } = deps((c) => {
+      if (c.url.endsWith("/v1/user/subscription")) return json(200, { tier: "free", character_count: 0, character_limit: 10000, can_use_instant_voice_cloning: false, voice_slots_used: 0, voice_limit: 3 });
+      if (c.url.includes("/model?self=true")) return json(200, { total: keyOf(c.headers) === fishB ? 0 : 4 });
+      if (c.url.endsWith("/model") && c.method === "POST") return json(201, { _id: "voice123", state: "trained", visibility: "private", languages: ["vi"] });
+      return json(500, {});
+    });
+    const r = await createCloner(d).clone({ label: "replica-1a2b3c4d", samples: [sample], language: "vi" });
+    expect(r.ref.provider).toBe("fish_audio");
+    expect(r.ref.voiceId).toBe("voice123");
+    expect(r.ref.keyFp).toBe(loadSpeechKeys("fish_audio", TEST_ENV)[1]?.fp);
+    const create = calls.find((c) => c.method === "POST" && c.url.endsWith("/model"));
+    const form = create?.body as FormData;
+    expect(form.get("visibility")).toBe("private");
+    expect(form.get("train_mode")).toBe("fast");
+    expect(form.getAll("texts")).toEqual(["Xin chào"]);
+  });
+
+  it("prefers ElevenLabs when a key can clone", async () => {
+    const { d } = deps((c) => {
+      if (c.url.endsWith("/v1/user/subscription")) return json(200, { tier: "creator", character_count: 0, character_limit: 100000, can_use_instant_voice_cloning: true, voice_slots_used: 1, voice_limit: 30 });
+      if (c.url.endsWith("/v1/voices/add")) return json(200, { voice_id: "el_voice" });
+      return json(500, {});
+    });
+    const r = await createCloner(d).clone({ label: "replica-1a2b3c4d", samples: [sample], language: "en" });
+    expect(r.ref).toMatchObject({ provider: "elevenlabs", voiceId: "el_voice" });
+  });
+
+  it("deletes a Fish voice from a pinned account and treats 404 as gone", async () => {
+    const { d, calls } = deps(() => json(404, { message: "not found" }));
+    const fp = loadSpeechKeys("fish_audio", TEST_ENV)[0]?.fp ?? "";
+    await createCloner(d).remove({ provider: "fish_audio", keyFp: fp, voiceId: "gone" });
+    expect(calls).toHaveLength(1);
+    expect(keyOf(calls[0]?.headers ?? {})).toBe(TEST_ENV.FISH_AUDIO_API_KEY_1);
+  });
+
+  it("refuses labels that could carry a name", async () => {
+    const { d } = deps(() => json(500, {}));
+    await expect(createCloner(d).clone({ label: "Grandma Lan", samples: [sample], language: "vi" })).rejects.toMatchObject({ code: "invalid_request" });
+  });
+});
+
+describe("synthesiser", () => {
+  it("speaks through the owning account with the free model header", async () => {
+    const { d, calls, usage } = deps(() => audio());
+    const fp = loadSpeechKeys("fish_audio", TEST_ENV)[1]?.fp ?? "";
+    const out = await createSynthesiser(d).speak({ provider: "fish_audio", keyFp: fp, voiceId: "v1" }, "  Chào con  ", { speed: 2 });
+    expect(out.mime).toBe("audio/mpeg");
+    expect(calls[0]?.headers.model).toBe("s2.1-pro-free");
+    expect(keyOf(calls[0]?.headers ?? {})).toBe(TEST_ENV.FISH_AUDIO_API_KEY_2);
+    const body = JSON.parse(String(calls[0]?.body)) as Record<string, unknown>;
+    expect(body).toMatchObject({ text: "Chào con", reference_id: "v1", prosody: { speed: 1.3, volume: 0 } });
+    expect(usage.events[0]).toMatchObject({ feature: "tts", units: 8, unitKind: "characters" });
+  });
+
+  it("refuses a voice whose account is not configured, and over-long text", async () => {
+    const { d } = deps(() => audio());
+    const s = createSynthesiser(d);
+    await expect(s.speak({ provider: "fish_audio", keyFp: "ffffffffffff", voiceId: "v" }, "hi")).rejects.toMatchObject({ code: "not_configured" });
+    const fp = loadSpeechKeys("fish_audio", TEST_ENV)[0]?.fp ?? "";
+    await expect(s.speak({ provider: "fish_audio", keyFp: fp, voiceId: "v" }, "a".repeat(1501))).rejects.toMatchObject({ code: "invalid_request" });
+  });
+});

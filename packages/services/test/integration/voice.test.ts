@@ -1,0 +1,162 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const testUrl = process.env.NEON_POSTGRES_URL_TEST;
+const hasVoiceKeys = Boolean(process.env.FISH_AUDIO_API_KEY_1 && process.env.ELEVENLABS_API_KEY_1);
+const runIntegration = Boolean(testUrl && hasVoiceKeys && process.env.AWS_ACCESS_KEY_ID);
+
+if (runIntegration) {
+  if (testUrl === process.env.NEON_POSTGRES_URL_DIRECT) throw new Error("do not use direct owner URL");
+  process.env.NEON_POSTGRES_URL = testUrl;
+  delete process.env.NEON_POSTGRES_URL_DIRECT;
+}
+
+const run = randomUUID().slice(0, 8);
+
+/** Public-voice speech from the Fish free model stands in for a person's recordings. */
+const SAMPLE_TEXTS = [
+  "Every morning I walk down to the market before the heat arrives. The vendors know me by now, and we talk about the weather, the price of fish, and whose grandchildren have come home for the holidays.",
+  "When the rain starts in the afternoon, I sit by the window with a cup of tea and listen to it on the roof. It reminds me of the house where I grew up, with the big tree in the yard and the dog that never stopped barking.",
+  "On Sundays the whole family used to come over for lunch. Someone always brought too much food, the children ran around the garden, and we argued happily about football until it was time for everyone to go home.",
+  "I learned to cook from my mother, who never measured anything. A handful of this, a pinch of that, and taste it again before it goes on the table. I still cook that way, and nobody has complained yet.",
+  "If you ever feel lost, go for a long walk and do not look at your phone. Look at the trees, the people, the shops opening their doors. Most of the time the answer is waiting for you somewhere along the way.",
+];
+
+async function fishWav(text: string): Promise<Uint8Array> {
+  const res = await fetch("https://api.fish.audio/v1/tts", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${process.env.FISH_AUDIO_API_KEY_2 ?? process.env.FISH_AUDIO_API_KEY_1}`, "content-type": "application/json", model: "s2.1-pro-free" },
+    body: JSON.stringify({ text, format: "wav", sample_rate: 24000, normalize: true, latency: "normal" }),
+  });
+  if (!res.ok) throw new Error(`fixture synthesis failed with ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+describe.skipIf(!runIntegration)("voice services against live providers (test branch)", () => {
+  let services: typeof import("../../src/index.js");
+  let db: typeof import("@posthumous/db");
+  let storage: typeof import("@posthumous/storage");
+  let owner: string;
+  let stranger: string;
+  let workspaceId: string;
+  let subjectId: string;
+  let livingSubjectId: string;
+  const objectKeys: string[] = [];
+
+  beforeAll(async () => {
+    const helpers = await import("./helpers.js");
+    const voice = await import("@posthumous/voice");
+    db = await import("@posthumous/db");
+    storage = await import("@posthumous/storage");
+    services = await import("../../src/index.js");
+    services.configureVoiceRuntimeForTests({ state: new voice.MemoryKeyStateStore() });
+    owner = await helpers.fixtureAccount(helpers.fixtureIdent("voice-owner", run));
+    stranger = await helpers.fixtureAccount(helpers.fixtureIdent("voice-stranger", run));
+    await helpers.attestAdult(owner);
+    await helpers.attestAdult(stranger);
+    const ws = await services.createWorkspace({ accountId: owner }, { name: `Voice ${run}` });
+    workspaceId = ws.id;
+    subjectId = (await services.createSubject({ accountId: owner }, { workspaceId, displayName: "Fixture parent", locale: "en" })).id;
+    livingSubjectId = (await services.createSubject({ accountId: owner }, { workspaceId, displayName: "Fixture living", locale: "en" })).id;
+  });
+
+  afterAll(async () => {
+    services?.configureVoiceRuntimeForTests({});
+    for (const key of objectKeys) await storage.deleteObjectWithReceipt({ key }).catch(() => undefined);
+    await db?.closeDb();
+  });
+
+  it("refuses the posthumous path when death is not attested", async () => {
+    await expect(
+      services.openPosthumousMemorial({ accountId: owner }, { subjectId: livingSubjectId, termsVersion: "posthumous-terms-2026-12", includeVoice: true }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("opens a memorial for a deceased person on the owner's terms confirmation", async () => {
+    await expect(services.attestDeath({ accountId: stranger }, { subjectId })).rejects.toMatchObject({ code: "not_found" });
+    const attested = await services.attestDeath({ accountId: owner }, { subjectId });
+    expect(attested.lifecycleState).toBe("DRAFT");
+    const opened = await services.openPosthumousMemorial(
+      { accountId: owner },
+      { subjectId, termsVersion: "posthumous-terms-2026-12", includeVoice: true },
+    );
+    expect(opened.lifecycleState).toBe("ACTIVE_MEMORIAL");
+    expect(opened.policyEpoch).toBeGreaterThan(attested.policyEpoch);
+    const overview = await services.getVoiceOverview({ accountId: owner }, { subjectId });
+    expect(overview).toMatchObject({ deceasedAttested: true, voiceTermsAccepted: true, posthumousTermsAccepted: true, canManage: true });
+  });
+
+  it("rejects bad audio without storing it and stores clean samples with transcripts", async () => {
+    const junk = await services.addVoiceSample({ accountId: owner }, { subjectId, source: "UPLOADED" }, new TextEncoder().encode("not a wav file"));
+    expect(junk).toMatchObject({ id: null, status: "REJECTED", verdict: "reject", reasons: ["wav_not_riff"] });
+
+    const { buildTestWav } = await import("@posthumous/voice");
+    const faint = new Float32Array(24000 * 12);
+    for (let i = 0; i < faint.length; i += 1) faint[i] = Math.sin((2 * Math.PI * 220 * i) / 24000) * 0.0005;
+    const hum = buildTestWav({ samples: faint, sampleRate: 24000 });
+    const quiet = await services.addVoiceSample({ accountId: owner }, { subjectId, source: "RECORDED" }, hum);
+    expect(quiet.status).toBe("REJECTED");
+    expect(quiet.reasons.length).toBeGreaterThan(0);
+
+    let first: Uint8Array | null = null;
+    for (const text of SAMPLE_TEXTS) {
+      const wav = await fishWav(text);
+      first ??= wav;
+      const sample = await services.addVoiceSample({ accountId: owner }, { subjectId, source: "RECORDED" }, wav);
+      expect(sample.status).toBe("ACCEPTED");
+      expect(sample.transcriptLanguage).toBe("en");
+    }
+    const rows = await db.withOwner((tx) =>
+      tx.selectFrom("voice_samples").select(["object_key", "transcript"]).where("subject_id", "=", subjectId).execute(),
+    );
+    objectKeys.push(...rows.map((r) => r.object_key));
+    expect(rows).toHaveLength(SAMPLE_TEXTS.length);
+    expect(rows.every((r) => (r.transcript ?? "").length > 40)).toBe(true);
+
+    await expect(
+      services.addVoiceSample({ accountId: owner }, { subjectId, source: "UPLOADED" }, first!),
+    ).rejects.toMatchObject({ code: "conflict", message: "sample_duplicate" });
+
+    await expect(
+      services.addVoiceSample({ accountId: stranger }, { subjectId, source: "RECORDED" }, first!),
+    ).rejects.toMatchObject({ code: "not_found" });
+  }, 180_000);
+
+  it("clones, passes the round-trip gate, previews, activates and deletes at the provider", async () => {
+    const replica = await services.createVoiceReplica({ accountId: owner }, { subjectId, displayName: "Fixture voice", language: "en" });
+    if (replica.state !== "APPROVED") throw new Error(`voice did not pass: ${replica.failureCode} ${JSON.stringify(replica.quality)}`);
+    expect(replica.provider).toMatch(/^(fish_audio|elevenlabs)$/);
+    expect(replica.quality?.pass).toBe(true);
+    expect(replica.quality?.meanTokenErrorRate).toBeLessThanOrEqual(0.1);
+
+    const preview = await services.previewVoice({ accountId: owner }, { replicaId: replica.id, previewId: "greeting", language: "en" });
+    expect(preview.aiLabel).toBe(true);
+    expect(preview.bytes.byteLength).toBeGreaterThan(2000);
+
+    const active = await services.activateVoice({ accountId: owner }, { replicaId: replica.id });
+    expect(active.state).toBe("ACTIVE");
+
+    const stored = await db.withOwner((tx) =>
+      tx.selectFrom("replicas").select("opaque_provider_ref").where("id", "=", replica.id).executeTakeFirstOrThrow(),
+    );
+    const { parseVoiceRef } = await import("@posthumous/voice");
+    const ref = parseVoiceRef(stored.opaque_provider_ref ?? "");
+    expect(ref).not.toBeNull();
+
+    const deleted = await services.deleteVoice({ accountId: owner }, { replicaId: replica.id });
+    expect(deleted.state).toBe("DELETED");
+
+    if (ref?.provider === "fish_audio") {
+      const { loadSpeechKeys } = await import("@posthumous/voice");
+      const key = loadSpeechKeys("fish_audio", process.env).find((k) => k.fp === ref.keyFp)!;
+      const gone = await fetch(`https://api.fish.audio/model/${ref.voiceId}`, { headers: { Authorization: `Bearer ${key.secret}` } });
+      expect(gone.status).toBe(404);
+    }
+
+    const usage = await db.withOwner((tx) =>
+      tx.selectFrom("speech_usage").select(["feature", "status"]).where("workspace_id", "=", workspaceId).execute(),
+    );
+    const features = new Set(usage.map((u) => u.feature));
+    for (const f of ["stt_batch", "voice_clone", "tts", "voice_delete"]) expect(features.has(f)).toBe(true);
+  }, 300_000);
+});

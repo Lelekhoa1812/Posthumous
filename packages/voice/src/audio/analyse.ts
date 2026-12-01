@@ -1,0 +1,308 @@
+import type { WavInfo } from "./wav.js";
+
+const SILENCE_DB = -120;
+const FRAME_MS = 20;
+const HOP_MS = 10;
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function linToDbfs(lin: number): number {
+  if (!Number.isFinite(lin) || lin <= 0) {
+    return SILENCE_DB;
+  }
+  return Math.max(SILENCE_DB, 20 * Math.log10(lin));
+}
+
+export interface SampleMetrics {
+  durationMs: number;
+  activeSpeechMs: number;
+  speechRatio: number;
+  rmsDbfs: number;
+  peakDbfs: number;
+  clipRatio: number;
+  dcOffset: number;
+  snrDb: number;
+  longestSilenceMs: number;
+  sampleRate: number;
+}
+
+export function analyseSpeech(wav: WavInfo): SampleMetrics {
+  const { samples, sampleRate } = wav;
+  const frameLen = Math.max(1, Math.round((sampleRate * FRAME_MS) / 1000));
+  const hopLen = Math.max(1, Math.round((sampleRate * HOP_MS) / 1000));
+  const durationMs = wav.durationMs;
+
+  let sumSq = 0;
+  let peak = 0;
+  let clips = 0;
+  let sum = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    const x = samples[i] ?? 0;
+    sumSq += x * x;
+    sum += x;
+    const ax = Math.abs(x);
+    if (ax > peak) {
+      peak = ax;
+    }
+    if (ax >= 0.999) {
+      clips += 1;
+    }
+  }
+
+  const n = samples.length || 1;
+  const rms = Math.sqrt(sumSq / n);
+  const dcOffset = sum / n;
+  const clipRatio = clips / n;
+
+  const frameEnergies: number[] = [];
+  const activeFlags: boolean[] = [];
+  for (let start = 0; start + frameLen <= samples.length; start += hopLen) {
+    let e = 0;
+    for (let i = start; i < start + frameLen; i += 1) {
+      const x = samples[i] ?? 0;
+      e += x * x;
+    }
+    const rmsFrame = Math.sqrt(e / frameLen);
+    frameEnergies.push(rmsFrame);
+    activeFlags.push(false);
+  }
+
+  if (frameEnergies.length === 0) {
+    return {
+      durationMs: round2(durationMs),
+      activeSpeechMs: 0,
+      speechRatio: 0,
+      rmsDbfs: round2(linToDbfs(rms)),
+      peakDbfs: round2(linToDbfs(peak)),
+      clipRatio: round2(clipRatio),
+      dcOffset: round2(dcOffset),
+      snrDb: SILENCE_DB,
+      longestSilenceMs: round2(durationMs),
+      sampleRate,
+    };
+  }
+
+  const sorted = [...frameEnergies].sort((a, b) => a - b);
+  const p10 = sorted[Math.max(0, Math.floor(sorted.length * 0.1))] ?? 0;
+  const p50 = sorted[Math.floor(sorted.length * 0.5)] ?? p10;
+  const p90 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.9))] ?? p50;
+  const lowDynamic = p90 / (p10 + 1e-12) < 2.5;
+  const thresh = lowDynamic && rms > 1e-4 ? p10 * 0.5 : Math.max(p10 + 0.25 * (p50 - p10), rms * 0.08, 1e-6);
+
+  let activeFrames = 0;
+  let activeEnergySum = 0;
+  for (let i = 0; i < frameEnergies.length; i += 1) {
+    const e = frameEnergies[i] ?? 0;
+  const active = lowDynamic && rms > 1e-4 ? e >= p10 * 0.25 : e > thresh;
+    if (active) {
+      activeFlags[i] = true;
+      activeFrames += 1;
+      activeEnergySum += e * e;
+    }
+  }
+
+  const noiseFloor = p10;
+
+  const activeSpeechMs = (activeFrames * hopLen * 1000) / sampleRate;
+  const speechRatio = durationMs > 0 ? activeSpeechMs / durationMs : 0;
+
+  const meanActiveRms =
+    activeFrames > 0 ? Math.sqrt(activeEnergySum / activeFrames) : rms;
+  let noiseRms = Math.sqrt(
+    sorted.slice(0, Math.max(1, Math.floor(sorted.length * 0.15))).reduce((a, e) => a + e * e, 0) /
+      Math.max(1, Math.floor(sorted.length * 0.15)),
+  );
+  if (lowDynamic) {
+    noiseRms = Math.min(noiseRms, rms * 0.05);
+  }
+  const snrLin = meanActiveRms / Math.max(noiseRms, 1e-9);
+  const snrDb = 20 * Math.log10(Math.max(snrLin, 1e-9));
+
+  let longestSilenceMs = 0;
+  let run = 0;
+  for (const active of activeFlags) {
+    if (active) {
+      if (run > longestSilenceMs) {
+        longestSilenceMs = run;
+      }
+      run = 0;
+    } else {
+      run += HOP_MS;
+    }
+  }
+  if (run > longestSilenceMs) {
+    longestSilenceMs = run;
+  }
+
+  return {
+    durationMs: round2(durationMs),
+    activeSpeechMs: round2(activeSpeechMs),
+    speechRatio: round2(speechRatio),
+    rmsDbfs: round2(linToDbfs(rms)),
+    peakDbfs: round2(linToDbfs(peak)),
+    clipRatio: round2(clipRatio),
+    dcOffset: round2(dcOffset),
+    snrDb: round2(snrDb),
+    longestSilenceMs: round2(longestSilenceMs),
+    sampleRate,
+  };
+}
+
+export type SamplePurpose = "clone" | "stt";
+
+export type SampleIssue =
+  | "too_short"
+  | "too_little_speech"
+  | "too_quiet"
+  | "too_loud"
+  | "clipping"
+  | "noisy"
+  | "dc_offset"
+  | "long_silence"
+  | "low_sample_rate";
+
+export interface SampleVerdict {
+  verdict: "accept" | "warn" | "reject";
+  reasons: SampleIssue[];
+}
+
+export interface SampleThresholds {
+  minActiveSpeechMsAccept: number;
+  minActiveSpeechMsReject: number;
+  minSpeechRatio: number;
+  rmsMinDbfs: number;
+  rmsMaxDbfs: number;
+  rmsRejectBelowDbfs: number;
+  peakWarnDbfs: number;
+  clipRejectRatio: number;
+  clipWarnRatio: number;
+  snrAcceptDb: number;
+  snrWarnDb: number;
+  minSampleRate: number;
+  preferredSampleRate: number;
+  maxDcOffset: number;
+  maxLongestSilenceMs: number;
+}
+
+/** Clone enrolment: enough clean speech for a stable speaker embedding. */
+export const CLONE_THRESHOLDS: SampleThresholds = {
+  minActiveSpeechMsAccept: 10_000,
+  minActiveSpeechMsReject: 6000,
+  minSpeechRatio: 0.5,
+  rmsMinDbfs: -35,
+  rmsMaxDbfs: -12,
+  rmsRejectBelowDbfs: -45,
+  peakWarnDbfs: -0.5,
+  clipRejectRatio: 0.01,
+  clipWarnRatio: 0.001,
+  snrAcceptDb: 20,
+  snrWarnDb: 12,
+  minSampleRate: 16_000,
+  preferredSampleRate: 22_050,
+  maxDcOffset: 0.02,
+  maxLongestSilenceMs: 5000,
+};
+
+/** STT pass-through: only reject unusable clips. */
+export const STT_THRESHOLDS: SampleThresholds = {
+  minActiveSpeechMsAccept: 300,
+  minActiveSpeechMsReject: 300,
+  minSpeechRatio: 0,
+  rmsMinDbfs: -55,
+  rmsMaxDbfs: 0,
+  rmsRejectBelowDbfs: -55,
+  peakWarnDbfs: 0,
+  clipRejectRatio: 1,
+  clipWarnRatio: 1,
+  snrAcceptDb: 3,
+  snrWarnDb: 3,
+  minSampleRate: 8000,
+  preferredSampleRate: 8000,
+  maxDcOffset: 1,
+  maxLongestSilenceMs: 1_000_000,
+};
+
+function worstVerdict(current: SampleVerdict["verdict"], next: SampleVerdict["verdict"]): SampleVerdict["verdict"] {
+  const rank = { accept: 0, warn: 1, reject: 2 };
+  return rank[next] > rank[current] ? next : current;
+}
+
+export function judgeSample(m: SampleMetrics, purpose: SamplePurpose): SampleVerdict {
+  const t = purpose === "clone" ? CLONE_THRESHOLDS : STT_THRESHOLDS;
+  const reasons: SampleIssue[] = [];
+  let verdict: SampleVerdict["verdict"] = "accept";
+
+  if (purpose === "clone") {
+    if (m.activeSpeechMs < t.minActiveSpeechMsReject) {
+      reasons.push("too_little_speech");
+      verdict = "reject";
+    } else if (m.activeSpeechMs < t.minActiveSpeechMsAccept) {
+      reasons.push("too_little_speech");
+      verdict = worstVerdict(verdict, "warn");
+    }
+    if (m.speechRatio < t.minSpeechRatio) {
+      reasons.push("too_little_speech");
+      verdict = worstVerdict(verdict, "warn");
+    }
+    if (m.rmsDbfs < t.rmsRejectBelowDbfs) {
+      reasons.push("too_quiet");
+      verdict = "reject";
+    } else if (m.rmsDbfs < t.rmsMinDbfs) {
+      reasons.push("too_quiet");
+      verdict = worstVerdict(verdict, "warn");
+    } else if (m.rmsDbfs > t.rmsMaxDbfs) {
+      reasons.push("too_loud");
+      verdict = worstVerdict(verdict, "warn");
+    }
+    if (m.peakDbfs >= t.peakWarnDbfs) {
+      reasons.push("too_loud");
+      verdict = worstVerdict(verdict, "warn");
+    }
+    if (m.clipRatio > t.clipRejectRatio) {
+      reasons.push("clipping");
+      verdict = "reject";
+    } else if (m.clipRatio > t.clipWarnRatio) {
+      reasons.push("clipping");
+      verdict = worstVerdict(verdict, "warn");
+    }
+    if (m.snrDb < t.snrWarnDb) {
+      reasons.push("noisy");
+      verdict = "reject";
+    } else if (m.snrDb < t.snrAcceptDb) {
+      reasons.push("noisy");
+      verdict = worstVerdict(verdict, "warn");
+    }
+    if (m.sampleRate < t.minSampleRate) {
+      reasons.push("low_sample_rate");
+      verdict = "reject";
+    } else if (m.sampleRate < t.preferredSampleRate) {
+      reasons.push("low_sample_rate");
+      verdict = worstVerdict(verdict, "warn");
+    }
+    if (Math.abs(m.dcOffset) > t.maxDcOffset) {
+      reasons.push("dc_offset");
+      verdict = worstVerdict(verdict, "warn");
+    }
+    if (m.longestSilenceMs > t.maxLongestSilenceMs) {
+      reasons.push("long_silence");
+      verdict = worstVerdict(verdict, "warn");
+    }
+  } else {
+    if (m.activeSpeechMs < t.minActiveSpeechMsReject) {
+      reasons.push("too_little_speech");
+      verdict = "reject";
+    }
+    if (m.rmsDbfs < t.rmsRejectBelowDbfs) {
+      reasons.push("too_quiet");
+      verdict = "reject";
+    }
+    if (m.snrDb < t.snrAcceptDb) {
+      reasons.push("noisy");
+      verdict = "reject";
+    }
+  }
+
+  return { verdict, reasons: [...new Set(reasons)] };
+}
