@@ -17,6 +17,7 @@ import {
   ExportStateSchema,
   GrantActionSchema,
   InvitationRoleSchema,
+  MembershipRoleSchema,
   MisuseCategorySchema,
   ReplicaModalitySchema,
   ReplicaStateSchema,
@@ -29,6 +30,7 @@ import {
   SegmentKindSchema,
   SessionStateSchema,
   SnapshotStatusSchema,
+  SubjectEventSchema,
   SubjectLifecycleStateSchema,
   TurnStateSchema,
   WorkflowJobStateSchema,
@@ -161,13 +163,94 @@ export const InvitationResponseSchema = z.strictObject({
 });
 export type InvitationResponse = z.infer<typeof InvitationResponseSchema>;
 
+export const CreateInvitationResponseSchema = InvitationResponseSchema.extend({
+  token: z.string().min(1).optional(),
+  tokenRedacted: z.boolean().optional(),
+});
+export type CreateInvitationResponse = z.infer<typeof CreateInvitationResponseSchema>;
+
+export const RevokeInvitationRequestSchema = z.strictObject({ invitationId: UuidSchema });
+export type RevokeInvitationRequest = z.infer<typeof RevokeInvitationRequestSchema>;
+
+export const TransitionSubjectRequestSchema = z.strictObject({
+  subjectId: UuidSchema,
+  event: SubjectEventSchema,
+});
+export type TransitionSubjectRequest = z.infer<typeof TransitionSubjectRequestSchema>;
+
+export const RecordConsentEventRequestSchema = z.strictObject({
+  subjectId: UuidSchema,
+  purpose: ConsentPurposeSchema,
+  version: z.number().int().positive(),
+  decision: ConsentDecisionSchema,
+  policyVersion: z.string().min(1),
+  scope: ScopeSchema.optional(),
+});
+export type RecordConsentEventRequest = z.infer<typeof RecordConsentEventRequestSchema>;
+
+export const ConsentStateEntrySchema = z.strictObject({
+  purpose: ConsentPurposeSchema,
+  state: ConsentDecisionSchema,
+  version: z.number().int().positive(),
+});
+export type ConsentStateEntry = z.infer<typeof ConsentStateEntrySchema>;
+
+export const ConsentStateResponseSchema = z.strictObject({
+  subjectId: UuidSchema,
+  items: z.array(ConsentStateEntrySchema),
+  requestId: UuidSchema,
+});
+export type ConsentStateResponse = z.infer<typeof ConsentStateResponseSchema>;
+
+export const RevokeMembershipRequestSchema = z.strictObject({ membershipId: UuidSchema });
+export type RevokeMembershipRequest = z.infer<typeof RevokeMembershipRequestSchema>;
+
+export const ListMembersRequestSchema = z.strictObject({ subjectId: UuidSchema });
+export type ListMembersRequest = z.infer<typeof ListMembersRequestSchema>;
+
+export const MemberResponseSchema = z.strictObject({
+  id: UuidSchema,
+  accountId: UuidSchema,
+  role: MembershipRoleSchema,
+  status: z.string().min(1),
+  subjectId: UuidSchema.nullable(),
+  requestId: UuidSchema.optional(),
+});
+export type MemberResponse = z.infer<typeof MemberResponseSchema>;
+
+export const MemberListResponseSchema = z.strictObject({
+  items: z.array(MemberResponseSchema),
+  requestId: UuidSchema,
+});
+export type MemberListResponse = z.infer<typeof MemberListResponseSchema>;
+
+export const WorkspaceSummarySchema = z.strictObject({
+  id: UuidSchema,
+  name: z.string().min(1).max(200),
+  status: WorkspaceStatusSchema,
+  policyEpoch: z.number().int().nonnegative(),
+});
+export type WorkspaceSummary = z.infer<typeof WorkspaceSummarySchema>;
+
+export const WorkspaceListResponseSchema = z.strictObject({
+  items: z.array(WorkspaceSummarySchema),
+  requestId: UuidSchema,
+});
+export type WorkspaceListResponse = z.infer<typeof WorkspaceListResponseSchema>;
+
+export const AuthorityCaseDecisionRequestSchema = z.strictObject({
+  caseId: UuidSchema,
+  decision: z.enum(["APPROVE", "REJECT"]),
+});
+export type AuthorityCaseDecisionRequest = z.infer<typeof AuthorityCaseDecisionRequestSchema>;
+
 export const AcceptInvitationRequestSchema = z.strictObject({
   token: z.string().min(20),
 });
 export type AcceptInvitationRequest = z.infer<typeof AcceptInvitationRequestSchema>;
 
 export const AcceptInvitationResponseSchema = z.strictObject({
-  invitationId: UuidSchema,
+  invitationId: UuidSchema.optional(),
   workspaceId: UuidSchema,
   subjectId: UuidSchema,
   role: InvitationRoleSchema,

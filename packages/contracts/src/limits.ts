@@ -46,6 +46,7 @@ export const LimitsSchema = z.strictObject({
   synthetic_video_minutes_per_viewer_day: positiveInt,
   signed_media_token_ttl_seconds: positiveInt,
   microphone_raw_retention: z.literal("disabled"),
+  step_up_window_minutes: positiveInt,
 });
 export type Limits = z.infer<typeof LimitsSchema>;
 

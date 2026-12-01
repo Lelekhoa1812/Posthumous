@@ -1,0 +1,128 @@
+import { randomUUID } from "node:crypto";
+import { sql, withActor, type Tx } from "@posthumous/db";
+import type { z } from "zod";
+import { auditAfterFailure, insertAuditDeny } from "./audit.js";
+import { hashRequest } from "./hash.js";
+import { beginIdempotent, completeIdempotent } from "./idempotency.js";
+import { mapPgError } from "./pg-errors.js";
+import { ServiceError } from "./errors.js";
+import type { ServiceActor, ServiceOpts } from "./types.js";
+
+export type MutationMeta = {
+  route: string;
+  auditAction: string;
+  targetType: string;
+  workspaceId?: string | null;
+  targetId?: string | null;
+  skipSuccessAudit?: boolean;
+  privilegedStepUp?: boolean;
+};
+
+export async function runRead<T>(actor: ServiceActor, fn: (ctx: { requestId: string; tx: Tx }) => Promise<T>): Promise<T> {
+  const requestId = randomUUID();
+  try {
+    return await withActor(actor, async (tx) => fn({ requestId, tx }));
+  } catch (err) {
+    if (err instanceof ServiceError) throw err;
+    throw mapPgError(err);
+  }
+}
+
+export async function runMutation<TInput, TResponse extends Record<string, unknown>>(
+  actor: ServiceActor,
+  input: TInput,
+  schema: z.ZodType<TInput>,
+  opts: ServiceOpts | undefined,
+  meta: MutationMeta,
+  options: {
+    requireStepUp?: (opts: ServiceOpts | undefined) => void;
+    precheck?: (tx: import("@posthumous/db").Tx) => Promise<void>;
+    body: (tx: import("@posthumous/db").Tx, requestId: string, validated: TInput) => Promise<TResponse>;
+    idempotencyResponse?: (response: TResponse) => Record<string, unknown>;
+    httpStatus?: number;
+  },
+): Promise<TResponse> {
+  const validated = schema.parse(input);
+  const requestId = randomUUID();
+  const requestHash = hashRequest(validated);
+  const route = meta.route;
+
+  try {
+    return await withActor(actor, async (tx) => {
+      const { replay, first } = await beginIdempotent(
+        tx,
+        actor.accountId,
+        route,
+        opts?.idempotencyKey,
+        requestHash,
+        (row) => (row && typeof row === "object" ? (row as TResponse) : null),
+      );
+      if (replay) return { ...replay, requestId: replay.requestId ?? requestId } as TResponse;
+
+      if (meta.privilegedStepUp && options.requireStepUp) options.requireStepUp(opts);
+
+      if (options.precheck) await options.precheck(tx);
+
+      const response = await options.body(tx, requestId, validated);
+
+      if (!meta.skipSuccessAudit) {
+        const ws = meta.workspaceId ?? (response.workspaceId as string | undefined) ?? null;
+        const target = (meta.targetId ?? (response.id as string | undefined) ?? null) as string | null;
+        const epoch = (response as { policyEpoch?: number }).policyEpoch ?? null;
+        await sql`
+          insert into audit_events (workspace_id, actor_id, action, target_type, target_id, result, policy_epoch, trace_id)
+          values (${ws}, ${actor.accountId}, ${meta.auditAction}, ${meta.targetType}, ${target}, ${"OK"}, ${epoch}, ${actor.traceId ?? null})
+        `.execute(tx);
+      }
+
+      const stored = options.idempotencyResponse ? options.idempotencyResponse(response) : response;
+      if (first && opts?.idempotencyKey) {
+        await completeIdempotent(tx, actor.accountId, route, opts.idempotencyKey, options.httpStatus ?? 200, stored);
+      }
+
+      return response;
+    });
+  } catch (err) {
+    if (err instanceof ServiceError) {
+      if (err.code === "step_up_required") throw err;
+      if (err.code === "forbidden" || err.code === "invalid" || err.code === "conflict") {
+        await auditAfterFailure(actor, {
+          workspaceId: meta.workspaceId ?? null,
+          action: meta.auditAction,
+          targetType: meta.targetType,
+          targetId: meta.targetId ?? null,
+          reasonCode: err.message,
+          traceId: actor.traceId,
+          result: err.code === "invalid" ? "ERROR" : "DENY",
+        }).catch(() => undefined);
+      }
+      throw err;
+    }
+    const mapped = mapPgError(err);
+    await auditAfterFailure(actor, {
+      workspaceId: meta.workspaceId ?? null,
+      action: meta.auditAction,
+      targetType: meta.targetType,
+      targetId: meta.targetId ?? null,
+      reasonCode: mapped.message,
+      traceId: actor.traceId,
+      result: mapped.code === "invalid" ? "ERROR" : "DENY",
+    }).catch(() => undefined);
+    throw mapped;
+  }
+}
+
+export async function denyWithAudit(
+  actor: ServiceActor,
+  row: {
+    workspaceId: string | null;
+    action: string;
+    targetType: string;
+    targetId: string | null;
+    reasonCode: string;
+    traceId?: string;
+  },
+): Promise<never> {
+  await withActor(actor, (tx) => insertAuditDeny(tx, actor.accountId, row));
+  throw new ServiceError("forbidden", row.reasonCode);
+}

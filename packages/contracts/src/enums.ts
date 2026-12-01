@@ -40,6 +40,24 @@ export const SUBJECT_LIFECYCLE_STATES = [
 export const SubjectLifecycleStateSchema = z.enum(SUBJECT_LIFECYCLE_STATES);
 export type SubjectLifecycleState = z.infer<typeof SubjectLifecycleStateSchema>;
 
+/** Must equal the subject machine's events in @posthumous/core (checked by a services unit test). */
+export const SUBJECT_EVENTS = [
+  "enroll",
+  "start_capture",
+  "mark_review_ready",
+  "seal",
+  "revise",
+  "request_activation",
+  "reject_activation",
+  "activate",
+  "freeze",
+  "restore",
+  "request_deletion",
+  "confirm_deleted",
+] as const;
+export const SubjectEventSchema = z.enum(SUBJECT_EVENTS);
+export type SubjectEvent = z.infer<typeof SubjectEventSchema>;
+
 export const ASSET_STATES = [
   "UPLOADING",
   "QUARANTINED",

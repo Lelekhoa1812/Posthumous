@@ -17,6 +17,7 @@ limits:
   synthetic_video_minutes_per_viewer_day: 3
   signed_media_token_ttl_seconds: 60
   microphone_raw_retention: disabled
+  step_up_window_minutes: 10
 flags:
   archive: true
   memorial_text: false
