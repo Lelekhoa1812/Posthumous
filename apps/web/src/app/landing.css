@@ -331,11 +331,43 @@
   opacity: 0.45;
   cursor: default;
 }
+.lantern-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
 .lantern-hint {
-  margin: 10px 2px 0;
+  margin: 0 2px;
   font-size: 0.8rem;
   color: var(--lp-moon-muted);
   min-height: 1.2em;
+}
+.lantern-pause {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid rgba(246, 239, 226, 0.2);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--lp-moon-muted);
+  font: 500 0.75rem var(--ph-font-sans);
+  cursor: pointer;
+  transition:
+    color var(--ph-dur) var(--ph-ease),
+    border-color var(--ph-dur) var(--ph-ease);
+}
+.lantern-pause:hover {
+  color: var(--lp-moon);
+  border-color: rgba(246, 239, 226, 0.4);
+}
+.lantern-pause:focus-visible {
+  outline: 2px solid var(--lp-gold);
+  outline-offset: 2px;
 }
 
 .lp-enter {

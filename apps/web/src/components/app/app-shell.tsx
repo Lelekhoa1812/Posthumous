@@ -6,17 +6,12 @@ import { AudioLines, House, Menu, MessageCircle, Plus, ScrollText, X } from "luc
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { LocaleSwitch } from "@/components/locale/locale-switch";
 import { useLocale } from "@/components/locale/locale-provider";
+import { initials } from "./monogram";
 import { PosthumousMark } from "@/components/brand/posthumous-mark";
 import { SignOutButton } from "@/app/app/sign-out-button";
 import styles from "./app-shell.module.css";
 
 export type ShellMemorial = { subjectId: string; displayName: string; deceased: boolean };
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const picked = parts.length > 1 ? [parts[0], parts[parts.length - 1]] : parts;
-  return picked.map((p) => p[0]?.toUpperCase() ?? "").join("");
-}
 
 export function AppShell({ children, email, memorials }: { children: ReactNode; email?: string; memorials: ShellMemorial[] }) {
   const pathname = usePathname();

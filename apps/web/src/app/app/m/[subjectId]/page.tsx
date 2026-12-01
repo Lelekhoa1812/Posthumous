@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { Check } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
 import { StatusPill } from "@/components/ui/status-pill";
 import { OpenMemorialButton } from "@/components/app/open-memorial-button";
+import { Monogram } from "@/components/app/monogram";
 import { serverCopy } from "@/lib/i18n/server";
 import { loadMemorial, loadVoice } from "@/lib/memorial-data";
 import { formatSeconds, lifecycleLabel, roleLabel, voiceSummary } from "@/lib/memorial-labels";
@@ -10,7 +10,7 @@ import styles from "@/components/app/page.module.css";
 
 export const instant = false;
 
-type Step = { title: string; body: string; done: boolean; action?: ReactNode; later?: boolean };
+type Step = { key: string; title: string; body: string; done: boolean; action?: ReactNode; later?: boolean };
 
 export default async function MemorialOverviewPage({ params }: PageProps<"/app/m/[subjectId]">) {
   const { subjectId } = await params;
@@ -20,10 +20,13 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
   const opened = memorial.lifecycleState === "ACTIVE_MEMORIAL" || !memorial.deceasedAttested;
   const voiceDone = memorial.voiceState === "APPROVED" || memorial.voiceState === "ACTIVE";
   const speech = voice ? `${formatSeconds(voice.acceptedSpeechMs)} / ${formatSeconds(voice.minCloneSpeechMs)}` : null;
+  const voiceHref = `/app/m/${subjectId}/voice`;
+  const talkHref = `/app/m/${subjectId}/talk`;
 
   const steps: Step[] = [];
   if (memorial.deceasedAttested) {
     steps.push({
+      key: "open",
       title: t.stepOpen,
       body: opened ? t.stepOpenDone : t.stepOpenTodo,
       done: opened,
@@ -31,67 +34,76 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
     });
   }
   steps.push({
+    key: "voice",
     title: t.stepVoice,
     body: voiceDone ? t.stepVoiceDone : speech ? `${t.stepVoiceTodo} ${t.speechProgress}: ${speech}.` : t.stepVoiceTodo,
     done: voiceDone,
     action: opened ? (
-      <ButtonLink href={`/app/m/${subjectId}/voice`} variant={voiceDone ? "secondary" : "primary"}>
+      <ButtonLink href={voiceHref} variant="secondary">
         {t.voiceAction}
       </ButtonLink>
     ) : undefined,
   });
-  steps.push({ title: t.stepStories, body: t.stepStoriesTodo, done: false, later: true });
+  steps.push({ key: "stories", title: t.stepStories, body: t.stepStoriesTodo, done: false, later: true });
   steps.push({
+    key: "talk",
     title: t.stepTalk,
     body: t.stepTalkTodo,
     done: false,
     action: (
-      <ButtonLink href={`/app/m/${subjectId}/talk`} variant="secondary">
+      <ButtonLink href={talkHref} variant="secondary">
         {t.talkAction}
       </ButtonLink>
     ),
   });
 
+  const next = memorial.canManage ? steps.find((s) => !s.done && !s.later && s.action) : undefined;
+  const heroAction = !memorial.canManage ? (
+    <ButtonLink href={talkHref}>{t.talkAction}</ButtonLink>
+  ) : next?.key === "open" ? (
+    <OpenMemorialButton subjectId={subjectId} />
+  ) : next?.key === "voice" ? (
+    <ButtonLink href={voiceHref}>{t.voiceAction}</ButtonLink>
+  ) : (
+    <ButtonLink href={talkHref}>{t.talkAction}</ButtonLink>
+  );
+
   return (
     <div className={styles.page}>
-      <header>
-        <p className={styles.eyebrow}>
-          <span>
+      <header className={styles.hero}>
+        <Monogram name={memorial.displayName} deceased={memorial.deceasedAttested} size="lg" />
+        <div className={styles.heroText}>
+          <p className={styles.heroKicker}>
             {memorial.deceasedAttested ? t.kindDeceased : t.kindSelf} · {roleLabel(t, memorial.role)}
-          </span>
-          <StatusPill tone={life.tone}>{life.label}</StatusPill>
-          <StatusPill tone={voiceState.tone}>{voiceState.label}</StatusPill>
-        </p>
-        <h1 className={styles.title}>{memorial.displayName}</h1>
-        <p className={styles.lead}>{memorial.canManage ? t.overviewLead : t.listenerLead}</p>
+          </p>
+          <h1 className={styles.heroName}>{memorial.displayName}</h1>
+          <p className={styles.heroLead}>{memorial.canManage ? t.overviewLead : t.listenerLead}</p>
+          <div className={styles.heroStatus}>
+            <StatusPill tone={life.tone}>{life.label}</StatusPill>
+            <StatusPill tone={voiceState.tone}>{voiceState.label}</StatusPill>
+          </div>
+        </div>
+        <div className={styles.heroAction}>{heroAction}</div>
       </header>
 
       {memorial.canManage ? (
-        <ol className={styles.steps}>
+        <ol className={styles.ribbon}>
           {steps.map((step, i) => (
-            <li key={step.title} className={styles.step}>
-              <span className={styles.stepMark} data-done={step.done ? "true" : undefined} aria-label={step.done ? t.done : t.todo}>
-                {step.done ? <Check size={16} aria-hidden /> : i + 1}
-              </span>
-              <div className={styles.stepBody}>
-                <h2 className={styles.stepTitle}>
-                  {step.title} {step.later ? <StatusPill tone="neutral">{t.comingNext}</StatusPill> : null}
-                </h2>
-                <p className={styles.muted}>{step.body}</p>
+            <li key={step.key} className={styles.ribbonItem} data-done={step.done ? "true" : undefined} data-next={step === next ? "true" : undefined}>
+              <div className={styles.ribbonHead}>
+                <span className={styles.candle} data-lit={step.done ? "true" : undefined} aria-hidden />
+                <span className={styles.ribbonIndex}>
+                  {step.done ? t.done : `${i + 1} / ${steps.length}`}
+                </span>
+                {step.later ? <StatusPill tone="neutral">{t.comingNext}</StatusPill> : null}
               </div>
-              {step.action ? <div className={styles.stepAction}>{step.action}</div> : null}
+              <h2 className={styles.ribbonTitle}>{step.title}</h2>
+              <p className={styles.muted}>{step.body}</p>
+              {step.action && step !== next ? <div className={styles.ribbonAction}>{step.action}</div> : null}
             </li>
           ))}
         </ol>
-      ) : (
-        <div className={styles.panel}>
-          <h2 className={styles.sectionTitle}>{t.stepTalk}</h2>
-          <p className={styles.muted}>{t.stepTalkTodo}</p>
-          <div>
-            <ButtonLink href={`/app/m/${subjectId}/talk`}>{t.talkAction}</ButtonLink>
-          </div>
-        </div>
-      )}
+      ) : null}
     </div>
   );
 }

@@ -413,10 +413,14 @@ function Scene({ sim, onFirstFrame }: { sim: LanternSim; onFirstFrame: () => voi
 }
 
 /**
- * Lanterns rising over water at dusk. Pauses when off screen or in a hidden tab.
+ * Lanterns rising over water at dusk. Pauses when off screen, in a hidden tab, or when the visitor pauses motion.
  * Clicking the water releases a lantern; `release(name)` sends one up with the name beneath it.
+ * A lost WebGL context calls `onLost` so the hero can fall back to its poster.
  */
-export const LanternScene = forwardRef<LanternSceneHandle, { onReady?: () => void }>(function LanternScene({ onReady }, ref) {
+export const LanternScene = forwardRef<
+  LanternSceneHandle,
+  { onReady?: () => void; onLost?: () => void; paused?: boolean }
+>(function LanternScene({ onReady, onLost, paused = false }, ref) {
   const wrap = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(true);
@@ -457,9 +461,19 @@ export const LanternScene = forwardRef<LanternSceneHandle, { onReady?: () => voi
     >
       <Canvas
         dpr={[1, lowPower ? 1.5 : 1.75]}
-        frameloop={active ? "always" : "never"}
+        frameloop={active && !paused ? "always" : "never"}
         gl={{ antialias: !lowPower, powerPreference: "high-performance", alpha: false }}
         camera={{ position: [0, 1.3, CAMERA_Z], fov: FOV, near: 0.1, far: 200 }}
+        onCreated={({ gl }) => {
+          gl.domElement.addEventListener(
+            "webglcontextlost",
+            (event) => {
+              event.preventDefault();
+              onLost?.();
+            },
+            { once: true },
+          );
+        }}
         onPointerDown={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           sim.release("", ((e.clientX - r.left) / r.width) * 2 - 1, labels.current);

@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { LanternSceneHandle } from "./lantern-scene";
 
@@ -16,13 +17,16 @@ function canRender(): boolean {
   }
 }
 
+type BackdropCopy = { label: string; placeholder: string; action: string; hint: string; sent: string; pause: string; play: string };
+
 /**
  * The hero's living backdrop. The poster paints first (it is the LCP image); the scene fades in over it
- * once its first frame is drawn. Reduced motion or no WebGL keeps the poster.
+ * once its first frame is drawn. Reduced motion, no WebGL or a lost context keeps the poster.
  */
-export function LanternBackdrop({ copy }: { copy: { label: string; placeholder: string; action: string; hint: string; sent: string } }) {
+export function LanternBackdrop({ copy }: { copy: BackdropCopy }) {
   const scene = useRef<LanternSceneHandle>(null);
   const [mode, setMode] = useState<"poster" | "loading" | "live">("poster");
+  const [paused, setPaused] = useState(false);
   const [name, setName] = useState("");
   const [sent, setSent] = useState<string | null>(null);
 
@@ -37,6 +41,7 @@ export function LanternBackdrop({ copy }: { copy: { label: string; placeholder: 
     e.preventDefault();
     const n = name.trim();
     if (!n) return;
+    setPaused(false);
     scene.current?.release(n);
     setSent(n);
     setName("");
@@ -46,7 +51,9 @@ export function LanternBackdrop({ copy }: { copy: { label: string; placeholder: 
     <>
       <div className="hero-backdrop" data-mode={mode} aria-hidden>
         <div className="hero-poster" />
-        {mode !== "poster" ? <LanternScene ref={scene} onReady={() => setMode("live")} /> : null}
+        {mode !== "poster" ? (
+          <LanternScene ref={scene} paused={paused} onReady={() => setMode("live")} onLost={() => setMode("poster")} />
+        ) : null}
         <div className="hero-veil" />
       </div>
       {mode === "live" ? (
@@ -65,9 +72,15 @@ export function LanternBackdrop({ copy }: { copy: { label: string; placeholder: 
               {copy.action}
             </button>
           </div>
-          <p className="lantern-hint" aria-live="polite">
-            {sent ? copy.sent.replace("{name}", sent) : copy.hint}
-          </p>
+          <div className="lantern-foot">
+            <p className="lantern-hint" aria-live="polite">
+              {sent ? copy.sent.replace("{name}", sent) : copy.hint}
+            </p>
+            <button type="button" className="lantern-pause" aria-pressed={paused} onClick={() => setPaused((p) => !p)}>
+              {paused ? <Play size={13} aria-hidden /> : <Pause size={13} aria-hidden />}
+              {paused ? copy.play : copy.pause}
+            </button>
+          </div>
         </form>
       ) : null}
     </>

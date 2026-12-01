@@ -2,22 +2,28 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+  gap: 0.55rem;
   min-height: 44px;
-  padding: 0 1rem;
-  border-radius: var(--ph-r-sm);
+  padding: 0 1.25rem;
+  border-radius: var(--ph-r-pill);
   font-family: var(--ph-font-sans);
   font-size: 0.9375rem;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.2;
+  white-space: nowrap;
   cursor: pointer;
   border: 1px solid transparent;
   text-decoration: none;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, transform 120ms ease;
+  transition:
+    background var(--ph-dur) var(--ph-ease),
+    border-color var(--ph-dur) var(--ph-ease),
+    color var(--ph-dur) var(--ph-ease),
+    box-shadow var(--ph-dur-slow) var(--ph-ease-soft),
+    transform var(--ph-dur) var(--ph-ease);
 }
 
 .base:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
@@ -26,27 +32,39 @@
   box-shadow: var(--ph-focus);
 }
 
+.base svg {
+  flex: none;
+}
+
+/* Candle glow: dark ink on warm gold keeps contrast on ivory and on night surfaces. */
 .primary {
-  background: var(--ph-accent);
-  color: var(--ph-accent-ink);
+  background: linear-gradient(180deg, #f8d48f, #e6aa4f);
+  color: #2a1d0c;
+  box-shadow:
+    0 0 0 1px rgba(196, 136, 52, 0.35) inset,
+    0 8px 22px -12px rgba(201, 132, 40, 0.75);
 }
 
 .primary:hover:not(:disabled) {
-  filter: brightness(1.05);
+  transform: translateY(-1px);
+  box-shadow:
+    0 0 0 1px rgba(196, 136, 52, 0.45) inset,
+    0 14px 30px -12px rgba(214, 150, 60, 0.85);
 }
 
 .primary:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: translateY(0);
 }
 
 .secondary {
   background: var(--ph-surface);
   color: var(--ph-ink);
-  border-color: var(--ph-line);
+  border-color: var(--ph-line-strong);
 }
 
 .secondary:hover:not(:disabled) {
-  border-color: var(--ph-muted);
+  border-color: var(--ph-accent);
+  color: var(--ph-accent-strong);
 }
 
 .ghost {
@@ -54,9 +72,17 @@
   color: var(--ph-accent);
 }
 
+.ghost:hover:not(:disabled) {
+  background: var(--ph-accent-soft);
+}
+
 .danger {
   background: var(--ph-danger);
   color: var(--ph-danger-ink);
+}
+
+.danger:hover:not(:disabled) {
+  filter: brightness(1.06);
 }
 
 .fullWidth {

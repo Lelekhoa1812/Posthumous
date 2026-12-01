@@ -21,6 +21,8 @@ const EN = {
   lanternAction: "Release",
   lanternHint: "Or touch the water to send one up.",
   lanternSent: "A lantern rises for {name}.",
+  lanternPause: "Pause motion",
+  lanternPlay: "Play motion",
 
   howTitle: "How a memorial comes together",
   howLead: "Three quiet steps. You can take as long as you need between them.",
@@ -87,6 +89,8 @@ const VI: LandingCopy = {
   lanternAction: "Thả đèn",
   lanternHint: "Hoặc chạm vào mặt nước để thả đèn.",
   lanternSent: "Một chiếc đèn bay lên cho {name}.",
+  lanternPause: "Tạm dừng",
+  lanternPlay: "Tiếp tục",
 
   howTitle: "Trang tưởng niệm được tạo thế nào",
   howLead: "Ba bước nhẹ nhàng. Bạn có thể nghỉ bao lâu tuỳ ý giữa các bước.",

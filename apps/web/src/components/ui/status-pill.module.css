@@ -1,39 +1,58 @@
 .pill {
   display: inline-flex;
   align-items: center;
+  gap: 0.45rem;
   min-height: 28px;
-  padding: 0 0.65rem;
+  padding: 0 0.75rem;
   border-radius: var(--ph-r-pill);
-  font-family: var(--ph-font-mono);
-  font-size: 0.75rem;
-  font-weight: 500;
-  letter-spacing: 0.02em;
+  font-family: var(--ph-font-sans);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   border: 1px solid transparent;
 }
 
+.pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.85;
+}
+
 .neutral {
-  background: color-mix(in srgb, var(--ph-muted) 14%, var(--ph-surface));
-  color: var(--ph-ink);
+  background: color-mix(in srgb, var(--ph-line) 55%, var(--ph-surface));
+  color: var(--ph-muted);
   border-color: var(--ph-line);
 }
 
 .ok {
-  background: color-mix(in srgb, var(--ph-ok) 16%, var(--ph-surface));
+  background: color-mix(in srgb, var(--ph-ok) 12%, var(--ph-surface));
   color: var(--ph-ok);
+  border-color: color-mix(in srgb, var(--ph-ok) 22%, transparent);
 }
 
 .warn {
-  background: color-mix(in srgb, var(--ph-warn) 16%, var(--ph-surface));
+  background: color-mix(in srgb, var(--ph-warn) 12%, var(--ph-surface));
   color: var(--ph-warn);
+  border-color: color-mix(in srgb, var(--ph-warn) 22%, transparent);
 }
 
 .danger {
-  background: color-mix(in srgb, var(--ph-danger) 14%, var(--ph-surface));
+  background: color-mix(in srgb, var(--ph-danger) 10%, var(--ph-surface));
   color: var(--ph-danger);
+  border-color: color-mix(in srgb, var(--ph-danger) 22%, transparent);
 }
 
 .ai {
   background: var(--ph-ai-rail);
   color: var(--ph-ai-ink);
-  border-color: color-mix(in srgb, var(--ph-ai-ink) 25%, var(--ph-line));
+  border-color: color-mix(in srgb, var(--ph-ai-ink) 30%, transparent);
+}
+
+.ai::before {
+  box-shadow: 0 0 8px 2px color-mix(in srgb, var(--ph-ai-ink) 60%, transparent);
 }

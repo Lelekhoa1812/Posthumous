@@ -49,7 +49,7 @@ export function LandingPage({ t, year, locale }: { t: LandingCopy; year: number;
       <main id="lp-main">
         <section className="lp-hero" aria-labelledby="hero-title">
           <LanternBackdrop
-            copy={{ label: t.lanternLabel, placeholder: t.lanternPlaceholder, action: t.lanternAction, hint: t.lanternHint, sent: t.lanternSent }}
+            copy={{ label: t.lanternLabel, placeholder: t.lanternPlaceholder, action: t.lanternAction, hint: t.lanternHint, sent: t.lanternSent, pause: t.lanternPause, play: t.lanternPlay }}
           />
           <div className="lp-wrap lp-hero-inner">
             <div className="lp-hero-copy">
