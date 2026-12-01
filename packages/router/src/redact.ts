@@ -1,0 +1,37 @@
+const _KEY = /nvapi-[A-Za-z0-9_\-]+/g;
+const _VENDOR_KEY =
+  /\b(?:sk-(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{20,}|AQ\.[A-Za-z0-9_\-]{20,}|AIza[0-9A-Za-z_\-]{20,}|xai-[A-Za-z0-9_\-]{8,}|mc_live_[A-Za-z0-9_\-]{8,})/g;
+const _BEARER =
+  /\bbearer\s+(?=[A-Za-z0-9._~+/=\-]*\d|[A-Za-z0-9._~+/=\-]{20})[A-Za-z0-9._~+/=\-]{8,}/gi;
+const _NAMED =
+  /\b(api[_-]?key|apikey|access[_-]?token|auth[_-]?token|secret|password)=[^\s&"';,}\]]{8,}/gi;
+const _QUERY_KEY = /(?<=[?&])(key|token)=[^\s&"';,}\]]{8,}/gi;
+const _NAMED_JSON =
+  /"(api[_-]?key|apikey|access[_-]?token|auth[_-]?token|secret|password)"\s*:\s*"[^"]+"/gi;
+
+let _secretLiterals: string[] = [];
+
+export function registerSecrets(secrets: Iterable<string>): void {
+  _secretLiterals = [...secrets].filter((s) => s.length >= 8);
+}
+
+export function scrubKeys(text: string, mark = "[key]"): string {
+  let out = text.replace(_KEY, mark);
+  out = out.replace(_VENDOR_KEY, mark);
+  out = out.replace(_BEARER, `Bearer ${mark}`);
+  for (const s of _secretLiterals) {
+    if (out.includes(s)) out = out.split(s).join(mark);
+  }
+  return out;
+}
+
+export function redact(text: unknown, limit = 300): string {
+  let out = scrubKeys(String(text));
+  out = out.replace(_NAMED, (m) => m.replace(/=[^]+$/, "=[key]"));
+  out = out.replace(_QUERY_KEY, (m) => m.replace(/=[^]+$/, "=[key]"));
+  out = out.replace(_NAMED_JSON, (m) => {
+    const key = m.match(/"([^"]+)"/)?.[1] ?? "api_key";
+    return `"${key}": "[key]"`;
+  });
+  return out.slice(0, limit);
+}

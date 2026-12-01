@@ -104,6 +104,8 @@ function scrub(input) {
   out = out.replace(/sk-[A-Za-z0-9_\-]{6,}/g, '[key]');
   out = out.replace(/mc_live_[A-Za-z0-9_\-]{6,}/g, '[key]');
   out = out.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, 'Bearer [key]');
+  out = out.replace(/account '[^']{6,}'/g, "account '[id]'");
+  out = out.replace(/api key: \*+[0-9]{2,}/gi, 'api key: [redacted]');
   return out;
 }
 
@@ -388,8 +390,11 @@ async function listOpenAIModels(provider, base, key, headers) {
 function tagNim(id) {
   const s = id.toLowerCase();
   const tags = new Set();
-  if (s.includes('embed')) tags.add('embedding');
-  if (s.includes('rerank')) tags.add('rerank');
+  if (/embed|bge-m3|bge-large|bge-base|bge-small|e5-|arctic-embed|gte-/.test(s)) tags.add('embedding');
+  if (s.includes('rerank')) {
+    tags.add('rerank');
+    tags.delete('embedding');
+  }
   if (/tts|text-to-speech|magpie/.test(s)) tags.add('tts');
   if (/whisper|parakeet|canary|transcri|\basr\b|\bstt\b/.test(s)) tags.add('asr');
   if (/(^|[^a-z])(vision|llava|pixtral|paligemma|kosmos)([^a-z]|$)|-vl\b|\bvl-|omni/.test(s)) tags.add('vision');
@@ -710,7 +715,9 @@ function renderMd(data) {
     const ttft = provider.streaming?.ttft_ms != null ? `${provider.streaming.ttft_ms} ms` : (provider.streaming?.message || '—');
     const errs = (provider.errors || []).slice(0, 3).map((row) => `${row.where} ${row.status} ${row.message}`).join('; ');
     const fast = provider.fast?.model ? `${provider.fast.model} (${provider.fast.ms} ms)` : '—';
-    const quality = provider.quality?.model ? `${provider.quality.model} (${provider.quality.status}, ${provider.quality.ms} ms)` : '—';
+    const quality = provider.quality?.model
+      ? `${provider.quality.model} (${provider.quality.ok ? 'text' : 'no text'} ${provider.quality.status}, ${provider.quality.ms} ms)`
+      : '—';
     const schema = provider.structured ? (provider.structured.ok ? `yes (${provider.structured.model})` : `no (${provider.structured.status})`) : '—';
     lines.push(`| ${cell(name)} | ${cell(`${provider.keys_working ?? 0}/${provider.keys_total ?? 0}`)} | ${cell(fast)} | ${cell(quality)} | ${cell(schema)} | ${cell(embedCell)} | ${cell(rerank)} | ${cell(asr)} | ${cell(tts)} | ${cell(ttft)} | ${cell(errs || '—')} |`);
   }
@@ -759,6 +766,10 @@ function renderMd(data) {
     }
     if (provider.structured) {
       lines.push(`Structured output: ok ${Boolean(provider.structured.ok)} status ${provider.structured.status} model \`${provider.structured.model || '—'}\` value ${provider.structured.value ?? '—'}. ${provider.structured.message || ''}`);
+      lines.push('');
+    }
+    if (provider.structured_ultra) {
+      lines.push(`Structured output on the quality model: ok ${Boolean(provider.structured_ultra.ok)} status ${provider.structured_ultra.status} model \`${provider.structured_ultra.model}\` value ${provider.structured_ultra.value ?? '—'}.`);
       lines.push('');
     }
     const headers = provider.rate_limit_headers || [];
@@ -810,11 +821,27 @@ function catalogueMd(name, catalogue) {
   return [`Catalogue total ${catalogue.total ?? ids.length}.`, '', listBlock(`${name} model ids`, ids)].join('\n');
 }
 
+function stripSecrets(value) {
+  if (Array.isArray(value)) return value.map(stripSecrets);
+  if (value && typeof value === 'object') {
+    if (typeof value.pipe === 'function' || Buffer.isBuffer(value)) return '[binary]';
+    const out = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (key === 'key' || key === 'speechWav' || key === 'authorization' || key === 'headers') continue;
+      if (typeof item === 'string' && secretValues.includes(item)) continue;
+      out[key] = stripSecrets(item);
+    }
+    return out;
+  }
+  return value;
+}
+
 function save(data) {
   mkdirSync(dirname(OUT_JSON), { recursive: true });
   mkdirSync(dirname(OUT_MD), { recursive: true });
-  const json = scrub(JSON.stringify(data, null, 2));
-  const md = scrub(renderMd(data));
+  const safe = stripSecrets(data);
+  const json = scrub(JSON.stringify(safe, null, 2));
+  const md = scrub(renderMd(safe));
   if (leakPattern(json) || leakPattern(md)) {
     log('refusing to write output that still matches a secret pattern');
     process.exit(2);
@@ -976,7 +1003,7 @@ function rankEmbed(ids) {
 async function rerankNim(key, ids) {
   const ranked = rankEmbed(ids.filter((id) => /rerank/i.test(id)));
   const chosen = ranked.slice(0, 3);
-  if (!chosen.length) chosen.push('nvidia/nv-rerankqa-mistral-4b-v3', 'nvidia/llama-3.2-nv-rerankqa-1b-v2');
+  if (!chosen.length) chosen.push('nvidia/nemotron-3.5-rerank-8b');
   const attempts = [];
   for (const model of chosen.slice(0, 3)) {
     const urls = [`https://ai.api.nvidia.com/v1/retrieval/${model}/reranking`];
@@ -1358,7 +1385,7 @@ function openRouterCatalogue(json) {
     const inn = arch.input_modalities || [];
     const out = arch.output_modalities || [];
     const modality = String(arch.modality || '');
-    if (String(id).endsWith(':free') || row?.pricing?.prompt === '0') free.push(id);
+    if (String(id).endsWith(':free')) free.push(id);
     if (out.includes('embeddings') || /embed/i.test(id) || modality.includes('embedding')) embedding.push(id);
     if (inn.includes('audio') || modality.includes('audio->')) audioIn.push(id);
     if (out.includes('audio') || /tts|speech/i.test(id)) audioOut.push(id);
@@ -1393,7 +1420,15 @@ async function runNim(env) {
   const provider = await runCommon('nim', cfg, indexedKeys(env, 'NVIDIA_NIM_API_KEY'));
   const key = provider._auth?.key;
   if (!key) return finish(provider);
-  const embedIds = rankEmbed(provider.catalogue?.embedding || []).slice(0, 5);
+  const liveEmbed = provider.catalogue?.embedding || [];
+  const preferred = [
+    'nvidia/nemotron-3.5-embed-8b',
+    'nvidia/nemotron-3.5-embed-1b',
+    'nvidia/embed-qa-4',
+    'snowflake/arctic-embed-l',
+  ];
+  const embedIds = preferred.filter((id) => liveEmbed.includes(id));
+  for (const id of liveEmbed) if (!embedIds.includes(id) && embedIds.length < 4) embedIds.push(id);
   for (const model of embedIds) {
     const row = await embedOpenAI('nim', cfg.base, key, model, {}, 'passage');
     noteRate(provider.rate_limit_headers, row.rateHeaders);
@@ -1728,7 +1763,295 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+function transcriptOf(json) {
+  const parts = json?.candidates?.[0]?.content?.parts || [];
+  const bits = [];
+  for (const part of parts) {
+    if (part?.text) bits.push(part.text);
+    if (part?.audioTranscription?.text) bits.push(part.audioTranscription.text);
+  }
+  return bits.join(' ').trim();
+}
+
+async function followup() {
+  const env = loadEnv(ENV_PATH);
+  rememberSecret(env.DEEPSEEK_API_KEY || '');
+  rememberSecret(env.GEMINI_API_KEY || '');
+  rememberSecret(env.OPENAI_API_KEY || '');
+  const saved = JSON.parse(readFileSync(OUT_JSON, 'utf8'));
+  result.probed_at = saved.probed_at;
+  result.meta = saved.meta || {};
+  result.providers = saved.providers || {};
+  result.limits = saved.limits;
+  const speech = makeSpeechWav();
+  result.meta.speech = { source: speech.source, bytes: speech.bytes, path: speech.path };
+  result.meta.speechWav = speech.wav;
+
+  const nimKey = indexedKeys(env, 'NVIDIA_NIM_API_KEY')[0];
+  const geminiKey = indexedKeys(env, 'GEMINI_API_KEY').find((row) => row.fp === '0fb5d093')
+    || indexedKeys(env, 'GEMINI_API_KEY')[0];
+  const orKeys = indexedKeys(env, 'OPEN_ROUTER_API_KEY');
+  const frKey = singleKey(env, 'FREEROUTE_API_KEY')[0];
+  const nim = result.providers.nim;
+  const gemini = result.providers.gemini;
+  const openrouter = result.providers.openrouter;
+  const freerouter = result.providers.freerouter;
+
+  const embedModels = [
+    'nvidia/nemotron-3.5-embed-8b',
+    'nvidia/nemotron-3.5-embed-1b',
+    'nvidia/embed-qa-4',
+    'snowflake/arctic-embed-l',
+  ];
+  for (const model of embedModels) {
+    const row = await embedOpenAI('nim', nim.base, nimKey.key, model, {}, 'passage');
+    noteRate(nim.rate_limit_headers, row.rateHeaders);
+    delete row.rateHeaders;
+    nim.embeddings.push(row);
+    log(`follow nim embed ${model} ${row.status} dim ${row.dim} type ${row.input_type}`);
+  }
+  const embedOk = nim.embeddings.find((row) => row.ok);
+  if (embedOk) {
+    const query = await postJson('nim', `${nim.base}/embeddings`, bearer(nimKey.key), {
+      model: embedOk.model,
+      input: [VI],
+      input_type: 'query',
+    });
+    const dim = embeddingDim(query.json);
+    noteRate(nim.rate_limit_headers, query.rateHeaders);
+    nim.embeddings.push({
+      model: embedOk.model,
+      endpoint: `${nim.base}/embeddings`,
+      status: query.status,
+      ms: query.ms,
+      dim: dim?.dim ?? null,
+      ok: Boolean(dim),
+      input_type: 'query',
+      message: dim ? '' : query.message,
+    });
+    log(`follow nim embed query ${embedOk.model} ${query.status} dim ${dim?.dim}`);
+  }
+
+  const rerankUrl = 'https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-8b/reranking';
+  const rerankRes = await postJson('nim', rerankUrl, bearer(nimKey.key), {
+    model: 'nvidia/nemotron-3.5-rerank-8b',
+    query: { text: 'Thủ đô của Việt Nam là gì?' },
+    passages: [
+      { text: 'Hà Nội là thủ đô của Việt Nam.' },
+      { text: 'Paris là thành phố ở Pháp.' },
+    ],
+  });
+  const rankings = rerankRes.json?.rankings || rerankRes.json?.results || null;
+  noteRate(nim.rate_limit_headers, rerankRes.rateHeaders);
+  nim.rerank = {
+    model: 'nvidia/nemotron-3.5-rerank-8b',
+    url: rerankUrl,
+    status: rerankRes.status,
+    ms: rerankRes.ms,
+    ok: rerankRes.status === 200 && Array.isArray(rankings),
+    top_index: Array.isArray(rankings) ? (rankings[0]?.index ?? null) : null,
+    message: rerankRes.status === 200 ? '' : rerankRes.message,
+    attempts: [
+      ...(nim.rerank?.attempts || []),
+      { model: 'nvidia/nemotron-3.5-rerank-8b', url: rerankUrl, status: rerankRes.status, message: rerankRes.status === 200 ? '' : rerankRes.message },
+    ],
+  };
+  if (!nim.catalogue.rerank) nim.catalogue.rerank = [];
+  if (nim.rerank.ok && !nim.catalogue.rerank.includes(nim.rerank.model)) nim.catalogue.rerank.push(nim.rerank.model);
+  log(`follow nim rerank ${rerankRes.status} top ${nim.rerank.top_index}`);
+
+  const ultra = await postChat('nim', {
+    base: nim.base,
+    extras: 'nim',
+    temperature: 0.2,
+  }, nimKey.key, 'nvidia/nemotron-3-ultra-550b-a55b', {
+    schema: true,
+    prompt: 'Return a JSON object with the boolean field ok set to true.',
+  });
+  const ultraParsed = extractChat(ultra.json);
+  const ultraCheck = validSchema(ultraParsed.text);
+  noteRate(nim.rate_limit_headers, ultra.rateHeaders);
+  nim.structured_ultra = {
+    ok: ultra.status === 200 && ultraCheck.valid,
+    status: ultra.status,
+    ms: ultra.ms,
+    model: 'nvidia/nemotron-3-ultra-550b-a55b',
+    value: ultraCheck.value,
+    message: ultra.status === 200 && !ultraCheck.valid ? (ultraParsed.text ? 'response was not the schema' : 'empty content') : ultra.message,
+  };
+  log(`follow nim ultra schema ${ultra.status} valid ${nim.structured_ultra.ok}`);
+
+  const gcfg = { base: gemini.base, temperature: 0 };
+  for (const model of ['gemini-2.5-flash-lite', 'gemini-3.5-flash']) {
+    const res = await postChat('gemini', gcfg, geminiKey.key, model, {
+      schema: true,
+      prompt: 'Return a JSON object with the boolean field ok set to true.',
+    });
+    const parsed = extractChat(res.json);
+    const check = validSchema(parsed.text);
+    noteRate(gemini.rate_limit_headers, res.rateHeaders);
+    const row = {
+      ok: res.status === 200 && check.valid,
+      status: res.status,
+      ms: res.ms,
+      model,
+      value: check.value,
+      finish: parsed.finish,
+      message: res.status === 200 && !check.valid ? (parsed.text ? 'response was not the schema' : 'empty content') : res.message,
+    };
+    gemini.structured_attempts = gemini.structured_attempts || [];
+    gemini.structured_attempts.push(row);
+    log(`follow gemini schema ${model} ${res.status} valid ${row.ok} finish ${parsed.finish}`);
+    if (row.ok) {
+      gemini.structured = row;
+      break;
+    }
+  }
+
+  gemini.quality_attempts = [];
+  for (const model of ['gemini-3.5-flash', 'gemini-3.1-pro-preview']) {
+    const res = await postChat('gemini', gcfg, geminiKey.key, model, { timeoutMs: 55000 });
+    const parsed = extractChat(res.json);
+    noteRate(gemini.rate_limit_headers, res.rateHeaders);
+    const row = {
+      model: parsed.model || model,
+      status: res.status,
+      ms: res.ms,
+      ok: res.status === 200 && parsed.text.length > 0,
+      message: res.status === 200 && parsed.text ? '' : (res.message || 'empty content'),
+    };
+    gemini.quality_attempts.push(row);
+    log(`follow gemini quality ${model} ${res.status} ${res.ms}ms`);
+    if (row.ok) gemini.quality = row;
+  }
+
+  const b64 = Buffer.from(speech.wav).toString('base64');
+  let asr = await postJson('gemini', 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-transcribe:generateContent', {
+    'x-goog-api-key': geminiKey.key,
+    'content-type': 'application/json',
+  }, {
+    contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'audio/wav', data: b64 } }] }],
+    generationConfig: { maxOutputTokens: MAX_TOKENS },
+  }, 70000);
+  if (asr.status === 400) {
+    asr = await postJson('gemini', 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-transcribe:generateContent', {
+      'x-goog-api-key': geminiKey.key,
+      'content-type': 'application/json',
+    }, {
+      contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'audio/wav', data: b64 } }] }],
+      generationConfig: { audioTranscriptionConfig: { mode: 'VERBATIM' } },
+    }, 70000);
+  }
+  const heard = transcriptOf(asr.json);
+  noteRate(gemini.rate_limit_headers, asr.rateHeaders);
+  gemini.asr = {
+    endpoint: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-transcribe:generateContent',
+    model: 'gemini-3.5-transcribe',
+    status: asr.status,
+    ms: asr.ms,
+    ok: asr.status === 200 && heard.length > 0,
+    preview: clip(heard).slice(0, 120),
+    message: heard ? '' : asr.message,
+  };
+  log(`follow gemini asr ${asr.status} ok ${gemini.asr.ok}`);
+
+  const orCfg = { base: openrouter.base, temperature: 0, headers: { 'X-Title': 'Posthumous' } };
+  let orModel = null;
+  for (const model of ['liquid/lfm-3-1.7b:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free']) {
+    const res = await postChat('openrouter', orCfg, orKeys[0].key, model);
+    const parsed = extractChat(res.json);
+    noteRate(openrouter.rate_limit_headers, res.rateHeaders);
+    log(`follow openrouter ${orKeys[0].fp} ${model} ${res.status} ${res.ms}ms`);
+    if (res.status === 200 && parsed.text.length > 0) {
+      orModel = model;
+      const savedKey = openrouter.keys.find((row) => row.fp === orKeys[0].fp);
+      if (savedKey) Object.assign(savedKey, chatResult(orKeys[0], model, res));
+      break;
+    }
+    const savedKey = openrouter.keys.find((row) => row.fp === orKeys[0].fp);
+    if (savedKey && model === 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free') {
+      savedKey.message = res.message || savedKey.message;
+      savedKey.status = res.status;
+    }
+  }
+  if (orModel) {
+    for (const row of orKeys.slice(1)) {
+      const res = await postChat('openrouter', orCfg, row.key, orModel);
+      noteRate(openrouter.rate_limit_headers, res.rateHeaders);
+      const savedKey = openrouter.keys.find((item) => item.fp === row.fp);
+      if (savedKey) Object.assign(savedKey, chatResult(row, orModel, res));
+      log(`follow openrouter ${row.fp} ${orModel} ${res.status} ${res.ms}ms`);
+    }
+    openrouter.keys_working = openrouter.keys.filter((row) => row.ok).length;
+    openrouter.stopped = openrouter.keys_working ? null : openrouter.stopped;
+    const times = openrouter.keys.filter((row) => row.ok).map((row) => row.ms);
+    openrouter.fast = { model: orModel, ms: times.length ? Math.min(...times) : null, status: 200 };
+  }
+
+  const listed = await listOpenAIModels('openrouter', openrouter.base, orKeys[0].key, orCfg.headers);
+  noteRate(openrouter.rate_limit_headers, listed.res.rateHeaders);
+  const embedRows = (listed.res.json?.data || []).filter((row) => {
+    const id = String(row?.id || '');
+    const out = row?.architecture?.output_modalities || [];
+    return /embed/i.test(id) || out.includes('embeddings') || out.includes('embedding');
+  });
+  openrouter.catalogue.embedding = capList(embedRows.map((row) => row.id).sort());
+  log(`follow openrouter embed ids ${embedRows.length}`);
+  const freeEmbed = embedRows.map((row) => row.id).filter((id) => id.endsWith(':free')).slice(0, 1);
+  for (const model of freeEmbed) {
+    const row = await embedOpenAI('openrouter', openrouter.base, orKeys[0].key, model, orCfg.headers, null);
+    noteRate(openrouter.rate_limit_headers, row.rateHeaders);
+    delete row.rateHeaders;
+    openrouter.embeddings = openrouter.embeddings || [];
+    openrouter.embeddings.push(row);
+    log(`follow openrouter embed ${model} ${row.status} dim ${row.dim}`);
+  }
+  if (!freeEmbed.length) {
+    openrouter.embeddings = openrouter.embeddings || [];
+    openrouter.embeddings.push({ ok: false, status: 0, model: null, endpoint: `${openrouter.base}/embeddings`, message: 'no :free embedding model in the catalogue' });
+  }
+
+  if (frKey) {
+    for (const model of ['google/gemini-embedding-001', 'nvidia/nvidia/nemotron-3.5-embed-1b']) {
+      const row = await embedOpenAI('freerouter', freerouter.base, frKey.key, model, {}, null);
+      noteRate(freerouter.rate_limit_headers, row.rateHeaders);
+      delete row.rateHeaders;
+      freerouter.embeddings = freerouter.embeddings || [];
+      freerouter.embeddings.push(row);
+      log(`follow freerouter embed ${model} ${row.status} dim ${row.dim}`);
+      if (row.ok) break;
+    }
+  }
+
+  delete result.meta.speechWav;
+  result.finished_at = new Date().toISOString();
+  result.recommendation = buildRecommendation(result);
+  save(result);
+  log('followup saved');
+}
+
+async function rerender() {
+  const env = loadEnv(ENV_PATH);
+  for (const [name, value] of Object.entries(env)) {
+    if (/API_KEY/.test(name)) rememberSecret(value || '');
+  }
+  const saved = JSON.parse(readFileSync(OUT_JSON, 'utf8'));
+  result.probed_at = saved.probed_at;
+  result.finished_at = saved.finished_at || new Date().toISOString();
+  result.limits = saved.limits;
+  result.meta = saved.meta || {};
+  delete result.meta.speechWav;
+  result.providers = saved.providers;
+  result.recommendation = saved.recommendation;
+  save(result);
+}
+
+const entry = process.env.PROBE_RENDER === '1'
+  ? rerender
+  : process.env.PROBE_FOLLOWUP === '1'
+    ? followup
+    : main;
+entry().catch((error) => {
   delete result.meta.speechWav;
   try { save(result); } catch { /* ignore */ }
   log(`fatal ${clip(error?.message || 'failed')}`);
