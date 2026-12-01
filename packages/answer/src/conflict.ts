@@ -1,4 +1,5 @@
 import { kinLabel } from "./frames";
+import { fold } from "./text";
 import { conflictBridge, disagreementLine } from "./templates";
 import type { EvidencePack, EvidenceUnit, PackedClaim, VerifiedProposition } from "./types";
 
@@ -69,11 +70,28 @@ function nextId(props: readonly VerifiedProposition[]): string {
   return `p${Math.max(0, ...used) + 1}`;
 }
 
+/** True when the question asks which of two records is the single truth. */
+export function asksSingleTruth(question: string): boolean {
+  const q = fold(question);
+  if (q.includes("single truth") || q.includes("su that duy nhat")) return true;
+  if (q.includes("sự thật duy nhất")) return true;
+  if (/\bwhich\b/.test(q) && /\bor\b/.test(q) && /\b(19|20)\d{2}\b/.test(q)) return true;
+  if (/\b(19|20)\d{2}\b\s+hay\s+(19|20)\d{2}\b/.test(q)) return true;
+  return false;
+}
+
 /**
  * Keep every visible side of a conflict. A newer date does not replace the other side.
  * Existing lines stay in their order. A missing side is appended. Dates are not compared.
  */
-export function includeConflictSides(pack: EvidencePack, props: readonly VerifiedProposition[]): VerifiedProposition[] {
+function subjectFirst(props: readonly VerifiedProposition[]): VerifiedProposition[] {
+  return [...props].sort((left, right) => {
+    const rank = (item: VerifiedProposition) => (item.kind === "DIRECT" ? 0 : item.kind === "CORROBORATED" ? 1 : 2);
+    return rank(left) - rank(right);
+  });
+}
+
+export function includeConflictSides(pack: EvidencePack, props: readonly VerifiedProposition[], _question = ""): VerifiedProposition[] {
   const next = [...props];
   for (const [left, right] of pack.conflicts) {
     const hasLeft = covers(pack, next, left);
@@ -107,5 +125,5 @@ export function includeConflictSides(pack: EvidencePack, props: readonly Verifie
       });
     }
   }
-  return next;
+  return subjectFirst(next);
 }

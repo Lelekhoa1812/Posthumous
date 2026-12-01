@@ -19,8 +19,10 @@ describe("templates and prompts", () => {
     expect(unknownLine("en")).toBe("That isn't something my stories tell.");
     expect(unknownLine("vi")).toContain("không kể");
     expect(unknownLine("vi").toLowerCase()).not.toContain("không bao giờ");
-    expect(abstainLine("en")).toBe("I don't have a story that answers that.");
-    expect(abstainLine("vi")).toBe("Tôi không có câu chuyện nào trả lời được điều đó.");
+    expect(abstainLine("en")).toBe("That isn't in what the family saved to share.");
+    expect(abstainLine("vi")).toBe("Chuyện đó không nằm trong phần gia đình đã lưu để chia sẻ.");
+    expect(abstainLine("en").toLowerCase()).not.toMatch(/\bi\b|don't/);
+    expect(abstainLine("vi").toLowerCase()).not.toContain("tôi");
     for (const line of [unknownLine("en"), unknownLine("vi"), abstainLine("en"), abstainLine("vi")]) {
       expect(line.toLowerCase()).not.toMatch(/\bhere\b|\belsewhere\b|hidden|ở đây|nơi khác|ẩn/);
     }

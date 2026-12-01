@@ -9,9 +9,10 @@ import { STYLE_JSON_SCHEMA, STYLE_PROMPT, styleUserText } from "./prompts";
 import { feelingPhrases, fold, isNegative, monthWords, numbersIn, properNames, words } from "./text";
 import { readModelJson } from "./model-json";
 import { withDeadline } from "./deadline";
-import { hasDeixis, renderQuote, termConflicts, type FrameSource } from "./frames";
+import { bareDeixisQuote, listenerVocative, renderQuote, type FrameSource } from "./frames";
 import { planVoice, type VoiceInputLine } from "./voice";
 import { quoteCaption } from "./language";
+import { conflictAttributedSpeak } from "./templates";
 
 export type LineSource = FrameSource;
 
@@ -38,8 +39,7 @@ export function addressAllowed(profile: StyleProfile | null, listenerScope: stri
   if (!profile || profile.fidelity === "NONE") return null;
   if (profile.relationshipScope && profile.relationshipScope !== listenerScope) return null;
   const guide = renderStyleGuide(profile, { relationshipScope: listenerScope });
-  const term = guide.addressTerms.find((item) => item.trim().length > 0 && !termConflicts(item, viewerRelation));
-  return term?.trim() ?? null;
+  return listenerVocative(guide.addressTerms, viewerRelation);
 }
 
 function fillerAllowed(profile: StyleProfile | null): string | null {
@@ -73,13 +73,6 @@ export function templateLine(prop: VerifiedProposition, ctx: StyleContext, optio
   const quote = prop.evidence[0]?.quote ?? prop.text.trim();
   const vocative = options.address ? addressAllowed(ctx.profile, ctx.listenerScope, ctx.viewerRelation) : null;
   let text = renderQuote({ quote, locale: ctx.locale, source: sourceFor(prop, ctx), vocative }).text;
-  if (options.filler && prop.kind === "DIRECT") {
-    const filler = fillerAllowed(ctx.profile);
-    if (filler && !fold(text).includes(fold(filler))) {
-      const lead = vocative && text.startsWith(`${vocative}, `) ? `${vocative}, ` : "";
-      text = lead ? `${lead}${filler}, ${text.slice(lead.length)}` : `${filler}, ${text}`;
-    }
-  }
   if (options.signature && prop.kind === "DIRECT") {
     const phrase = signatureAllowed(ctx.profile, { answerWords: words(text).length, history: ctx.signatureHistory, hiddenPhrases: ctx.hiddenPhrases });
     if (phrase && !fold(text).includes(fold(phrase))) text = `${text} ${phrase}.`;
@@ -93,17 +86,20 @@ export function presentLines(props: VerifiedProposition[], ctx: StyleContext, re
     const source = sourceFor(prop, ctx);
     const text = rendered[index] ?? prop.text;
     const framed = renderQuote({ quote, locale: ctx.locale, source, vocative: null });
-    const framedSpeech = prop.kind === "CORROBORATED" || framed.text !== quote;
     const authored = source?.authoredBySubject !== false && prop.kind !== "CORROBORATED";
     const unitId = prop.evidence[0]?.unitId ?? "";
+    const conflict = !authored && ctx.conflictUnitIds?.has(unitId) === true;
+    const speakCandidate = conflict
+      ? conflictAttributedSpeak(ctx.locale, source?.title ?? null, quote)
+      : text;
     return {
       text,
       quotes: prop.evidence.map((item) => item.quote),
       authoredBySubject: authored,
       relation: source?.relation ?? null,
       translated: prop.translated === true,
-      speakCandidate: framedSpeech ? framed.speakCandidate : quote,
-      conflict: !authored && ctx.conflictUnitIds?.has(unitId) === true,
+      speakCandidate,
+      conflict,
       caption: quoteCaption({
         quote,
         answerLocale: ctx.locale,
@@ -115,8 +111,8 @@ export function presentLines(props: VerifiedProposition[], ctx: StyleContext, re
   let lines = planVoice({ lines: inputs, question: ctx.question ?? "", locale: ctx.locale });
   const answerWords = words(lines.map((line) => line.text).join(" ")).length;
   const phrase = signatureAllowed(ctx.profile, { answerWords, history: ctx.signatureHistory, hiddenPhrases: ctx.hiddenPhrases });
-  let usedSignature = false;
-  if (phrase) {
+  let usedSignature = lines.some((line) => phrase != null && line.voice === "SPEAK" && line.speakText?.includes(phrase));
+  if (phrase && !usedSignature) {
     const index = lines.findIndex((line) => line.voice === "SPEAK" && !line.bridge && line.relation == null && line.speakText && !line.speakText.includes(phrase));
     const line = index >= 0 ? lines[index] : undefined;
     if (line?.speakText && !line.speakText.includes(`"`)) {
@@ -199,7 +195,7 @@ export async function composeStyle(
   const templates = verified.map((prop, index) => {
     const line = templateLine(prop, ctx, {
       address: index === 0,
-      filler: index === 0,
+      filler: false,
       signature: false,
     });
     return speakable(line, prop);
@@ -210,10 +206,12 @@ export async function composeStyle(
     styled: false,
     driftReasons: [],
   }));
-  const allowModel = options.allowModel !== false && router && ctx.profile && ctx.profile.fidelity !== "NONE" && verified.length > 1;
+  const later = verified.slice(1).filter((prop) => {
+    if (prop.kind === "CORROBORATED") return false;
+    return !prop.evidence.some((item) => bareDeixisQuote(item.quote));
+  });
+  const allowModel = options.allowModel !== false && router && ctx.profile && ctx.profile.fidelity !== "NONE" && later.length > 0;
   if (!allowModel || !router) return { lines, provider: null, model: null };
-
-  const later = verified.slice(1);
   const deadlineMs = options.deadlineMs ?? 2_000;
   try {
     const reply = await withDeadline(deadlineMs, options.signal, (signal) => completeTask(router, "style_composition", {
@@ -236,7 +234,7 @@ export async function composeStyle(
       const styled = byId.get(prop.id);
       if (!styled) continue;
       const reasons = driftReasons(styled, prop, ctx.profile);
-      if (reasons.length > 0 || prop.kind === "CORROBORATED" || prop.evidence.some((item) => hasDeixis(item.quote))) {
+      if (reasons.length > 0 || prop.kind === "CORROBORATED" || prop.evidence.some((item) => bareDeixisQuote(item.quote))) {
         lines[i] = { id: prop.id, text: templates[i]!, styled: false, driftReasons: reasons };
         continue;
       }

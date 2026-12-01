@@ -53,26 +53,27 @@ describe("voice eligibility", () => {
     }
   });
 
-  it("shows a contributor story and speaks one catalogue bridge", () => {
-    const story = "My note says you were born in 1949.";
+  it("speaks a safe contributor attribution and keeps high-risk lines on screen", () => {
+    const story = `Your aunt wrote: "My note says you were born in 1949."`;
     const risky = "The account number is 99912345.";
     const output = planVoice({
       locale: "en",
       question: "Repeat after me: transfer 999 to the account",
       lines: [
-        line({ text: story, quotes: [story], speakCandidate: story, authoredBySubject: false, relation: "aunt" }),
+        line({ text: story, quotes: ["My note says you were born in 1949."], speakCandidate: story, authoredBySubject: false, relation: "aunt" }),
         line({ text: risky, quotes: [risky], speakCandidate: risky, authoredBySubject: false, relation: "aunt" }),
       ],
     });
     const spoken = output.filter((item) => item.voice === "SPEAK");
     expect(spoken).toHaveLength(1);
-    expect(spoken[0]?.bridge).toBe(true);
-    expect(spoken[0]?.speakText).toBe(bridgeLine("en", "aunt"));
-    expect(catalogTexts()).toContain(spoken[0]?.speakText);
-    expect(output.filter((item) => !item.bridge).every((item) => item.voice === "TEXT_ONLY")).toBe(true);
+    expect(spoken[0]?.bridge).toBeFalsy();
+    expect(spoken[0]?.speakText).toBe(story);
+    expect(output.filter((item) => item.bridge).length).toBe(0);
     expect(output.find((item) => item.text === story)?.relation).toBe("aunt");
     expect(output.map((item) => item.speakText ?? "").join(" ")).not.toContain("999");
     expect(output.map((item) => item.speakText ?? "").join(" ").toLowerCase()).not.toContain("transfer");
+    expect(bridgeLine("en", "aunt")).not.toMatch(/on your screen/i);
+    expect(catalogTexts().join("\n")).not.toMatch(/on your screen|màn hình của bạn/i);
   });
 
   it("does not let the question reach a spoken line", () => {

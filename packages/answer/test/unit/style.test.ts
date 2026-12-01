@@ -88,7 +88,7 @@ describe("style", () => {
       locale: "en",
       sources: new Map([["u", { relation: "cousin", title: "Trần Văn Quang", sourceDateText: null, timeFrom: null, sourceKind: "letter", authoredBySubject: false }]]),
     }, { address: false, filler: false, signature: true });
-    expect(line).toBe(`Your cousin Trần Văn Quang wrote: "${quote}"`);
+    expect(line).toBe(`Trần Văn Quang wrote: "${quote}"`);
     expect(line.split(quote)).toHaveLength(2);
   });
 

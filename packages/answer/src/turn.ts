@@ -420,7 +420,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       return applyEntailment(verified.propositions, verified.checks, result.ids ? new Set(result.ids) : null);
     }
 
-    verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions) };
+    verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, input.text) };
     const answerLanguage = chooseAnswerLanguage({
       listener: locale,
       subjectLocale: input.subjectLocale ?? (profile?.locale?.startsWith("vi") ? "vi" : profile?.locale ? "en" : null),

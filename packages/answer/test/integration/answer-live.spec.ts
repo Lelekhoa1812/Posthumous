@@ -233,7 +233,7 @@ describe.skipIf(!live)("answer live smoke", () => {
         await runEntail();
       }
 
-      const lines = includeConflictSides(pack, verified?.propositions ?? []);
+      const lines = includeConflictSides(pack, verified?.propositions ?? [], question.text);
       const styleStarted = performance.now();
       const sources = new Map(pack.units.map((item) => [item.unitId, {
         relation: item.contributorRelation,

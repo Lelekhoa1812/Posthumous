@@ -1,6 +1,5 @@
 import type { Locale, OutputLine, VoiceUse } from "./types";
-import { conflictSpeech } from "./conflict";
-import { bridgeLine, catalogTexts } from "./templates";
+import { catalogTexts } from "./templates";
 import { fold, words } from "./text";
 
 const HIGH_RISK = [
@@ -65,14 +64,20 @@ function allowedSpeak(candidate: string, quotes: readonly string[], catalogue: r
 export function planVoice(input: { lines: VoiceInputLine[]; question: string; locale: Locale }): OutputLine[] {
   const catalogue = catalogTexts();
   const output: OutputLine[] = [];
-  let bridgeSpoken = false;
   for (const line of input.lines) {
-    const risky = highRiskSpeech(line.text) || line.quotes.some((quote) => highRiskSpeech(quote)) || highRiskSpeech(line.speakCandidate);
-    const ownWords = line.authoredBySubject && !risky && !exceedsSpokenCap(line.speakCandidate);
     const candidate = line.speakCandidate;
+    const risky = highRiskSpeech(line.text) || line.quotes.some((quote) => highRiskSpeech(quote)) || highRiskSpeech(candidate);
+    const capOk = !exceedsSpokenCap(candidate);
+    const subjectOwn = line.authoredBySubject && !risky && capOk;
+    const contributorOwn =
+      !line.authoredBySubject && !risky && capOk && candidate === line.text && line.quotes.every((quote) => quote.length > 0 && candidate.includes(quote));
+    const contributorConflict = line.conflict === true && !line.authoredBySubject && !risky && capOk;
     const leaked = questionReachesSpeak(candidate, input.question, [...line.quotes, ...catalogue]);
     const visible = line.quotes.every((quote) => line.text.includes(quote));
-    const canSpeak = ownWords && visible && !leaked && allowedSpeak(candidate, line.quotes, catalogue);
+    const canSpeak =
+      (subjectOwn && visible && !leaked && allowedSpeak(candidate, line.quotes, catalogue))
+      || (contributorOwn && visible && !leaked)
+      || (contributorConflict && !leaked);
     const voice: VoiceUse = canSpeak ? "SPEAK" : "TEXT_ONLY";
     output.push({
       text: line.text,
@@ -81,18 +86,6 @@ export function planVoice(input: { lines: VoiceInputLine[]; question: string; lo
       caption: line.caption,
       relation: line.authoredBySubject ? null : line.relation,
     });
-    if (!line.authoredBySubject && !bridgeSpoken) {
-      const bridge = line.conflict ? conflictSpeech(input.locale, line.relation) : bridgeLine(input.locale, line.relation);
-      output.push({
-        text: bridge,
-        voice: "SPEAK",
-        speakText: bridge,
-        caption: null,
-        relation: null,
-        bridge: true,
-      });
-      bridgeSpoken = true;
-    }
   }
   return output;
 }

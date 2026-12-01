@@ -3,15 +3,19 @@ import { fold } from "./text";
 import { languageNote, shownAsWritten, translationCaption } from "./templates";
 
 const VI_HINT = new Set(["toi", "khong", "cua", "la", "va", "mot", "trong", "nay", "hom", "ngay", "nam", "thang", "em", "chi", "anh"]);
-const EN_HINT = new Set(["the", "and", "was", "were", "that", "with", "from", "this", "have", "not", "did", "she", "her"]);
+const EN_HINT = new Set(["the", "and", "was", "were", "that", "with", "from", "this", "have", "not", "did", "she", "her", "my", "dear", "sister", "brother", "mother", "father", "your", "love", "hello"]);
 
 export type TextLanguage = Locale | "mixed" | "unknown";
+
+function stripCapitalNameMarks(input: string): string {
+  return input.replace(/\b\p{Lu}[\p{L}'’.-]+\b/gu, (word) => word.normalize("NFD").replace(/\p{M}/gu, ""));
+}
 
 /** Coarse language of a span. Mixed text is not treated as a translation of itself. */
 export function textLanguage(input: string): TextLanguage {
   const folded = fold(input);
   if (!folded) return "unknown";
-  const marks = /[ăâêôơưđàáảãạèéẻẽẹìíỉĩịòóỏõọùúủũụỳýỷỹỵ]/i.test(input);
+  const marks = /[ăâêôơưđàáảãạèéẻẽẹìíỉĩịòóỏõọùúủũụỳýỷỹỵ]/i.test(stripCapitalNameMarks(input));
   const tokens = folded.split(/[^\p{L}\p{N}]+/u).filter((token) => token.length > 1);
   let vi = 0;
   let en = 0;

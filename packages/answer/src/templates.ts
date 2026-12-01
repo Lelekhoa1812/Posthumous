@@ -1,4 +1,5 @@
 import type { Locale, NeutralReason, Route } from "./types";
+import { numbersIn } from "./text";
 
 /**
  * System lines. They are not in the person's voice.
@@ -51,8 +52,8 @@ const NEUTRAL: Record<NeutralReason, Record<Locale, string>> = {
     vi: "Ở đây chỉ dùng những câu chuyện đang mở cho bạn.",
   },
   GREETING: {
-    en: "Hello. You can ask about a story, a letter, or a day you remember.",
-    vi: "Xin chào. Bạn có thể hỏi về một câu chuyện, một lá thư, hoặc một ngày bạn nhớ.",
+    en: "Hello. Ask about a letter or a day the family saved.",
+    vi: "Xin chào. Hãy hỏi về một lá thư hoặc một ngày gia đình đã lưu.",
   },
 };
 
@@ -61,7 +62,9 @@ export function unknownLine(locale: Locale): string {
 }
 
 export function abstainLine(locale: Locale): string {
-  return locale === "vi" ? "Tôi không có câu chuyện nào trả lời được điều đó." : "I don't have a story that answers that.";
+  return locale === "vi"
+    ? "Chuyện đó không nằm trong phần gia đình đã lưu để chia sẻ."
+    : "That isn't in what the family saved to share.";
 }
 
 export function stoppedLine(locale: Locale): string {
@@ -93,8 +96,8 @@ const SHOWN_AS_WRITTEN: Record<Locale, string> = {
 };
 
 const DISAGREE: Record<Locale, string> = {
-  en: "My letters and your {kin}'s note disagree on this.",
-  vi: "Thư của tôi và ghi chú của {kin} không giống nhau về việc này.",
+  en: "My letters and another family note disagree on this.",
+  vi: "Thư của tôi và một ghi chú khác trong gia đình không giống nhau về việc này.",
 };
 
 const DISAGREE_GENERIC: Record<Locale, string> = {
@@ -103,13 +106,13 @@ const DISAGREE_GENERIC: Record<Locale, string> = {
 };
 
 const CONFLICT_BRIDGE: Record<Locale, string> = {
-  en: "Your {kin} remembers it differently. It is on your screen.",
-  vi: "{kin} nhớ khác. Chuyện nằm trên màn hình của bạn.",
+  en: "Your {kin} wrote something different about this.",
+  vi: "{kin} viết khác về việc này.",
 };
 
 const CONFLICT_GENERIC: Record<Locale, string> = {
-  en: "Someone remembers it differently. It is on your screen.",
-  vi: "Một người nhớ khác. Chuyện nằm trên màn hình của bạn.",
+  en: "Someone in the family wrote something different about this.",
+  vi: "Một người trong gia đình viết khác về việc này.",
 };
 
 const KIN_EN = new Set(["cousin", "aunt", "uncle", "friend", "sister", "brother", "sibling", "mother", "father", "daughter", "son", "child"]);
@@ -138,35 +141,57 @@ export function conflictBridge(locale: Locale, kin: string | null): string {
   return CONFLICT_BRIDGE[locale].replaceAll("{kin}", token);
 }
 
+function shortAuthorName(title: string | null | undefined): string | null {
+  const name = title?.trim();
+  if (!name) return null;
+  const parts = name.split(/\s+/).filter(Boolean);
+  return parts.at(-1) ?? null;
+}
+
+/** Calm spoken line for a conflicting family record. The name comes from evidence authorship only. */
+export function conflictAttributedSpeak(locale: Locale, title: string | null, quote: string): string {
+  const short = shortAuthorName(title);
+  const year = numbersIn(quote).find((value) => /^(19|20)\d{2}$/.test(value));
+  const digit = year ?? numbersIn(quote)[0] ?? null;
+  if (locale === "vi") {
+    if (short && digit) return `Ghi chú của ${short} ghi năm ${digit}.`;
+    if (short) return `Ghi chú của ${short} ghi khác.`;
+    return "Một ghi chú trong gia đình ghi khác.";
+  }
+  if (short && digit) return `${short}'s note says ${digit}.`;
+  if (short) return `${short}'s note says something different.`;
+  return "A family note says something different.";
+}
+
 /** Fixed speech when the story is not the person's own words. The relation stays on the screen. */
 const BRIDGE: Record<string, Record<Locale, string>> = {
   generic: {
-    en: "Someone in the family shared a story about this. It is on your screen.",
-    vi: "Một người trong gia đình đã kể chuyện này. Chuyện nằm trên màn hình của bạn.",
+    en: "Someone in the family shared a story about this.",
+    vi: "Một người trong gia đình đã kể chuyện này.",
   },
   aunt: {
-    en: "Your aunt shared a story about this. It is on your screen.",
-    vi: "Cô đã kể một chuyện về việc này. Chuyện nằm trên màn hình của bạn.",
+    en: "Your aunt shared a story about this.",
+    vi: "Cô đã kể một chuyện về việc này.",
   },
   uncle: {
-    en: "Your uncle shared a story about this. It is on your screen.",
-    vi: "Chú đã kể một chuyện về việc này. Chuyện nằm trên màn hình của bạn.",
+    en: "Your uncle shared a story about this.",
+    vi: "Chú đã kể một chuyện về việc này.",
   },
   cousin: {
-    en: "Your cousin shared a story about this. It is on your screen.",
-    vi: "Anh họ đã kể một chuyện về việc này. Chuyện nằm trên màn hình của bạn.",
+    en: "Your cousin shared a story about this.",
+    vi: "Anh họ đã kể một chuyện về việc này.",
   },
   friend: {
-    en: "Your friend shared a story about this. It is on your screen.",
-    vi: "Bạn đã kể một chuyện về việc này. Chuyện nằm trên màn hình của bạn.",
+    en: "Your friend shared a story about this.",
+    vi: "Bạn đã kể một chuyện về việc này.",
   },
   sister: {
-    en: "Your sister shared a story about this. It is on your screen.",
-    vi: "Chị đã kể một chuyện về việc này. Chuyện nằm trên màn hình của bạn.",
+    en: "Your sister shared a story about this.",
+    vi: "Chị đã kể một chuyện về việc này.",
   },
   brother: {
-    en: "Your brother shared a story about this. It is on your screen.",
-    vi: "Anh đã kể một chuyện về việc này. Chuyện nằm trên màn hình của bạn.",
+    en: "Your brother shared a story about this.",
+    vi: "Anh đã kể một chuyện về việc này.",
   },
 };
 

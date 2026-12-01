@@ -52,15 +52,15 @@ const dated = {
 };
 
 describe("deixis, vocative, and attribution", () => {
-  it("frames the wedding letter with the source date", () => {
+  it("keeps a dated quote as her words, not a clerk frame", () => {
     const english = renderQuote({ quote: WEDDING, locale: "en", vocative: null, source: dated });
-    expect(english.text).toBe(`In my letter of 22 March 1981, I wrote: "${WEDDING}"`);
-    const vietnamese = renderQuote({ quote: WEDDING, locale: "vi", vocative: "Bích", source: dated });
-    expect(vietnamese.text.startsWith("Bích, trong thư ngày 22 tháng 3 năm 1981, tôi viết:")).toBe(true);
-    expect(vietnamese.text).toContain(`"${WEDDING}"`);
-    expect(vietnamese.text).not.toMatch(/Bích, Hôm/);
-    const undated = renderQuote({ quote: WEDDING, locale: "en", vocative: null, source: { ...dated, timeFrom: null, sourceDateText: null } });
-    expect(undated.text.startsWith("In one letter, I wrote:")).toBe(true);
+    expect(english.text).toBe(WEDDING);
+    expect(english.speakCandidate).toBe(WEDDING);
+    const vietnamese = renderQuote({ quote: WEDDING, locale: "vi", vocative: "Chị Bích", source: dated });
+    expect(vietnamese.text).toBe(`Chị Bích, ${WEDDING}`);
+    expect(vietnamese.text).not.toMatch(/tôi viết|I wrote/i);
+    const bare = renderQuote({ quote: "Yesterday I arrived.", locale: "en", vocative: null, source: { ...dated, timeFrom: null, sourceDateText: null } });
+    expect(bare.text.startsWith("In one letter, I wrote:")).toBe(true);
   });
 
   it("uses one approved vocative and the normal case of the next word", () => {
@@ -85,23 +85,22 @@ describe("deixis, vocative, and attribution", () => {
     const quote = "My note says you were born in 1949.";
     const source = { relation: "cousin", title: "Trần Văn Quang", sourceDateText: null, timeFrom: null, sourceKind: "letter" as const, authoredBySubject: false };
     const english = renderQuote({ quote, locale: "en", vocative: "Bích", source });
-    expect(english.text).toBe(`Your cousin Trần Văn Quang wrote: "${quote}"`);
+    expect(english.text).toBe(`Trần Văn Quang wrote: "${quote}"`);
     const vietnamese = renderQuote({ quote, locale: "vi", vocative: null, source });
-    expect(vietnamese.text).toBe(`Anh họ Trần Văn Quang viết: "${quote}"`);
+    expect(vietnamese.text).toBe(`Trần Văn Quang viết: "${quote}"`);
     expect(vietnamese.text).not.toContain("anh em họ");
     const sister = renderQuote({ quote, locale: "vi", vocative: null, source: { ...source, relation: "chị họ" } });
-    expect(sister.text.startsWith("Chị họ Trần Văn Quang viết:")).toBe(true);
-    const unknown = renderQuote({ quote, locale: "vi", vocative: null, source: { ...source, relation: "neighbour" } });
-    expect(unknown.text).toBe(`Trần Văn Quang viết: "${quote}"`);
+    expect(sister.text).toBe(`Trần Văn Quang viết: "${quote}"`);
+    const unknown = renderQuote({ quote, locale: "vi", vocative: null, source: { ...source, relation: "neighbour", title: null } });
+    expect(unknown.text).toBe(`Một ghi chú trong gia đình ghi: "${quote}"`);
     expect(kinLabel("vi", "cousin")).toBe("anh họ");
     const presented = presentLines(
       [{ ...proposition("A translation of the note.", quote, "CORROBORATED"), translated: true }],
       { profile: null, listenerScope: null, locale: "vi", sources: new Map([["u", source]]) },
-      [`Anh họ Trần Văn Quang viết: "${quote}"`],
+      [`Trần Văn Quang viết: "${quote}"`],
     );
-    expect(presented.lines[0]?.voice).toBe("TEXT_ONLY");
+    expect(presented.lines[0]?.voice).toBe("SPEAK");
     expect(presented.lines[0]?.caption).toContain(translationCaption("vi"));
-    expect(presented.lines.some((item) => item.bridge && item.voice === "SPEAK")).toBe(true);
-    expect(presented.lines.map((item) => item.speakText ?? "").join(" ")).not.toContain(quote);
+    expect(presented.lines.some((item) => item.bridge)).toBe(false);
   });
 });

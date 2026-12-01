@@ -23,16 +23,20 @@ function nameOf(unit: EvidenceUnit): string | null {
 
 function lineFor(unit: EvidenceUnit, locale: Locale): string | null {
   if (INJECTION.test(fold(unit.text))) return null;
+  const title = unit.sourceTitle?.trim();
+  if (title) {
+    return locale === "vi" ? `Hỏi về thư của ${title}.` : `Ask about the letter from ${title}.`;
+  }
   const name = nameOf(unit);
   const year = yearOf(unit);
   if (name && year) {
-    return locale === "vi" ? `Các câu chuyện kể gì về ${name} năm ${year}?` : `What do the stories say about ${name} in ${year}?`;
+    return locale === "vi" ? `Hỏi về ${name}, năm ${year}.` : `Ask about ${name}, in ${year}.`;
   }
   if (name) {
-    return locale === "vi" ? `Các câu chuyện kể gì về ${name}?` : `What do the stories say about ${name}?`;
+    return locale === "vi" ? `Hỏi về ${name}.` : `Ask about ${name}.`;
   }
   if (year) {
-    return locale === "vi" ? `Năm ${year} có chuyện gì trong các câu chuyện?` : `What do the stories say about ${year}?`;
+    return locale === "vi" ? `Hỏi về năm ${year}.` : `Ask about ${year}.`;
   }
   return null;
 }
