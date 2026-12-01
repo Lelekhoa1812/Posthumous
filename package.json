@@ -15,7 +15,7 @@
     "db:migrate": "pnpm --filter @posthumous/db migrate",
     "db:status": "pnpm --filter @posthumous/db status",
     "seed": "pnpm --filter @posthumous/evaluation seed",
-    "eval": "pnpm --filter @posthumous/evaluation eval",
+    "eval": "pnpm --filter @posthumous/evaluation eval --",
     "probe:providers": "node scripts/probe/providers.mjs"
   },
   "devDependencies": {

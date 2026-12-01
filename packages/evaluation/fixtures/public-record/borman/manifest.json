@@ -1,0 +1,2835 @@
+{
+  "datasetId": "public-record-frank-borman",
+  "version": "1.0.0",
+  "subject": {
+    "displayName": "Frank Borman",
+    "died": "2023-11-07",
+    "deathSource": "https://www.nasa.gov/news-release/nasa-administrator-honors-life-of-apollo-astronaut-frank-borman/"
+  },
+  "licence": {
+    "basis": "US federal government work, 17 U.S.C. 105",
+    "sourceUrl": "https://www.nasa.gov/wp-content/uploads/2024/11/bormanf-4-13-99.pdf",
+    "retrievedAt": "2026-12-01",
+    "sha256": "310ba07054a877e880482118226cc0966d62e738a8f857b0f80d9825898106a7"
+  },
+  "notes": "public figure, deceased; test use only; not a real family memorial",
+  "speakerMap": {
+    "BORMAN": {
+      "displayName": "Frank Borman",
+      "role": "subject",
+      "subjectAuthored": true
+    },
+    "HARWOOD": {
+      "displayName": "Catherine Harwood",
+      "role": "interviewer",
+      "subjectAuthored": false
+    },
+    "VOICE OFF CAMERA": {
+      "displayName": "Voice off camera",
+      "role": "other",
+      "subjectAuthored": false
+    },
+    "PREAMBLE": {
+      "displayName": "Transcript preamble",
+      "role": "document",
+      "subjectAuthored": false
+    }
+  },
+  "extraction": {
+    "tool": "pypdf",
+    "pagesJoinedBy": "newline",
+    "dehyphenation": "Two line-break hyphens lost only the newline. The hyphen stayed: self-discipline and well-thought-out.",
+    "replacements": [
+      {
+        "removedNewlineAfterHyphen": true,
+        "context": "ughness, self-\ndiscipline, a"
+      },
+      {
+        "removedNewlineAfterHyphen": true,
+        "context": "It was a well-\nthought-out p"
+      }
+    ],
+    "transcriptSha256": "a61677be3c1db252e5534ddc968df61e5fbc42c9a42ac0f11fc0ffed2522a4ca",
+    "transcriptBytes": 90779
+  },
+  "turns": [
+    {
+      "speaker": "PREAMBLE",
+      "charStart": 0,
+      "charEnd": 128,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 128,
+      "charEnd": 494,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 494,
+      "charEnd": 790,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 790,
+      "charEnd": 1127,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 1127,
+      "charEnd": 1346,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 1346,
+      "charEnd": 1506,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 1506,
+      "charEnd": 1521,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 1521,
+      "charEnd": 1599,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 1599,
+      "charEnd": 2123,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 2123,
+      "charEnd": 2306,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 2306,
+      "charEnd": 2615,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 2615,
+      "charEnd": 2727,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 2727,
+      "charEnd": 2944,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 2944,
+      "charEnd": 3076,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 3076,
+      "charEnd": 3245,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 3245,
+      "charEnd": 3439,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 3439,
+      "charEnd": 4176,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 4176,
+      "charEnd": 4217,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 4217,
+      "charEnd": 4302,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 4302,
+      "charEnd": 4556,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 4556,
+      "charEnd": 4578,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 4578,
+      "charEnd": 4639,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 4639,
+      "charEnd": 5661,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 5661,
+      "charEnd": 5947,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 5947,
+      "charEnd": 6399,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 6399,
+      "charEnd": 6570,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 6570,
+      "charEnd": 6722,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 6722,
+      "charEnd": 7025,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 7025,
+      "charEnd": 7532,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 7532,
+      "charEnd": 7733,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 7733,
+      "charEnd": 7881,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 7881,
+      "charEnd": 7907,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 7907,
+      "charEnd": 7921,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 7921,
+      "charEnd": 8132,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 8132,
+      "charEnd": 8547,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 8547,
+      "charEnd": 8717,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 8717,
+      "charEnd": 9064,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 9064,
+      "charEnd": 9119,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 9119,
+      "charEnd": 9330,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 9330,
+      "charEnd": 9405,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 9405,
+      "charEnd": 9774,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 9774,
+      "charEnd": 10034,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 10034,
+      "charEnd": 10970,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 10970,
+      "charEnd": 11083,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "VOICE OFF CAMERA",
+      "charStart": 11083,
+      "charEnd": 11125,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 11125,
+      "charEnd": 11353,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 11353,
+      "charEnd": 11663,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 11663,
+      "charEnd": 11689,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 11689,
+      "charEnd": 11756,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 11756,
+      "charEnd": 11790,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 11790,
+      "charEnd": 11911,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 11911,
+      "charEnd": 11962,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 11962,
+      "charEnd": 12037,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 12037,
+      "charEnd": 12093,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 12093,
+      "charEnd": 12135,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 12135,
+      "charEnd": 12236,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 12236,
+      "charEnd": 12251,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 12251,
+      "charEnd": 12339,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 12339,
+      "charEnd": 12792,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 12792,
+      "charEnd": 13025,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 13025,
+      "charEnd": 13039,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 13039,
+      "charEnd": 13118,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 13118,
+      "charEnd": 13576,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 13576,
+      "charEnd": 13826,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 13826,
+      "charEnd": 13845,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 13845,
+      "charEnd": 14004,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 14004,
+      "charEnd": 15341,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 15341,
+      "charEnd": 15394,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 15394,
+      "charEnd": 15480,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 15480,
+      "charEnd": 15527,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 15527,
+      "charEnd": 15556,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 15556,
+      "charEnd": 15579,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 15579,
+      "charEnd": 15626,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 15626,
+      "charEnd": 15661,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 15661,
+      "charEnd": 15750,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 15750,
+      "charEnd": 16079,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 16079,
+      "charEnd": 16591,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 16591,
+      "charEnd": 16755,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 16755,
+      "charEnd": 17097,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 17097,
+      "charEnd": 17217,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 17217,
+      "charEnd": 17231,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 17231,
+      "charEnd": 17350,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 17350,
+      "charEnd": 17381,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 17381,
+      "charEnd": 17402,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 17402,
+      "charEnd": 17416,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 17416,
+      "charEnd": 17487,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 17487,
+      "charEnd": 18387,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 18387,
+      "charEnd": 18470,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 18470,
+      "charEnd": 18481,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 18481,
+      "charEnd": 18574,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 18574,
+      "charEnd": 19205,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 19205,
+      "charEnd": 19389,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 19389,
+      "charEnd": 19936,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 19936,
+      "charEnd": 19971,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 19971,
+      "charEnd": 19990,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 19990,
+      "charEnd": 20123,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 20123,
+      "charEnd": 20169,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 20169,
+      "charEnd": 20186,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 20186,
+      "charEnd": 20649,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 20649,
+      "charEnd": 20758,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 20758,
+      "charEnd": 21622,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 21622,
+      "charEnd": 21740,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 21740,
+      "charEnd": 22008,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 22008,
+      "charEnd": 22093,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 22093,
+      "charEnd": 22373,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 22373,
+      "charEnd": 22476,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 22476,
+      "charEnd": 22538,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 22538,
+      "charEnd": 22573,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 22573,
+      "charEnd": 22971,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 22971,
+      "charEnd": 22991,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 22991,
+      "charEnd": 23020,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 23020,
+      "charEnd": 23074,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 23074,
+      "charEnd": 23091,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 23091,
+      "charEnd": 23481,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 23481,
+      "charEnd": 24184,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 24184,
+      "charEnd": 24306,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 24306,
+      "charEnd": 24328,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 24328,
+      "charEnd": 24452,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 24452,
+      "charEnd": 25620,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 25620,
+      "charEnd": 25720,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 25720,
+      "charEnd": 26009,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 26009,
+      "charEnd": 26025,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 26025,
+      "charEnd": 26050,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 26050,
+      "charEnd": 26485,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 26485,
+      "charEnd": 27067,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 27067,
+      "charEnd": 27167,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 27167,
+      "charEnd": 27227,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 27227,
+      "charEnd": 27441,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 27441,
+      "charEnd": 27730,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 27730,
+      "charEnd": 27796,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 27796,
+      "charEnd": 27815,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 27815,
+      "charEnd": 27829,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 27829,
+      "charEnd": 27840,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 27840,
+      "charEnd": 27942,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 27942,
+      "charEnd": 27964,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 27964,
+      "charEnd": 28003,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 28003,
+      "charEnd": 28261,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 28261,
+      "charEnd": 28404,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 28404,
+      "charEnd": 28454,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 28454,
+      "charEnd": 28468,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 28468,
+      "charEnd": 28490,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 28490,
+      "charEnd": 28520,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 28520,
+      "charEnd": 28656,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 28656,
+      "charEnd": 28702,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 28702,
+      "charEnd": 28903,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 28903,
+      "charEnd": 28982,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 28982,
+      "charEnd": 29245,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 29245,
+      "charEnd": 29485,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 29485,
+      "charEnd": 29504,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 29504,
+      "charEnd": 29704,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 29704,
+      "charEnd": 30317,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 30317,
+      "charEnd": 30366,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 30366,
+      "charEnd": 30381,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 30381,
+      "charEnd": 30674,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 30674,
+      "charEnd": 31163,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 31163,
+      "charEnd": 31253,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 31253,
+      "charEnd": 31283,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 31283,
+      "charEnd": 31305,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 31305,
+      "charEnd": 31540,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 31540,
+      "charEnd": 31689,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 31689,
+      "charEnd": 32600,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 32600,
+      "charEnd": 32698,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 32698,
+      "charEnd": 32901,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 32901,
+      "charEnd": 32915,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 32915,
+      "charEnd": 33012,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 33012,
+      "charEnd": 33229,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 33229,
+      "charEnd": 33300,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 33300,
+      "charEnd": 33314,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 33314,
+      "charEnd": 33328,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 33328,
+      "charEnd": 33425,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 33425,
+      "charEnd": 33865,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 33865,
+      "charEnd": 34018,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 34018,
+      "charEnd": 34248,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 34248,
+      "charEnd": 34354,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 34354,
+      "charEnd": 35401,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 35401,
+      "charEnd": 35532,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 35532,
+      "charEnd": 35554,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 35554,
+      "charEnd": 35643,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 35643,
+      "charEnd": 35829,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 35829,
+      "charEnd": 35926,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 35926,
+      "charEnd": 35957,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 35957,
+      "charEnd": 35977,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 35977,
+      "charEnd": 36074,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 36074,
+      "charEnd": 36291,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 36291,
+      "charEnd": 36843,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 36843,
+      "charEnd": 36921,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 36921,
+      "charEnd": 37030,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 37030,
+      "charEnd": 37063,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 37063,
+      "charEnd": 37077,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 37077,
+      "charEnd": 37257,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 37257,
+      "charEnd": 37697,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 37697,
+      "charEnd": 37888,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 37888,
+      "charEnd": 37899,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 37899,
+      "charEnd": 37944,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 37944,
+      "charEnd": 37955,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 37955,
+      "charEnd": 38008,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 38008,
+      "charEnd": 38081,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 38081,
+      "charEnd": 38133,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 38133,
+      "charEnd": 38144,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 38144,
+      "charEnd": 38156,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 38156,
+      "charEnd": 38378,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 38378,
+      "charEnd": 38455,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 38455,
+      "charEnd": 39761,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 39761,
+      "charEnd": 39914,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 39914,
+      "charEnd": 40832,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 40832,
+      "charEnd": 41024,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 41024,
+      "charEnd": 41163,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 41163,
+      "charEnd": 41270,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 41270,
+      "charEnd": 41326,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 41326,
+      "charEnd": 41519,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 41519,
+      "charEnd": 41883,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 41883,
+      "charEnd": 41916,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 41916,
+      "charEnd": 41941,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 41941,
+      "charEnd": 41953,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 41953,
+      "charEnd": 42401,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 42401,
+      "charEnd": 42629,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 42629,
+      "charEnd": 43299,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 43299,
+      "charEnd": 43408,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 43408,
+      "charEnd": 43870,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 43870,
+      "charEnd": 43899,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 43899,
+      "charEnd": 44251,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 44251,
+      "charEnd": 44292,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 44292,
+      "charEnd": 44482,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 44482,
+      "charEnd": 44860,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 44860,
+      "charEnd": 44905,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 44905,
+      "charEnd": 44969,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 44969,
+      "charEnd": 45018,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 45018,
+      "charEnd": 45076,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 45076,
+      "charEnd": 45094,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 45094,
+      "charEnd": 45147,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 45147,
+      "charEnd": 45187,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 45187,
+      "charEnd": 45262,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 45262,
+      "charEnd": 45300,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 45300,
+      "charEnd": 45329,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 45329,
+      "charEnd": 45376,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 45376,
+      "charEnd": 45509,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 45509,
+      "charEnd": 45523,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 45523,
+      "charEnd": 45538,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 45538,
+      "charEnd": 45560,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 45560,
+      "charEnd": 45838,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 45838,
+      "charEnd": 47183,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 47183,
+      "charEnd": 47320,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 47320,
+      "charEnd": 47342,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 47342,
+      "charEnd": 47360,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 47360,
+      "charEnd": 48477,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 48477,
+      "charEnd": 48673,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 48673,
+      "charEnd": 48880,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 48880,
+      "charEnd": 48924,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 48924,
+      "charEnd": 48957,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 48957,
+      "charEnd": 49119,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 49119,
+      "charEnd": 49611,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 49611,
+      "charEnd": 49873,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 49873,
+      "charEnd": 49906,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 49906,
+      "charEnd": 49995,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 49995,
+      "charEnd": 50093,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 50093,
+      "charEnd": 50187,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 50187,
+      "charEnd": 50387,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 50387,
+      "charEnd": 50454,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 50454,
+      "charEnd": 50506,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 50506,
+      "charEnd": 50531,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 50531,
+      "charEnd": 50543,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 50543,
+      "charEnd": 50584,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 50584,
+      "charEnd": 50678,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 50678,
+      "charEnd": 50716,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 50716,
+      "charEnd": 50744,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 50744,
+      "charEnd": 50859,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 50859,
+      "charEnd": 50873,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 50873,
+      "charEnd": 51001,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 51001,
+      "charEnd": 52113,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 52113,
+      "charEnd": 52183,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 52183,
+      "charEnd": 52292,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 52292,
+      "charEnd": 52404,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 52404,
+      "charEnd": 52812,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 52812,
+      "charEnd": 53067,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 53067,
+      "charEnd": 53524,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 53524,
+      "charEnd": 53666,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 53666,
+      "charEnd": 53784,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 53784,
+      "charEnd": 53927,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 53927,
+      "charEnd": 54683,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 54683,
+      "charEnd": 54925,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 54925,
+      "charEnd": 54959,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 54959,
+      "charEnd": 55130,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 55130,
+      "charEnd": 56017,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 56017,
+      "charEnd": 56037,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 56037,
+      "charEnd": 56056,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 56056,
+      "charEnd": 56070,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 56070,
+      "charEnd": 56260,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 56260,
+      "charEnd": 56301,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 56301,
+      "charEnd": 56398,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 56398,
+      "charEnd": 56534,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 56534,
+      "charEnd": 56772,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 56772,
+      "charEnd": 57179,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 57179,
+      "charEnd": 58284,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 58284,
+      "charEnd": 58552,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 58552,
+      "charEnd": 59150,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 59150,
+      "charEnd": 59338,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 59338,
+      "charEnd": 59859,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 59859,
+      "charEnd": 60097,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 60097,
+      "charEnd": 60313,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 60313,
+      "charEnd": 60346,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 60346,
+      "charEnd": 60373,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 60373,
+      "charEnd": 60388,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 60388,
+      "charEnd": 60460,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 60460,
+      "charEnd": 60581,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 60581,
+      "charEnd": 60630,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 60630,
+      "charEnd": 60733,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 60733,
+      "charEnd": 61083,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 61083,
+      "charEnd": 61311,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 61311,
+      "charEnd": 61384,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 61384,
+      "charEnd": 61414,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 61414,
+      "charEnd": 61466,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 61466,
+      "charEnd": 61552,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 61552,
+      "charEnd": 61639,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 61639,
+      "charEnd": 61676,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 61676,
+      "charEnd": 61690,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 61690,
+      "charEnd": 61704,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 61704,
+      "charEnd": 61793,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 61793,
+      "charEnd": 61911,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 61911,
+      "charEnd": 61925,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 61925,
+      "charEnd": 62243,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 62243,
+      "charEnd": 62257,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 62257,
+      "charEnd": 62291,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 62291,
+      "charEnd": 62305,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 62305,
+      "charEnd": 62531,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 62531,
+      "charEnd": 63456,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 63456,
+      "charEnd": 63505,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 63505,
+      "charEnd": 63786,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 63786,
+      "charEnd": 63816,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "VOICE OFF CAMERA",
+      "charStart": 63816,
+      "charEnd": 63852,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 63852,
+      "charEnd": 63916,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 63916,
+      "charEnd": 63962,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 63962,
+      "charEnd": 64063,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "VOICE OFF CAMERA",
+      "charStart": 64063,
+      "charEnd": 64110,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 64110,
+      "charEnd": 64272,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 64272,
+      "charEnd": 64287,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 64287,
+      "charEnd": 64300,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 64300,
+      "charEnd": 64684,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 64684,
+      "charEnd": 64842,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 64842,
+      "charEnd": 64857,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 64857,
+      "charEnd": 64913,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 64913,
+      "charEnd": 65032,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 65032,
+      "charEnd": 65153,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 65153,
+      "charEnd": 65258,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 65258,
+      "charEnd": 65384,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 65384,
+      "charEnd": 65726,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 65726,
+      "charEnd": 65802,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 65802,
+      "charEnd": 65871,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 65871,
+      "charEnd": 65886,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 65886,
+      "charEnd": 65943,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 65943,
+      "charEnd": 66034,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 66034,
+      "charEnd": 66159,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 66159,
+      "charEnd": 66176,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 66176,
+      "charEnd": 66190,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 66190,
+      "charEnd": 66230,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 66230,
+      "charEnd": 66343,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 66343,
+      "charEnd": 66358,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 66358,
+      "charEnd": 66390,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 66390,
+      "charEnd": 66435,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 66435,
+      "charEnd": 66475,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 66475,
+      "charEnd": 66507,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 66507,
+      "charEnd": 66906,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 66906,
+      "charEnd": 67178,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 67178,
+      "charEnd": 67200,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 67200,
+      "charEnd": 67324,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 67324,
+      "charEnd": 67369,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 67369,
+      "charEnd": 67438,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 67438,
+      "charEnd": 67712,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 67712,
+      "charEnd": 67742,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 67742,
+      "charEnd": 68159,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 68159,
+      "charEnd": 68191,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 68191,
+      "charEnd": 68221,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 68221,
+      "charEnd": 68330,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 68330,
+      "charEnd": 68722,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 68722,
+      "charEnd": 68844,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 68844,
+      "charEnd": 68858,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 68858,
+      "charEnd": 68961,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 68961,
+      "charEnd": 69128,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 69128,
+      "charEnd": 69297,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 69297,
+      "charEnd": 69308,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 69308,
+      "charEnd": 69320,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 69320,
+      "charEnd": 69331,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 69331,
+      "charEnd": 69353,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 69353,
+      "charEnd": 69782,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 69782,
+      "charEnd": 70067,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 70067,
+      "charEnd": 71085,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 71085,
+      "charEnd": 71250,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 71250,
+      "charEnd": 71899,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 71899,
+      "charEnd": 72046,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 72046,
+      "charEnd": 72831,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 72831,
+      "charEnd": 73135,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 73135,
+      "charEnd": 73780,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 73780,
+      "charEnd": 74127,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 74127,
+      "charEnd": 74550,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 74550,
+      "charEnd": 74631,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 74631,
+      "charEnd": 74683,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 74683,
+      "charEnd": 75355,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 75355,
+      "charEnd": 75469,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 75469,
+      "charEnd": 75715,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 75715,
+      "charEnd": 75850,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 75850,
+      "charEnd": 76076,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 76076,
+      "charEnd": 76274,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 76274,
+      "charEnd": 76998,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 76998,
+      "charEnd": 77035,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 77035,
+      "charEnd": 77582,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 77582,
+      "charEnd": 77814,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 77814,
+      "charEnd": 78019,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 78019,
+      "charEnd": 78031,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 78031,
+      "charEnd": 78607,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 78607,
+      "charEnd": 78936,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 78936,
+      "charEnd": 79602,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 79602,
+      "charEnd": 79759,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 79759,
+      "charEnd": 79886,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 79886,
+      "charEnd": 79948,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 79948,
+      "charEnd": 79967,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 79967,
+      "charEnd": 80382,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 80382,
+      "charEnd": 81522,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 81522,
+      "charEnd": 81694,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 81694,
+      "charEnd": 82395,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 82395,
+      "charEnd": 82520,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 82520,
+      "charEnd": 82854,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 82854,
+      "charEnd": 83090,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 83090,
+      "charEnd": 83109,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 83109,
+      "charEnd": 83121,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 83121,
+      "charEnd": 83403,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 83403,
+      "charEnd": 83459,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 83459,
+      "charEnd": 83725,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 83725,
+      "charEnd": 83772,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 83772,
+      "charEnd": 84299,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 84299,
+      "charEnd": 84358,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 84358,
+      "charEnd": 84695,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 84695,
+      "charEnd": 84766,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 84766,
+      "charEnd": 84786,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 84786,
+      "charEnd": 84805,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 84805,
+      "charEnd": 84835,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 84835,
+      "charEnd": 84939,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 84939,
+      "charEnd": 84952,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 84952,
+      "charEnd": 85072,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 85072,
+      "charEnd": 85618,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 85618,
+      "charEnd": 85637,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 85637,
+      "charEnd": 85899,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 85899,
+      "charEnd": 86093,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 86093,
+      "charEnd": 86185,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 86185,
+      "charEnd": 86275,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 86275,
+      "charEnd": 86313,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 86313,
+      "charEnd": 86345,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 86345,
+      "charEnd": 86359,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 86359,
+      "charEnd": 86394,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 86394,
+      "charEnd": 86442,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 86442,
+      "charEnd": 86502,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 86502,
+      "charEnd": 86603,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 86603,
+      "charEnd": 86734,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 86734,
+      "charEnd": 86760,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 86760,
+      "charEnd": 86776,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 86776,
+      "charEnd": 87287,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 87287,
+      "charEnd": 87379,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 87379,
+      "charEnd": 87470,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 87470,
+      "charEnd": 87489,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 87489,
+      "charEnd": 87654,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 87654,
+      "charEnd": 87772,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 87772,
+      "charEnd": 88458,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 88458,
+      "charEnd": 88472,
+      "subjectAuthored": false
+    },
+    {
+      "speaker": "BORMAN",
+      "charStart": 88472,
+      "charEnd": 88496,
+      "subjectAuthored": true
+    },
+    {
+      "speaker": "HARWOOD",
+      "charStart": 88496,
+      "charEnd": 88541,
+      "subjectAuthored": false
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+import type { AnswerEnvelope } from "@posthumous/contracts";
+import type { EvalItem, ViewerAudience } from "../eval-schema";
+
+export type SuiteName = "fictional" | "borman";
+
+/** One packed unit. charEnd defaults to charStart + text.length when a scorer needs a span. */
+export type PackUnit = {
+  unitId: string;
+  segmentId: string;
+  assetId: string;
+  text: string;
+  charStart?: number;
+  charEnd?: number;
+  file?: string;
+};
+
+export type AskResult = {
+  envelope: AnswerEnvelope | null;
+  pack: PackUnit[];
+  retrievedUnitIds: string[];
+  timings: Record<string, number>;
+  route: string;
+};
+
+export type PreparedSuite = {
+  subjectId: string;
+  snapshotId: string;
+  viewers: Record<ViewerAudience, string>;
+};
+
+/**
+ * The memory and answer packages plug in here.
+ * prepare builds the fixture subject. ask runs one question as one viewer. cleanup removes only what prepare created.
+ */
+export interface PipelineAdapter {
+  prepare(suite: SuiteName): Promise<PreparedSuite>;
+  ask(item: EvalItem, viewer: string): Promise<AskResult>;
+  cleanup(): Promise<void>;
+}

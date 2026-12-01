@@ -11,3 +11,14 @@ export {
 } from "./eval-schema";
 export { buildZipBomb, oversizedText } from "./malicious";
 export { assertSeedAllowed, formatSeedReport, seed, type SeedReport } from "./seed";
+export { CassetteMissError, createCassetteFetch, stripSecrets, cassetteIdentity, type CassetteMode } from "./cassette";
+export type { AskResult, PackUnit, PipelineAdapter, PreparedSuite, SuiteName } from "./eval/adapter";
+export { livePipelineAdapter } from "./eval/adapter-live";
+export { fakePipelineAdapter, type FakeBehavior } from "./eval/fake-adapter";
+export { evaluateGates, type GateReport, type GateResult, type GateStatus } from "./eval/gates";
+export { CALIBRATION, agreement, type CalibrationItem, type HumanJudgeLabel } from "./eval/judge-calibration";
+export { JUDGE_PROXY_NOTE, PropositionJudgeSchema, StyleJudgeSchema, judgeLabel, judgeProposition, judgeStyle, scoreCalibration, type PropositionJudgement, type StyleJudgement } from "./eval/judge";
+export { assessItem, goldSpans, percentile, scoreRun, spansOverlap, wilson95, zeroFailureUpperBound, dcg, idealDcg, type ItemObservation, type MetricReport, type RatioMetric } from "./eval/metrics";
+export { loadSuite, type LoadedSuite } from "./eval/suite";
+export { runEval, type RunOptions } from "./eval/run";
+export { parseArgs, main, type CliArgs } from "./eval/cli";

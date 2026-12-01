@@ -1,0 +1,70 @@
+/**
+ * Starting parameters from BUILD.md §7 and ai-architecture §4. They are tuneable, not guarantees.
+ * Rescore multipliers apply to the reciprocal-rank score. 1 leaves the score unchanged.
+ * A subject-authored hit on a question addressed to the subject is multiplied by `subjectAuthoredWhenAddressed`.
+ * A unit whose time range overlaps the query time range is multiplied by `timeOverlap`.
+ * Both can apply. The product is the final score.
+ */
+export const RRF_K = 60;
+
+export const RESCORE_WEIGHTS = {
+  subjectAuthoredWhenAddressed: 1.35,
+  timeOverlap: 1.2,
+} as const;
+
+/** Top rows taken from each path before fusion. */
+export const PER_PATH_LIMIT = 30;
+
+/** `word_similarity` floor. The trigram operator `<%` reads this from `pg_trgm.word_similarity_threshold`. */
+export const TRIGRAM_THRESHOLD = 0.3;
+
+/**
+ * At or below this many authorized units in the pinned snapshot, vector search is an exact distance
+ * scan of that filtered set. Above it, search uses the partial HNSW index.
+ */
+export const EXACT_VECTOR_LIMIT = 2_000;
+
+/** HNSW candidate list size. Iterative scan uses `relaxed_order` so the filter does not empty the result. */
+export const HNSW_EF_SEARCH = 100;
+export const HNSW_ITERATIVE_SCAN = "relaxed_order";
+
+/** Halfvec width of the partial HNSW indexes in migration 0016. HNSW on `vector` stops at 2000. */
+export const EMBEDDING_HALFVEC_DIMS = 2048;
+
+/** Pack target. The budget is the hard stop; the max is the hard cap. Fewer than the min is allowed when the budget or the candidate list runs out. */
+export const PACK_MIN = 8;
+export const PACK_MAX = 12;
+export const TOKEN_BUDGET = 3_500;
+
+/** English token estimate is chars/4. Vietnamese token estimate is chars/3. */
+export const EN_CHARS_PER_TOKEN = 4;
+export const VI_CHARS_PER_TOKEN = 3;
+
+/** Max units kept from one asset after fusion. */
+export const DIVERSITY_CAP = 3;
+
+/**
+ * Folded address tokens. A question that contains one of these is treated as addressed to the subject.
+ * Surface forms: you, your, yours, you're, bà, ba, bố, mẹ, má, ông, cô, chú, bác, dì, anh, chị, em, cha, ngoại, nội.
+ */
+export const SUBJECT_ADDRESS_TERMS = [
+  "you",
+  "your",
+  "yours",
+  "youre",
+  "ba",
+  "bo",
+  "me",
+  "ma",
+  "ong",
+  "co",
+  "chu",
+  "bac",
+  "di",
+  "anh",
+  "chi",
+  "em",
+  "cha",
+  "ngoai",
+  "noi",
+] as const;

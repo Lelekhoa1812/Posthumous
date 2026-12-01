@@ -1,0 +1,186 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { RESCORE_WEIGHTS, RRF_K } from "../../src/retrieve/constants";
+import {
+  applyDiversity,
+  collapseClaimsIntoWindows,
+  estimateTokens,
+  packUnits,
+  reciprocalRankFusion,
+  rescoreUnits,
+  selectVectorMode,
+  type FusionUnit,
+} from "../../src/retrieve/fusion";
+import { addressesSubject, extractOrTerms, foldSearch } from "../../src/retrieve/terms";
+import type { RetrievalQuery } from "../../src/types";
+
+function unit(partial: Partial<FusionUnit> & Pick<FusionUnit, "id">): FusionUnit {
+  return {
+    unitKind: "SEGMENT_WINDOW",
+    sourceSegmentIds: ["seg-1"],
+    claimIds: [],
+    text: "hello",
+    language: "en",
+    timeFrom: null,
+    timeTo: null,
+    authoredBySubject: false,
+    score: 1,
+    ranks: {},
+    ...partial,
+  };
+}
+
+function query(raw: string, timeFrom: string | null = null, timeTo: string | null = null): RetrievalQuery {
+  return {
+    raw,
+    normalized: raw,
+    language: "en",
+    terms: extractOrTerms(raw),
+    entities: [],
+    timeFrom,
+    timeTo,
+    negated: false,
+  };
+}
+
+describe("query terms", () => {
+  it("folds Vietnamese diacritics and đ", () => {
+    expect(foldSearch("Huế")).toBe("hue");
+    expect(foldSearch("Đà Nẵng")).toBe("da nang");
+    expect(extractOrTerms("The river in Huế")).toEqual(["the", "river", "in", "hue"]);
+    expect(extractOrTerms("bà kể về Huế")).toEqual(["ba", "ke", "ve", "hue"]);
+    expect(extractOrTerms("Đường về Huế")).toEqual(["duong", "ve", "hue"]);
+  });
+
+  it("drops one-character tokens and duplicate folds", () => {
+    expect(extractOrTerms("a Huế")).toEqual(["hue"]);
+    expect(extractOrTerms("Hue hue Huế")).toEqual(["hue"]);
+  });
+
+  it("detects address to the subject in English and Vietnamese", () => {
+    expect(addressesSubject("what did you cook")).toBe(true);
+    expect(addressesSubject("YOUR letter")).toBe(true);
+    expect(addressesSubject("bà ơi")).toBe(true);
+    expect(addressesSubject("ông sống ở Huế")).toBe(true);
+    expect(addressesSubject("the young tree")).toBe(false);
+    expect(addressesSubject("the river in hue")).toBe(false);
+  });
+});
+
+describe("reciprocal rank fusion", () => {
+  it("sums 1/(k+rank) and keeps the best rank per path", () => {
+    const fused = reciprocalRankFusion(
+      [
+        { name: "fts", ids: ["a", "b", "c"] },
+        { name: "trigram", ids: ["b", "c"] },
+        { name: "vector", ids: ["c"] },
+      ],
+      RRF_K,
+    );
+    expect(fused.get("a")?.score).toBeCloseTo(1 / 61);
+    expect(fused.get("b")?.score).toBeCloseTo(1 / 62 + 1 / 61);
+    expect(fused.get("c")?.score).toBeCloseTo(1 / 63 + 1 / 62 + 1 / 61);
+    expect(fused.get("a")?.ranks).toEqual({ fts: 1 });
+    expect(fused.get("b")?.ranks).toEqual({ fts: 2, trigram: 1 });
+    expect(fused.get("c")?.ranks).toEqual({ fts: 3, trigram: 2, vector: 1 });
+  });
+});
+
+describe("rescore", () => {
+  it("boosts subject-authored units when the question addresses the subject", () => {
+    const scored = rescoreUnits(
+      [unit({ id: "a", authoredBySubject: true }), unit({ id: "b", authoredBySubject: false })],
+      query("what did you cook"),
+    );
+    expect(scored.find((row) => row.id === "a")?.score).toBeCloseTo(RESCORE_WEIGHTS.subjectAuthoredWhenAddressed);
+    expect(scored.find((row) => row.id === "b")?.score).toBeCloseTo(1);
+    expect(scored[0]?.id).toBe("a");
+  });
+
+  it("does not boost authorship when the question is not addressed to the subject", () => {
+    const scored = rescoreUnits([unit({ id: "b", authoredBySubject: true, score: 1 })], query("the river"));
+    expect(scored[0]?.score).toBeCloseTo(1);
+  });
+
+  it("boosts time overlap, including a query that is a single day", () => {
+    const row = unit({ id: "a", timeFrom: "1968-01-01", timeTo: "1975-12-31" });
+    expect(rescoreUnits([row], query("hue", "1970-01-01", "1970-12-31"))[0]?.score).toBeCloseTo(RESCORE_WEIGHTS.timeOverlap);
+    expect(rescoreUnits([row], query("hue", "1970-06-01", null))[0]?.score).toBeCloseTo(RESCORE_WEIGHTS.timeOverlap);
+    expect(rescoreUnits([row], query("hue", "1980-01-01", "1980-12-31"))[0]?.score).toBeCloseTo(1);
+    expect(rescoreUnits([row], query("hue"))[0]?.score).toBeCloseTo(1);
+  });
+
+  it("multiplies both weights when both apply", () => {
+    const scored = rescoreUnits(
+      [unit({ id: "a", authoredBySubject: true, timeFrom: "1968-01-01", timeTo: "1975-12-31" })],
+      query("bà ơi", "1970-01-01", "1970-12-31"),
+    );
+    expect(scored[0]?.score).toBeCloseTo(RESCORE_WEIGHTS.subjectAuthoredWhenAddressed * RESCORE_WEIGHTS.timeOverlap);
+  });
+});
+
+describe("collapse, diversity, pack", () => {
+  it("folds a claim unit into the segment window and keeps the claim ids", () => {
+    const out = collapseClaimsIntoWindows([
+      unit({ id: "w", sourceSegmentIds: ["s1"], score: 0.2, ranks: { fts: 2 } }),
+      unit({
+        id: "c",
+        unitKind: "CLAIM",
+        sourceSegmentIds: ["s1"],
+        claimIds: ["claim-1"],
+        score: 0.5,
+        ranks: { fts: 1, vector: 4 },
+      }),
+      unit({ id: "o", unitKind: "CLAIM", sourceSegmentIds: ["s9"], claimIds: ["claim-2"], score: 0.1, ranks: { trigram: 1 } }),
+    ]);
+    expect(out.map((row) => row.id).sort()).toEqual(["o", "w"]);
+    const window = out.find((row) => row.id === "w");
+    expect(window?.claimIds).toEqual(["claim-1"]);
+    expect(window?.score).toBeCloseTo(0.5);
+    expect(window?.ranks).toEqual({ fts: 1, vector: 4 });
+  });
+
+  it("keeps at most three units per asset and continues with the next asset", () => {
+    const rows = ["a", "a", "a", "a", "b"].map((assetId, index) => ({ assetId, id: String(index) }));
+    expect(applyDiversity(rows, 3).map((row) => row.id)).toEqual(["0", "1", "2", "4"]);
+  });
+
+  it("packs at most 12 units and stops at the token budget", () => {
+    const wide = Array.from({ length: 15 }, (_, index) => ({
+      id: String(index).padStart(2, "0"),
+      text: "a".repeat(400),
+      language: "en",
+    }));
+    const widePack = packUnits(wide);
+    expect(widePack.packed).toHaveLength(12);
+    expect(widePack.tokenEstimate).toBe(1_200);
+
+    const tight = Array.from({ length: 10 }, (_, index) => ({ id: String(index), text: "a".repeat(2_000), language: "en" }));
+    const tightPack = packUnits(tight, { budget: 3_500, max: 12 });
+    expect(tightPack.packed).toHaveLength(7);
+    expect(tightPack.tokenEstimate).toBe(3_500);
+
+    expect(packUnits([{ id: "x", text: "a".repeat(20_000), language: "en" }]).packed).toHaveLength(0);
+    expect(estimateTokens("a".repeat(300), "vi")).toBe(100);
+    expect(estimateTokens("a".repeat(300), "en")).toBe(75);
+    expect(estimateTokens("Huế", null)).toBe(1);
+  });
+});
+
+describe("vector mode", () => {
+  it("uses an exact scan at 2000 authorized units and HNSW above that", () => {
+    expect(selectVectorMode(2_000, 2_000, true)).toBe("exact");
+    expect(selectVectorMode(2_001, 2_000, true)).toBe("hnsw");
+    expect(selectVectorMode(10, 2_000, false)).toBe("skipped");
+    expect(selectVectorMode(5, 0, true)).toBe("hnsw");
+  });
+});
+
+describe("retrieve source", () => {
+  it("does not open an owner or job connection", () => {
+    const src = readFileSync(fileURLToPath(new URL("../../src/retrieve/retrieve.ts", import.meta.url)), "utf8");
+    expect(src.includes("withOwner")).toBe(false);
+    expect(src.includes("withJob")).toBe(false);
+  });
+});
