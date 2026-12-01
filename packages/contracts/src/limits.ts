@@ -80,5 +80,5 @@ export function parseLimitsYaml(text: string): LimitsConfig {
 
 /** Reads config/limits.yaml. This loader is the only file read in the package. */
 export function loadLimits(filePath: string = defaultLimitsPath()): LimitsConfig {
-  return parseLimitsYaml(readFileSync(filePath, "utf8"));
+  return parseLimitsYaml(readFileSync(/*turbopackIgnore: true*/ filePath, "utf8"));
 }

@@ -167,5 +167,5 @@ export function parsePoliciesYaml(text: string): PolicyMatrix {
 
 /** Reads config/policies.yaml. This loader is the only other file read in the package. */
 export function loadPolicies(filePath: string = defaultPoliciesPath()): PolicyMatrix {
-  return parsePoliciesYaml(readFileSync(filePath, "utf8"));
+  return parsePoliciesYaml(readFileSync(/*turbopackIgnore: true*/ filePath, "utf8"));
 }

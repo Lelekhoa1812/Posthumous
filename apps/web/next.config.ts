@@ -39,6 +39,8 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["pg", "mongodb", "@aws-sdk/client-s3", "onnxruntime-node"],
   // onnxruntime-node ships every platform's binary (about 290 MB). Vercel runs linux/x64 only.
   outputFileTracingIncludes: {
+    // loadLimits/loadPolicies read these at runtime; the reads carry turbopackIgnore, so tracing cannot find them.
+    "/*": ["../../config/limits.yaml", "../../config/policies.yaml"],
     "/api/v1/memorials/*/voice/replicas": [`${ORT_BIN}/linux/x64/**/*`],
   },
   outputFileTracingExcludes: {

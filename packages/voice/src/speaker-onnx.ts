@@ -199,7 +199,7 @@ export async function resolveSpeakerModel(options: LoadEcapaOptions = {}): Promi
   if (options.path) {
     let bytes: Buffer;
     try {
-      bytes = await readFile(options.path);
+      bytes = await readFile(/*turbopackIgnore: true*/ options.path);
     } catch {
       throw new VoiceError("not_configured", "speaker model file is missing");
     }

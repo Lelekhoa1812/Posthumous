@@ -1,6 +1,7 @@
 import { HeadBucketCommand, S3Client } from "@aws-sdk/client-s3";
 import { Redis } from "@upstash/redis";
 import { MongoClient } from "mongodb";
+import { loadLimits, loadPolicies } from "@posthumous/contracts";
 import { mongoDbName } from "@posthumous/store-scope";
 import { appPool } from "@/lib/db";
 
@@ -16,6 +17,7 @@ export type ReadyReport = {
     redis: Check;
     s3: Check;
     mongo: Check;
+    config: Check;
   };
 };
 
@@ -106,14 +108,23 @@ async function checkMongo(): Promise<Check> {
   });
 }
 
+/** ABAC flags and limits load from config/*.yaml on every request; a missing file fails every signed-in call. */
+async function checkConfig(): Promise<Check> {
+  return run(async () => {
+    loadLimits();
+    loadPolicies();
+  });
+}
+
 export async function readiness(): Promise<ReadyReport> {
-  const [postgres, redis, s3, mongo] = await Promise.all([
+  const [postgres, redis, s3, mongo, config] = await Promise.all([
     checkPostgres(),
     checkRedis(),
     checkS3(),
     checkMongo(),
+    checkConfig(),
   ]);
-  const checks = { postgres, redis, s3, mongo };
+  const checks = { postgres, redis, s3, mongo, config };
   const status = Object.values(checks).every((check) => check.ok) ? "ok" : "error";
   return { status, checks };
 }
