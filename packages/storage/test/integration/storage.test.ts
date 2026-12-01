@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { DeleteObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 
 const runId = randomUUID();
@@ -64,16 +64,16 @@ async function putPresigned(
   return res;
 }
 
-beforeAll(() => {
-  if (!process.env.AWS_ENDPOINT_URL_S3) throw new Error("AWS_ENDPOINT_URL_S3 required");
-});
+// CI holds only Neon test + Upstash secrets; locally a missing endpoint is a hard failure.
+const configured = Boolean(process.env.AWS_ENDPOINT_URL_S3);
+if (!configured && !process.env.CI) throw new Error("AWS_ENDPOINT_URL_S3 required");
 
-afterAll(async () => {
-  await cleanupPrefix();
-  resetS3ClientForTests();
-});
+describe.skipIf(!configured)("neon object storage integration", () => {
+  afterAll(async () => {
+    await cleanupPrefix();
+    resetS3ClientForTests();
+  });
 
-describe("neon object storage integration", () => {
   it("single PUT succeeds with matching checksum and rejects bad checksum", async () => {
     const body = Buffer.from(`single-put-${runId}`);
     const key = testKey("single.put");

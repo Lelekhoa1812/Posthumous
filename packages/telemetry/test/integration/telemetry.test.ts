@@ -9,20 +9,23 @@ const { recordProviderCall } = await import("../../src/record.js");
 const { COLLECTIONS } = await import("../../src/schemas.js");
 const { mongoDb } = await import("../../src/client.js");
 
-beforeAll(async () => {
-  if (!process.env.MONGODB_APP_URI) throw new Error("MONGODB_APP_URI required");
-  await attachVercelPoolIfAvailable();
-  await ensureCollections();
-}, 60_000);
+// CI holds only Neon test + Upstash secrets; locally a missing URI is a hard failure.
+const configured = Boolean(process.env.MONGODB_APP_URI);
+if (!configured && !process.env.CI) throw new Error("MONGODB_APP_URI required");
 
-afterAll(async () => {
-  const col = providerCallsCollection();
-  await col.deleteMany({ provider: `vitest-${runTag}` });
-  await flushTelemetryBuffer();
-  await closeTelemetry();
-});
+describe.skipIf(!configured)("mongodb telemetry integration", () => {
+  beforeAll(async () => {
+    await attachVercelPoolIfAvailable();
+    await ensureCollections();
+  }, 60_000);
 
-describe("mongodb telemetry integration", () => {
+  afterAll(async () => {
+    const col = providerCallsCollection();
+    await col.deleteMany({ provider: `vitest-${runTag}` });
+    await flushTelemetryBuffer();
+    await closeTelemetry();
+  });
+
   it("ensureCollections and write/read provider_call", async () => {
     recordProviderCall({
       provider: `vitest-${runTag}`,
