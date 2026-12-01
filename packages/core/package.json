@@ -10,12 +10,14 @@
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "vitest run --dir test/unit"
+    "test": "vitest run --dir test/unit",
+    "test:integration": "vitest run --dir test/integration"
   },
   "dependencies": {
     "@posthumous/contracts": "workspace:*"
   },
   "devDependencies": {
+    "@posthumous/db": "workspace:*",
     "@types/node": "22.19.3",
     "typescript": "5.9.3",
     "vitest": "5.1.2"

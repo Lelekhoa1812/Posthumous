@@ -16,7 +16,10 @@ describe("migration connection string", () => {
     );
   });
 
-  it("uses NEON_POSTGRES_URL alone and enforces verify-full", () => {
-    expect(connectionString({ NEON_POSTGRES_URL: testPooled })).toMatch(/ep-test-9-pooler.*sslmode=verify-full$/);
+  it("uses NEON_POSTGRES_URL alone on the direct endpoint and enforces verify-full", () => {
+    const url = connectionString({ NEON_POSTGRES_URL: testPooled });
+    expect(url).toContain("@ep-test-9.c-2.us-east-2.aws.neon.tech/");
+    expect(url).not.toContain("-pooler");
+    expect(url).toMatch(/sslmode=verify-full$/);
   });
 });

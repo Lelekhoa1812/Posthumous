@@ -4,7 +4,8 @@
  * Migrations live in ../migrations as NNNN_name.sql and run in lexical order, each in its own transaction,
  * under a session advisory lock so concurrent deploys cannot interleave. Applied files are recorded with a
  * sha256; an applied file whose content later changes aborts the run instead of silently diverging.
- * Connects with the owner role (NEON_POSTGRES_URL_DIRECT, falling back to NEON_POSTGRES_URL).
+ * Connects with the owner role (NEON_POSTGRES_URL_DIRECT, falling back to NEON_POSTGRES_URL) on the direct,
+ * non-pooled endpoint.
  */
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
@@ -36,9 +37,13 @@ export function connectionString(env: NodeJS.ProcessEnv = process.env): string {
   if (pooled && direct && neonEndpoint(pooled) !== neonEndpoint(direct)) {
     throw new Error("NEON_POSTGRES_URL_DIRECT and NEON_POSTGRES_URL target different endpoints; unset NEON_POSTGRES_URL_DIRECT");
   }
-  const url = direct || pooled;
-  if (!url) throw new Error("NEON_POSTGRES_URL is not set");
-  return url.replace("sslmode=require", "sslmode=verify-full");
+  const raw = direct || pooled;
+  if (!raw) throw new Error("NEON_POSTGRES_URL is not set");
+  // The run holds a session-level advisory lock. Through PgBouncer a killed run leaves that lock on a pooled
+  // backend forever, so migrations always use the direct endpoint.
+  const url = new URL(raw.replace("sslmode=require", "sslmode=verify-full"));
+  url.hostname = neonEndpoint(url.toString());
+  return url.toString();
 }
 
 export async function migrate(opts: { dryRun?: boolean; log?: (m: string) => void } = {}) {

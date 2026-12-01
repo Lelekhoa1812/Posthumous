@@ -28,8 +28,9 @@ function legalEdges(): Legal {
   put(legal, "subject", ["ENROLLED"], "start_capture", "CAPTURING", ["audit"]);
   put(legal, "subject", ["CAPTURING"], "mark_review_ready", "REVIEW_READY", ["audit"]);
   put(legal, "subject", ["REVIEW_READY"], "seal", "SEALED_LIVING", ["audit", "outbox:subject.sealed"]);
-  put(legal, "subject", ["SEALED_LIVING"], "revise", "REVIEW_READY", ["audit", "outbox:subject.revised"]);
+  put(legal, "subject", ["REVIEW_READY", "SEALED_LIVING"], "revise", "CAPTURING", ["audit", "outbox:subject.revised"]);
   put(legal, "subject", ["SEALED_LIVING"], "request_activation", "ACTIVATION_PENDING", ["audit", "outbox:subject.activation_requested"]);
+  put(legal, "subject", ["ACTIVATION_PENDING"], "reject_activation", "SEALED_LIVING", ["audit", "outbox:subject.activation_rejected"]);
   put(legal, "subject", ["ACTIVATION_PENDING"], "activate", "ACTIVE_MEMORIAL", ["bump_policy_epoch", "audit", "outbox:subject.activated"]);
   put(legal, "subject", ["DRAFT", "ENROLLED", "CAPTURING", "REVIEW_READY", "SEALED_LIVING", "ACTIVATION_PENDING", "ACTIVE_MEMORIAL"], "freeze", "FROZEN", ["bump_policy_epoch", "audit", "outbox:subject.frozen", "revoke_sessions", "set_frozen_from_state"]);
   put(legal, "subject", ["FROZEN"], "restore", "ACTIVE_MEMORIAL", ["bump_policy_epoch", "audit", "outbox:subject.restored", "clear_frozen_from_state"]);
@@ -112,9 +113,9 @@ describe("lifecycle machines", () => {
         }
       }
     }
-    expect(legal.size).toBe(113);
-    expect(allowed).toBe(113);
-    expect(pairs).toBe(537);
+    expect(legal.size).toBe(115);
+    expect(allowed).toBe(115);
+    expect(pairs).toBe(547);
   });
 
   it("restores the recorded frozen_from_state", () => {

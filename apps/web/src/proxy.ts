@@ -9,6 +9,8 @@ const gate = auth.middleware({
     "/api/auth",
     "/api/health",
     "/api/ready",
+    // Schedule and job routes authenticate with CRON_SECRET, not a user session.
+    "/api/internal",
     "/.well-known/workflow",
   ],
 });

@@ -126,6 +126,7 @@ const SUBJECT_EVENTS = [
   "seal",
   "revise",
   "request_activation",
+  "reject_activation",
   "activate",
   "freeze",
   "restore",
@@ -252,10 +253,14 @@ function buildSubject(): Table {
   add(table, ["ENROLLED"], "start_capture", { to: "CAPTURING", effects: ["audit"] });
   add(table, ["CAPTURING"], "mark_review_ready", { to: "REVIEW_READY", effects: ["audit"] });
   add(table, ["REVIEW_READY"], "seal", { to: "SEALED_LIVING", effects: ["audit", "outbox:subject.sealed"] });
-  add(table, ["SEALED_LIVING"], "revise", { to: "REVIEW_READY", effects: ["audit", "outbox:subject.revised"] });
+  add(table, ["REVIEW_READY", "SEALED_LIVING"], "revise", { to: "CAPTURING", effects: ["audit", "outbox:subject.revised"] });
   add(table, ["SEALED_LIVING"], "request_activation", {
     to: "ACTIVATION_PENDING",
     effects: ["audit", "outbox:subject.activation_requested"],
+  });
+  add(table, ["ACTIVATION_PENDING"], "reject_activation", {
+    to: "SEALED_LIVING",
+    effects: ["audit", "outbox:subject.activation_rejected"],
   });
   add(table, ["ACTIVATION_PENDING"], "activate", {
     to: "ACTIVE_MEMORIAL",

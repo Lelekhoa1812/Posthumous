@@ -16,14 +16,14 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | Upstash Redis | REST + EVAL work | probe |
 | MongoDB Atlas | M0, Atlas 8.0; app user `posthumous_app` readWrite on `posthumous` only; other databases denied | driver probe |
 | Neon Auth | Enabled on the production branch; EdDSA JWT, 15 min; no MFA; shared SMTP dev-only | console + docs |
-| Vercel | CLI 54.6.1, team `lelekhoa1812s-projects`; project not yet created | `vercel whoami` |
+| Vercel | CLI 54.6.1, team `lelekhoa1812s-projects`; project `posthumous` `prj_m8dnDFtPP0X6rFH1JyuHKmnm92cO`; root `apps/web`; Node 22.x; region `cle1`; Hobby | project API + preview `/api/health` and `/api/ready` |
 
 ## Tasks
 
 | ID | Task | Depends | Status | Files | Verification |
 |---|---|---|---|---|---|
 | B00.1 | Monorepo, pinned toolchain (pnpm 10.34.7, Node ≥22, TS 5.9.3, Next 16.4.6) | — | VERIFIED | `package.json`, `pnpm-workspace.yaml`, `tsconfig.base.json` | `pnpm install` OK |
-| B00.2 | Forward-only checksummed migrations 0001–0010 | B00.1 | VERIFIED | `packages/db/migrations/*`, `src/migrate.ts` | `pnpm db:migrate` applied 10 on production and test branches; re-run reports up to date |
+| B00.2 | Forward-only checksummed migrations 0001–0011 | B00.1 | VERIFIED | `packages/db/migrations/*`, `src/migrate.ts` | `pnpm db:migrate` (direct endpoint) applied 11 on production and test branches; re-run reports up to date |
 | B00.3 | RLS roles, policies, scoped transactions | B00.2 | VERIFIED | `0006_rls.sql`, `0007_can_see_membership.sql`, `packages/db/src/index.ts` | `pnpm --filter @posthumous/db test:integration` → 12/12 pass (test branch) |
 | B00.4 | Typed schema (kysely-codegen) | B00.2 | VERIFIED | `packages/db/src/types.ts` | 54 tables generated (`pnpm --filter @posthumous/db codegen`); `tsc` clean |
 | B00.5 | ADRs and threat model | — | VERIFIED | `docs/adr/0001–0005`, `docs/security/threat-model.md` | reviewed against BUILD.md §2, §10, §14 |
@@ -37,9 +37,9 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T2.1 | Object storage layer (multipart, checksum, CORS, lifecycle) | B00.2 | VERIFIED | `packages/storage` | `pnpm --filter @posthumous/storage test:integration` → 6/6; `configure` read-back: expiry only on `quarantine/`, `exports/`, `test/` |
 | T2.2 | Mongo telemetry (metadata-only, validators, TTL) | — | VERIFIED | `packages/telemetry` | `pnpm --filter @posthumous/telemetry test:integration` → 3/3 |
 | B01.1 | Neon Auth sign-in, account mapping, route protection | B00.3 | VERIFIED | `apps/web/src/lib/auth`, `src/proxy.ts` | curl: sign-up/sign-in 200, `/app` 307 unauthenticated → 200 with session, one `accounts` row; `next build` OK |
-| B01.2 | ABAC decision, lifecycle state machines, consent fold | B00.6 | VERIFIED | `packages/core` | `cd packages/core && npx vitest run` → 119/119; default deny; DB guard (0010) stays authoritative where tables differ; commit `5755051` |
+| B01.2 | ABAC decision, lifecycle state machines, consent fold | B00.6 | VERIFIED | `packages/core` | `cd packages/core && npx vitest run` → 119/119; default deny; subject machine matches the SQL guard: `cd packages/core && npx vitest run --dir test/integration` → 72/72 (from, to) pairs agree on the Neon test branch; commit `5755051` |
 | B01.3a | Governance enforcement in the database: role-scoped RLS, consent fold, one-way grants/memberships, two-reviewer activation quorum, lifecycle guard, epoch bump + session suspension on every authority change | B00.3 | VERIFIED | `0010_governance.sql`, `packages/db/test/integration/governance.test.ts`, `packages/runtime/test/integration/revocation.test.ts` | governance 15/15, RLS 12/12, runtime 21/21 incl. 5 commit-vs-revoke races (revocation never fails); commit `ca14625` |
-| B01.3b | Workspace/subject/invite/grant/consent API services (`/api/v1`) with idempotency and audit | B01.2, B01.3a | PENDING | — | — |
+| B01.3b | Workspace/subject/invite/grant/consent API services (`/api/v1`) with idempotency and audit | B01.2, B01.3a | DONE | packages/services/** | `pnpm --filter @posthumous/services test` 7 pass; `test:integration` 9 pass (NEON test branch) |
 | B01.4 | Email one-time-code step-up for privileged actions | B01.1 | PENDING | — | — |
 | B02 | Archive ingestion: resumable upload, quarantine, parsers, Workflow jobs, asset UI, original playback, guided capture | B01 | PENDING | — | — |
 | B03 | ASR/OCR (Gemini), segments, human review, lineage | B02 | PENDING | — | — |
@@ -49,8 +49,8 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | B07 | Visual: original video | B05 | PENDING | — | synthetic avatar BLOCKED (ADR 0005) |
 | B08 | Export, erasure DAG, quota ledger, ops UI, restore proof | B01–B05 | PENDING | — | — |
 | B09 | Vercel staging (cle1), observability, runbooks, smoke, release report | all | PENDING | — | — |
-| V1 | Vercel architecture: project (root `apps/web`, `cle1`), env vars per environment, Workflow jobs, outbox drain schedule, data resources wiring, `docs/architecture.md` | B00 | PENDING | — | owner amendment 2026-12-01 |
-| U1 | Design system and screens to BUILD.md §9 UX acceptance, built with the impeccable and design-taste-frontend skills; visual verification at 1440/1024/768/390 | B01.3b | PENDING | — | owner amendment 2026-12-01 |
+| V1 | Vercel architecture: project (root `apps/web`, `cle1`), env vars per environment, Workflow jobs, outbox drain schedule, data resources wiring, `docs/architecture.md` | B00 | VERIFIED | `apps/web/vercel.ts`, `apps/web/workflows/ingest-asset.ts`, `apps/web/src/app/api/internal/**`, `src/proxy.ts`, `0011_outbox_drain.sql`, `docs/architecture.md`, `.vercelignore` | Clean worktree: frozen install, typecheck, unit 403, web build (1 workflow, 3 internal routes), web integration 6/6, db integration 27/27; preview `/api/health` + `/api/ready` ok (Postgres, Redis, S3, Mongo); 0011 applied to production (worker-only execute). Preview shares Redis/S3/Mongo with production |
+| U1 | Design system and screens to BUILD.md §9 UX acceptance, built with the impeccable and design-taste-frontend skills; visual verification at 1440/1024/768/390 | B01.3b | IN_PROGRESS | PRODUCT.md, DESIGN.md, apps/web/src/components/ui/**, apps/web/src/app/app/**, apps/web/src/app/page.tsx, apps/web/src/app/auth/**, apps/web/public/assets/** | `pnpm --filter web build` pass; taste gate OPEN (layout/motion integration); impeccable `shot` N/A in installed CLI |
 
 ## Blockers (external)
 
