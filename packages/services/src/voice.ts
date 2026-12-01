@@ -29,7 +29,7 @@ import {
   type VoiceSampleDto,
 } from "@posthumous/contracts";
 import { decide, isTransitionOk, transition, type TransitionContext } from "@posthumous/core";
-import { sql, withActor, type Tx } from "@posthumous/db";
+import { sql, withActor, withJob, type Tx } from "@posthumous/db";
 import { putObjectBytes, readObjectBytes, sha256Hex, voiceSampleObjectKey } from "@posthumous/storage";
 import {
   RedisKeyStateStore,
@@ -43,6 +43,7 @@ import {
   judgeSample,
   parseVoiceRef,
   parseWav,
+  replicaLabelPrefix,
   type FetchLike,
   type FishSample,
   type KeyStateStore,
@@ -124,6 +125,31 @@ function usageSink(actor: ServiceActor, workspaceId: string): UsageSink {
 
 function voiceDeps(actor: ServiceActor, workspaceId: string): VoiceDeps {
   return { state: stateStore(), usage: usageSink(actor, workspaceId), env: runtime.env, fetchImpl: runtime.fetchImpl };
+}
+
+/** Scheduled jobs record speech usage against the workspace with no account. */
+export function jobVoiceDeps(workspaceId: string): VoiceDeps {
+  const usage: UsageSink = {
+    async record(e: UsageEvent) {
+      await withJob({ workspaceId }, (tx) =>
+        tx
+          .insertInto("speech_usage")
+          .values({
+            workspace_id: workspaceId,
+            account_id: null,
+            provider: e.provider,
+            key_fp: e.keyFp,
+            feature: e.feature,
+            units: String(e.units),
+            unit_kind: e.unitKind,
+            status: e.status,
+            request_id: e.requestId ?? null,
+          })
+          .execute(),
+      ).catch(() => undefined);
+    },
+  };
+  return { state: stateStore(), usage, env: runtime.env, fetchImpl: runtime.fetchImpl };
 }
 
 // ---------- mapping ----------
@@ -212,7 +238,7 @@ async function loadReplica(tx: Tx, replicaId: string, lock = false) {
 }
 
 /** Applies one replica event through the core machine; the database guard checks the same table. */
-async function moveReplica(
+export async function moveReplica(
   tx: Tx,
   replicaId: string,
   from: ReplicaState,
@@ -563,7 +589,7 @@ export async function createVoiceReplica(
 
   let cloned: Awaited<ReturnType<typeof cloner.clone>>;
   try {
-    cloned = await cloner.clone({ label: `pm-${replica.id.slice(0, 8)}-${randomUUID().slice(0, 8)}`, samples, language: validated.language, prefer: provider });
+    cloned = await cloner.clone({ label: `${replicaLabelPrefix(replica.id)}${randomUUID().slice(0, 8)}`, samples, language: validated.language, prefer: provider });
   } catch (e) {
     const code = isVoiceError(e) ? `clone_${e.code}` : "clone_error";
     const failed = await withActor(actor, (tx) => moveReplica(tx, replica.id, "PROVISIONING", "fail", {}, { failure_code: code })).catch(rethrowService);

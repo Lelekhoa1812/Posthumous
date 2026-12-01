@@ -57,6 +57,12 @@ The outbox drain and the lease sweeper must read across workspaces. Row security
 
 Both functions refuse to run unless `app.job_workspace_id()` is set. They do not use that id as a filter. The route passes a nil workspace id only so `withJob` can set the guard. `EXECUTE` is granted to `posthumous_worker` and revoked from `PUBLIC` and `posthumous_app`. The functions do not select payloads, summaries, or turn text. `last_error` is a short code: `publish_failed` or `retry_exhausted`.
 
+Migration `0015_voice_reconcile.sql` adds `app.stale_voice_replicas(...)` with the same guard and grants. It returns ids and states only. The voice reconciler then works on each row in its own `withJob` scope:
+
+- A build in `PROVISIONING` or `VALIDATING` for 20 minutes becomes `FAILED` with `build_interrupted`. The reconciler first removes the provider voice by its saved reference, or sweeps Fish voices whose title starts with the replica's label prefix.
+- If the provider still holds a voice, the row moves to `DELETING` and keeps its reference.
+- A row in `DELETING` for 2 minutes becomes `DELETED` only after the provider removal succeeds.
+
 `withOwner` stays on migrations, seeds, and operator scripts. The owner role bypasses row security.
 
 ## Object keys

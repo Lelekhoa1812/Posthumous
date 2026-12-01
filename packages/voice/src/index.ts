@@ -16,7 +16,7 @@ export {
 export { keysFor, voiceSettings, type VoiceDeps, type VoiceSettings } from "./config";
 export { createTranscriber, type Transcriber, type TranscribeOptions } from "./stt";
 export { createSynthesiser, MAX_SYNTHESIS_CHARS, type Synthesiser, type SpeakOptions } from "./tts";
-export { createCloner, type Cloner, type CloneRequest, type CloneResult } from "./clone";
+export { createCloner, replicaLabelPrefix, type Cloner, type CloneRequest, type CloneResult } from "./clone";
 export { evaluateClone, type CloneEvaluation, type ProbeScore } from "./quality";
 export { FISH_FREE_MODEL, type FishSample } from "./providers/fish";
 export { elevenSubscription, type ElevenCapability } from "./providers/elevenlabs";

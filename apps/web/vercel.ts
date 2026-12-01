@@ -28,5 +28,11 @@ export const config: VercelConfig = {
       path: "/api/internal/lease-sweep",
       requestMethod: "POST",
     },
+    "voice-reconcile": {
+      schedule: "*/15 * * * *",
+      jitter: 15,
+      path: "/api/internal/voice-reconcile",
+      requestMethod: "POST",
+    },
   },
 };

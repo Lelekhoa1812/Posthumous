@@ -9,6 +9,7 @@ import {
   formatVoiceRef,
   loadSpeechKeys,
   parseVoiceRef,
+  replicaLabelPrefix,
   scrubKeysForTest,
 } from "./surface";
 import { TEST_ENV, audio, json, keyOf, mockFetch, mockUsageSink } from "./helpers";
@@ -149,6 +150,38 @@ describe("cloner", () => {
   it("refuses labels that could carry a name", async () => {
     const { d } = deps(() => json(500, {}));
     await expect(createCloner(d).clone({ label: "Grandma Lan", samples: [sample], language: "vi" })).rejects.toMatchObject({ code: "invalid_request" });
+  });
+
+  it("labels clones with the random tail of the replica id", () => {
+    expect(replicaLabelPrefix("019ad3f0-1c2b-7e4a-9f10-a1b2c3d4e5f6")).toBe("pm-a1b2c3d4e5f6-");
+    expect(() => replicaLabelPrefix("not-a-uuid")).toThrow();
+  });
+
+  it("sweeps only voices whose title starts with one replica's prefix, on every Fish account", async () => {
+    const prefix = "pm-a1b2c3d4e5f6-";
+    const { d, calls } = deps((call) => {
+      if (call.method === "DELETE") return json(200, {});
+      const owner = keyOf(call.headers) === TEST_ENV.FISH_AUDIO_API_KEY_1 ? "one" : "two";
+      return json(200, {
+        has_more: false,
+        items:
+          owner === "one"
+            ? [{ _id: "m1", title: `${prefix}0a1b2c3d` }, { _id: "m2", title: "pm-ffffffffffff-00000000" }]
+            : [{ _id: "m3", title: `${prefix}9z8y7x6w` }],
+      });
+    });
+    const removed = await createCloner(d).sweep(prefix);
+    expect(removed).toBe(2);
+    const deletes = calls.filter((c) => c.method === "DELETE").map((c) => c.url.split("/").pop());
+    expect(deletes.sort()).toEqual(["m1", "m3"]);
+    expect(calls.find((c) => c.method === "GET")?.url).toContain(`title=${encodeURIComponent(prefix)}`);
+  });
+
+  it("refuses a sweep prefix that could match more than one replica", async () => {
+    const { d, calls } = deps(() => json(200, { items: [] }));
+    await expect(createCloner(d).sweep("pm-")).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(createCloner(d).sweep("pm-a1b2c3d4-")).rejects.toMatchObject({ code: "invalid_request" });
+    expect(calls).toHaveLength(0);
   });
 });
 

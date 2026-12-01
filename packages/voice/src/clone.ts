@@ -3,7 +3,7 @@ import { VoiceError } from "./errors";
 import type { SpeechKey, SpeechProvider } from "./keys";
 import { runPinned, runPooled } from "./pool";
 import { elevenCreateVoice, elevenDeleteVoice, elevenSubscription } from "./providers/elevenlabs";
-import { fishCreateVoice, fishDeleteVoice, fishVoiceCount, type FishSample } from "./providers/fish";
+import { fishCreateVoice, fishDeleteVoice, fishListOwnVoices, fishVoiceCount, type FishSample } from "./providers/fish";
 import type { VoiceRef } from "./types";
 
 const CAPABILITY_TTL_S = 6 * 3600;
@@ -27,6 +27,20 @@ export interface Cloner {
   elevenCloneKeys(): Promise<SpeechKey[]>;
   clone(req: CloneRequest): Promise<CloneResult>;
   remove(ref: VoiceRef): Promise<void>;
+  /**
+   * Deletes Fish voices whose label starts with `labelPrefix` on every configured Fish account. Used when a
+   * build stopped before its reference was saved. The prefix must name one replica (`pm-<12 hex>-`).
+   */
+  sweep(labelPrefix: string): Promise<number>;
+}
+
+const SWEEP_PREFIX = /^pm-[0-9a-f]{12}-$/;
+
+/** Clone labels start with the random tail of the replica id. A UUIDv7 head is a timestamp, so it is not unique. */
+export function replicaLabelPrefix(replicaId: string): string {
+  const hex = replicaId.replace(/-/g, "").toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(hex)) throw new VoiceError("invalid_request", "replica id must be a uuid");
+  return `pm-${hex.slice(-12)}-`;
 }
 
 export function createCloner(deps: VoiceDeps): Cloner {
@@ -124,6 +138,19 @@ export function createCloner(deps: VoiceDeps): Cloner {
       });
       const n = await deps.state.getFact(key.provider, key.fp, "voices");
       if (n !== null && n > 0) await deps.state.setFact(key.provider, key.fp, "voices", n - 1, VOICE_COUNT_TTL_S);
+    },
+
+    async sweep(labelPrefix) {
+      if (!SWEEP_PREFIX.test(labelPrefix)) throw new VoiceError("invalid_request", "sweep prefix must name one replica");
+      let removed = 0;
+      for (const key of keysFor("fish_audio", "any", deps)) {
+        const found = await fishListOwnVoices(key, labelPrefix, deps.fetchImpl);
+        for (const v of found) {
+          await this.remove({ provider: "fish_audio", keyFp: key.fp, voiceId: v.voiceId });
+          removed += 1;
+        }
+      }
+      return removed;
     },
   };
 }

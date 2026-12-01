@@ -219,6 +219,37 @@ export async function fishCredit(key: SpeechKey, fetchImpl?: FetchLike): Promise
   return Number.isFinite(n) ? n : 0;
 }
 
+const OwnModels = z.object({
+  items: z.array(z.object({ _id: z.string().min(1), title: z.string().optional() })),
+  has_more: z.boolean().optional(),
+});
+
+/** Private voices on this account whose title starts with `titlePrefix`. Reads at most `maxPages` pages of 50. */
+export async function fishListOwnVoices(
+  key: SpeechKey,
+  titlePrefix: string,
+  fetchImpl?: FetchLike,
+  maxPages = 4,
+): Promise<{ voiceId: string; title: string }[]> {
+  const out: { voiceId: string; title: string }[] = [];
+  for (let page = 1; page <= maxPages; page += 1) {
+    const { response } = await speechCall({
+      key,
+      path: `/model?self=true&page_size=50&page_number=${page}&title=${encodeURIComponent(titlePrefix)}`,
+      timeoutMs: SMALL_TIMEOUT_MS,
+      fetchImpl,
+    });
+    const parsed = OwnModels.safeParse(await readJson(response));
+    if (!parsed.success) throw new VoiceError("schema", "fish model list failed validation");
+    for (const m of parsed.data.items) {
+      const title = m.title ?? "";
+      if (title.startsWith(titlePrefix)) out.push({ voiceId: m._id, title });
+    }
+    if (!parsed.data.has_more || parsed.data.items.length === 0) break;
+  }
+  return out;
+}
+
 export async function fishVoiceCount(key: SpeechKey, fetchImpl?: FetchLike): Promise<number> {
   const { response } = await speechCall({
     key,

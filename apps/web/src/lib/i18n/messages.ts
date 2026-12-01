@@ -393,6 +393,7 @@ const REASONS: Record<AppLocale, Record<string, string>> = {
     voice_build_in_progress: "We're already shaping a voice — one moment.",
     quality_below_bar:
       "It didn't sound close enough yet. Add clearer recordings and try again.",
+    build_interrupted: "Shaping their voice stopped part-way. Nothing was lost — please try again.",
   },
   "vi-VN": {
     too_little_speech: "Không nghe đủ lời.",
@@ -409,6 +410,7 @@ const REASONS: Record<AppLocale, Record<string, string>> = {
     not_enough_speech: "Thêm chút giọng rõ trước.",
     voice_build_in_progress: "Đang tạo giọng — chờ một chút.",
     quality_below_bar: "Chưa đủ giống. Thêm bản rõ hơn và thử lại.",
+    build_interrupted: "Việc tạo giọng bị ngắt giữa chừng. Không mất gì cả — hãy thử lại.",
   },
 };
 
