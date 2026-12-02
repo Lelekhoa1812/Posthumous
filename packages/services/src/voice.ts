@@ -1009,6 +1009,8 @@ export async function previewVoice(
   }).catch(rethrowService);
   const ref = replica.opaque_provider_ref ? parseVoiceRef(replica.opaque_provider_ref) : null;
   if (!ref) throw new ServiceError("conflict", "voice_not_ready");
+  // MiniMax is bench-only (ADR 0009 amendment 1): no memorial playback until ADR 0011 admits it.
+  if (ref.provider !== "fish_audio" && ref.provider !== "elevenlabs") throw new ServiceError("conflict", "voice_not_ready");
   const text = voicePreviewText(validated.language, validated.previewId);
   const deps = voiceDeps(actor, replica.workspace_id);
   const settings = voiceSettings(deps.env ?? process.env);
