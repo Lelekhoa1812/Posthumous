@@ -371,6 +371,80 @@
   line-height: 1.5;
 }
 
+/* Hands-free state. The dot pulses while the user is speaking; reduced motion keeps the colour only. */
+.handsIndicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.3rem 0.8rem;
+  color: #d9cfe2;
+  font-size: 0.92rem;
+  text-align: left;
+}
+
+.handsIndicator::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #c3b8cf;
+}
+
+.handsIndicator[data-state="listening"]::before {
+  background: #f6d495;
+}
+
+.handsIndicator[data-state="hearing"]::before {
+  background: #e9b65c;
+  animation: handsPulse 1.2s ease-out infinite;
+}
+
+.handsIndicator[data-state="thinking"]::before {
+  background: #c3b8cf;
+  animation: handsBlink 1.4s ease-in-out infinite;
+}
+
+@keyframes handsPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(233, 182, 92, 0.55);
+  }
+  100% {
+    box-shadow: 0 0 0 10px rgba(233, 182, 92, 0);
+  }
+}
+
+@keyframes handsBlink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* A reply line the user spoke over. Shown beside the line's text, which stays on screen. */
+.interrupted {
+  display: inline-flex;
+  margin-top: 0.4rem;
+  padding: 0.15rem 0.6rem;
+  border: 1px dashed rgba(246, 239, 226, 0.4);
+  border-radius: 999px;
+  color: #d9cfe2;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .handsIndicator[data-state="hearing"]::before,
+  .handsIndicator[data-state="thinking"]::before {
+    animation: none;
+  }
+}
+
 .retry {
   min-height: 44px;
   padding: 0.5rem 1.1rem;
