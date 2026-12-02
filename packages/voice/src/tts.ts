@@ -4,6 +4,7 @@ import { isMemorialSlot } from "./keys";
 import { runPinned } from "./pool";
 import { elevenTts } from "./providers/elevenlabs";
 import { assertMemorialFishModel, fishTts, memorialFishPlayback } from "./providers/fish";
+import { minimaxBaseUrl, minimaxTts } from "./providers/minimax";
 import type { SynthesisOutput, VoiceRef } from "./types";
 
 export const MAX_SYNTHESIS_CHARS = 1500;
@@ -51,15 +52,37 @@ export function createSynthesiser(deps: VoiceDeps): Synthesiser {
           throw new VoiceError("not_configured", "this fish key is bench-only");
         }
       }
+      if (memorial && ref.provider === "minimax") {
+        // ADR 0011: Fish is the only service that speaks to families. A MiniMax replica is bench-only until that ADR is amended.
+        throw new VoiceError("not_configured", "minimax voices are bench-only and do not speak to families");
+      }
+      if (ref.provider === "minimax" && opts.format && opts.format !== "mp3" && opts.format !== "wav") {
+        throw new VoiceError("invalid_request", "minimax returns mp3 or wav only");
+      }
       const playback = memorial && ref.provider === "fish_audio" ? memorialFishPlayback(speed ?? 1) : null;
+      const minimaxBase = ref.provider === "minimax" ? minimaxBaseUrl(deps.env ?? process.env) : undefined;
       return runPinned(deps, key, {
         scope: "tts",
         feature: "tts",
         units: [...clean].length,
         unitKind: "characters",
-        maxInflight: ref.provider === "fish_audio" ? settings.fishMaxInflight : settings.sttMaxInflight,
+        maxInflight:
+          ref.provider === "fish_audio" ? settings.fishMaxInflight : ref.provider === "minimax" ? settings.minimaxMaxInflight : settings.sttMaxInflight,
         attempt: () =>
-          ref.provider === "fish_audio"
+          ref.provider === "minimax"
+            ? minimaxTts(
+                key,
+                ref.voiceId,
+                clean,
+                {
+                  baseUrl: minimaxBase,
+                  format: opts.format === "wav" ? "wav" : "mp3",
+                  ...(opts.language ? { language: opts.language } : {}),
+                  ...(speed ? { speed } : {}),
+                },
+                deps.fetchImpl,
+              )
+            : ref.provider === "fish_audio"
             ? fishTts(
                 key,
                 ref.voiceId,

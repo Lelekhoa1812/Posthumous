@@ -20,6 +20,7 @@ export interface Classified {
 const BASE: Record<SpeechKey["provider"], string> = {
   elevenlabs: "https://api.elevenlabs.io",
   fish_audio: "https://api.fish.audio",
+  minimax: "https://api.minimax.io",
 };
 
 export function baseUrl(provider: SpeechKey["provider"]): string {
@@ -90,6 +91,8 @@ export interface SpeechRequest {
   body?: BodyInit | null;
   timeoutMs: number;
   fetchImpl?: FetchLike;
+  /** Overrides the provider host. Callers validate it first (MiniMax accepts two exact origins). */
+  baseUrl?: string;
 }
 
 /** One HTTP call with a hard deadline. Non-2xx becomes a VoiceError; messages carry no secrets or payload text. */
@@ -99,7 +102,7 @@ export async function speechCall(req: SpeechRequest): Promise<CallResult> {
   const timer = setTimeout(() => ctl.abort(), req.timeoutMs);
   let response: Response;
   try {
-    response = await fetchImpl(`${BASE[req.key.provider]}${req.path}`, {
+    response = await fetchImpl(`${req.baseUrl ?? BASE[req.key.provider]}${req.path}`, {
       method: req.method ?? "GET",
       headers: { ...authHeaders(req.key), ...(req.headers ?? {}) },
       body: req.body ?? null,

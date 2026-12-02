@@ -15,6 +15,7 @@ export interface VoiceSettings {
   elevenTtsModel: string;
   sttMaxInflight: number;
   fishMaxInflight: number;
+  minimaxMaxInflight: number;
 }
 
 export function voiceSettings(env: Record<string, string | undefined> = process.env): VoiceSettings {
@@ -23,6 +24,7 @@ export function voiceSettings(env: Record<string, string | undefined> = process.
     elevenTtsModel: env.ELEVENLABS_TTS_MODEL?.trim() || "eleven_v3",
     sttMaxInflight: 2,
     fishMaxInflight: 5,
+    minimaxMaxInflight: 2,
   };
 }
 

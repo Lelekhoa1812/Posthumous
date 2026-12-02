@@ -4,6 +4,7 @@ import { memorialSlots, type SpeechKey, type SpeechProvider } from "./keys";
 import { runPinned, runPooled } from "./pool";
 import { elevenCreateVoice, elevenDeleteVoice, elevenSubscription } from "./providers/elevenlabs";
 import { fishCreateVoice, fishDeleteVoice, fishListOwnVoices, fishVoiceCount, type FishSample } from "./providers/fish";
+import { assertBenchVoiceId, minimaxBaseUrl, minimaxCreateVoice, minimaxDeleteVoice } from "./providers/minimax";
 import type { VoiceRef } from "./types";
 
 const CAPABILITY_TTL_S = 6 * 3600;
@@ -17,6 +18,7 @@ export interface CloneRequest {
   prefer?: SpeechProvider;
   /** New memorial clones use Fish only, and only keys in `FISH_AUDIO_MEMORIAL_KEY_INDEXES`. */
   memorial?: boolean;
+  /** `minimax` is bench only: labels must start `pr-test-` or `bench-`, and memorial clones are refused. */
 }
 
 export interface CloneResult {
@@ -90,6 +92,24 @@ export function createCloner(deps: VoiceDeps): Cloner {
       if (!/^[a-z0-9-]{4,64}$/.test(req.label)) throw new VoiceError("invalid_request", "label must be an opaque slug");
       if (req.samples.length === 0) throw new VoiceError("invalid_audio", "at least one sample is required");
       const units = req.samples.reduce((s, x) => s + x.durationMs, 0) / 1000;
+      if (req.prefer === "minimax") {
+        if (req.memorial) throw new VoiceError("invalid_request", "new memorial clones use Fish only");
+        assertBenchVoiceId(req.label);
+        const baseUrl = minimaxBaseUrl(deps.env ?? process.env);
+        const { value, key } = await runPooled(deps, {
+          keys: keysFor("minimax", "clone", deps),
+          scope: "clone",
+          feature: "voice_clone",
+          units: Math.round(units),
+          unitKind: "audio_seconds",
+          maxInflight: settings.minimaxMaxInflight,
+          attempt: (k) => minimaxCreateVoice(k, req.label, req.samples, { baseUrl, language: req.language }, deps.fetchImpl),
+        });
+        return {
+          ref: { provider: "minimax" as const, keyFp: key.fp, voiceId: value.voiceId },
+          languages: req.language === "multi" ? [] : [req.language],
+        };
+      }
       if (req.memorial) {
         if (req.prefer === "elevenlabs") {
           throw new VoiceError("invalid_request", "new memorial clones use Fish only");
@@ -143,14 +163,17 @@ export function createCloner(deps: VoiceDeps): Cloner {
     async remove(ref) {
       const key = keysFor(ref.provider, "any", deps).find((k) => k.fp === ref.keyFp);
       if (!key) throw new VoiceError("not_configured", "the account that holds this voice is not configured");
+      const minimaxBase = ref.provider === "minimax" ? minimaxBaseUrl(deps.env ?? process.env) : undefined;
       await runPinned(deps, key, {
         scope: "clone",
         feature: "voice_delete",
         units: 1,
         unitKind: "requests",
-        maxInflight: ref.provider === "fish_audio" ? settings.fishMaxInflight : settings.sttMaxInflight,
+        maxInflight:
+          ref.provider === "fish_audio" ? settings.fishMaxInflight : ref.provider === "minimax" ? settings.minimaxMaxInflight : settings.sttMaxInflight,
         attempt: async () => {
           if (ref.provider === "fish_audio") return fishDeleteVoice(key, ref.voiceId, deps.fetchImpl);
+          if (ref.provider === "minimax") return minimaxDeleteVoice(key, ref.voiceId, { baseUrl: minimaxBase }, deps.fetchImpl);
           try {
             return await elevenDeleteVoice(key, ref.voiceId, deps.fetchImpl);
           } catch (e) {
