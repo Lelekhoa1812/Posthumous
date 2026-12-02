@@ -83,6 +83,7 @@ import {
   type SampleMetrics,
   type SpeakerSpan,
   type SpeakerVerifier,
+  type Synthesiser,
   type UsageEvent,
   type UsageSink,
   type VoiceDeps,
@@ -143,6 +144,8 @@ type VoiceRuntime = {
   /** Production leaves this unset until a speaker model is constructed. */
   speaker?: SpeakerVerifier;
   playbackSecret?: string;
+  /** Tests inject a named mock synthesiser. Production rejects it. */
+  synthesiser?: Synthesiser;
 };
 let runtime: VoiceRuntime = {};
 let sharedState: KeyStateStore | null = null;
@@ -1059,6 +1062,49 @@ export async function previewVoice(
       ...(playbackToken ? { playbackToken } : {}),
       requestId: randomUUID(),
     };
+  } catch (e) {
+    throw mapVoiceError(e);
+  }
+}
+
+/**
+ * Speaks one spoken-form string in a replica's Fish voice, through the same audio cache the preview uses.
+ * Callers decide what text is allowed. The talk service passes only the server speech string of a committed line (ADR 0011 §2).
+ */
+export async function speakMemorialSpoken(
+  actor: ServiceActor,
+  input: { workspaceId: string; subjectId: string; replicaId: string; ref: VoiceRef; spoken: string; language: "en" | "vi" },
+): Promise<{ bytes: Uint8Array; mime: "audio/wav"; durationMs: number; cacheHit: boolean }> {
+  if (process.env.NODE_ENV === "production" && runtime.synthesiser) throw new Error("mock adapters are rejected");
+  if (input.ref.provider !== "fish_audio") throw new ServiceError("conflict", "voice_unavailable");
+  const settings = voiceSettings(runtime.env ?? process.env);
+  const cacheSettings = { ...memorialFishPlayback(1), format: "wav" as const, normalize: false, sampleRate: null };
+  const digest = speechCacheDigest({
+    model: `${settings.fishTtsModel}|lufs-16|spoken-1`,
+    replicaId: input.replicaId,
+    text: input.spoken,
+    settings: cacheSettings,
+  });
+  const objectKey = voiceSpeechCacheObjectKey(input.workspaceId, input.subjectId, digest, "wav");
+  const cache = runtime.previewCache ?? objectByteCache(4_000_000);
+  try {
+    const stored = await readThroughByteCache(cache, objectKey, "audio/wav", async () => {
+      const synth = runtime.synthesiser ?? createSynthesiser(voiceDeps(actor, input.workspaceId));
+      const speechChunks = splitSpeechChunks(input.spoken);
+      const chunks: Uint8Array[] = [];
+      for (const chunk of speechChunks) {
+        const out = await synth.speak(input.ref, chunk.text, {
+          language: input.language,
+          audience: "memorial",
+          format: "wav",
+          normalize: false,
+        });
+        chunks.push(out.bytes);
+      }
+      return renderPlaybackWav(chunks, speechChunks.flatMap((chunk) => (chunk.after ? [chunk.after] : []))).bytes;
+    });
+    const parsed = parseWav(stored.bytes);
+    return { bytes: stored.bytes, mime: "audio/wav", durationMs: parsed.ok ? parsed.wav.durationMs : 0, cacheHit: stored.hit };
   } catch (e) {
     throw mapVoiceError(e);
   }

@@ -1,0 +1,151 @@
+import { TalkLineAudioRequestSchema, loadLimits } from "@posthumous/contracts";
+import { withActor, type Tx } from "@posthumous/db";
+import { spokenText } from "@posthumous/voice";
+import { requireAbac } from "./abac-context";
+import { ServiceError } from "./errors";
+import { mapPgError } from "./pg-errors";
+import { getTalkGate, loadSession } from "./talk";
+import { activeFishVoice } from "./talk-voice-access";
+import { matchSpeech, parseStoredSpeech } from "./talk-view";
+import { speakMemorialSpoken } from "./voice";
+import type { ServiceActor } from "./types";
+
+/** Speech rate used for the quota estimate. The person's own rate is not stored yet, so every line uses this one. */
+export const ESTIMATE_WORDS_PER_MINUTE = 150;
+
+export type TalkLineAudio = { bytes: Uint8Array; mime: "audio/wav"; aiLabel: true; durationMs: number };
+
+type CommittedUtterance = { text: string; kind: string };
+
+/** The utterances of a committed envelope. Accepts both stored shapes, as the answer ledger does. */
+function committedUtterances(raw: unknown): { turnId: string; utterances: CommittedUtterance[] } | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const nested = record.envelope && typeof record.envelope === "object" && !Array.isArray(record.envelope) ? (record.envelope as Record<string, unknown>) : null;
+  const envelope = nested && Array.isArray(nested.utterances) ? nested : Array.isArray(record.utterances) ? record : null;
+  if (!envelope || typeof envelope.turnId !== "string" || !Array.isArray(envelope.utterances)) return null;
+  const utterances: CommittedUtterance[] = [];
+  for (const item of envelope.utterances) {
+    if (!item || typeof item !== "object") return null;
+    const utterance = item as { text?: unknown; kind?: unknown };
+    if (typeof utterance.text !== "string" || typeof utterance.kind !== "string") return null;
+    utterances.push({ text: utterance.text, kind: utterance.kind });
+  }
+  return { turnId: envelope.turnId, utterances };
+}
+
+/** Whole seconds the spoken text should take at the estimate rate. At least one second. */
+export function estimateSeconds(spoken: string): number {
+  const words = spoken.split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.ceil((words / ESTIMATE_WORDS_PER_MINUTE) * 60));
+}
+
+/** Start of the current UTC day. The viewer's daily voice allowance resets at this boundary. */
+function utcDayStart(now: Date): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}
+
+/** Synthetic voice seconds this account has already been played today, across all memorials. */
+async function audioSecondsToday(tx: Tx, accountId: string, now: Date): Promise<number> {
+  const dayStart = utcDayStart(now);
+  const rows = await tx
+    .selectFrom("speech_usage")
+    .select(["units", "created_at"])
+    .where("account_id", "=", accountId)
+    .where("feature", "=", "tts")
+    .where("unit_kind", "=", "audio_seconds")
+    .where("created_at", ">=", dayStart)
+    .execute();
+  return rows.reduce((sum, row) => (new Date(row.created_at).getTime() >= dayStart.getTime() ? sum + Number(row.units) : sum), 0);
+}
+
+function rethrow(err: unknown): never {
+  if (err instanceof ServiceError) throw err;
+  throw mapPgError(err);
+}
+
+/**
+ * Audio for one SPEAK line of a committed turn.
+ * The text comes from the stored speech plan of that turn, never from the request. The request names the session, the turn and the line index.
+ * Refusal codes: talk_closed, talk_unpublished (gate); turn_unknown (no committed turn for this session);
+ * line_not_found; line_not_speakable (the listener's view of the line is text-only);
+ * voice_not_permitted (ABAC); voice_unavailable (not exactly one active Fish voice); voice_quota_exceeded (daily allowance).
+ * Audio is always labelled AI and is never a free-text endpoint.
+ */
+export async function speakTalkLine(actor: ServiceActor, input: unknown): Promise<TalkLineAudio> {
+  const request = TalkLineAudioRequestSchema.parse(input);
+  const session = await loadSession(actor, request.sessionId);
+  const gate = await getTalkGate(actor, { subjectId: session.subject_id });
+  if (gate.state === "unpublished") throw new ServiceError("forbidden", "talk_unpublished");
+  if (gate.state !== "open") throw new ServiceError("forbidden", "talk_closed");
+
+  const turn = await withActor(actor, (tx) =>
+    tx
+      .selectFrom("turns")
+      .select(["state", "output_envelope", "speech"])
+      .where("id", "=", request.turnId)
+      .where("session_id", "=", session.id)
+      .executeTakeFirst(),
+  ).catch(rethrow);
+  if (!turn || turn.state !== "COMMITTED") throw new ServiceError("not_found", "turn_unknown");
+  const committed = committedUtterances(turn.output_envelope);
+  if (!committed || committed.turnId !== request.turnId) throw new ServiceError("not_found", "turn_unknown");
+  if (request.lineIndex >= committed.utterances.length) throw new ServiceError("not_found", "line_not_found");
+
+  const stored = parseStoredSpeech(turn.speech);
+  const listened = stored ? matchSpeech(committed.utterances, stored.lines, stored.locale)[request.lineIndex] : undefined;
+  if (!listened || listened.voice !== "SPEAK" || !listened.speakText) throw new ServiceError("forbidden", "line_not_speakable");
+  const spoken = spokenText(listened.speakText, listened.language);
+  if (!spoken) throw new ServiceError("forbidden", "line_not_speakable");
+  const estimate = estimateSeconds(spoken);
+  const now = new Date();
+  const allowanceSeconds = loadLimits().limits.synthetic_voice_minutes_per_viewer_day * 60;
+
+  const voice = await withActor(actor, async (tx) => {
+    try {
+      await requireAbac(tx, actor.accountId, session.subject_id, "memorial_voice", {
+        action: "talk.line_audio",
+        targetType: "turn",
+        targetId: request.turnId,
+      });
+    } catch (err) {
+      if (err instanceof ServiceError && err.code === "forbidden") throw new ServiceError("forbidden", "voice_not_permitted");
+      throw err;
+    }
+    const active = await activeFishVoice(tx, session.subject_id);
+    if (!active) throw new ServiceError("conflict", "voice_unavailable");
+    const used = await audioSecondsToday(tx, actor.accountId, now);
+    if (used + estimate > allowanceSeconds) throw new ServiceError("conflict", "voice_quota_exceeded");
+    return active;
+  }).catch(rethrow);
+
+  const audio = await speakMemorialSpoken(actor, {
+    workspaceId: voice.workspaceId,
+    subjectId: session.subject_id,
+    replicaId: voice.replicaId,
+    ref: voice.ref,
+    spoken,
+    language: listened.language,
+  });
+
+  // Actual seconds when the WAV could be measured, otherwise the estimate. Recorded for every delivery, cached or not.
+  const durationMs = audio.durationMs > 0 ? audio.durationMs : estimate * 1000;
+  await withActor(actor, (tx) =>
+    tx
+      .insertInto("speech_usage")
+      .values({
+        workspace_id: voice.workspaceId,
+        account_id: actor.accountId,
+        provider: voice.ref.provider,
+        key_fp: voice.ref.keyFp,
+        feature: "tts",
+        units: String(Math.ceil(durationMs / 1000)),
+        unit_kind: "audio_seconds",
+        status: "OK",
+        request_id: null,
+      })
+      .execute(),
+  ).catch(rethrow);
+
+  return { bytes: audio.bytes, mime: audio.mime, aiLabel: true, durationMs };
+}

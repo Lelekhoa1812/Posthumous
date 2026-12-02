@@ -22,9 +22,50 @@ export type TalkEvidence = {
   date?: string;
 };
 
+/**
+ * One screen line of a turn, as the voice planner left it. Lines are matched to utterances by their text,
+ * never by position: the envelope drops utterances that fail validation, so positions drift (T3-16).
+ */
 export type TalkSpeechLine = {
+  text: string;
   voice: OutputLine["voice"];
+  /** The only string that may be spoken for this line. Null when the line stays text-only. */
+  speakText: string | null;
   caption?: string | null;
+};
+
+/** The speech plan of a committed turn, stored with it so a replay and the audio route read the same plan. */
+export type StoredSpeech = { locale: "en" | "vi"; lines: TalkSpeechLine[] };
+
+/** Reads the stored plan. Anything that does not match the shape is no plan, so every line stays text-only. */
+export function parseStoredSpeech(raw: unknown): StoredSpeech | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const record = raw as { locale?: unknown; lines?: unknown };
+  if (record.locale !== "en" && record.locale !== "vi") return null;
+  if (!Array.isArray(record.lines)) return null;
+  const lines: TalkSpeechLine[] = [];
+  for (const item of record.lines) {
+    if (!item || typeof item !== "object") return null;
+    const line = item as { text?: unknown; voice?: unknown; speakText?: unknown; caption?: unknown };
+    if (typeof line.text !== "string") return null;
+    if (line.voice !== "SPEAK" && line.voice !== "TEXT_ONLY") return null;
+    if (line.speakText !== null && line.speakText !== undefined && typeof line.speakText !== "string") return null;
+    lines.push({
+      text: line.text,
+      voice: line.voice,
+      speakText: typeof line.speakText === "string" ? line.speakText : null,
+      caption: typeof line.caption === "string" ? line.caption : null,
+    });
+  }
+  return { locale: record.locale, lines };
+}
+
+/** The listener's view of one utterance: its voice, the server speech string, the caption and the language. */
+export type MatchedSpeech = {
+  voice: "SPEAK" | "TEXT_ONLY";
+  speakText: string | null;
+  caption: string | null;
+  language: "en" | "vi";
 };
 
 export type TalkViewInput = {
@@ -137,7 +178,7 @@ export function storyCitationKey(ref: { segmentId: string; charStart?: number; c
   return `${ref.segmentId}:${ref.charStart ?? "-"}:${ref.charEnd ?? "-"}`;
 }
 
-function lineLanguage(text: string, locale: "en" | "vi"): "en" | "vi" {
+export function lineLanguage(text: string, locale: "en" | "vi"): "en" | "vi" {
   const detected = textLanguage(text);
   return detected === "en" || detected === "vi" ? detected : locale;
 }
@@ -169,21 +210,49 @@ function sourcesFor(
   return out;
 }
 
+/**
+ * Match each utterance of a committed envelope to its screen line. Only grounded utterances can be spoken.
+ * A line matches the first unused screen line with the same text, so dropped or reordered utterances cannot shift a voice flag.
+ */
+export function matchSpeech(
+  utterances: readonly { text: string; kind: string }[],
+  speech: readonly TalkSpeechLine[],
+  locale: "en" | "vi",
+): MatchedSpeech[] {
+  const used = new Array<boolean>(speech.length).fill(false);
+  return utterances.map((utterance) => {
+    const language = lineLanguage(utterance.text, locale);
+    const textOnly: MatchedSpeech = { voice: "TEXT_ONLY", speakText: null, caption: null, language };
+    if (!GROUNDED.has(utterance.kind)) return textOnly;
+    const index = speech.findIndex((line, i) => !used[i] && line.text === utterance.text);
+    if (index < 0) return textOnly;
+    used[index] = true;
+    const line = speech[index]!;
+    const speakable = line.voice === "SPEAK" && typeof line.speakText === "string" && line.speakText.trim().length > 0;
+    const caption = line.caption?.trim() ? line.caption.trim() : null;
+    return {
+      voice: speakable ? "SPEAK" : "TEXT_ONLY",
+      speakText: speakable ? line.speakText : null,
+      caption,
+      language,
+    };
+  });
+}
+
 /** Map a committed envelope to the listener view. Evidence that is not on the envelope is dropped. */
 export function toTalkView(input: TalkViewInput): TalkAnswerView {
-  let speechIndex = 0;
-  const lines: TalkLine[] = input.envelope.utterances.map((utterance) => {
+  const matched = matchSpeech(input.envelope.utterances, input.speech, input.locale);
+  const lines: TalkLine[] = input.envelope.utterances.map((utterance, index) => {
     const grounded = GROUNDED.has(utterance.kind);
-    const speech = grounded ? input.speech[speechIndex++] : undefined;
-    const caption = speech?.caption?.trim();
+    const speech = matched[index]!;
     const line: TalkLine = {
       text: utterance.text,
-      language: lineLanguage(utterance.text, input.locale),
-      voice: speech?.voice === "SPEAK" ? "SPEAK" : "TEXT_ONLY",
+      language: speech.language,
+      voice: speech.voice,
       kind: utterance.kind,
       sources: grounded ? sourcesFor(utterance.evidence, input.evidence) : [],
     };
-    if (caption) line.caption = caption.slice(0, 240);
+    if (speech.caption) line.caption = speech.caption.slice(0, 240);
     return line;
   });
   const visible = new Set(input.visibleUnitIds);
@@ -195,6 +264,7 @@ export function toTalkView(input: TalkViewInput): TalkAnswerView {
     if (suggestions.length === 6) break;
   }
   return TalkAnswerViewSchema.parse({
+    turnId: input.envelope.turnId,
     outcome: input.envelope.outcome,
     disclosure: input.envelope.disclosure,
     safety: input.safety ?? "NONE",

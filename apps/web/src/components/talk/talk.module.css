@@ -259,6 +259,55 @@
   border: 0;
 }
 
+/* The line being spoken. A soft band and a rule on the left; no motion beyond the colour fade. */
+.playing {
+  margin: 0 -0.75rem 1rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 14px;
+  background: rgba(233, 182, 92, 0.14);
+  box-shadow: inset 3px 0 0 #e9b65c;
+  transition: background-color 300ms ease;
+}
+
+.voiceLabel {
+  display: inline-flex;
+  margin-top: 0.4rem;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid rgba(246, 212, 149, 0.35);
+  border-radius: 999px;
+  color: #f6d495;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.voiceRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  width: min(40rem, 100%);
+}
+
+.voiceToggle,
+.voiceStop {
+  min-height: 44px;
+  padding: 0.45rem 0.95rem;
+  border: 1px solid rgba(246, 239, 226, 0.3);
+  border-radius: 999px;
+  background: transparent;
+  color: #f6efe2;
+  font: inherit;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.voiceToggle[aria-pressed="true"] {
+  border-color: rgba(246, 212, 149, 0.6);
+  background: rgba(233, 182, 92, 0.18);
+  color: #f6d495;
+}
+
 @media (max-width: 700px) {
   .room {
     min-height: calc(100dvh - 5rem);
@@ -274,7 +323,8 @@
 @media (prefers-reduced-motion: reduce) {
   .room,
   .hold,
-  .send {
+  .send,
+  .playing {
     transition: none;
   }
 }

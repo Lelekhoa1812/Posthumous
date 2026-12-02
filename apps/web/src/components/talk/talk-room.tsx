@@ -16,7 +16,11 @@ type Exchange = {
   lines: TalkLine[];
   safety: TalkSafety;
   suggestions: TalkAnswerView["suggestions"];
+  /** The committed turn. Set once answered; the room asks for each SPEAK line's audio with it. */
+  turnId: string | null;
 };
+
+type ClipResult = { url: string } | { code: string };
 
 type Props = {
   subjectId: string;
@@ -70,6 +74,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const sheetSeq = useRef(0);
   const holding = useRef(false);
   const discardAudio = useRef(false);
+  /** One audio element for every reply. Each playback run has a number; stopping bumps it so a stale run goes quiet. */
+  const audioPlayer = useRef<HTMLAudioElement | null>(null);
+  const voiceRun = useRef(0);
+  const voiceWanted = useRef(false);
+  const stopWait = useRef<(() => void) | null>(null);
+  const clips = useRef(new Map<string, Promise<ClipResult>>());
+  const objectUrls = useRef<string[]>([]);
   const recorder = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -86,6 +97,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const [note, setNote] = useState("");
   const [sheet, setSheet] = useState<TalkSourceDetail | null>(null);
   const [sheetNote, setSheetNote] = useState("");
+  const [voiceAvailable, setVoiceAvailable] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(true);
+  const [speaking, setSpeaking] = useState<{ requestId: string; index: number } | null>(null);
 
   // Open the room. The effect is guarded by an AbortController, and the server reuses the open session,
   // so React Strict Mode's second run does not leave an orphan session behind.
@@ -112,13 +126,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           body: JSON.stringify({ locale }),
           signal: controller.signal,
         });
-        const body = (await response.json().catch(() => null)) as { sessionId?: string; error?: string } | null;
+        const body = (await response.json().catch(() => null)) as { sessionId?: string; error?: string; voiceAvailable?: boolean } | null;
         if (controller.signal.aborted) return;
         if (!response.ok || !body?.sessionId) {
           failOpen(body?.error ?? "network");
           return;
         }
         setSessionId(body.sessionId);
+        setVoiceAvailable(body.voiceAvailable === true);
         setPhase("ready");
       } catch {
         failOpen("network");
@@ -129,18 +144,121 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   useEffect(() => {
     discardAudio.current = false;
+    window.addEventListener("pagehide", stopVoice);
     return () => {
       discardAudio.current = true;
+      window.removeEventListener("pagehide", stopVoice);
       turnAbort.current?.abort();
       if (recorder.current && recorder.current.state !== "inactive") recorder.current.stop();
       streamRef.current?.getTracks().forEach((track) => track.stop());
       if (stopTimer.current) window.clearTimeout(stopTimer.current);
+      stopVoice();
+      objectUrls.current.forEach((url) => URL.revokeObjectURL(url));
+      objectUrls.current = [];
+      clips.current.clear();
     };
   }, []);
 
   useEffect(() => {
+    voiceWanted.current = voiceOn && voiceAvailable;
+  }, [voiceOn, voiceAvailable]);
+
+  useEffect(() => {
     if (phase === "goodbye") backRef.current?.focus();
   }, [phase]);
+
+  /** Stops playback and cancels the run that drives it. Used for barge-in, goodbye, leaving the page and turning voice off. */
+  function stopVoice() {
+    voiceRun.current += 1;
+    audioPlayer.current?.pause();
+    stopWait.current?.();
+    stopWait.current = null;
+    setSpeaking(null);
+  }
+
+  function toggleVoice() {
+    if (voiceOn) stopVoice();
+    setVoiceOn(!voiceOn);
+  }
+
+  function isPlaying(requestId: string, index: number): boolean {
+    return speaking?.requestId === requestId && speaking.index === index;
+  }
+
+  /** One SPEAK line's audio as an object URL, or the stable code that refused it. Failures are not cached, so a retry asks again. */
+  function clipFor(turnId: string, index: number): Promise<ClipResult> {
+    const key = `${turnId}:${index}`;
+    const known = clips.current.get(key);
+    if (known) return known;
+    const pending = (async (): Promise<ClipResult> => {
+      try {
+        const response = await fetch(`/api/v1/talk/${sessionId}/turns/${turnId}/lines/${index}/audio`);
+        if (!response.ok) {
+          clips.current.delete(key);
+          const body = (await response.json().catch(() => null)) as { error?: string } | null;
+          return { code: body?.error ?? "voice_failed" };
+        }
+        const url = URL.createObjectURL(await response.blob());
+        objectUrls.current.push(url);
+        return { url };
+      } catch {
+        clips.current.delete(key);
+        return { code: "network" };
+      }
+    })();
+    clips.current.set(key, pending);
+    return pending;
+  }
+
+  /** Plays the SPEAK lines of one committed answer in order, prefetching the next line while one plays. Text stays on screen throughout. */
+  async function playAnswer(requestId: string, view: TalkAnswerView) {
+    if (!sessionId || !voiceWanted.current || view.safety === "CRISIS") return;
+    const speakable: number[] = [];
+    view.lines.forEach((line, index) => {
+      if (line.voice === "SPEAK") speakable.push(index);
+    });
+    if (speakable.length === 0) return;
+    const run = ++voiceRun.current;
+    const player = audioPlayer.current ?? new Audio();
+    audioPlayer.current = player;
+    for (let position = 0; position < speakable.length; position += 1) {
+      const index = speakable[position]!;
+      const next = speakable[position + 1];
+      if (next !== undefined) void clipFor(view.turnId, next);
+      const clip = await clipFor(view.turnId, index);
+      if (run !== voiceRun.current) return;
+      if (!("url" in clip)) {
+        setSpeaking(null);
+        setNote(clip.code === "voice_quota_exceeded" ? copy.voiceQuota : copy.voiceFailed);
+        return;
+      }
+      player.src = clip.url;
+      const ended = new Promise<void>((resolve) => {
+        const done = () => {
+          player.removeEventListener("ended", done);
+          player.removeEventListener("error", done);
+          resolve();
+        };
+        player.addEventListener("ended", done);
+        player.addEventListener("error", done);
+        stopWait.current = done;
+      });
+      setSpeaking({ requestId, index });
+      try {
+        await player.play();
+      } catch {
+        if (run !== voiceRun.current) return;
+        stopWait.current?.();
+        stopWait.current = null;
+        setSpeaking(null);
+        setNote(copy.voiceFailed);
+        return;
+      }
+      await ended;
+      if (run !== voiceRun.current) return;
+    }
+    setSpeaking(null);
+  }
 
   async function stopTurn() {
     const controller = turnAbort.current;
@@ -160,11 +278,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     const controller = new AbortController();
     turnAbort.current = controller;
     const seq = ++turnSeq.current;
+    stopVoice();
     setIssue(null);
     setNote("");
     setPhase("thinking");
     setExchanges((prev) => {
-      const next: Exchange = { requestId, asked: question, status: "waiting", code: null, lines: [], safety: "NONE", suggestions: [] };
+      const next: Exchange = { requestId, asked: question, status: "waiting", code: null, lines: [], safety: "NONE", suggestions: [], turnId: null };
       return prev.some((item) => item.requestId === requestId)
         ? prev.map((item) => (item.requestId === requestId ? { ...item, status: "waiting", code: null } : item))
         : [...prev, next];
@@ -219,11 +338,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       setExchanges((prev) =>
         prev.map((item) =>
           item.requestId === requestId
-            ? { ...item, status: "answered", code: null, lines: answered.lines, safety: answered.safety, suggestions: answered.suggestions }
+            ? { ...item, status: "answered", code: null, lines: answered.lines, safety: answered.safety, suggestions: answered.suggestions, turnId: answered.turnId }
             : item,
         ),
       );
       setPhase("ready");
+      void playAnswer(requestId, answered);
       return;
     }
 
@@ -301,6 +421,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   async function startListen() {
     if (!sessionId || phase === "thinking" || phase === "listening" || phase === "goodbye" || phase === "closed") return;
+    stopVoice();
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setNote(copy.micBlocked);
       return;
@@ -357,6 +478,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   async function goodbye() {
     if (!sessionId || phase === "goodbye" || phase === "closed") return;
+    stopVoice();
     await stopTurn();
     stopRecorder();
     try {
@@ -405,11 +527,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           <div className={styles.exchange} key={item.requestId}>
             <p className={styles.asked}>{item.asked}</p>
             {item.lines.map((line, index) => (
-              <div className={styles.line} key={`${index}-${line.kind}`}>
+              <div className={isPlaying(item.requestId, index) ? `${styles.line} ${styles.playing}` : styles.line} key={`${index}-${line.kind}`}>
                 <p className={styles.words} data-quiet={isQuiet(line, item.safety) ? "true" : undefined}>
                   {line.text}
                 </p>
                 {line.caption ? <p className={styles.caption}>{line.caption}</p> : null}
+                {isPlaying(item.requestId, index) ? <span className={styles.voiceLabel}>{copy.aiVoiceLabel}</span> : null}
                 {line.sources.length > 0 ? (
                   <div className={styles.sources}>
                     {line.sources.map((source) => (
@@ -459,6 +582,18 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           {copy.startAgain}
         </button>
       ) : null}
+      {voiceAvailable && !ended ? (
+        <div className={styles.voiceRow}>
+          <button type="button" className={`${styles.voiceToggle} ${styles.control}`} aria-pressed={voiceOn} onClick={toggleVoice}>
+            {copy.voiceToggle}
+          </button>
+          {speaking ? (
+            <button type="button" className={`${styles.voiceStop} ${styles.control}`} onClick={() => stopVoice()}>
+              {copy.stopVoice}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {lastAnswered && lastAnswered.suggestions.length > 0 && !ended ? (
         <ul className={styles.chips} aria-label={copy.suggestions}>
           {lastAnswered.suggestions.map((item) => (
@@ -482,7 +617,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             maxLength={500}
             rows={2}
             placeholder={copy.placeholder}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              stopVoice();
+              setDraft(event.target.value);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();

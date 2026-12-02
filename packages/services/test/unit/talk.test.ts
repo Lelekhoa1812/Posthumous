@@ -43,7 +43,14 @@ describe("talk view", () => {
   it("keeps a spoken line, its caption and only the envelope's story", () => {
     const view = toTalkView({
       locale: "en",
-      speech: [{ voice: "SPEAK", caption: "Translation. This is not the person's voice." }],
+      speech: [
+        {
+          text: "Chợ bên sông bán xoài.",
+          voice: "SPEAK",
+          speakText: "Chợ bên sông bán xoài.",
+          caption: "Translation. This is not the person's voice.",
+        },
+      ],
       evidence,
       suggestions: [
         { text: "What do the stories say about Sunday?", unitId: UNIT },
@@ -151,7 +158,14 @@ describe("talk view", () => {
 
     const conflict = toTalkView({
       locale: "en",
-      speech: [{ voice: "SPEAK", caption: null }],
+      speech: [
+        {
+          text: "The river market sold mangoes on Sunday mornings.",
+          voice: "SPEAK",
+          speakText: "The river market sold mangoes on Sunday mornings.",
+          caption: null,
+        },
+      ],
       evidence,
       suggestions: [],
       visibleUnitIds: [UNIT],
