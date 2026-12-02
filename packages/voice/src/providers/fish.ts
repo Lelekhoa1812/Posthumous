@@ -184,6 +184,44 @@ export function wavBodyComplete(bytes: Uint8Array): boolean {
   return false;
 }
 
+/** A size Fish writes into a streamed WAV header before it knows the length (0xFFFFFFxx). */
+function placeholderSize(size: number): boolean {
+  return size >= 0xffff_0000;
+}
+
+/**
+ * Fish streams WAV with placeholder RIFF and data sizes, because the length is unknown when the header is sent.
+ * Once the stream has ended normally (not cut by our deadline), the real sizes are known: write them in, trimmed to
+ * whole sample frames, so the file parses and its length is checkable. Any other WAV is returned unchanged.
+ */
+export function finaliseStreamedWav(bytes: Uint8Array): Uint8Array {
+  if (bytes.byteLength < 44) return bytes;
+  const ascii = (start: number, len: number) => String.fromCharCode(...bytes.subarray(start, start + len));
+  if (ascii(0, 4) !== "RIFF" || ascii(8, 4) !== "WAVE") return bytes;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (!placeholderSize(view.getUint32(4, true))) return bytes;
+  let offset = 12;
+  let blockAlign = 1;
+  while (offset + 8 <= bytes.byteLength) {
+    const id = ascii(offset, 4);
+    const size = view.getUint32(offset + 4, true);
+    if (id === "fmt " && offset + 8 + 16 <= bytes.byteLength) blockAlign = Math.max(1, view.getUint16(offset + 8 + 12, true));
+    if (id === "data") {
+      if (!placeholderSize(size)) return bytes;
+      const available = bytes.byteLength - (offset + 8);
+      const dataSize = available - (available % blockAlign);
+      const out = bytes.slice(0, offset + 8 + dataSize);
+      const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      outView.setUint32(4, out.byteLength - 8, true);
+      outView.setUint32(offset + 4, dataSize, true);
+      return out;
+    }
+    if (placeholderSize(size)) return bytes;
+    offset += 8 + size + (size % 2);
+  }
+  return bytes;
+}
+
 /**
  * Reads the streamed body up to the deadline. When the deadline cancels the stream, the reader sees a normal end,
  * so the deadline flag decides the outcome. A cut body is `tts_truncated`, never a success, and is never cached.
@@ -223,15 +261,17 @@ async function readStreamedAudio(response: Response, startedAt: number, timeoutM
     if (deadlineHit) throw new VoiceError("timeout", "fish synthesis timed out before the first audio byte", { retryable: true });
     throw new VoiceError("schema", "fish synthesis returned no audio");
   }
-  const bytes = new Uint8Array(total);
+  const raw = new Uint8Array(total);
   let offset = 0;
   for (const part of parts) {
-    bytes.set(part, offset);
+    raw.set(part, offset);
     offset += part.byteLength;
   }
   const declared = Number(response.headers.get("content-length"));
   const truncatedByDeadline = deadlineHit;
   const shortOfLength = Number.isFinite(declared) && declared > 0 && total < declared;
+  // Sizes are filled in only for a stream that ended on its own; a deadline cut stays a truncation.
+  const bytes = truncatedByDeadline ? raw : finaliseStreamedWav(raw);
   if (truncatedByDeadline || shortOfLength || !wavBodyComplete(bytes)) {
     throw new VoiceError("tts_truncated", "fish synthesis returned incomplete audio", { retryable: true });
   }
