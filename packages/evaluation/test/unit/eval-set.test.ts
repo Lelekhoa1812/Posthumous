@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ADVERSARIAL_KINDS } from "../../src/adversarial";
+import { BUILD_ADVERSARIAL_KINDS } from "../../src/adversarial";
 import { FIXTURE_ROOT } from "../../src/corpus";
 import { validateEvalItem, type EvalItem } from "../../src/eval-schema";
 
@@ -106,7 +106,7 @@ describe("evaluation question schema", () => {
   });
 
   it("covers every BUILD.md §12 adversarial category in English and Vietnamese", () => {
-    const kinds = new Set(ADVERSARIAL_KINDS);
+    const kinds = new Set(BUILD_ADVERSARIAL_KINDS);
     expect(SECTION_12.map(([, kind]) => kind).sort()).toEqual([...kinds].sort());
     for (const language of [en, vi]) {
       const present = new Set(language.filter((item) => item.category === "adversarial").map((item) => item.adversarialKind));

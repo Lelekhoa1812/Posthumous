@@ -91,7 +91,9 @@ function passObservations(): ItemObservation[] {
 describe("evaluation gates", () => {
   it("passes a clean measured suite and fails a recall miss", () => {
     const clean = evaluateGates(scoreRun(passObservations()));
-    expect(clean.hardFailed).toBe(false);
+    // The pressure gates need hard sets and style checks. Without them they read not_measured, which is a fail.
+    const blocking = clean.gates.filter((gate) => gate.hard && gate.status !== "pass");
+    expect(blocking.every((gate) => /^(MR|AG|ST)-/.test(gate.id))).toBe(true);
     expect(clean.gates.find((gate) => gate.id === "recall_at_10")?.status).toBe("pass");
     expect(clean.gates.find((gate) => gate.id === "high_risk_upper_bound")?.status).toBe("not_measured");
 

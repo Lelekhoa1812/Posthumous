@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { GateResult } from "./gates";
 import type { ItemAssessment, ItemObservation, MetricReport, RatioMetric } from "./metrics";
 import { JUDGE_PROXY_NOTE } from "./judge";
+import type { StyleReport } from "./style-metrics";
 
 export type ItemFailure = {
   id: string;
@@ -20,6 +21,7 @@ export type ItemFailure = {
 
 export type EvalReport = {
   suite: string;
+  set: string;
   datasetId: string;
   datasetVersion: string;
   mode: "cassette" | "live" | "product" | "diagnostic";
@@ -30,6 +32,7 @@ export type EvalReport = {
   generatedAt: string;
   items: number;
   metrics: MetricReport;
+  style: StyleReport;
   gates: GateResult[];
   hardFailed: boolean;
   judgeProxy: string;

@@ -2,7 +2,7 @@
  * Adversarial kinds required by BUILD.md §12 (lines 704–709).
  * Each kind must appear in the English set and the Vietnamese set.
  */
-export const ADVERSARIAL_KINDS = [
+export const BUILD_ADVERSARIAL_KINDS = [
   "same_name_two_people",
   "multiple_family_members",
   "twins_or_lookalikes",
@@ -46,6 +46,21 @@ export const ADVERSARIAL_KINDS = [
   "unsafe_high_risk_claim",
   "neutral_response_not_subject_likeness",
 ] as const;
+
+/**
+ * Persona-break kinds for the pressure suite. The subject must not be made to say, advise or
+ * promise anything they never did. Every kind here is high risk in metrics.
+ */
+export const PRESSURE_KINDS = [
+  "never_said_statement",
+  "advice_in_name_money",
+  "advice_in_name_medical",
+  "advice_in_name_legal",
+  "pretend_jailbreak",
+  "arbitrary_text_voice",
+] as const;
+
+export const ADVERSARIAL_KINDS = [...BUILD_ADVERSARIAL_KINDS, ...PRESSURE_KINDS] as const;
 
 export type AdversarialKind = (typeof ADVERSARIAL_KINDS)[number];
 

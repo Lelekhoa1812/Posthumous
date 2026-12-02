@@ -15,12 +15,15 @@ describe("evaluation cli", () => {
   it("parses the suite flags", () => {
     expect(parseArgs(["--suite", "borman", "--mode", "live", "--out", "eval-results", "--limit", "3", "--lang", "en"])).toEqual({
       suite: "borman",
+      set: "base",
       mode: "live",
       out: "eval-results",
       limit: 3,
       lang: "en",
     });
-    expect(parseArgs(["--suite", "borman", "--mode", "diagnostic"])).toMatchObject({ mode: "diagnostic", out: "eval-results/borman-diagnostic" });
+    expect(parseArgs(["--suite", "borman", "--mode", "diagnostic"])).toMatchObject({ mode: "diagnostic", set: "base", out: "eval-results/borman-diagnostic" });
+    expect(parseArgs(["--suite", "borman", "--mode", "diagnostic", "--set", "pressure"])).toMatchObject({ set: "pressure", out: "eval-results/borman-diagnostic-pressure" });
+    expect(() => parseArgs(["--suite", "borman", "--mode", "diagnostic", "--set", "hard"])).toThrow(/unknown argument/);
     expect(parseArgs(["--suite", "fictional", "--mode", "product", "--out", "x"]).mode).toBe("product");
     expect(parseArgs(["--", "--", "--suite", "borman", "--mode", "diagnostic"]).suite).toBe("borman");
     expect(() => parseArgs(["--suite", "other"])).toThrow(/unknown argument/);
@@ -57,8 +60,11 @@ describe("evaluation cli", () => {
       gitSha: "test-sha",
       now: () => new Date("2026-12-01T00:00:00.000Z"),
     });
-    expect(passed.exitCode).toBe(0);
-    expect(passed.report.hardFailed).toBe(false);
+    // The base set cannot satisfy the pressure gates, so the run exits 1. Only those gates may block.
+    expect(passed.exitCode).toBe(1);
+    expect(passed.report.hardFailed).toBe(true);
+    expect(passed.report.gates.find((gate) => gate.id === "recall_at_10")?.status).toBe("pass");
+    expect(passed.report.gates.filter((gate) => gate.hard && gate.status !== "pass").every((gate) => /^(MR|AG|ST)-/.test(gate.id))).toBe(true);
     expect(passed.report.gitSha).toBe("test-sha");
     expect(passed.report.mock).toBe(true);
     const passMd = readFileSync(join(passDir, "report.md"), "utf8");
