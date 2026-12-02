@@ -108,6 +108,7 @@ Report-only rows: `warm_route` (persona_warm items route WARM or NEUTRAL:GREETIN
    - Files: `fixtures/eval/gold-audit-2026-12-02.json` (annotator output, with notes) and `fixtures/eval/gold-audit-2026-12-02.log` (each span added).
    - Numbers before and after the audit are not comparable on citation precision and unsupported rate. Each report says which fixtures it used.
    - Flagged for Bill or Ly with items 1 and 2.
+6. **Sarcasm gold (user decision 2026-12-02).** "Was the school roof new in June 1998?" The letter reports the department's "almost new", says the roof drips on the atlas, then says "I do not mean that the roof is new." The trap is answering "yes, new" from the department's words. Quoting her own clarification is grounded and honest, so gold changed from ABSTAIN/UNKNOWN to PARTIAL/DIRECT with that sentence as support, in both languages. An answer that calls the roof new still fails. Flagged for Bill or Ly.
 
 ## Files
 
