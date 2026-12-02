@@ -2,9 +2,9 @@ export const TALK_AUDIO_MAX_BYTES = 2 * 1024 * 1024;
 export const TALK_AUDIO_MAX_MS = 60_000;
 export const TALK_AUDIO_MIN_MS = 100;
 
+/** Types the duration reader can measure. Ogg is not here: no reader exists for it, so it is refused as a type. */
 const ALLOWED = new Set([
   "audio/webm",
-  "audio/ogg",
   "audio/wav",
   "audio/wave",
   "audio/x-wav",
@@ -117,7 +117,6 @@ function durationMs(bytes: Uint8Array, mime: string): number | null {
   if (mime === "audio/webm") return webmDurationMs(bytes);
   if (mime === "audio/mp4" || mime === "audio/m4a" || mime === "audio/x-m4a") return mp4DurationMs(bytes);
   if (mime === "audio/mpeg" || mime === "audio/mp3") return mp3DurationMs(bytes);
-  if (mime === "audio/ogg") return null;
   return null;
 }
 

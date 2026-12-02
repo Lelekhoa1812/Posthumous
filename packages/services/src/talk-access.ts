@@ -16,13 +16,21 @@ function at(value: Date | string | null): number | null {
   return Number.isNaN(n) ? null : n;
 }
 
-/** Stewards may talk once a snapshot is published. A listener needs a live memorial grant. */
+/** Subject states in which no one may start or continue a talk, stewards included. */
+export const TALK_BLOCKED_LIFECYCLE = new Set(["FROZEN", "DELETION_PENDING", "DELETED"]);
+
+/**
+ * Stewards may talk once a snapshot is published. A listener needs a live memorial grant.
+ * A frozen, deletion-pending or deleted subject is closed to everyone, whatever the grants say.
+ */
 export function talkAccess(input: {
   roles: readonly string[];
   grants: readonly TalkGrantRow[];
   now: Date;
   published: boolean;
+  lifecycleState?: string | null;
 }): TalkAccess {
+  if (input.lifecycleState && TALK_BLOCKED_LIFECYCLE.has(input.lifecycleState)) return "closed";
   if (!input.published) return "unpublished";
   if (input.roles.some((role) => STEWARDS.has(role))) return "open";
   const now = input.now.getTime();

@@ -278,3 +278,55 @@
     transition: none;
   }
 }
+
+.exchange {
+  width: min(40rem, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.exchange + .exchange {
+  padding-top: 1rem;
+  border-top: 1px solid rgba(246, 239, 226, 0.12);
+}
+
+.crisis {
+  margin-top: 0.75rem;
+  padding: 1rem 1.1rem;
+  border-radius: 16px;
+  border: 2px solid #f2c477;
+  background: rgba(20, 14, 34, 0.8);
+  color: #fff7ea;
+  text-align: left;
+}
+
+.crisisTitle {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.crisisList {
+  margin: 0 0 0.5rem;
+  padding-left: 1.2rem;
+  line-height: 1.6;
+}
+
+.crisisNote {
+  margin: 0;
+  color: #d9cfe2;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.retry {
+  min-height: 44px;
+  padding: 0.5rem 1.1rem;
+  border-radius: 999px;
+  border: 1px solid rgba(246, 239, 226, 0.4);
+  background: transparent;
+  color: #f6efe2;
+  font: inherit;
+}

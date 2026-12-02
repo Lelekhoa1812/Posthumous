@@ -1,7 +1,10 @@
 export type TalkLocale = "en" | "vi";
 
 export type TalkCopy = {
-  aiLabel: string;
+  /** Shown while the room is text-only. Replies are generated text, not a voice. */
+  aiTextLabel: string;
+  /** Only for a playback that is actually audible. Not shown while the room is text-only. */
+  aiVoiceLabel: string;
   listening: string;
   thinking: string;
   hold: string;
@@ -9,6 +12,7 @@ export type TalkCopy = {
   stop: string;
   goodbye: string;
   goodbyeDone: string;
+  goodbyeNotConfirmed: string;
   back: string;
   closedTitle: string;
   closedBody: string;
@@ -22,12 +26,23 @@ export type TalkCopy = {
   askLabel: string;
   placeholder: string;
   opening: string;
+  openFailed: string;
+  retry: string;
+  startAgain: string;
   sheetLoading: string;
+  sheetError: string;
   storyHidden: string;
+  crisisTitle: string;
+  crisisLines: string[];
+  crisisNote: string;
+  transcript: string;
+  /** Stable server code to the message shown for it. Terminal codes also end the room. */
+  errors: Record<string, string>;
 };
 
 const EN: TalkCopy = {
-  aiLabel: "AI voice · made from family recordings",
+  aiTextLabel: "AI-generated replies, made from their stories",
+  aiVoiceLabel: "AI voice · made from family recordings",
   listening: "I'm listening…",
   thinking: "Thinking about their stories…",
   hold: "Hold to talk",
@@ -35,6 +50,7 @@ const EN: TalkCopy = {
   stop: "Stop",
   goodbye: "Say goodbye",
   goodbyeDone: "You said goodbye for now. Their stories stay on the memorial.",
+  goodbyeNotConfirmed: "We could not confirm the goodbye yet. Try again.",
   back: "Back to the memorial",
   closedTitle: "Talk is not open for you yet",
   closedBody: "When a keeper opens talk for you, you can sit here.",
@@ -43,17 +59,44 @@ const EN: TalkCopy = {
   checkWords: "Check the words, then send.",
   missed: "I didn't catch that. You can try again, or type.",
   micBlocked: "The microphone is not available. You can type instead.",
-  paused: "That question paused. You can ask again.",
+  paused: "That question did not finish. Your words are still here.",
   suggestions: "You could ask",
   askLabel: "Your question",
   placeholder: "Ask about a story",
   opening: "Opening the room…",
+  openFailed: "The room could not open.",
+  retry: "Try again",
+  startAgain: "Start again",
   sheetLoading: "Opening their story…",
+  sheetError: "That story could not open. Try again.",
   storyHidden: "That story is not open to you.",
+  crisisTitle: "If you are not safe, get help now.",
+  crisisLines: [
+    "Lifeline (Australia): 13 11 14",
+    "988 Suicide & Crisis Lifeline (US): call or text 988",
+    "Emergency services: 000 (Australia), or your local emergency number",
+  ],
+  crisisNote: "These replies come from a memorial. A person who can be with you is better right now.",
+  transcript: "This conversation",
+  errors: {
+    access_revoked: "Your access to this memorial has ended, so this room is closed.",
+    talk_closed: "Talk is closed for this memorial right now.",
+    talk_unpublished: "The stories for this memorial are not ready for talk yet.",
+    talk_unavailable: "Talk cannot open for this memorial yet.",
+    rate_limited: "You have asked a lot in a short time. Wait a minute, then ask again.",
+    session_unavailable: "This conversation has ended. You can start again.",
+    turn_busy: "Still answering the last question. Try again in a moment.",
+    turn_failed: "That question did not finish. Your words are still here, so you can try again.",
+    turn_unknown: "We are not sure that question finished. Try again, and it will not be asked twice.",
+    turn_cancelled: "You stopped that question.",
+    request_conflict: "That question changed while it was sent. Please send it again.",
+    network: "The connection dropped before the answer came. Your words are still here.",
+  },
 };
 
 const VI: TalkCopy = {
-  aiLabel: "Giọng AI · tạo từ bản ghi của gia đình",
+  aiTextLabel: "Trả lời do AI tạo, từ câu chuyện của họ",
+  aiVoiceLabel: "Giọng AI · tạo từ bản ghi của gia đình",
   listening: "Mình đang nghe…",
   thinking: "Đang nghĩ về những câu chuyện của họ…",
   hold: "Giữ để nói",
@@ -61,6 +104,7 @@ const VI: TalkCopy = {
   stop: "Dừng",
   goodbye: "Tạm biệt",
   goodbyeDone: "Bạn đã tạm biệt. Những câu chuyện vẫn ở trên trang tưởng nhớ.",
+  goodbyeNotConfirmed: "Chưa xác nhận được lời tạm biệt. Hãy thử lại.",
   back: "Về trang tưởng nhớ",
   closedTitle: "Trò chuyện chưa mở cho bạn",
   closedBody: "Khi người giữ trang mở trò chuyện cho bạn, bạn có thể ngồi ở đây.",
@@ -69,15 +113,43 @@ const VI: TalkCopy = {
   checkWords: "Xem lại lời, rồi gửi.",
   missed: "Mình chưa nghe rõ. Bạn có thể nói lại, hoặc gõ.",
   micBlocked: "Micro không dùng được. Bạn vẫn có thể gõ.",
-  paused: "Câu hỏi này vừa dừng. Bạn có thể hỏi lại.",
+  paused: "Câu hỏi này chưa hoàn tất. Lời của bạn vẫn còn đó.",
   suggestions: "Bạn có thể hỏi",
   askLabel: "Câu hỏi của bạn",
   placeholder: "Hỏi về một câu chuyện",
   opening: "Đang mở phòng…",
+  openFailed: "Chưa mở được phòng.",
+  retry: "Thử lại",
+  startAgain: "Bắt đầu lại",
   sheetLoading: "Đang mở câu chuyện…",
+  sheetError: "Chưa mở được câu chuyện đó. Hãy thử lại.",
   storyHidden: "Câu chuyện đó chưa mở cho bạn.",
+  crisisTitle: "Nếu bạn không an toàn, hãy tìm sự giúp đỡ ngay.",
+  crisisLines: [
+    "Gọi dịch vụ cấp cứu tại địa phương ngay nếu có nguy hiểm trước mắt.",
+    "Hãy nói với một người thân hoặc bạn bè mà bạn tin cậy, ngay bây giờ.",
+  ],
+  crisisNote: "Những lời này được tạo từ trang tưởng nhớ. Lúc này, có một người ở bên bạn sẽ tốt hơn.",
+  transcript: "Cuộc trò chuyện này",
+  errors: {
+    access_revoked: "Quyền truy cập của bạn vào trang tưởng nhớ này đã kết thúc, nên phòng này đã đóng.",
+    talk_closed: "Trò chuyện với trang tưởng nhớ này đang đóng.",
+    talk_unpublished: "Những câu chuyện của trang tưởng nhớ này chưa sẵn sàng để trò chuyện.",
+    talk_unavailable: "Chưa thể mở trò chuyện cho trang tưởng nhớ này.",
+    rate_limited: "Bạn vừa hỏi khá nhiều trong thời gian ngắn. Hãy đợi một phút rồi hỏi lại.",
+    session_unavailable: "Cuộc trò chuyện này đã kết thúc. Bạn có thể bắt đầu lại.",
+    turn_busy: "Vẫn đang trả lời câu hỏi trước. Hãy thử lại sau ít phút.",
+    turn_failed: "Câu hỏi này chưa hoàn tất. Lời của bạn vẫn còn đó, bạn có thể thử lại.",
+    turn_unknown: "Chưa chắc câu hỏi đã hoàn tất. Hãy thử lại, và câu hỏi sẽ không bị hỏi hai lần.",
+    turn_cancelled: "Bạn đã dừng câu hỏi đó.",
+    request_conflict: "Câu hỏi đã thay đổi khi gửi. Vui lòng gửi lại.",
+    network: "Kết nối bị gián đoạn trước khi có câu trả lời. Lời của bạn vẫn còn đó.",
+  },
 };
 
 export function talkCopy(locale: TalkLocale): TalkCopy {
   return locale === "vi" ? VI : EN;
 }
+
+/** Codes after which the room cannot take another question in this session. */
+export const TALK_TERMINAL_CODES = new Set(["access_revoked", "talk_closed", "talk_unpublished", "talk_unavailable"]);

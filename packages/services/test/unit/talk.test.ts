@@ -18,14 +18,18 @@ const evidence: TalkEvidence[] = [
     segmentId: SEG,
     unitId: UNIT,
     label: "Sunday market",
-    text: "The river market sold mangoes on Sunday mornings.",
+    excerpt: "The river market sold mangoes on Sunday mornings.",
+    charStart: 0,
+    charEnd: 49,
     date: "1968",
   },
   {
     segmentId: HIDDEN,
     unitId: OTHER,
     label: "Sealed drawer",
-    text: "This sentence is not on the envelope.",
+    excerpt: "This sentence is not on the envelope.",
+    charStart: 0,
+    charEnd: 37,
   },
 ];
 
@@ -71,6 +75,8 @@ describe("talk view", () => {
         unitId: UNIT,
         label: "Sunday market",
         excerpt: "The river market sold mangoes on Sunday mornings.",
+        charStart: 0,
+        charEnd: 49,
         date: "1968",
       },
     ]);

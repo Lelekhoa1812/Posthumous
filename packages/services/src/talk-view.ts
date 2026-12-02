@@ -4,15 +4,19 @@ import {
   type AnswerEnvelope,
   type TalkAnswerView,
   type TalkLine,
+  type TalkSafety,
   type TalkSource,
   type TalkSuggestionView,
 } from "@posthumous/contracts";
 
+/** One resolved citation: the cited unit, and the verified span of its text. */
 export type TalkEvidence = {
   segmentId: string;
   unitId: string;
   label: string;
-  text: string;
+  excerpt: string;
+  charStart: number;
+  charEnd: number;
   date?: string;
 };
 
@@ -30,9 +34,11 @@ export type TalkViewInput = {
   /** Units this viewer can read right now. */
   visibleUnitIds: readonly string[];
   locale: "en" | "vi";
+  safety?: TalkSafety;
 };
 
 const GROUNDED = new Set(["DIRECT", "CORROBORATED"]);
+const EXCERPT_MAX = 400;
 
 export function storyLabel(title: string | null | undefined, locale: "en" | "vi"): string {
   const clean = title?.replace(/\s+/g, " ").trim() ?? "";
@@ -49,12 +55,56 @@ export function storyDate(text: string | null | undefined, time: Date | string |
   return date.toISOString().slice(0, 10);
 }
 
-export function storyExcerpt(text: string, start?: number, end?: number): string | null {
-  const ranged = start != null && end != null && start >= 0 && end > start && end <= text.length;
-  const slice = ranged ? text.slice(start, end) : text;
-  const clean = slice.replace(/\s+/g, " ").trim();
-  if (!clean) return null;
-  return clean.slice(0, 400);
+function validSpan(text: string, start: number | undefined, end: number | undefined): start is number {
+  return start != null && end != null && Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= text.length;
+}
+
+/** The cited span, whitespace collapsed. Null when the offsets do not fit the text. */
+export function spanExcerpt(text: string, start: number | undefined, end: number | undefined): string | null {
+  if (!validSpan(text, start, end)) return null;
+  const clean = text.slice(start, end).replace(/\s+/g, " ").trim();
+  return clean ? clean.slice(0, EXCERPT_MAX) : null;
+}
+
+/**
+ * The span with a little context on each side, for the source sheet.
+ * The span itself is kept whole when it fits; context fills the rest of the 400 characters.
+ */
+export function storyWindow(text: string, start: number, end: number): string | null {
+  if (!validSpan(text, start, end)) return null;
+  const room = Math.max(0, EXCERPT_MAX - (end - start));
+  const pad = Math.min(160, Math.floor(room / 2));
+  const clean = text.slice(Math.max(0, start - pad), Math.min(text.length, end + pad)).replace(/\s+/g, " ").trim();
+  return clean ? clean.slice(0, EXCERPT_MAX) : null;
+}
+
+export type CitationCandidate = { unitId: string; text: string };
+
+/**
+ * Pick the unit a citation span points at.
+ * A segment can sit in more than one active unit. Offsets only mean something inside the cited unit,
+ * so the span resolves only when every candidate that holds it shows the same text.
+ * When the candidates disagree, or none holds the span, the citation is dropped rather than guessed.
+ */
+export function resolveCitation(
+  candidates: readonly CitationCandidate[],
+  span: { charStart?: number; charEnd?: number },
+): { unitId: string; excerpt: string; charStart: number; charEnd: number } | null {
+  const { charStart, charEnd } = span;
+  if (charStart == null || charEnd == null) return null;
+  const found: { unitId: string; excerpt: string }[] = [];
+  for (const candidate of candidates) {
+    const excerpt = spanExcerpt(candidate.text, charStart, charEnd);
+    if (excerpt) found.push({ unitId: candidate.unitId, excerpt });
+  }
+  if (found.length === 0) return null;
+  if (new Set(found.map((item) => item.excerpt)).size > 1) return null;
+  const first = found[0]!;
+  return { unitId: first.unitId, excerpt: first.excerpt, charStart, charEnd };
+}
+
+export function storyCitationKey(ref: { segmentId: string; charStart?: number; charEnd?: number }): string {
+  return `${ref.segmentId}:${ref.charStart ?? "-"}:${ref.charEnd ?? "-"}`;
 }
 
 function lineLanguage(text: string, locale: "en" | "vi"): "en" | "vi" {
@@ -62,17 +112,26 @@ function lineLanguage(text: string, locale: "en" | "vi"): "en" | "vi" {
   return detected === "en" || detected === "vi" ? detected : locale;
 }
 
-function sourcesFor(segmentIds: readonly { segmentId: string; charStart?: number; charEnd?: number }[], evidence: readonly TalkEvidence[]): TalkSource[] {
-  const bySegment = new Map(evidence.map((item) => [item.segmentId, item]));
+function sourcesFor(
+  refs: readonly { segmentId: string; charStart?: number; charEnd?: number }[],
+  evidence: readonly TalkEvidence[],
+): TalkSource[] {
+  const byKey = new Map(evidence.map((item) => [storyCitationKey(item), item]));
   const out: TalkSource[] = [];
   const seen = new Set<string>();
-  for (const ref of segmentIds) {
-    const item = bySegment.get(ref.segmentId);
-    if (!item || seen.has(item.unitId)) continue;
-    const excerpt = storyExcerpt(item.text, ref.charStart, ref.charEnd);
-    if (!excerpt) continue;
-    seen.add(item.unitId);
-    const source: TalkSource = { unitId: item.unitId, label: item.label.slice(0, 120), excerpt };
+  for (const ref of refs) {
+    const item = byKey.get(storyCitationKey(ref));
+    if (!item) continue;
+    const key = `${item.unitId}:${item.charStart}:${item.charEnd}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const source: TalkSource = {
+      unitId: item.unitId,
+      label: item.label.slice(0, 120),
+      excerpt: item.excerpt,
+      charStart: item.charStart,
+      charEnd: item.charEnd,
+    };
     if (item.date) source.date = item.date;
     out.push(source);
     if (out.length === 4) break;
@@ -108,6 +167,7 @@ export function toTalkView(input: TalkViewInput): TalkAnswerView {
   return TalkAnswerViewSchema.parse({
     outcome: input.envelope.outcome,
     disclosure: input.envelope.disclosure,
+    safety: input.safety ?? "NONE",
     lines,
     suggestions,
   });

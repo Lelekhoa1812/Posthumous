@@ -15,6 +15,7 @@ import {
   TalkTranscriptSchema,
   TalkTurnRequestSchema,
   UuidSchema,
+  loadLimits,
   type TalkAnswerView,
   type TalkGate,
   type TalkOpenResponse,
@@ -48,15 +49,29 @@ import {
 } from "@posthumous/voice";
 import { inspectTalkAudio } from "./talk-audio";
 import { talkAccess } from "./talk-access";
-import { storyDate, storyExcerpt, storyLabel, toTalkView, type TalkEvidence } from "./talk-view";
+import {
+  resolveCitation,
+  storyCitationKey,
+  storyDate,
+  storyLabel,
+  storyWindow,
+  toTalkView,
+  type TalkEvidence,
+} from "./talk-view";
 import { ServiceError } from "./errors";
 import type { ServiceActor } from "./types";
+
+/** A viewer's recent turns for one subject. Production counts the turns table. Tests inject a named mock. */
+export type TurnWindowStore = {
+  countSince(key: { viewerId: string; subjectId: string }, sinceMs: number): Promise<number>;
+};
 
 type TalkRuntime = {
   router?: Router;
   embedQuery?: (text: string, opts: { signal?: AbortSignal; deadlineMs: number }) => Promise<number[] | null>;
   transcriber?: Transcriber;
   leases?: LeaseStore;
+  turnWindow?: TurnWindowStore;
 };
 
 let runtime: TalkRuntime = {};
@@ -72,7 +87,7 @@ export function configureTalkRuntimeForTests(next: TalkRuntime): void {
 }
 
 function rejectMock(): void {
-  if (process.env.NODE_ENV === "production" && (runtime.router || runtime.embedQuery || runtime.transcriber || runtime.leases)) {
+  if (process.env.NODE_ENV === "production" && (runtime.router || runtime.embedQuery || runtime.transcriber || runtime.leases || runtime.turnWindow)) {
     throw new Error("mock adapters are rejected");
   }
 }
@@ -129,6 +144,7 @@ const TURN_CODES = new Set([
   "story_not_found",
   "turn_cancelled",
   "invalid_view",
+  "invalid_span",
   "audio_type",
   "audio_too_large",
   "audio_too_long",
@@ -137,6 +153,7 @@ const TURN_CODES = new Set([
   "empty_transcript",
   "transcript_unavailable",
   "request_conflict",
+  "rate_limited",
   "session_unavailable",
   "turn_busy",
   "turn_unknown",
@@ -171,18 +188,12 @@ async function loadSession(actor: ServiceActor, sessionId: string): Promise<Sess
   return { id: row.id, subject_id: row.subject_id, snapshot_id: row.snapshot_id, workspace_id: row.workspace_id };
 }
 
-async function readPublished(tx: Tx, snapshotId: string | null): Promise<boolean> {
-  if (!snapshotId) return false;
-  const snap = await tx.selectFrom("snapshots").select("status").where("id", "=", snapshotId).executeTakeFirst();
-  return snap?.status === "PUBLISHED";
-}
-
 export async function getTalkGate(actor: ServiceActor, input: { subjectId: string }): Promise<TalkGate> {
   const subjectId = UuidSchema.parse(input.subjectId);
   return withActor(actor, async (tx) => {
     const subject = await tx
       .selectFrom("subjects")
-      .select(["id", "workspace_id", "display_name", "active_snapshot_id"])
+      .select(["id", "workspace_id", "display_name", "active_snapshot_id", "lifecycle_state"])
       .where("id", "=", subjectId)
       .executeTakeFirst();
     if (!subject) throw new ServiceError("not_found", "subject_not_found");
@@ -211,9 +222,33 @@ export async function getTalkGate(actor: ServiceActor, input: { subjectId: strin
       })),
       now: new Date(),
       published: await readPublished(tx, subject.active_snapshot_id),
+      lifecycleState: subject.lifecycle_state,
     });
     return TalkGateSchema.parse({ state, subjectId, displayName: subject.display_name });
   });
+}
+
+async function readPublished(tx: Tx, snapshotId: string | null): Promise<boolean> {
+  if (!snapshotId) return false;
+  const snap = await tx.selectFrom("snapshots").select("status").where("id", "=", snapshotId).executeTakeFirst();
+  return snap?.status === "PUBLISHED";
+}
+
+/** An open session for this viewer and subject on the live snapshot. Reused so a reload or a double mount adds no row. */
+async function reusableSession(actor: ServiceActor, subjectId: string, snapshotId: string): Promise<string | null> {
+  const row = await withActor(actor, (tx) =>
+    tx
+      .selectFrom("sessions")
+      .select("id")
+      .where("viewer_id", "=", actor.accountId)
+      .where("subject_id", "=", subjectId)
+      .where("snapshot_id", "=", snapshotId)
+      .where("state", "=", "ACTIVE")
+      .where("expires_at", ">", new Date())
+      .orderBy("created_at", "desc")
+      .executeTakeFirst(),
+  );
+  return row?.id ?? null;
 }
 
 export async function openTalk(actor: ServiceActor, subjectId: string, input: unknown): Promise<TalkOpenResponse> {
@@ -221,6 +256,13 @@ export async function openTalk(actor: ServiceActor, subjectId: string, input: un
   const gate = await getTalkGate(actor, { subjectId });
   if (gate.state === "unpublished") throw new ServiceError("forbidden", "talk_unpublished");
   if (gate.state !== "open") throw new ServiceError("forbidden", "talk_closed");
+  const subject = await withActor(actor, (tx) =>
+    tx.selectFrom("subjects").select("active_snapshot_id").where("id", "=", gate.subjectId).executeTakeFirst(),
+  );
+  const existing = subject?.active_snapshot_id ? await reusableSession(actor, gate.subjectId, subject.active_snapshot_id) : null;
+  if (existing) {
+    return TalkOpenResponseSchema.parse({ sessionId: existing, locale: validated.locale, displayName: gate.displayName });
+  }
   try {
     const opened = await startConversation(
       { run: actorRun(actor) },
@@ -283,6 +325,79 @@ export async function closeTalk(actor: ServiceActor, sessionId: string): Promise
   return { closed: true };
 }
 
+/** Fixed one-minute window. Throws rate_limited once the viewer already has `limit` turns in it. */
+export async function enforceTurnRate(
+  store: TurnWindowStore,
+  key: { viewerId: string; subjectId: string },
+  limit: number,
+  nowMs: number,
+): Promise<void> {
+  const count = await store.countSince(key, nowMs - 60_000);
+  if (count >= limit) throw new ServiceError("conflict", "rate_limited");
+}
+
+function dbTurnWindow(actor: ServiceActor): TurnWindowStore {
+  return {
+    async countSince(key, sinceMs) {
+      const row = await withActor(actor, (tx) =>
+        tx
+          .selectFrom("turns")
+          .innerJoin("sessions", "sessions.id", "turns.session_id")
+          .select((eb) => eb.fn.countAll<number>().as("n"))
+          .where("sessions.viewer_id", "=", key.viewerId)
+          .where("sessions.subject_id", "=", key.subjectId)
+          .where("turns.created_at", ">=", new Date(sinceMs))
+          .executeTakeFirst(),
+      );
+      return Number(row?.n ?? 0);
+    },
+  };
+}
+
+/**
+ * Admit one text turn before the pipeline runs. Limit from config/limits.yaml (text_turns_per_viewer_per_minute).
+ * Throws ServiceError("conflict", "rate_limited"); the route maps it to 429.
+ */
+export async function admitTalkTurn(actor: ServiceActor, sessionId: string): Promise<void> {
+  const session = await loadSession(actor, sessionId);
+  const limit = loadLimits().limits.text_turns_per_viewer_per_minute;
+  const store = runtime.turnWindow ?? dbTurnWindow(actor);
+  rejectMock();
+  await enforceTurnRate(store, { viewerId: actor.accountId, subjectId: session.subject_id }, limit, Date.now());
+}
+
+/**
+ * The listener's relation and audience, for the answer's address rules.
+ * Relation: an approved relationship from the listener's person entity to the subject's own entity.
+ * Scope: the one audience every live memorial grant of this listener points at. Anything else is null.
+ */
+export async function viewerContext(actor: ServiceActor, subjectId: string): Promise<{ relation: string | null; scope: string | null }> {
+  return withActor(actor, async (tx) => {
+    const links = await tx
+      .selectFrom("relationships")
+      .innerJoin("person_entities as listener", "listener.id", "relationships.from_person_id")
+      .innerJoin("person_entities as subject_self", "subject_self.id", "relationships.to_person_id")
+      .select("relationships.relationship_type as relation")
+      .where("relationships.subject_id", "=", subjectId)
+      .where("relationships.evidence_status", "=", "APPROVED")
+      .where("listener.verified_account_id", "=", actor.accountId)
+      .where("subject_self.is_subject_self", "=", true)
+      .execute();
+    const relations = new Set(links.map((row) => row.relation.trim()).filter(Boolean));
+    const grants = await tx
+      .selectFrom("grants")
+      .select("audience_id")
+      .where("grantee_account_id", "=", actor.accountId)
+      .where("subject_id", "=", subjectId)
+      .where("action", "in", ["MEMORIAL_TEXT", "MEMORIAL_VOICE"])
+      .where("revoked_at", "is", null)
+      .execute();
+    const first = grants[0]?.audience_id ?? null;
+    const scoped = first != null && grants.every((row) => row.audience_id === first);
+    return { relation: relations.size === 1 ? [...relations][0]! : null, scope: scoped ? first : null };
+  });
+}
+
 function readTitle(value: unknown): string | null {
   try {
     const row = typeof value === "string" ? JSON.parse(value) : value;
@@ -294,18 +409,29 @@ function readTitle(value: unknown): string | null {
   }
 }
 
-async function evidenceFor(tx: Tx, session: SessionRow, segmentId: string, locale: "en" | "vi"): Promise<TalkEvidence | null> {
-  const unit = await sql<{ id: string; text: string; time_from: Date | null }>`
+type CitationRef = { segmentId: string; charStart?: number; charEnd?: number };
+
+/**
+ * Resolve one cited span. The unit is chosen by the span, not by an arbitrary first row:
+ * only units whose text holds the span, and that agree on it, become evidence.
+ */
+async function resolveEvidence(tx: Tx, session: SessionRow, ref: CitationRef, locale: "en" | "vi"): Promise<TalkEvidence | null> {
+  const units = await sql<{ id: string; text: string; time_from: Date | null }>`
     select id::text as id, text, time_from
     from retrieval_units
     where subject_id = ${session.subject_id}
       and snapshot_id = ${session.snapshot_id}
       and state = 'ACTIVE'
-      and ${segmentId} = any(source_segment_ids)
-    limit 1
+      and ${ref.segmentId} = any(source_segment_ids)
+    order by id
   `.execute(tx);
-  const row = unit.rows[0];
-  if (!row?.text) return null;
+  if (units.rows.length === 0) return null;
+  const cited = resolveCitation(
+    units.rows.map((row) => ({ unitId: row.id, text: row.text })),
+    { charStart: ref.charStart, charEnd: ref.charEnd },
+  );
+  if (!cited) return null;
+  const unit = units.rows.find((row) => row.id === cited.unitId);
   const meta = await sql<{ source_date_text: string | null; metadata_json: unknown }>`
     select a.source_date_text, v.metadata_json
     from segments s
@@ -316,26 +442,35 @@ async function evidenceFor(tx: Tx, session: SessionRow, segmentId: string, local
       order by version desc
       limit 1
     ) v on true
-    where s.id = ${segmentId}
+    where s.id = ${ref.segmentId}
   `.execute(tx);
   const info = meta.rows[0];
-  const date = storyDate(info?.source_date_text, row.time_from);
+  const date = storyDate(info?.source_date_text, unit?.time_from);
   return {
-    segmentId,
-    unitId: row.id,
+    segmentId: ref.segmentId,
+    unitId: cited.unitId,
     label: storyLabel(readTitle(info?.metadata_json), locale),
-    text: row.text,
+    excerpt: cited.excerpt,
+    charStart: cited.charStart,
+    charEnd: cited.charEnd,
     ...(date ? { date } : {}),
   };
 }
 
-async function loadEvidence(actor: ServiceActor, session: SessionRow, segmentIds: string[], locale: "en" | "vi"): Promise<TalkEvidence[]> {
-  const ids = segmentIds.filter((id) => UuidSchema.safeParse(id).success);
-  if (ids.length === 0) return [];
+async function loadEvidence(actor: ServiceActor, session: SessionRow, refs: CitationRef[], locale: "en" | "vi"): Promise<TalkEvidence[]> {
+  const seen = new Set<string>();
+  const unique = refs.filter((ref) => {
+    if (!UuidSchema.safeParse(ref.segmentId).success) return false;
+    const key = storyCitationKey(ref);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  if (unique.length === 0) return [];
   return withActor(actor, async (tx) => {
     const out: TalkEvidence[] = [];
-    for (const segmentId of ids) {
-      const item = await evidenceFor(tx, session, segmentId, locale);
+    for (const ref of unique) {
+      const item = await resolveEvidence(tx, session, ref, locale);
       if (item) out.push(item);
     }
     return out;
@@ -369,6 +504,7 @@ export async function runTalkTurn(
   const gate = await getTalkGate(actor, { subjectId: session.subject_id });
   if (gate.state === "unpublished") throw new ServiceError("forbidden", "talk_unpublished");
   if (gate.state !== "open") throw new ServiceError("forbidden", "talk_closed");
+  const viewer = await viewerContext(actor, session.subject_id);
   const subject = await withActor(actor, (tx) =>
     tx.selectFrom("subjects").select("locale").where("id", "=", session.subject_id).executeTakeFirst(),
   );
@@ -398,6 +534,8 @@ export async function runTalkTurn(
         text: validated.text,
         locale: validated.locale,
         subjectLocale,
+        viewerRelation: viewer.relation,
+        viewerScope: viewer.scope,
         listener: (event) => {
           if (event.type === "processing") turnId = event.turnId;
         },
@@ -405,8 +543,8 @@ export async function runTalkTurn(
     );
     if (opts?.signal?.aborted || result.cancelled) throw new ServiceError("conflict", "turn_cancelled");
     const speech = (result.lines ?? []).filter((line: OutputLine) => !line.bridge);
-    const segmentIds = result.envelope.utterances.flatMap((item) => item.evidence.map((ref) => ref.segmentId));
-    const evidence = await loadEvidence(actor, session, segmentIds, validated.locale);
+    const refs = result.envelope.utterances.flatMap((item) => item.evidence);
+    const evidence = await loadEvidence(actor, session, refs, validated.locale);
     const visible = await visibleUnits(actor, session, [
       ...evidence.map((item) => item.unitId),
       ...result.suggestions.map((item) => item.unitId),
@@ -418,6 +556,7 @@ export async function runTalkTurn(
       suggestions: result.suggestions,
       visibleUnitIds: [...visible],
       locale: validated.locale,
+      safety: result.route.kind === "CRISIS" ? "CRISIS" : "NONE",
     });
     const parsed = TalkAnswerViewSchema.safeParse(view);
     if (!parsed.success) throw new ServiceError("invalid", "invalid_view");
@@ -428,13 +567,24 @@ export async function runTalkTurn(
   }
 }
 
+/**
+ * The cited span from one of the listener's answers, with a little context.
+ * The span is checked against the unit text. A span that does not fit the text is not found.
+ */
 export async function readTalkSource(
   actor: ServiceActor,
   sessionId: string,
   unitId: string,
+  span: { charStart: number; charEnd: number },
   locale: "en" | "vi" = "en",
 ): Promise<TalkSourceDetail> {
+  if (!Number.isInteger(span.charStart) || !Number.isInteger(span.charEnd) || span.charStart < 0 || span.charEnd <= span.charStart) {
+    throw new ServiceError("invalid", "invalid_span");
+  }
   const session = await loadSession(actor, sessionId);
+  const gate = await getTalkGate(actor, { subjectId: session.subject_id });
+  if (gate.state === "unpublished") throw new ServiceError("forbidden", "talk_unpublished");
+  if (gate.state !== "open") throw new ServiceError("forbidden", "talk_closed");
   const id = UuidSchema.parse(unitId);
   const detail = await withActor(actor, async (tx) => {
     const unit = await tx
@@ -446,6 +596,8 @@ export async function readTalkSource(
       .where("state", "=", "ACTIVE")
       .executeTakeFirst();
     if (!unit?.text) return null;
+    const excerpt = storyWindow(unit.text, span.charStart, span.charEnd);
+    if (!excerpt) return null;
     const segmentId = unit.source_segment_ids[0];
     let title: string | null = null;
     let written: string | null = null;
@@ -465,8 +617,6 @@ export async function readTalkSource(
       title = readTitle(meta.rows[0]?.metadata_json);
       written = meta.rows[0]?.source_date_text ?? null;
     }
-    const excerpt = storyExcerpt(unit.text);
-    if (!excerpt) return null;
     const date = storyDate(written, unit.time_from);
     return TalkSourceDetailSchema.parse({
       label: storyLabel(title, locale),
@@ -507,7 +657,6 @@ function filenameFor(mime: string): string {
   if (mime.includes("wav")) return "question.wav";
   if (mime.includes("mp4") || mime.includes("m4a")) return "question.m4a";
   if (mime.includes("mpeg") || mime.includes("mp3")) return "question.mp3";
-  if (mime.includes("ogg")) return "question.ogg";
   return "question.webm";
 }
 
@@ -532,8 +681,7 @@ export async function transcribeTalk(
       { language: locale },
     );
     text = result.text.trim();
-  } catch (err) {
-    if (err instanceof VoiceError || err instanceof Error) throw new ServiceError("invalid", "transcript_unavailable");
+  } catch {
     throw new ServiceError("invalid", "transcript_unavailable");
   }
   const parsed = TalkTranscriptSchema.safeParse({ text: text.slice(0, 500) });

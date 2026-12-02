@@ -58,7 +58,7 @@ export default async function TalkPage({ params }: PageProps<"/app/m/[subjectId]
           {memorial.displayName}
         </h1>
         <p className={styles.roomState}>{copy.closedTitle}</p>
-        <span className={styles.roomAi}>{copy.aiLabel}</span>
+        <span className={styles.roomAi}>{copy.aiTextLabel}</span>
         <p className={styles.roomNotice}>{copy.closedBody}</p>
         <a className={talkStyles.back} href={`/app/m/${subjectId}`}>
           {copy.back}

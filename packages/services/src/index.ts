@@ -65,6 +65,7 @@ export {
   submitStoryReview,
 } from "./stories";
 export {
+  admitTalkTurn,
   cancelTalkTurn,
   closeTalk,
   configureTalkRuntimeForTests,

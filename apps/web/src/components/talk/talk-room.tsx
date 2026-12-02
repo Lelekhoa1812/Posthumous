@@ -1,12 +1,22 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import type { TalkAnswerView, TalkLine, TalkSourceDetail } from "@posthumous/contracts";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import type { TalkAnswerView, TalkLine, TalkSafety, TalkSource, TalkSourceDetail } from "@posthumous/contracts";
 import { Monogram } from "@/components/app/monogram";
-import { talkCopy, type TalkLocale } from "@/lib/i18n/talk";
+import { TALK_TERMINAL_CODES, talkCopy, type TalkLocale } from "@/lib/i18n/talk";
 import styles from "./talk.module.css";
 
-type Phase = "opening" | "ready" | "listening" | "thinking" | "goodbye";
+type Phase = "opening" | "open-failed" | "ready" | "listening" | "thinking" | "closed" | "goodbye";
+
+type Exchange = {
+  requestId: string;
+  asked: string;
+  status: "waiting" | "answered" | "failed";
+  code: string | null;
+  lines: TalkLine[];
+  safety: TalkSafety;
+  suggestions: TalkAnswerView["suggestions"];
+};
 
 type Props = {
   subjectId: string;
@@ -14,6 +24,17 @@ type Props = {
   deceased: boolean;
   locale: TalkLocale;
 };
+
+/** Random UUID v4. Falls back to getRandomValues where randomUUID needs a secure context. */
+function newId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 
 function parseSse(buffer: string): { events: { event: string; data: string }[]; rest: string } {
   const parts = buffer.split("\n\n");
@@ -32,122 +53,215 @@ function parseSse(buffer: string): { events: { event: string; data: string }[]; 
   return { events, rest };
 }
 
+/** Quiet styling for system and gap lines. A crisis answer is never quiet. */
+function isQuiet(line: TalkLine, safety: TalkSafety): boolean {
+  if (safety === "CRISIS") return false;
+  return line.kind === "UNKNOWN" || line.kind === "SYSTEM" || line.voice === "TEXT_ONLY";
+}
+
 export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const copy = talkCopy(locale);
   const askId = useId();
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const backRef = useRef<HTMLAnchorElement>(null);
   const turnAbort = useRef<AbortController | null>(null);
+  const turnSeq = useRef(0);
+  const sheetSeq = useRef(0);
   const holding = useRef(false);
+  const discardAudio = useRef(false);
   const recorder = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
   const stopTimer = useRef<number | null>(null);
+  /** The unsent draft and its request id. Kept until the server accepts it, so a retry is the same turn. */
+  const unsent = useRef<{ text: string; requestId: string } | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>("opening");
-  const [lines, setLines] = useState<TalkLine[]>([]);
-  const [suggestions, setSuggestions] = useState<TalkAnswerView["suggestions"]>([]);
-  const [asked, setAsked] = useState("");
+  const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [draft, setDraft] = useState("");
-  const [note, setNote] = useState(copy.opening);
+  const [issue, setIssue] = useState<string | null>(null);
+  const [closedCode, setClosedCode] = useState<string | null>(null);
+  const [note, setNote] = useState("");
   const [sheet, setSheet] = useState<TalkSourceDetail | null>(null);
   const [sheetNote, setSheetNote] = useState("");
 
+  // Open the room. The effect is guarded by an AbortController, and the server reuses the open session,
+  // so React Strict Mode's second run does not leave an orphan session behind.
   useEffect(() => {
-    let gone = false;
-    void (async () => {
-      const response = await fetch(`/api/v1/memorials/${subjectId}/talk`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ locale }),
-      });
-      const body = (await response.json().catch(() => null)) as { sessionId?: string; error?: string } | null;
-      if (gone) return;
-      if (!response.ok || !body?.sessionId) {
-        setPhase("ready");
-        setNote(copy.paused);
+    const controller = new AbortController();
+    const failOpen = (code: string) => {
+      if (controller.signal.aborted) return;
+      if (TALK_TERMINAL_CODES.has(code)) {
+        setClosedCode(code);
+        setPhase("closed");
         return;
       }
-      setSessionId(body.sessionId);
-      setPhase("ready");
-      setNote("");
-    })();
-    return () => {
-      gone = true;
+      setIssue(code);
+      setPhase("open-failed");
     };
-  }, [subjectId, locale, copy.paused]);
+    setPhase("opening");
+    setIssue(null);
+    setNote("");
+    void (async () => {
+      try {
+        const response = await fetch(`/api/v1/memorials/${subjectId}/talk`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ locale }),
+          signal: controller.signal,
+        });
+        const body = (await response.json().catch(() => null)) as { sessionId?: string; error?: string } | null;
+        if (controller.signal.aborted) return;
+        if (!response.ok || !body?.sessionId) {
+          failOpen(body?.error ?? "network");
+          return;
+        }
+        setSessionId(body.sessionId);
+        setPhase("ready");
+      } catch {
+        failOpen("network");
+      }
+    })();
+    return () => controller.abort();
+  }, [subjectId, locale, attempt]);
 
   useEffect(() => {
+    discardAudio.current = false;
     return () => {
+      discardAudio.current = true;
       turnAbort.current?.abort();
-      recorder.current?.stop();
+      if (recorder.current && recorder.current.state !== "inactive") recorder.current.stop();
       streamRef.current?.getTracks().forEach((track) => track.stop());
       if (stopTimer.current) window.clearTimeout(stopTimer.current);
     };
   }, []);
 
-  async function cancelTurn() {
-    turnAbort.current?.abort();
+  useEffect(() => {
+    if (phase === "goodbye") backRef.current?.focus();
+  }, [phase]);
+
+  async function stopTurn() {
+    const controller = turnAbort.current;
     turnAbort.current = null;
-    if (sessionId) {
-      await fetch(`/api/v1/talk/${sessionId}/cancel`, { method: "POST" }).catch(() => undefined);
-    }
+    turnSeq.current += 1;
+    controller?.abort();
+    setExchanges((prev) => prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)));
+    if (sessionId) await fetch(`/api/v1/talk/${sessionId}/cancel`, { method: "POST" }).catch(() => undefined);
+    setIssue("turn_cancelled");
     setPhase("ready");
   }
 
-  async function ask(text: string) {
-    const question = text.trim();
-    if (!sessionId || !question || phase === "listening" || phase === "goodbye") return;
-    if (phase === "thinking") await cancelTurn();
+  /** Send one question. The request id is reused for a retry of the same question, so the server replays a committed turn. */
+  async function ask(question: string, requestId: string, retries = 0): Promise<void> {
+    if (!sessionId || phase === "listening" || phase === "goodbye" || phase === "closed") return;
+    if (turnAbort.current) await stopTurn();
     const controller = new AbortController();
     turnAbort.current = controller;
-    setAsked(question);
+    const seq = ++turnSeq.current;
+    setIssue(null);
+    setNote("");
     setPhase("thinking");
-    setNote(copy.thinking);
-    setSuggestions([]);
+    setExchanges((prev) => {
+      const next: Exchange = { requestId, asked: question, status: "waiting", code: null, lines: [], safety: "NONE", suggestions: [] };
+      return prev.some((item) => item.requestId === requestId)
+        ? prev.map((item) => (item.requestId === requestId ? { ...item, status: "waiting", code: null } : item))
+        : [...prev, next];
+    });
+    let accepted = false;
+    let code: string | null = null;
+    let view: TalkAnswerView | null = null;
     try {
       const response = await fetch(`/api/v1/talk/${sessionId}/turns`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ requestId: crypto.randomUUID(), text: question, locale }),
+        body: JSON.stringify({ requestId, text: question, locale }),
         signal: controller.signal,
       });
       if (!response.ok || !response.body) {
-        setNote(copy.paused);
-        setPhase("ready");
-        return;
-      }
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let pending = "";
-      let sawAnswer = false;
-      while (true) {
-        const step = await reader.read();
-        if (step.done) break;
-        pending += decoder.decode(step.value, { stream: true });
-        const parsed = parseSse(pending);
-        pending = parsed.rest;
-        for (const item of parsed.events) {
-          if (item.event === "answer") {
-            const view = JSON.parse(item.data) as TalkAnswerView;
-            setLines(view.lines);
-            setSuggestions(view.suggestions);
-            setNote("");
-            sawAnswer = true;
+        const body = (await response.json().catch(() => null)) as { error?: string } | null;
+        code = body?.error ?? "turn_failed";
+      } else {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let pending = "";
+        for (;;) {
+          const step = await reader.read();
+          if (step.done) break;
+          pending += decoder.decode(step.value, { stream: true });
+          const parsed = parseSse(pending);
+          pending = parsed.rest;
+          for (const item of parsed.events) {
+            if (item.event === "accepted") {
+              accepted = true;
+              setDraft((current) => (current.trim() === question ? "" : current));
+              if (unsent.current?.requestId === requestId) unsent.current = null;
+            } else if (item.event === "answer") {
+              view = JSON.parse(item.data) as TalkAnswerView;
+            } else if (item.event === "error") {
+              code = (JSON.parse(item.data) as { code?: string }).code ?? "turn_failed";
+            }
           }
-          if (item.event === "error") setNote(copy.paused);
         }
       }
-      if (!sawAnswer && !controller.signal.aborted) setNote(copy.paused);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      setNote(copy.paused);
+    } catch {
+      // A stop aborts the request. stopTurn has already marked the exchange, so nothing more happens here.
+      if (controller.signal.aborted) return;
+      code = accepted ? "turn_failed" : "network";
     } finally {
-      if (turnAbort.current === controller) {
-        turnAbort.current = null;
-        setPhase("ready");
-      }
+      if (turnAbort.current === controller) turnAbort.current = null;
     }
+    if (seq !== turnSeq.current) return;
+
+    const answered: TalkAnswerView | null = view;
+    if (answered) {
+      setExchanges((prev) =>
+        prev.map((item) =>
+          item.requestId === requestId
+            ? { ...item, status: "answered", code: null, lines: answered.lines, safety: answered.safety, suggestions: answered.suggestions }
+            : item,
+        ),
+      );
+      setPhase("ready");
+      return;
+    }
+
+    const failed = code ?? "turn_failed";
+    setExchanges((prev) => prev.map((item) => (item.requestId === requestId ? { ...item, status: "failed", code: failed } : item)));
+    if (failed === "request_conflict" && unsent.current?.requestId === requestId) unsent.current = null;
+    if (failed === "turn_busy" && retries < 1) {
+      // The previous turn is still releasing its lease after a stop. One short wait, then the same request.
+      await new Promise((resolve) => window.setTimeout(resolve, 900));
+      if (seq !== turnSeq.current) return;
+      return ask(question, requestId, retries + 1);
+    }
+    if (TALK_TERMINAL_CODES.has(failed)) {
+      setClosedCode(failed);
+      setPhase("closed");
+      return;
+    }
+    setIssue(failed);
+    setPhase("ready");
+  }
+
+  function submitDraft(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    const requestId = unsent.current?.text === text ? unsent.current.requestId : newId();
+    unsent.current = { text, requestId };
+    void ask(text, requestId);
+  }
+
+  function retryLast() {
+    const failed = [...exchanges].reverse().find((item) => item.status === "failed");
+    if (failed) void ask(failed.asked, failed.requestId);
+  }
+
+  function restart() {
+    setSessionId(null);
+    setAttempt((value) => value + 1);
   }
 
   function stopRecorder() {
@@ -161,27 +275,32 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   async function finishRecording(mime: string) {
     const blob = new Blob(chunks.current, { type: mime || "audio/webm" });
     chunks.current = [];
-    setPhase("ready");
+    setPhase((current) => (current === "listening" ? "ready" : current));
+    if (discardAudio.current) return;
     if (!sessionId || blob.size < 1) {
       setNote(copy.missed);
       return;
     }
-    const response = await fetch(`/api/v1/talk/${sessionId}/transcribe?locale=${locale}`, {
-      method: "POST",
-      headers: { "content-type": blob.type || "audio/webm" },
-      body: blob,
-    });
-    const body = (await response.json().catch(() => null)) as { text?: string } | null;
-    if (!response.ok || !body?.text) {
+    try {
+      const response = await fetch(`/api/v1/talk/${sessionId}/transcribe?locale=${locale}`, {
+        method: "POST",
+        headers: { "content-type": blob.type || "audio/webm" },
+        body: blob,
+      });
+      const body = (await response.json().catch(() => null)) as { text?: string } | null;
+      if (!response.ok || !body?.text) {
+        setNote(copy.missed);
+        return;
+      }
+      setDraft(body.text);
+      setNote(copy.checkWords);
+    } catch {
       setNote(copy.missed);
-      return;
     }
-    setDraft(body.text);
-    setNote(copy.checkWords);
   }
 
   async function startListen() {
-    if (!sessionId || phase === "thinking" || phase === "listening" || phase === "goodbye") return;
+    if (!sessionId || phase === "thinking" || phase === "listening" || phase === "goodbye" || phase === "closed") return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setNote(copy.micBlocked);
       return;
@@ -206,40 +325,73 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       rec.start();
       recorder.current = rec;
       setPhase("listening");
-      setNote(copy.listening);
+      setNote("");
       stopTimer.current = window.setTimeout(() => stopRecorder(), 60_000);
     } catch {
       setNote(copy.micBlocked);
     }
   }
 
-  async function openSource(unitId: string) {
+  async function openSource(source: TalkSource) {
     if (!sessionId) return;
+    const seq = ++sheetSeq.current;
     setSheet(null);
     setSheetNote(copy.sheetLoading);
     if (dialogRef.current && !dialogRef.current.open) dialogRef.current.showModal();
-    const response = await fetch(`/api/v1/talk/${sessionId}/sources/${unitId}?locale=${locale}`);
-    if (!response.ok) {
-      setSheetNote(copy.storyHidden);
-      return;
+    try {
+      const params = new URLSearchParams({ locale, start: String(source.charStart), end: String(source.charEnd) });
+      const response = await fetch(`/api/v1/talk/${sessionId}/sources/${source.unitId}?${params.toString()}`);
+      if (seq !== sheetSeq.current) return;
+      if (!response.ok) {
+        setSheetNote(response.status === 404 || response.status === 403 ? copy.storyHidden : copy.sheetError);
+        return;
+      }
+      const body = (await response.json()) as TalkSourceDetail;
+      if (seq !== sheetSeq.current) return;
+      setSheet(body);
+      setSheetNote("");
+    } catch {
+      if (seq === sheetSeq.current) setSheetNote(copy.sheetError);
     }
-    const body = (await response.json()) as TalkSourceDetail;
-    setSheet(body);
-    setSheetNote("");
   }
 
   async function goodbye() {
-    if (!sessionId || phase === "goodbye") return;
-    await cancelTurn();
+    if (!sessionId || phase === "goodbye" || phase === "closed") return;
+    await stopTurn();
     stopRecorder();
-    await fetch(`/api/v1/talk/${sessionId}/goodbye`, { method: "POST" }).catch(() => undefined);
-    setPhase("goodbye");
-    setDraft("");
-    setSuggestions([]);
-    setNote(copy.goodbyeDone);
+    try {
+      const response = await fetch(`/api/v1/talk/${sessionId}/goodbye`, { method: "POST" });
+      if (!response.ok) throw new Error("goodbye_failed");
+      setIssue(null);
+      setDraft("");
+      unsent.current = null;
+      setPhase("goodbye");
+      setNote(copy.goodbyeDone);
+    } catch {
+      setNote(copy.goodbyeNotConfirmed);
+    }
   }
 
-  const quiet = (line: TalkLine) => line.kind === "UNKNOWN" || line.kind === "SYSTEM" || line.voice === "TEXT_ONLY";
+  const lastAnswered = [...exchanges].reverse().find((item) => item.status === "answered");
+  const lastFailed = [...exchanges].reverse().find((item) => item.status === "failed");
+  const canRetry = Boolean(issue) && lastFailed != null && !["session_unavailable", "rate_limited", "turn_cancelled", "request_conflict"].includes(issue ?? "");
+
+  const display =
+    phase === "closed" && closedCode
+      ? (copy.errors[closedCode] ?? copy.paused)
+      : phase === "opening"
+        ? copy.opening
+        : phase === "open-failed"
+          ? copy.openFailed
+          : phase === "thinking"
+            ? copy.thinking
+            : phase === "listening"
+              ? copy.listening
+              : issue
+                ? (copy.errors[issue] ?? copy.paused)
+                : note;
+
+  const ended = phase === "goodbye" || phase === "closed";
 
   return (
     <section className={styles.room} aria-labelledby={titleId}>
@@ -247,55 +399,79 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       <h1 id={titleId} className={styles.name}>
         {displayName}
       </h1>
-      <span className={styles.ai}>{copy.aiLabel}</span>
-      <div className={styles.live} aria-live="polite">
-        {asked ? <p className={styles.asked}>{asked}</p> : null}
-        {lines.map((line, index) => (
-          <div className={styles.line} key={`${index}-${line.kind}`}>
-            <p className={styles.words} data-quiet={quiet(line) ? "true" : undefined}>
-              {line.text}
-            </p>
-            {line.caption ? <p className={styles.caption}>{line.caption}</p> : null}
-            {line.sources.length > 0 ? (
-              <div className={styles.sources}>
-                {line.sources.map((source) => (
-                  <button
-                    key={source.unitId}
-                    type="button"
-                    className={`${styles.source} ${styles.control}`}
-                    onClick={() => void openSource(source.unitId)}
-                  >
-                    {copy.fromStories}
-                    <span className={styles.srOnly}>{`, ${source.label}`}</span>
-                  </button>
-                ))}
+      <span className={styles.ai}>{copy.aiTextLabel}</span>
+      <div className={styles.live} role="region" aria-label={copy.transcript}>
+        {exchanges.map((item) => (
+          <div className={styles.exchange} key={item.requestId}>
+            <p className={styles.asked}>{item.asked}</p>
+            {item.lines.map((line, index) => (
+              <div className={styles.line} key={`${index}-${line.kind}`}>
+                <p className={styles.words} data-quiet={isQuiet(line, item.safety) ? "true" : undefined}>
+                  {line.text}
+                </p>
+                {line.caption ? <p className={styles.caption}>{line.caption}</p> : null}
+                {line.sources.length > 0 ? (
+                  <div className={styles.sources}>
+                    {line.sources.map((source) => (
+                      <button
+                        key={`${source.unitId}:${source.charStart}:${source.charEnd}`}
+                        type="button"
+                        className={`${styles.source} ${styles.control}`}
+                        onClick={() => void openSource(source)}
+                      >
+                        {copy.fromStories}
+                        <span className={styles.srOnly}>{`, ${source.label}`}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
               </div>
+            ))}
+            {item.status === "answered" && item.safety === "CRISIS" ? (
+              <section className={styles.crisis} role="alert">
+                <p className={styles.crisisTitle}>{copy.crisisTitle}</p>
+                <ul className={styles.crisisList}>
+                  {copy.crisisLines.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+                <p className={styles.crisisNote}>{copy.crisisNote}</p>
+              </section>
             ) : null}
           </div>
         ))}
-        {note ? <p className={styles.status}>{note}</p> : null}
       </div>
-      {suggestions.length > 0 && phase !== "goodbye" ? (
+      <p className={styles.status} role="status" aria-live="polite">
+        {display}
+      </p>
+      {phase === "open-failed" ? (
+        <button type="button" className={`${styles.retry} ${styles.control}`} onClick={() => setAttempt((value) => value + 1)}>
+          {copy.retry}
+        </button>
+      ) : null}
+      {canRetry ? (
+        <button type="button" className={`${styles.retry} ${styles.control}`} onClick={retryLast}>
+          {copy.retry}
+        </button>
+      ) : null}
+      {issue === "session_unavailable" ? (
+        <button type="button" className={`${styles.retry} ${styles.control}`} onClick={restart}>
+          {copy.startAgain}
+        </button>
+      ) : null}
+      {lastAnswered && lastAnswered.suggestions.length > 0 && !ended ? (
         <ul className={styles.chips} aria-label={copy.suggestions}>
-          {suggestions.map((item) => (
+          {lastAnswered.suggestions.map((item) => (
             <li key={item.unitId + item.text}>
-              <button type="button" className={`${styles.chip} ${styles.control}`} onClick={() => void ask(item.text)}>
+              <button type="button" className={`${styles.chip} ${styles.control}`} onClick={() => void ask(item.text, newId())}>
                 {item.text}
               </button>
             </li>
           ))}
         </ul>
       ) : null}
-      {phase !== "goodbye" && sessionId ? (
-        <form
-          className={styles.composer}
-          onSubmit={(event) => {
-            event.preventDefault();
-            const next = draft;
-            setDraft("");
-            void ask(next);
-          }}
-        >
+      {!ended && sessionId ? (
+        <form className={styles.composer} onSubmit={submitDraft}>
           <label className={styles.srOnly} htmlFor={askId}>
             {copy.askLabel}
           </label>
@@ -315,7 +491,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             }}
           />
           {phase === "thinking" ? (
-            <button type="button" className={`${styles.stop} ${styles.control}`} onClick={() => void cancelTurn()}>
+            <button type="button" className={`${styles.stop} ${styles.control}`} onClick={() => void stopTurn()}>
               {copy.stop}
             </button>
           ) : (
@@ -366,12 +542,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           </button>
         </form>
       ) : null}
-      {phase !== "goodbye" && sessionId ? (
+      {!ended && sessionId ? (
         <button type="button" className={`${styles.goodbye} ${styles.control}`} onClick={() => void goodbye()}>
           {copy.goodbye}
         </button>
-      ) : phase === "goodbye" ? (
-        <a className={styles.back} href={`/app/m/${subjectId}`}>
+      ) : null}
+      {ended ? (
+        <a ref={backRef} className={styles.back} href={`/app/m/${subjectId}`}>
           {copy.back}
         </a>
       ) : null}
