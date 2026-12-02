@@ -28,7 +28,11 @@ function objectKey(value: string): string {
   return value.normalize("NFC").toLowerCase().replace(/\s+/gu, " ").trim();
 }
 
-/** Duplicate and contradiction candidates. A null date is an open bound, so review can see the overlap. */
+/**
+ * Duplicate and contradiction candidates for review. A null date is an open bound, so review can see the overlap.
+ * Critique M3-12 proposed blocking contradiction when a time is unresolved. That would drop the conflicts that matter
+ * most: one-off facts such as born_in carry no span, and "born 1948" against a cousin's "born 1949" must still surface.
+ */
 export function planClaimEdges(claims: readonly EdgeClaim[]): PlannedEdge[] {
   const edges: PlannedEdge[] = [];
   const seen = new Set<string>();
@@ -48,17 +52,25 @@ export function planClaimEdges(claims: readonly EdgeClaim[]): PlannedEdge[] {
     else byStatement.set(norm, claim.key);
   }
 
-  for (let i = 0; i < claims.length; i++) {
-    for (let j = i + 1; j < claims.length; j++) {
-      const a = claims[i]!;
-      const b = claims[j]!;
-      if (a.predicate !== b.predicate) continue;
-      if (!overlaps(a.validFrom, a.validTo, b.validFrom, b.validTo)) continue;
-      const differentObject = objectKey(a.objectValue) !== objectKey(b.objectValue);
-      const opposite = a.polarity !== b.polarity;
-      if (!differentObject && !opposite) continue;
-      const [left, right] = a.key < b.key ? [a.key, b.key] : [b.key, a.key];
-      add(left, right, "CONTRADICTS");
+  // Pair only within a predicate: the cost follows the largest predicate group, not the whole subject.
+  const byPredicate = new Map<string, EdgeClaim[]>();
+  for (const claim of claims) {
+    const group = byPredicate.get(claim.predicate) ?? [];
+    group.push(claim);
+    byPredicate.set(claim.predicate, group);
+  }
+  for (const group of byPredicate.values()) {
+    for (let i = 0; i < group.length; i++) {
+      for (let j = i + 1; j < group.length; j++) {
+        const a = group[i]!;
+        const b = group[j]!;
+        if (!overlaps(a.validFrom, a.validTo, b.validFrom, b.validTo)) continue;
+        const differentObject = objectKey(a.objectValue) !== objectKey(b.objectValue);
+        const opposite = a.polarity !== b.polarity;
+        if (!differentObject && !opposite) continue;
+        const [left, right] = a.key < b.key ? [a.key, b.key] : [b.key, a.key];
+        add(left, right, "CONTRADICTS");
+      }
     }
   }
   return edges;

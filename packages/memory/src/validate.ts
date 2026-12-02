@@ -106,9 +106,20 @@ function upgradeSensitivity(candidate: ClaimCandidate): ClaimCandidate["sensitiv
   return candidate.sensitivity;
 }
 
-function predicateOf(raw: string): string | null {
-  const predicate = raw.trim().toLowerCase().replace(/[\s-]+/g, "_").replace(/[^a-z0-9_]/g, "");
-  if (predicate.length < 2 || predicate.length > 64) return null;
+/**
+ * Predicates keep their letters, including Vietnamese diacritics: "sống_ở" and "sáng_ở" are different predicates,
+ * and stripping non-ASCII merged them or emptied them (M3-13). Matching elsewhere compares the stored string exactly.
+ */
+export function predicateOf(raw: string): string | null {
+  const predicate = raw
+    .normalize("NFC")
+    .trim()
+    .toLocaleLowerCase("vi")
+    .replace(/[\s-]+/gu, "_")
+    .replace(/[^\p{L}\p{M}\p{N}_]/gu, "")
+    .replace(/_+/g, "_")
+    .replace(/^_|_$/g, "");
+  if ([...predicate].length < 2 || [...predicate].length > 64) return null;
   return predicate;
 }
 

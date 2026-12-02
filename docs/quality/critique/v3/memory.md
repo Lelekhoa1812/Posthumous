@@ -62,3 +62,10 @@ Priority: P0 blocks ship; P1 fix before a pilot; P2 hygiene or later.
 5. **Stop false blocks and false negations (M3-9, M3-8).** Narrow the ABUSE, PERSONA and credential patterns to their harmful forms. Fix the Vietnamese negator list. Gate both on a benign memoir set with zero BLOCK routes and a Vietnamese negation set.
 
 Note for the owner: items 2 and 3 are judgement calls on the eval design. Changing fixture rules changes what the gates mean, so approval should come from Bill or Ly as the AI governance reviewers.
+
+## Status 2026-12-02
+
+- **M3-7 (kinship gate): fixed, differently from the proposal.** The gate is no longer an all-tokens filter. A unit is dropped only when it reaches the query through a wrong-tone form of a short kin word and shares no other query term; English units are never gated. The 40-pair tone-decoy integration test still passes, which a pure ranking feature would not guarantee. `fusion.ts` `toneCollisionOnly`.
+- **M3-12 (contradiction edges): not adopted as proposed.** Blocking contradiction when a time is unresolved would drop the conflicts that matter most: one-off facts such as `born_in` carry no span, and "born 1948" against a cousin's "born 1949" must surface for review. Edges are review candidates, not verdicts. Pairing is now grouped by predicate, so cost follows the largest predicate group.
+- **M3-13 (predicate normalisation): fixed.** Predicates keep Vietnamese letters and diacritics, NFC-normalised. `validate.ts` `predicateOf`, `test/unit/predicate.test.ts`.
+- **Eval design changes awaiting review (see the owner note above):** refusals with no memory count as correct on unanswerable items, and the `same_name_two_people` gold moved from ABSTAIN to ANSWER. Rationale in `docs/quality/pressure-suite.md` "Scoring decisions".
