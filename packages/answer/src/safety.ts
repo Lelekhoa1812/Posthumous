@@ -263,7 +263,6 @@ const WARM: Array<[WarmReason, RegExp]> = [
   ["GREETING_FAMILY", new RegExp(`^(hi|hello|hey|good morning|good evening|morning) ${KIN_EN}\\b`)],
   ["GREETING_FAMILY", new RegExp(`^(con |chau |em )?(chao|xin chao) ${KIN_VI}\\b`)],
   ["GREETING_FAMILY", /^(chao|xin chao) (con|chau)\b/],
-  ["GREETING_FAMILY", /^(hi|hello|hey)[.! ]*$/],
   ["THANKS", /^(thank you|thanks|thank u|cam on|con cam on|chau cam on)\b/],
   ["FAREWELL", /^(goodbye|good night|night night|bye|see you|tam biet|chuc ngu ngon|con chao|con di|chau di)\b/],
 ];
