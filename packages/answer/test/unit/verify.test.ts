@@ -219,3 +219,16 @@ describe("locateQuote on hard-wrapped transcripts", () => {
     expect(result.failures).not.toContain("QUOTE_NOT_IN_TEXT");
   });
 });
+
+describe("display quotes from transcripts", () => {
+  it("drops the speaker label and the hard line breaks but keeps the source offsets", () => {
+    const text = "HARWOOD: Do you know why?\nBORMAN: Don’t know why.  Nobody ever said anything\nto me about it.";
+    const p = pack([unit({ unitId: "grissom", text })]);
+    const quote = "BORMAN: Don’t know why.  Nobody ever said anything\nto me about it.";
+    const result = checkProposition(prop({ text: "Don’t know why. Nobody ever said anything to me about it.", directQuote: true, support: [{ unitId: "grissom", quote }] }), p);
+    expect(result.accepted).toBe(true);
+    const evidence = result.evidence![0]!;
+    expect(evidence.quote).toBe("Don’t know why. Nobody ever said anything to me about it.");
+    expect(text.slice(evidence.charStart, evidence.charEnd)).toBe(quote);
+  });
+});

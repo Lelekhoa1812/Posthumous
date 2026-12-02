@@ -37,3 +37,14 @@ describe("Vietnamese negators are diacritic-aware (M3-8)", () => {
     expect(queryIsNegated("Bà không đi Huế năm nào?")).toBe(true);
   });
 });
+
+import { displayQuote } from "../../src/text";
+
+describe("displayQuote", () => {
+  it("keeps words and punctuation, drops a capitals-only label", () => {
+    expect(displayQuote("BORMAN: Well,\nthat was  quite a team.")).toBe("Well, that was quite a team.");
+    expect(displayQuote("Note: I was there.")).toBe("Note: I was there.");
+    expect(displayQuote("Mẹ nói:\ncon ơi.")).toBe("Mẹ nói: con ơi.");
+    expect(displayQuote("BORMAN:   ")).toBe("BORMAN:");
+  });
+});

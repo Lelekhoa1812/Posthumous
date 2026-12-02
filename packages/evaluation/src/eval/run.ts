@@ -12,6 +12,7 @@ import { notMeasured, scoreRun, type ItemObservation, type ObservedRef, type Obs
 import { itemFailures, writeReport, type EvalReport } from "./report";
 import { loadSuite, type SuiteSet } from "./suite";
 import { computeStyle, loadStyleProfile, notComputed, type StyleReport } from "./style-metrics";
+import { fileSpanToUnit } from "./spans";
 
 export type RunMode = "cassette" | "live" | "product" | "diagnostic";
 
@@ -311,11 +312,12 @@ function spanQuotes(obs: ItemObservation, refs: readonly ObservedRef[]): { quote
   for (const ref of refs) {
     const unit = obs.units.find((candidate) => candidate.segmentId === ref.segmentId);
     if (!unit) continue;
-    if (ref.charStart != null && ref.charEnd != null && unit.charStart != null) {
-      const start = ref.charStart - unit.charStart;
-      const end = ref.charEnd - unit.charStart;
-      if (start >= 0 && end <= unit.text.length && end > start) {
-        quotes.push({ quote: unit.text.slice(start, end) });
+    if (ref.charStart != null && ref.charEnd != null) {
+      // Refs carry source offsets. A unit can be several source spans, so map back span by span.
+      const spans = unit.spans ?? (unit.charStart != null && unit.charEnd != null ? [{ charStart: unit.charStart, charEnd: unit.charEnd }] : []);
+      const local = fileSpanToUnit(spans, ref.charStart, ref.charEnd);
+      if (local && local.end <= unit.text.length) {
+        quotes.push({ quote: unit.text.slice(local.start, local.end) });
         continue;
       }
     }

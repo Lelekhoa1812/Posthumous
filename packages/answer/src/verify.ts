@@ -5,7 +5,7 @@
 import { completeTask, type Router } from "@posthumous/router";
 import { EntailmentOutputSchema, PropositionSchema, type AnswerPlan, type EvidencePack, type EvidenceUnit, type Proposition, type PropositionCheck, type VerifiedProposition } from "./types";
 import { ENTAILMENT_JSON_SCHEMA, ENTAILMENT_PROMPT, entailmentUserText } from "./prompts";
-import { feelingPhrases, fold, isNegative, monthWords, numbersIn, properNames, words } from "./text";
+import { displayQuote, feelingPhrases, fold, isNegative, monthWords, numbersIn, properNames, words } from "./text";
 import { isTranslatedProposition } from "./language";
 import { readModelJson } from "./model-json";
 import { withDeadline } from "./deadline";
@@ -117,7 +117,8 @@ export function checkProposition(input: unknown, pack: EvidencePack, options: Ve
     const quote = support.quote;
     const found = locateQuote(unit.text, quote);
     if (!found) return fail(prop.id, "QUOTE_NOT_IN_TEXT");
-    spans.push({ unit, quote: found.text, charStart: found.start, charEnd: found.start + found.text.length });
+    // The offsets keep the source span; the quote is what the listener sees and hears.
+    spans.push({ unit, quote: displayQuote(found.text), charStart: found.start, charEnd: found.start + found.text.length });
   }
 
   if (spans.some((span) => options.styleUnitIds?.has(span.unit.unitId) || options.styleUnitIds?.has(span.unit.segmentId))) {

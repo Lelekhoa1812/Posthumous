@@ -16,6 +16,19 @@ export function collapse(input: string): string {
   return input.normalize("NFC").replace(/\s+/g, " ").trim();
 }
 
+/** A transcript speaker label such as "BORMAN:" or "HARWOOD:" at the start of a quote: capitals only, then a colon. */
+const SPEAKER_LABEL = /^\p{Lu}[\p{Lu}.'’\- ]{1,40}:\s+/u;
+
+/**
+ * The words of a source quote as a listener should see and hear them. Transcripts are hard-wrapped and carry speaker
+ * labels; neither is part of what the person said. Words and punctuation are untouched.
+ */
+export function displayQuote(input: string): string {
+  const collapsed = collapse(input);
+  const stripped = collapsed.replace(SPEAKER_LABEL, "");
+  return stripped.length > 0 ? stripped : collapsed;
+}
+
 export function words(input: string): string[] {
   const trimmed = input.trim();
   if (!trimmed) return [];
