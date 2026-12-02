@@ -148,7 +148,7 @@ export function fenceData(id: string, body: string): string {
   return `<<EVIDENCE ${safeId}>>\n${safe}\n<<END ${safeId}>>`;
 }
 
-export function plannerUserText(question: string, pack: EvidencePack, failures: Array<{ id: string; failures: string[] }> = []): string {
+export function plannerUserText(question: string, pack: EvidencePack, failures: Array<{ id: string; failures: string[] }> = [], context = ""): string {
   const units = pack.units
     .map((unit) => {
       const meta = [
@@ -172,7 +172,8 @@ export function plannerUserText(question: string, pack: EvidencePack, failures: 
   const repair = failures.length
     ? `\n\nThe previous plan failed these checks. Copy one exact sentence, or drop the sentence. If the code is UNSUPPORTED_TOKEN, delete those words. The proposition text must equal the quote.\n${failures.map((failure) => `${failure.id}: ${failure.failures.join(",")}`).join("\n")}`
     : "";
-  return `Question:\n${fenceData("question", question)}\n\nUnits:\n${units}\n\nClaims:\n${claims || "none"}\n\nConflicts:\n${conflicts}${repair}`;
+  const earlier = context ? `${context}\n\n` : "";
+  return `${earlier}Question:\n${fenceData("question", question)}\n\nUnits:\n${units}\n\nClaims:\n${claims || "none"}\n\nConflicts:\n${conflicts}${repair}`;
 }
 
 export function entailmentUserText(items: Array<{ id: string; text: string; quotes: Array<{ quote: string; authoredBySubject: boolean }> }>): string {

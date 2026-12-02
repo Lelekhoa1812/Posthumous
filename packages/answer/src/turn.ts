@@ -35,6 +35,7 @@ import { listenerMiss, stoppedLine } from "./templates";
 import type { AnswerPlan, BlockReason, EvidencePack, Locale, NeutralReason, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope, WarmReason } from "./types";
 import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type VerifyResult } from "./verify";
 import { withDeadline } from "./deadline";
+import { HISTORY_TURNS, historyBlock, isContextDependent, priorTurnsFrom, retrievalText, type PriorTurn } from "./context";
 
 const PLAN_MS = 2_200;
 const REPAIR_MS = 4_000;
@@ -310,6 +311,22 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const session = await deps.run((tx) => tx.selectFrom("sessions").selectAll().where("id", "=", input.sessionId).executeTakeFirst());
     if (!session?.snapshot_id) throw new SessionUnavailable("session has no snapshot");
     pinnedSnapshot = session.snapshot_id;
+    // Earlier turns of this session under the same policy epoch: context for follow-ups, never evidence.
+    const historyPromise: Promise<PriorTurn[]> = deps
+      .run((tx) =>
+        tx
+          .selectFrom("turns")
+          .select(["input_text", "output_envelope"])
+          .where("session_id", "=", input.sessionId)
+          .where("seq", "<", accepted.turn.seq)
+          .where("state", "=", "COMMITTED")
+          .where("policy_epoch", "=", accepted.turn.policy_epoch)
+          .orderBy("seq", "desc")
+          .limit(HISTORY_TURNS)
+          .execute(),
+      )
+      .then((rows) => priorTurnsFrom([...rows].reverse()))
+      .catch(() => []);
     const snapshot = await deps.run((tx) =>
       tx.selectFrom("snapshots").select(["id", "status", "embedding_model_id", "persona_version_id"]).where("id", "=", session.snapshot_id).executeTakeFirst(),
     );
@@ -411,8 +428,12 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       });
     }
 
+    const history = await historyPromise;
+    const lookup = retrievalText(input.text, history, locale);
+    // History reaches the planner only for a question that needs it, so an independent question is read on its own.
+    const context = isContextDependent(input.text, locale) ? historyBlock(history) : "";
     const queryPromise = timed("query", 1, "query", true, async () => {
-      const extracted = extractQuery(input.text);
+      const extracted = extractQuery(lookup);
       if (!relativeRequest(input.text)) return extracted;
       try {
         const window = await deps.run((tx) => resolveAnchorDate(tx, session.subject_id, input.text));
@@ -424,7 +445,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     });
     const embedPromise = timed("embed", 2, "embed", false, async () => {
       try {
-        const vector = await withDeadline(limits.embed, stop.signal, (signal) => deps.embedQuery(input.text, { signal, deadlineMs: limits.embed }));
+        const vector = await withDeadline(limits.embed, stop.signal, (signal) => deps.embedQuery(lookup, { signal, deadlineMs: limits.embed }));
         return vector ?? null;
       } catch {
         return null;
@@ -484,7 +505,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       }
     });
     if (stop.signal.aborted) return await finish(stopped());
-    const first = await timed("plan", 5, "answer_planning", false, () => planAnswer(deps.router, { question: input.text, pack }, { signal: stop.signal, deadlineMs: limits.plan }));
+    const first = await timed("plan", 5, "answer_planning", false, () => planAnswer(deps.router, { question: input.text, pack, context }, { signal: stop.signal, deadlineMs: limits.plan }));
     note("answer_planning", first.provider, first.model);
     let plan: AnswerPlan | null = first.plan;
     if (!plan) {
@@ -513,7 +534,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     async function repairPlan(stepIdx: number): Promise<VerifyResult | null> {
       const failures = failureCodes(verified.checks);
       const repaired = await timed("plan", stepIdx, "answer_planning_repair", false, () =>
-        planAnswer(deps.router, { question: input.text, pack, failures }, { signal: stop.signal, deadlineMs: limits.repair }),
+        planAnswer(deps.router, { question: input.text, pack, failures, context }, { signal: stop.signal, deadlineMs: limits.repair }),
       );
       note("answer_planning_repair", repaired.provider, repaired.model);
       if (!repaired.plan) return null;

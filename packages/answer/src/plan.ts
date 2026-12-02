@@ -52,7 +52,7 @@ export function coercePlan(value: unknown): unknown {
 
 export async function planAnswer(
   router: Router,
-  input: { question: string; pack: EvidencePack; failures?: PlanFailure[] },
+  input: { question: string; pack: EvidencePack; failures?: PlanFailure[]; context?: string },
   options: { signal?: AbortSignal; deadlineMs?: number } = {},
 ): Promise<PlanAttempt> {
   const deadlineMs = options.deadlineMs ?? 2_200;
@@ -60,7 +60,7 @@ export async function planAnswer(
     const reply = await withDeadline(deadlineMs, options.signal, (signal) => completeTask(router, "answer_planning", {
       messages: [
         { role: "system", content: PLANNER_PROMPT.text },
-        { role: "user", content: plannerUserText(input.question, input.pack, input.failures ?? []) },
+        { role: "user", content: plannerUserText(input.question, input.pack, input.failures ?? [], input.context ?? "") },
       ],
       schema: PLAN_JSON_SCHEMA,
       schemaName: "answer_plan",
