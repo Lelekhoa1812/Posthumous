@@ -67,3 +67,39 @@ export function attachSegments(units: FusionUnit[], segments: Map<string, Segmen
   }
   return { groups, hiddenSegmentDrops };
 }
+
+/**
+ * Pack order for expanded windows. Pass 1 takes the segment of each ranked unit that best matches the query terms,
+ * so the budget first buys breadth across sources. Pass 2 adds the remaining segments of each unit in rank order,
+ * so a window's neighbouring context still comes along when the budget allows.
+ * Ties keep source order. Term match is on folded text, so Vietnamese without diacritics still matches.
+ */
+export function leadFirst<T extends { text: string }>(groups: readonly T[][], terms: readonly string[], fold: (text: string) => string): T[] {
+  const folded = terms.map((term) => fold(term)).filter((term) => term.length >= 2);
+  const score = (text: string): number => {
+    if (folded.length === 0) return 0;
+    const haystack = fold(text);
+    let hits = 0;
+    for (const term of folded) if (haystack.includes(term)) hits += 1;
+    return hits;
+  };
+  const leads: T[] = [];
+  const rest: T[] = [];
+  for (const group of groups) {
+    if (group.length === 0) continue;
+    let best = 0;
+    let bestScore = score(group[0]!.text);
+    for (let i = 1; i < group.length; i += 1) {
+      const value = score(group[i]!.text);
+      if (value > bestScore) {
+        best = i;
+        bestScore = value;
+      }
+    }
+    leads.push(group[best]!);
+    group.forEach((draft, index) => {
+      if (index !== best) rest.push(draft);
+    });
+  }
+  return [...leads, ...rest];
+}

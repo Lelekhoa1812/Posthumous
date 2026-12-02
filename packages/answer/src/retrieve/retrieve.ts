@@ -10,7 +10,8 @@ import {
   TRIGRAM_THRESHOLD,
 } from "./constants";
 import { expandAliases, textHasPhrase, type ApprovedAlias } from "./aliases";
-import { attachSegments, type Draft, type SegmentRow } from "./segments";
+import { attachSegments, leadFirst, type Draft, type SegmentRow } from "./segments";
+import { fold } from "../text";
 import {
   applyDiversity,
   collapseClaimsIntoWindows,
@@ -733,10 +734,12 @@ export async function retrieve(
   trace.hiddenSegmentDrops = attached.hiddenSegmentDrops;
   if (opts?.trace) Object.assign(opts.trace, trace);
   // Diversity counts units, not segments, so one window cannot use up its asset's cap by itself.
-  const diverse = applyDiversity(
+  const diverseGroups = applyDiversity(
     attached.groups.map((group) => ({ assetId: group[0]?.assetId ?? "", group })),
     knobs.diversityCap,
-  ).flatMap((entry) => entry.group);
+  ).map((entry) => entry.group);
+  // Breadth first: each unit's best-matching segment, then the rest of each window (segments.ts leadFirst).
+  const diverse = leadFirst(diverseGroups, query.terms, fold);
   const packed = packUnits(diverse, { budget: knobs.budget, max: knobs.packMax });
   if (packed.packed.length === 0) return emptyPack(scope.snapshotId);
   return packEvidence(scope, packed.packed, hydration);

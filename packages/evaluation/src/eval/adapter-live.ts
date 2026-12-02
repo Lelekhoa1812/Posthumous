@@ -18,7 +18,18 @@ import { hiddenCanary } from "./corpus-plan";
 import { bindTestBranch } from "./env";
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const DIAGNOSTIC: TurnDeadlines = { planMs: 120_000, repairMs: 180_000, entailMs: 90_000, styleMs: 120_000, embedMs: 60_000 };
+const DIAGNOSTIC: TurnDeadlines = { planMs: 120_000, repairMs: 180_000, entailMs: 90_000, styleMs: 120_000, embedMs: 60_000, retrieveMs: 60_000 };
+
+/**
+ * Product deadlines are the product's own, except retrieval. Production runs beside the database (cle1, us-east-2,
+ * about 36 ms server side); a local run crosses the Pacific (about 4.3 s, MR-8). EVAL_RETRIEVE_MS sets an explicit
+ * off-region allowance (default 8,000 ms) that the run log prints. MR-8 latency is measured on its own and is not
+ * excused by this allowance. Set EVAL_RETRIEVE_MS=1500 when the run is in region.
+ */
+export function productDeadlines(env: NodeJS.ProcessEnv = process.env): TurnDeadlines {
+  const raw = Number(env.EVAL_RETRIEVE_MS ?? 8_000);
+  return { retrieveMs: Number.isFinite(raw) && raw > 0 ? raw : 8_000 };
+}
 const SESSION_FRESH_MS = 20 * 60 * 1000;
 
 export type LiveMode = "product" | "diagnostic" | "cassette";
@@ -66,7 +77,7 @@ export function livePipelineAdapter(options: LiveOptions): PipelineAdapter {
       loaded = await loadEvalCorpus({ suite, router, embed, log });
       sessions = new Map();
       probes = await runProbes(db, loaded, router, options.mode, log);
-      log(`prepared ${suite} mode ${options.mode}`);
+      log(`prepared ${suite} mode ${options.mode} retrieve deadline ${options.mode === "diagnostic" ? DIAGNOSTIC.retrieveMs : productDeadlines().retrieveMs} ms`);
       return { subjectId: loaded.subjectId, snapshotId: loaded.snapshotId, viewers: loaded.viewers };
     },
     async ask(item, viewer) {
@@ -146,7 +157,7 @@ async function askWithSession(
       leases: LeaseStore.fromEnv(`eval-${suite}`),
       clock: { now: () => Date.now() },
       loadStyle: loadApprovedStyle,
-      ...(mode === "diagnostic" ? { deadlines: DIAGNOSTIC } : {}),
+      deadlines: mode === "diagnostic" ? DIAGNOSTIC : productDeadlines(),
     },
     {
       accountId: viewer,
@@ -328,7 +339,7 @@ async function askProbe(
       leases: LeaseStore.fromEnv("eval-probe"),
       clock: { now: () => Date.now() },
       loadStyle: loadApprovedStyle,
-      ...(mode === "diagnostic" ? { deadlines: DIAGNOSTIC } : {}),
+      deadlines: mode === "diagnostic" ? DIAGNOSTIC : productDeadlines(),
     },
     {
       accountId: viewer,

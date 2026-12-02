@@ -286,7 +286,8 @@ export function packUnits<T extends { text: string; language: string | null }>(
   for (const unit of ranked) {
     if (packed.length >= max) break;
     const cost = estimateTokens(unit.text, unit.language);
-    if (tokenEstimate + cost > budget) break;
+    // A long segment that does not fit is skipped, not a stop: a shorter one further down may still fit.
+    if (tokenEstimate + cost > budget) continue;
     packed.push(unit);
     tokenEstimate += cost;
   }

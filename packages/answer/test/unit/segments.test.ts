@@ -97,3 +97,23 @@ describe("attachSegments (M3-1)", () => {
     expect(kept.map((entry) => entry.group.length)).toEqual([3, 1]);
   });
 });
+
+describe("leadFirst and packing", () => {
+  it("takes each unit's best-matching segment before any unit's neighbours", async () => {
+    const { leadFirst } = await import("../../src/retrieve/segments");
+    const { fold } = await import("../../src/text");
+    const a = [{ text: "We drove to West Point." }, { text: "I was the lowly manager of the football team." }];
+    const b = [{ text: "Gemini 7 flew for fourteen days." }, { text: "Lovell and I lived in that cabin." }];
+    const ordered = leadFirst([a, b], ["manager", "football"], fold).map((d) => d.text);
+    expect(ordered[0]).toBe("I was the lowly manager of the football team.");
+    expect(ordered[1]).toBe("Gemini 7 flew for fourteen days.");
+    expect(ordered.slice(2)).toEqual(["We drove to West Point.", "Lovell and I lived in that cabin."]);
+  });
+  it("skips a segment that does not fit the budget and keeps packing shorter ones", async () => {
+    const { packUnits } = await import("../../src/retrieve/fusion");
+    const long = { text: "word ".repeat(4000), language: "en" };
+    const short = { text: "A short fact.", language: "en" };
+    const { packed } = packUnits([short, long, short], { budget: 200, max: 10 });
+    expect(packed).toEqual([short, short]);
+  });
+});
