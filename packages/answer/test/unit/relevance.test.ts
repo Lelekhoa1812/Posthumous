@@ -32,7 +32,7 @@ describe("relevance check (mocked router in tests only)", () => {
     expect(applied.dropped).toBe(1);
   });
 
-  it("keeps the answering line, drops the stray one, and marks the answer partial", async () => {
+  it("keeps the answering line and drops the stray one without marking the answer partial", async () => {
     const props = verified(["p1", "cat", cat], ["p2", "daughter", daughter]);
     const result = await checkRelevance(
       fakeRouter([{ results: [{ id: "p1", verdict: "answers", reason: "names the cat" }, { id: "p2", verdict: "unrelated", reason: "other topic" }] }]),
@@ -40,7 +40,7 @@ describe("relevance check (mocked router in tests only)", () => {
     );
     const applied = applyRelevance(props, result.verdicts, "What was her first cat called?");
     expect(applied.kept.map((p) => p.id)).toEqual(["p1"]);
-    expect(applied.partial).toBe(true);
+    expect(applied.partial).toBe(false);
   });
 
   it("keeps all lines that answer, and is not partial", async () => {
@@ -55,11 +55,11 @@ describe("relevance check (mocked router in tests only)", () => {
     expect(applied.partial).toBe(false);
   });
 
-  it("treats a partial verdict as a gap", () => {
+  it("keeps a partial line without adding a gap (the planner owns the gap)", () => {
     const props = verified(["p1", "cat", cat]);
     const applied = applyRelevance(props, new Map([["p1", "partial"]]), "Did the cat live long?");
     expect(applied.kept).toHaveLength(1);
-    expect(applied.partial).toBe(true);
+    expect(applied.partial).toBe(false);
   });
 
   it("ignores verdicts for ids it did not send", async () => {
@@ -87,7 +87,7 @@ describe("relevance fallback when the check is unavailable", () => {
     const props = verified(["p1", "cat", cat], ["p2", "daughter", daughter]);
     const applied = applyRelevance(props, null, "What was our first cat called?");
     expect(applied.kept.map((p) => p.id)).toEqual(["p1"]);
-    expect(applied.partial).toBe(true);
+    expect(applied.partial).toBe(false);
   });
 
   it("keeps every line when none shares a topic word (cross-lingual answers stay answered)", () => {

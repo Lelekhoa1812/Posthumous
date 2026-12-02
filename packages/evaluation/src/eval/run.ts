@@ -25,6 +25,8 @@ export type RunOptions = {
   adapter: PipelineAdapter;
   mock: boolean;
   limit?: number;
+  /** Run only these item ids (triage re-runs). */
+  ids?: string[];
   lang?: "en" | "vi";
   gitSha?: string;
   judgeRouter?: Router;
@@ -39,6 +41,10 @@ export async function runEval(options: RunOptions): Promise<{ exitCode: number; 
   const loaded = loadSuite(options.suite, set);
   let items = loaded.items;
   if (options.lang) items = items.filter((item) => item.language === options.lang);
+  if (options.ids) {
+    const wanted = new Set(options.ids);
+    items = items.filter((item) => wanted.has(item.id));
+  }
   if (options.limit != null) items = items.slice(0, options.limit);
 
   const prepared = await options.adapter.prepare(options.suite);

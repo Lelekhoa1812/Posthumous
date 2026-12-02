@@ -15,6 +15,7 @@ export type CliArgs = {
   mode: RunMode;
   out: string;
   limit?: number;
+  ids?: string[];
   lang?: "en" | "vi";
 };
 
@@ -26,6 +27,7 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   let mode: CliArgs["mode"] | undefined;
   let out: string | undefined;
   let limit: number | undefined;
+  let ids: string[] | undefined;
   let lang: CliArgs["lang"] | undefined;
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
@@ -56,6 +58,11 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       index += 1;
       continue;
     }
+    if (arg === "--ids" && next && /^[\w,.-]+$/.test(next)) {
+      ids = next.split(",").filter(Boolean);
+      index += 1;
+      continue;
+    }
     if (arg === "--lang" && (next === "en" || next === "vi")) {
       lang = next;
       index += 1;
@@ -64,10 +71,10 @@ export function parseArgs(argv: readonly string[]): CliArgs {
     throw new Error(`unknown argument: ${arg ?? ""}`);
   }
   if (!suite || !mode) {
-    throw new Error("usage: pnpm eval --suite fictional|borman --mode cassette|live|product|diagnostic [--set base|pressure|all] [--out eval-results/] [--limit N] [--lang en|vi]");
+    throw new Error("usage: pnpm eval --suite fictional|borman --mode cassette|live|product|diagnostic [--set base|pressure|all] [--out eval-results/] [--limit N] [--ids a,b,c] [--lang en|vi]");
   }
   const setSuffix = set === "base" ? "" : `-${set}`;
-  return { suite, set, mode, out: out ?? `eval-results/${suite}-${mode}${setSuffix}`, ...(limit != null ? { limit } : {}), ...(lang ? { lang } : {}) };
+  return { suite, set, mode, out: out ?? `eval-results/${suite}-${mode}${setSuffix}`, ...(limit != null ? { limit } : {}), ...(ids ? { ids } : {}), ...(lang ? { lang } : {}) };
 }
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
@@ -95,6 +102,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     gatesApply: !diagnostic,
     log,
     ...(args.limit != null ? { limit: args.limit } : {}),
+    ...(args.ids ? { ids: args.ids } : {}),
     ...(args.lang ? { lang: args.lang } : {}),
   });
   if (!mock && !diagnostic && result.report.gates.some((gate) => gate.required && gate.status !== "pass")) return 1;
