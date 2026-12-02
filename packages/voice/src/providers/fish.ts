@@ -10,6 +10,16 @@ export const FISH_PAID_MODEL = "s2.1-pro";
 /** Bench only. Memorial playback refuses this id. */
 export const FISH_FREE_MODEL = "s2.1-pro-free";
 /**
+ * Models memorial playback may use. `s2.1-pro` is the default. `s3-pro` is admitted per voice only when the activation
+ * probe shows it is faster and still clears the likeness rule (ADR 0011 amendment 2026-12-02, fish-model.ts).
+ */
+export const FISH_MEMORIAL_MODELS = [FISH_PAID_MODEL, "s3-pro"] as const;
+export type FishMemorialModel = (typeof FISH_MEMORIAL_MODELS)[number];
+
+export function isFishMemorialModel(model: string): model is FishMemorialModel {
+  return (FISH_MEMORIAL_MODELS as readonly string[]).includes(model);
+}
+/**
  * Lowest latency in the TTS schema (`low` | `balanced` | `normal`).
  * https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech
  */
@@ -18,7 +28,7 @@ export const MEMORIAL_FISH_LATENCY = "low" as const;
 export const MEMORIAL_FISH_CHUNK_LENGTH = 100;
 
 export function assertMemorialFishModel(model: string): void {
-  if (model.trim() !== FISH_PAID_MODEL) {
+  if (!isFishMemorialModel(model.trim())) {
     throw new VoiceError("invalid_request", "memorial playback requires the paid fish model");
   }
 }

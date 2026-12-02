@@ -552,6 +552,7 @@ export interface Replicas {
   display_name: string | null;
   eval_run_id: string | null;
   failure_code: string | null;
+  fish_model: string | null;
   id: Generated<string>;
   language: string | null;
   languages: Generated<string[]>;

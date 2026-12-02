@@ -269,6 +269,20 @@ describe("synthesiser", () => {
     expect(body).toMatchObject({ latency: "low", chunk_length: 100, normalize: true, format: "mp3" });
   });
 
+  it("speaks memorial audio with the per-voice model it is given, and refuses the free model per call", async () => {
+    const fp = loadSpeechKeys("fish_audio", TEST_ENV)[1]?.fp ?? "";
+    const voice = { provider: "fish_audio" as const, keyFp: fp, voiceId: "v1" };
+    const chosen = deps(() => audio(), { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "2" });
+    await createSynthesiser(chosen.d).speak(voice, "Hello.", { audience: "memorial", model: "s3-pro" });
+    expect(chosen.calls[0]?.headers.model).toBe("s3-pro");
+
+    const free = deps(() => audio(), { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "2" });
+    await expect(createSynthesiser(free.d).speak(voice, "Hello.", { audience: "memorial", model: "s2.1-pro-free" })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    expect(free.calls).toHaveLength(0);
+  });
+
   it("refuses a voice whose account is not configured, and over-long text", async () => {
     const { d } = deps(() => audio());
     const s = createSynthesiser(d);

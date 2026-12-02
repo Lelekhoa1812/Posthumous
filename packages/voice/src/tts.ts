@@ -24,6 +24,8 @@ export interface SpeakOptions {
   format?: "mp3" | "wav" | "opus" | "pcm";
   /** Pass false so Fish does not change level before our loudness step. */
   normalize?: boolean;
+  /** Fish model for this call. Omit it to use the configured default (`FISH_AUDIO_TTS_MODEL`, else `s2.1-pro`). */
+  model?: string;
 }
 
 export interface Synthesiser {
@@ -46,7 +48,7 @@ export function createSynthesiser(deps: VoiceDeps): Synthesiser {
       const memorial = opts.audience === "memorial";
       const speed = opts.speed === undefined ? undefined : Math.max(0.7, Math.min(1.3, opts.speed));
       if (memorial && ref.provider === "fish_audio") {
-        assertMemorialFishModel(settings.fishTtsModel);
+        assertMemorialFishModel(opts.model ?? settings.fishTtsModel);
         const env = deps.env ?? process.env;
         if (!isMemorialSlot(key.slot, env.FISH_AUDIO_MEMORIAL_KEY_INDEXES)) {
           throw new VoiceError("not_configured", "this fish key is bench-only");
@@ -88,7 +90,7 @@ export function createSynthesiser(deps: VoiceDeps): Synthesiser {
                 ref.voiceId,
                 clean,
                 {
-                  model: settings.fishTtsModel,
+                  model: opts.model ?? settings.fishTtsModel,
                   ...(playback
                     ? { latency: playback.latency, chunkLength: playback.chunkLength ?? undefined }
                     : { latency: "normal" as const }),

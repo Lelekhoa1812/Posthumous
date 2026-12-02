@@ -86,6 +86,15 @@ The product owner decided this on 2026-12-02.
 - **Reason.** ECAPA speaker-embedding scores on very short audio are unstable. The short Vietnamese tone-carrier lines were blocking activation unfairly, which is not what the likeness check is for.
 - **Replaces** nothing. This narrows which probe lines the likeness rule applies to. Earlier sections are not rewritten.
 
+### Amendment (2026-12-02): per-voice Fish model
+
+- **Rule.** At activation, a Fish voice with no recorded model is probed with `s2.1-pro` and with `s3-pro`. Both probes use the same reference cut, the same held-out windows and the same probe lines as the quality gate. The fastest model whose round trip and speaker likeness both pass is recorded on the replica (`replicas.fish_model`). A tie goes to `s2.1-pro`. If no model is eligible, or a probe cannot run, `s2.1-pro` is recorded. A null value means `s2.1-pro`.
+- **Likeness unchanged.** The genuine-level rule, the 0.25 floor, the window counts and the round-trip bars are not changed. `s3-pro` gets no easier test.
+- **Playback.** Preview and memorial spoken lines use the replica's recorded model. The paid-model check still runs on every memorial call (`assertMemorialFishModel` admits `s2.1-pro` and `s3-pro` only). `s2.1-pro-free` stays bench-only.
+- **Evidence.** `research_notes/voice-bench/fish-model-ab.json` (bench voice, not measured through the activation probe): `s3-pro` median total 686 ms against 1,655 ms for `s2.1-pro`, and a better round-trip result. Its Vietnamese speaker similarity is lower (median 0.563 against 0.703), so `s3-pro` is expected to fail likeness more often. The per-voice probe decides, not the bench median.
+- **Cost.** Activation now makes one probe per model per probe line in each spoken language. Each probe uses Fish characters. The extra spend is not yet measured on a live voice.
+- **Not done.** No live probe has run. Whether the reference cut rebuilt at activation hashes to the stored cut has not been checked on real data. When it does not, activation keeps `s2.1-pro` and no probe runs.
+
 ## Consequences
 
 - The family hears one consistent voice. Cost moves from zero to the Fish paid rate.

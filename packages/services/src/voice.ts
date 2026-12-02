@@ -59,8 +59,13 @@ import {
   createSynthesiser,
   createTranscriber,
   encodeWav,
+  FISH_MEMORIAL_MODELS,
+  FISH_PAID_MODEL,
+  chooseFishModel,
   evaluateClone,
   formatVoiceRef,
+  medianMs,
+  resolveFishModel,
   isBandLimitedSampleRate,
   isVoiceError,
   judgeSample,
@@ -83,6 +88,8 @@ import {
   voiceSettings,
   type CutCandidate,
   type FetchLike,
+  type FishMemorialModel,
+  type FishModelCandidate,
   type FishSample,
   type KeyStateStore,
   type SampleMetrics,
@@ -151,6 +158,8 @@ type VoiceRuntime = {
   playbackSecret?: string;
   /** Tests inject a named mock synthesiser. Production rejects it. */
   synthesiser?: Synthesiser;
+  /** Tests inject a named test double for the activation Fish probe. Production rejects it and probes Fish for real. */
+  fishModelProbe?: FishModelProbeRunner;
 };
 let runtime: VoiceRuntime = {};
 let sharedState: KeyStateStore | null = null;
@@ -347,6 +356,7 @@ const REPLICA_COLUMNS = [
   "languages",
   "opaque_provider_ref",
   "consent_version",
+  "fish_model",
   "created_at",
   "updated_at",
 ] as const;
@@ -788,6 +798,7 @@ export async function createVoiceReplica(
       .select(["id", "object_key", "duration_ms", "metrics", "transcript", "transcript_language", "subject_speaker"])
       .where("subject_id", "=", validated.subjectId)
       .where("status", "=", "ACCEPTED")
+      .orderBy("id")
       .execute();
     const speechMs = samples.reduce((sum, row) => {
       const active = (row.metrics as { metrics?: SampleMetrics } | null)?.metrics?.activeSpeechMs ?? 0;
@@ -798,13 +809,7 @@ export async function createVoiceReplica(
   }).catch(rethrowService);
 
   const deps = voiceDeps(actor, prep.workspaceId);
-  const candidates: CutCandidate[] = [];
-  for (const row of prep.samples) {
-    const bytes = await readObjectBytes({ key: row.object_key, maxBytes: MAX_SAMPLE_BYTES });
-    const parsed = parseWav(bytes, { minMs: 1000, maxMs: MAX_SAMPLE_MS, minRate: PHONE_MIN_SAMPLE_RATE, maxChannels: 2 });
-    if (!parsed.ok) continue;
-    candidates.push(toCutCandidate(row, parsed.wav.samples, parsed.wav.sampleRate));
-  }
+  const candidates = await cutCandidatesFor(prep.samples);
   const cut = await selectCleanCut(candidates, deps.speaker);
   // A recording with two voices and no chosen person is left out (critique V3-2); say so instead of "too short".
   if (!cut) throw new ServiceError("conflict", cutRefusal(candidates) ?? "cut_too_short");
@@ -939,17 +944,26 @@ async function evaluateVoice(
     heldOutAudio: readonly Uint8Array[];
     heldOutShort: boolean;
     cut: VoiceQuality["cut"];
+    /** Fish model for every probe. Omit it to use the configured default. */
+    model?: string;
+    /** Called with the wall time of each successful probe synthesis (activation probes only). */
+    onSynthesis?: (ms: number) => void;
   },
 ): Promise<VoiceQuality> {
   const raw = createSynthesiser(deps);
   const tts: typeof raw = {
-    speak: (voice, text, opts) =>
-      raw.speak(voice, text, {
+    speak: async (voice, text, opts) => {
+      const started = Date.now();
+      const out = await raw.speak(voice, text, {
         ...opts,
         audience: "memorial",
         format: opts?.format ?? "wav",
         normalize: opts?.normalize ?? false,
-      }),
+        ...(input.model ? { model: input.model } : {}),
+      });
+      input.onSynthesis?.(Date.now() - started);
+      return out;
+    },
   };
   const stt = createTranscriber(deps);
   // A hold shorter than the floor needs cannot be measured. The speaker check then stays not measured, which is never a pass.
@@ -1052,8 +1066,135 @@ export function chooseCloneSamples(
   return out;
 }
 
+/** Parsed cut candidates for accepted samples, in the order given. Unreadable or out-of-range files are left out. */
+async function cutCandidatesFor(
+  rows: readonly { id: string; object_key: string; metrics: unknown; subject_speaker: string | null }[],
+): Promise<CutCandidate[]> {
+  const candidates: CutCandidate[] = [];
+  for (const row of rows) {
+    const bytes = await readObjectBytes({ key: row.object_key, maxBytes: MAX_SAMPLE_BYTES });
+    const parsed = parseWav(bytes, { minMs: 1000, maxMs: MAX_SAMPLE_MS, minRate: PHONE_MIN_SAMPLE_RATE, maxChannels: 2 });
+    if (!parsed.ok) continue;
+    candidates.push(toCutCandidate(row, parsed.wav.samples, parsed.wav.sampleRate));
+  }
+  return candidates;
+}
+
+/** What the speaker check is measured against: the same training reference and held-out windows the quality gate used. */
+export interface FishProbeReference {
+  referenceAudio: readonly Uint8Array[];
+  heldOutAudio: readonly Uint8Array[];
+  bandLimited: boolean;
+  heldOutShort: boolean;
+}
+
+export interface FishModelProbeInput {
+  replicaId: string;
+  model: FishMemorialModel;
+  ref: VoiceRef;
+  languages: readonly ("en" | "vi")[];
+  reference: FishProbeReference;
+}
+
+export type FishModelProbeRunner = (input: FishModelProbeInput) => Promise<FishModelCandidate>;
+
+/**
+ * Probes every memorial model against the same reference and probe lines, then chooses one (fish-model.ts).
+ * Probes run one at a time. A probe that throws is recorded as unmeasured for that model, so it can never be chosen.
+ */
+export async function selectFishModelWithProbes(
+  input: { replicaId: string; ref: VoiceRef; languages: readonly ("en" | "vi")[]; reference: FishProbeReference },
+  probe: FishModelProbeRunner,
+): Promise<{ model: FishMemorialModel; candidates: FishModelCandidate[] }> {
+  const candidates: FishModelCandidate[] = [];
+  for (const model of FISH_MEMORIAL_MODELS) {
+    try {
+      const measured = await probe({ ...input, model });
+      candidates.push({ ...measured, model });
+    } catch {
+      candidates.push({ model, medianTotalMs: null, likenessPass: false, roundTripPass: false });
+    }
+  }
+  return { model: chooseFishModel(candidates), candidates };
+}
+
+/** The production probe: the same round-trip and likeness gate the replica was built with, run for one Fish model. */
+async function productionFishModelProbe(deps: VoiceDeps, input: FishModelProbeInput): Promise<FishModelCandidate> {
+  const synthMs: number[] = [];
+  const quality = await evaluateVoice(deps, input.ref, [...input.languages], {
+    bandLimited: input.reference.bandLimited,
+    referenceAudio: input.reference.referenceAudio,
+    heldOutAudio: input.reference.heldOutAudio,
+    heldOutShort: input.reference.heldOutShort,
+    cut: undefined,
+    model: input.model,
+    onSynthesis: (ms) => synthMs.push(ms),
+  });
+  return {
+    model: input.model,
+    medianTotalMs: medianMs(synthMs),
+    likenessPass: quality.speakerCriterion === "pass",
+    roundTripPass: quality.roundTripPass === true,
+  };
+}
+
+/**
+ * Rebuilds the reference cut from the accepted samples. It must hash to the cut the replica was built with, or the
+ * likeness rule would measure different audio. Returns null when it cannot be rebuilt; activation then keeps the paid default.
+ */
+async function loadActivationReference(actor: ServiceActor, subjectId: string, expectedSha: string): Promise<FishProbeReference | null> {
+  const rows = await withActor(actor, (tx) =>
+    tx
+      .selectFrom("voice_samples")
+      .select(["id", "object_key", "metrics", "subject_speaker"])
+      .where("subject_id", "=", subjectId)
+      .where("status", "=", "ACCEPTED")
+      .orderBy("id")
+      .execute(),
+  ).catch(rethrowService);
+  const speaker = runtime.speaker ?? (await ensureSpeakerVerifier());
+  if (!speaker) return null;
+  const cut = await selectCleanCut(await cutCandidatesFor(rows), speaker);
+  if (!cut || cut.sha256 !== expectedSha) return null;
+  return {
+    referenceAudio: trainingReferenceWavs(cut.samples, cut.sampleRate),
+    heldOutAudio: cut.heldOut.map((piece) => encodeWav(piece.samples, piece.sampleRate)),
+    bandLimited: cut.bandLimited,
+    heldOutShort: cut.heldOutMs < HELD_OUT_MIN_MS,
+  };
+}
+
+/**
+ * Chooses the replica's Fish model before the activation transaction, so no paid probe runs inside it (ADR 0011 amendment
+ * 2026-12-02). Only a Fish voice with no recorded choice, not yet ACTIVE and with no activation gaps is probed. Anything
+ * else returns null, and activation keeps the paid default.
+ */
+async function chooseActivationFishModel(actor: ServiceActor, input: ReplicaRefRequest): Promise<{ replicaId: string; model: FishMemorialModel } | null> {
+  const { replicaId } = ReplicaRefRequestSchema.parse(input);
+  const replica = await withActor(actor, async (tx) => {
+    const row = await loadReplica(tx, replicaId);
+    await requireAbac(tx, actor.accountId, row.subject_id, "provision_replica", abacAudit(actor, "voice.replica_activate", "replica", row.id));
+    return row;
+  }).catch(rethrowService);
+  if (replica.provider_id !== "fish_audio" || replica.fish_model || replica.state === "ACTIVE") return null;
+  if (activationGaps(activationInput(replica.quality)).length > 0) return null;
+  const quality = VoiceQualitySchema.safeParse(replica.quality);
+  const ref = replica.opaque_provider_ref ? parseVoiceRef(replica.opaque_provider_ref) : null;
+  if (!quality.success || !quality.data.cut || !ref || ref.provider !== "fish_audio") return null;
+  const languages = quality.data.spokenLanguages ?? [];
+  if (languages.length === 0) return null;
+  if (process.env.NODE_ENV === "production" && runtime.fishModelProbe) throw new Error("mock adapters are rejected");
+  const reference = await loadActivationReference(actor, replica.subject_id, quality.data.cut.sha256);
+  if (!reference) return null;
+  const deps = voiceDeps(actor, replica.workspace_id);
+  const probe: FishModelProbeRunner = runtime.fishModelProbe ?? ((probeInput) => productionFishModelProbe(deps, probeInput));
+  const { model } = await selectFishModelWithProbes({ replicaId, ref, languages, reference }, probe);
+  return { replicaId, model };
+}
+
 /** The cloner listened to the previews and accepts the voice; only one voice per person is ACTIVE. */
 export async function activateVoice(actor: ServiceActor, input: ReplicaRefRequest, opts?: ServiceOpts): Promise<VoiceReplicaDto & { requestId: string }> {
+  const chosen = await chooseActivationFishModel(actor, input);
   return runMutation(actor, input, ReplicaRefRequestSchema, opts, {
     route: "voice.activate",
     auditAction: "voice.replica_activate",
@@ -1074,7 +1215,8 @@ export async function activateVoice(actor: ServiceActor, input: ReplicaRefReques
         .where("id", "<>", replica.id)
         .execute();
       for (const o of others) await moveReplica(tx, o.id, "ACTIVE", "suspend", {});
-      const row = await moveReplica(tx, replica.id, replica.state as ReplicaState, "activate", {});
+      const fishChoice = chosen && chosen.replicaId === replica.id && !replica.fish_model ? { fish_model: chosen.model } : {};
+      const row = await moveReplica(tx, replica.id, replica.state as ReplicaState, "activate", {}, fishChoice);
       return { ...toReplicaDto(row), requestId, workspaceId: replica.workspace_id };
     },
   });
@@ -1145,7 +1287,8 @@ export async function previewVoice(
   const text = voicePreviewText(validated.language, validated.previewId);
   const deps = voiceDeps(actor, replica.workspace_id);
   const settings = voiceSettings(deps.env ?? process.env);
-  const model = ref.provider === "fish_audio" ? settings.fishTtsModel : settings.elevenTtsModel;
+  const fishModel = resolveFishModel(replica.fish_model);
+  const model = ref.provider === "fish_audio" ? fishModel : settings.elevenTtsModel;
   const fish = ref.provider === "fish_audio";
   const cacheSettings = fish
     ? { ...memorialFishPlayback(1), format: "wav" as const, normalize: false, sampleRate: null }
@@ -1163,7 +1306,7 @@ export async function previewVoice(
         const out = await synth.speak(ref, chunk.text, {
           language: validated.language,
           audience: "memorial",
-          ...(fish ? { format: "wav" as const, normalize: false } : {}),
+          ...(fish ? { format: "wav" as const, normalize: false, model: fishModel } : {}),
         });
         chunks.push(out.bytes);
       }
@@ -1201,11 +1344,21 @@ export async function previewVoice(
  */
 export async function speakMemorialSpoken(
   actor: ServiceActor,
-  input: { workspaceId: string; subjectId: string; replicaId: string; ref: VoiceRef; spoken: string; language: "en" | "vi"; segment?: number },
+  input: {
+    workspaceId: string;
+    subjectId: string;
+    replicaId: string;
+    ref: VoiceRef;
+    spoken: string;
+    language: "en" | "vi";
+    segment?: number;
+    /** The replica's recorded Fish model; null means the paid default. */
+    fishModel?: string | null;
+  },
 ): Promise<{ bytes: Uint8Array; mime: "audio/wav"; durationMs: number; cacheHit: boolean; segmentCount: number; gapAfterMs: number }> {
   if (process.env.NODE_ENV === "production" && runtime.synthesiser) throw new Error("mock adapters are rejected");
   if (input.ref.provider !== "fish_audio") throw new ServiceError("conflict", "voice_unavailable");
-  const settings = voiceSettings(runtime.env ?? process.env);
+  const fishModel = resolveFishModel(input.fishModel);
   const cacheSettings = { ...memorialFishPlayback(1), format: "wav" as const, normalize: false, sampleRate: null };
   const allChunks = splitSpeechChunks(input.spoken);
   // A segment is one or more whole sentences, playable on its own; without one the whole line is rendered.
@@ -1215,7 +1368,7 @@ export async function speakMemorialSpoken(
   const speechChunks = picked ? picked.chunks : allChunks;
   const text = speechChunks.map((chunk) => chunk.text).join(" ");
   const digest = speechCacheDigest({
-    model: `${settings.fishTtsModel}|lufs-16|spoken-1${picked ? "|segment-1" : ""}`,
+    model: `${fishModel}|lufs-16|spoken-1${picked ? "|segment-1" : ""}`,
     replicaId: input.replicaId,
     text: picked ? text : input.spoken,
     settings: cacheSettings,
@@ -1232,6 +1385,7 @@ export async function speakMemorialSpoken(
           audience: "memorial",
           format: "wav",
           normalize: false,
+          model: fishModel,
         });
         chunks.push(out.bytes);
       }
