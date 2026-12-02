@@ -75,7 +75,7 @@ export {
   type LoudnessReading,
   type NormalisedAudio,
 } from "./loudness";
-export { CLAUSE_GAP_MS, renderPlaybackWav, SENTENCE_GAP_MS, SPLIT_CROSSFADE_MS, type PlaybackWav } from "./playback-level";
+export { CLAUSE_GAP_MS, renderPlaybackWav, SENTENCE_GAP_MS, speechSegments, SPLIT_CROSSFADE_MS, type PlaybackWav, type SpeechSegment } from "./playback-level";
 export { setProbeDecodeLogger, speakerWavFromProbe, type ProbeDecodeReason } from "./audio/probe-wav";
 export {
   FISH_FREE_MODEL,

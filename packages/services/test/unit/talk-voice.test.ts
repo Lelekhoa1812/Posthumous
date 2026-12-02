@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { encodeWav, spokenText, splitSpeechChunks } from "@posthumous/voice";
+import { encodeWav, SENTENCE_GAP_MS, speechSegments, spokenText, splitSpeechChunks } from "@posthumous/voice";
 
 /**
  * Named mocks for this file:
@@ -274,5 +274,41 @@ describe("speakTalkLine: audio", () => {
   it("estimates a line at 150 words a minute, at least one second", () => {
     expect(estimateSeconds("")).toBe(1);
     expect(estimateSeconds(Array.from({ length: 150 }, () => "word").join(" "))).toBe(60);
+  });
+});
+
+describe("speakTalkLine: per-sentence segments", () => {
+  const segments = () => speechSegments(splitSpeechChunks(spokenText(SPOKEN, "en")));
+
+  it("synthesises only the asked segment, so the first sentence can play before the rest exists", async () => {
+    expect(segments().length).toBe(2);
+    const first = await speakTalkLine(actor, { ...request, segment: 0 });
+    expect(synthCalls.map((call) => call.text)).toEqual(segments()[0]!.chunks.map((chunk) => chunk.text));
+    expect(first.segmentCount).toBe(2);
+    expect(first.gapAfterMs).toBe(SENTENCE_GAP_MS);
+    const last = await speakTalkLine(actor, { ...request, segment: 1 });
+    expect(last.gapAfterMs).toBe(0);
+    expect(synthCalls.map((call) => call.text).join(" ")).toBe(segments().flatMap((segment) => segment.chunks.map((chunk) => chunk.text)).join(" "));
+  });
+
+  it("caches segments apart from the whole line and records usage per delivery", async () => {
+    await speakTalkLine(actor, { ...request, segment: 0 });
+    await speakTalkLine(actor, { ...request, segment: 0 });
+    expect(synthCalls).toHaveLength(segments()[0]!.chunks.length);
+    await speakTalkLine(actor, request);
+    expect(synthCalls.length).toBeGreaterThan(segments()[0]!.chunks.length);
+    expect(fake.inserted.filter((row) => row.table === "speech_usage")).toHaveLength(3);
+  });
+
+  it("refuses a segment the line does not have, before any synthesis", async () => {
+    await expect(speakTalkLine(actor, { ...request, segment: 5 })).rejects.toMatchObject({ message: "segment_not_found" });
+    expect(synthCalls).toHaveLength(0);
+    await expect(speakTalkLine(actor, { ...request, segment: -1 })).rejects.toThrow();
+  });
+
+  it("whole-line requests are unchanged", async () => {
+    const out = await speakTalkLine(actor, request);
+    expect(out.segmentCount).toBe(2);
+    expect(out.gapAfterMs).toBe(0);
   });
 });

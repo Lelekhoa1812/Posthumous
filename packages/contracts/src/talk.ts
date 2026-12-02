@@ -90,6 +90,8 @@ export const TalkLineAudioRequestSchema = z.strictObject({
   sessionId: UuidSchema,
   turnId: UuidSchema,
   lineIndex: z.number().int().nonnegative().max(11),
+  /** One sentence group of the line, so playback can start before the whole line is synthesised. Absent: the whole line. */
+  segment: z.number().int().nonnegative().max(39).optional(),
 });
 export type TalkLineAudioRequest = z.infer<typeof TalkLineAudioRequestSchema>;
 

@@ -1,6 +1,6 @@
 import { encodeWav, parseWav } from "./audio/wav";
 import { normaliseLoudness, type LoudnessReading } from "./loudness";
-import type { SpeechBoundary } from "./sentences";
+import type { SpeechBoundary, SpeechChunk } from "./sentences";
 
 function resampleLinear(input: Float32Array, fromRate: number, toRate: number): Float32Array {
   if (fromRate === toRate || input.length === 0) return input;
@@ -42,6 +42,28 @@ export const CLAUSE_GAP_MS = 120;
 export const SPLIT_CROSSFADE_MS = 10;
 
 const GAP_MS: Record<SpeechBoundary, number> = { sentence: SENTENCE_GAP_MS, clause: CLAUSE_GAP_MS, split: 0 };
+
+/** One playable piece of a line: whole sentences, rendered together, then the silence the player adds before the next. */
+export type SpeechSegment = { chunks: SpeechChunk[]; gapAfterMs: number };
+
+/**
+ * Groups speech chunks into segments that can be played as soon as each is ready. A segment ends at a sentence
+ * boundary; clause pauses and forced splits (crossfaded) stay inside one render. The player inserts `gapAfterMs`
+ * of silence between segments, so the result sounds the same as one render of the whole line.
+ */
+export function speechSegments(chunks: readonly SpeechChunk[]): SpeechSegment[] {
+  const segments: SpeechSegment[] = [];
+  let current: SpeechChunk[] = [];
+  for (const chunk of chunks) {
+    current.push(chunk);
+    if (chunk.after === "sentence" || chunk.after === null) {
+      segments.push({ chunks: current, gapAfterMs: chunk.after === "sentence" ? SENTENCE_GAP_MS : 0 });
+      current = [];
+    }
+  }
+  if (current.length > 0) segments.push({ chunks: current, gapAfterMs: 0 });
+  return segments;
+}
 
 /**
  * Join speech WAVs in PCM, set one loudness, and encode once.

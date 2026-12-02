@@ -16,13 +16,18 @@ export async function GET(
   const { sessionId, turnId, lineIndex } = await ctx.params;
   return handle(request, async (actor) => {
     try {
-      const audio = await speakTalkLine(actor, { sessionId, turnId, lineIndex: Number(lineIndex) });
+      // `?segment=n` returns one sentence group so the first can play while the next is synthesised.
+      const raw = new URL(request.url).searchParams.get("segment");
+      const segment = raw === null ? undefined : /^\d{1,2}$/.test(raw) ? Number(raw) : Number.NaN;
+      const audio = await speakTalkLine(actor, { sessionId, turnId, lineIndex: Number(lineIndex), ...(segment === undefined ? {} : { segment }) });
       return new NextResponse(audio.bytes as BodyInit, {
         status: 200,
         headers: {
           "content-type": audio.mime,
           "cache-control": "private, no-store",
           "x-ai-voice": "1",
+          "x-segment-count": String(audio.segmentCount),
+          "x-gap-after-ms": String(audio.gapAfterMs),
         },
       });
     } catch (err) {

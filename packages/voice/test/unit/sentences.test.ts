@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { speechCacheDigest } from "../../src/cache-key";
-import { normalizeSpeechText, splitSpeechSentences } from "../../src/sentences";
+import { normalizeSpeechText, splitSpeechChunks, splitSpeechSentences } from "../../src/sentences";
 
 describe("splitSpeechSentences", () => {
   it("splits English and Vietnamese on sentence ends", () => {
@@ -78,5 +78,30 @@ describe("speechCacheDigest", () => {
         settings: { ...settings, latency: "normal" },
       }),
     ).not.toBe(first);
+  });
+});
+
+import { speechSegments, SENTENCE_GAP_MS } from "../../src/playback-level";
+
+describe("speechSegments", () => {
+  it("cuts at sentence boundaries only and keeps clause pauses and splits inside one render", () => {
+    const chunks = splitSpeechChunks("We got married in the fifties. It was like a team, she had her job and I had mine. That was it.");
+    const segments = speechSegments(chunks);
+    expect(segments.map((segment) => segment.chunks.map((chunk) => chunk.text).join(" "))).toEqual([
+      "We got married in the fifties.",
+      "It was like a team, she had her job and I had mine.",
+      "That was it.",
+    ]);
+    expect(segments.map((segment) => segment.gapAfterMs)).toEqual([SENTENCE_GAP_MS, SENTENCE_GAP_MS, 0]);
+  });
+
+  it("keeps every chunk, in order", () => {
+    const text = "A long sentence ".repeat(60).trim() + ". Short one.";
+    const chunks = splitSpeechChunks(text);
+    expect(speechSegments(chunks).flatMap((segment) => segment.chunks)).toEqual(chunks);
+  });
+
+  it("is empty for empty text", () => {
+    expect(speechSegments([])).toEqual([]);
   });
 });

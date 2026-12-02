@@ -76,6 +76,7 @@ import {
   needsSubjectChoice,
   speechCacheDigest,
   spokenText,
+  speechSegments,
   splitSpeechChunks,
   spokenProbeLanguages,
   trainingReferenceWavs,
@@ -1200,16 +1201,23 @@ export async function previewVoice(
  */
 export async function speakMemorialSpoken(
   actor: ServiceActor,
-  input: { workspaceId: string; subjectId: string; replicaId: string; ref: VoiceRef; spoken: string; language: "en" | "vi" },
-): Promise<{ bytes: Uint8Array; mime: "audio/wav"; durationMs: number; cacheHit: boolean }> {
+  input: { workspaceId: string; subjectId: string; replicaId: string; ref: VoiceRef; spoken: string; language: "en" | "vi"; segment?: number },
+): Promise<{ bytes: Uint8Array; mime: "audio/wav"; durationMs: number; cacheHit: boolean; segmentCount: number; gapAfterMs: number }> {
   if (process.env.NODE_ENV === "production" && runtime.synthesiser) throw new Error("mock adapters are rejected");
   if (input.ref.provider !== "fish_audio") throw new ServiceError("conflict", "voice_unavailable");
   const settings = voiceSettings(runtime.env ?? process.env);
   const cacheSettings = { ...memorialFishPlayback(1), format: "wav" as const, normalize: false, sampleRate: null };
+  const allChunks = splitSpeechChunks(input.spoken);
+  // A segment is one or more whole sentences, playable on its own; without one the whole line is rendered.
+  const segments = speechSegments(allChunks);
+  const picked = input.segment === undefined ? null : segments[input.segment];
+  if (input.segment !== undefined && !picked) throw new ServiceError("not_found", "segment_not_found");
+  const speechChunks = picked ? picked.chunks : allChunks;
+  const text = speechChunks.map((chunk) => chunk.text).join(" ");
   const digest = speechCacheDigest({
-    model: `${settings.fishTtsModel}|lufs-16|spoken-1`,
+    model: `${settings.fishTtsModel}|lufs-16|spoken-1${picked ? "|segment-1" : ""}`,
     replicaId: input.replicaId,
-    text: input.spoken,
+    text: picked ? text : input.spoken,
     settings: cacheSettings,
   });
   const objectKey = voiceSpeechCacheObjectKey(input.workspaceId, input.subjectId, digest, "wav");
@@ -1217,7 +1225,6 @@ export async function speakMemorialSpoken(
   try {
     const stored = await readThroughByteCache(cache, objectKey, "audio/wav", async () => {
       const synth = runtime.synthesiser ?? createSynthesiser(voiceDeps(actor, input.workspaceId));
-      const speechChunks = splitSpeechChunks(input.spoken);
       const chunks: Uint8Array[] = [];
       for (const chunk of speechChunks) {
         const out = await synth.speak(input.ref, chunk.text, {
@@ -1228,10 +1235,18 @@ export async function speakMemorialSpoken(
         });
         chunks.push(out.bytes);
       }
-      return renderPlaybackWav(chunks, speechChunks.flatMap((chunk) => (chunk.after ? [chunk.after] : []))).bytes;
+      const inner = speechChunks.slice(0, -1).map((chunk) => chunk.after ?? "sentence");
+      return renderPlaybackWav(chunks, inner).bytes;
     });
     const parsed = parseWav(stored.bytes);
-    return { bytes: stored.bytes, mime: "audio/wav", durationMs: parsed.ok ? parsed.wav.durationMs : 0, cacheHit: stored.hit };
+    return {
+      bytes: stored.bytes,
+      mime: "audio/wav",
+      durationMs: parsed.ok ? parsed.wav.durationMs : 0,
+      cacheHit: stored.hit,
+      segmentCount: segments.length,
+      gapAfterMs: picked ? picked.gapAfterMs : 0,
+    };
   } catch (e) {
     throw mapVoiceError(e);
   }

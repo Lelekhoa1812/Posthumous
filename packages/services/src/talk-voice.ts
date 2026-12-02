@@ -1,6 +1,6 @@
 import { TalkLineAudioRequestSchema, loadLimits } from "@posthumous/contracts";
 import { withActor, type Tx } from "@posthumous/db";
-import { spokenText } from "@posthumous/voice";
+import { speechSegments, splitSpeechChunks, spokenText } from "@posthumous/voice";
 import { requireAbac } from "./abac-context";
 import { ServiceError } from "./errors";
 import { mapPgError } from "./pg-errors";
@@ -13,7 +13,12 @@ import type { ServiceActor } from "./types";
 /** Speech rate used for the quota estimate. The person's own rate is not stored yet, so every line uses this one. */
 export const ESTIMATE_WORDS_PER_MINUTE = 150;
 
-export type TalkLineAudio = { bytes: Uint8Array; mime: "audio/wav"; aiLabel: true; durationMs: number };
+export type TalkLineAudio = { bytes: Uint8Array; mime: "audio/wav"; aiLabel: true; durationMs: number; segmentCount: number; gapAfterMs: number };
+
+/** Text of one segment, for the quota estimate. An unknown segment estimates as empty; synthesis then refuses it. */
+function segmentText(spoken: string, segment: number): string {
+  return (speechSegments(splitSpeechChunks(spoken))[segment]?.chunks ?? []).map((chunk) => chunk.text).join(" ");
+}
 
 type CommittedUtterance = { text: string; kind: string };
 
@@ -97,7 +102,7 @@ export async function speakTalkLine(actor: ServiceActor, input: unknown): Promis
   if (!listened || listened.voice !== "SPEAK" || !listened.speakText) throw new ServiceError("forbidden", "line_not_speakable");
   const spoken = spokenText(listened.speakText, listened.language);
   if (!spoken) throw new ServiceError("forbidden", "line_not_speakable");
-  const estimate = estimateSeconds(spoken);
+  const estimate = estimateSeconds(request.segment === undefined ? spoken : segmentText(spoken, request.segment));
   const now = new Date();
   const allowanceSeconds = loadLimits().limits.synthetic_voice_minutes_per_viewer_day * 60;
 
@@ -126,6 +131,7 @@ export async function speakTalkLine(actor: ServiceActor, input: unknown): Promis
     ref: voice.ref,
     spoken,
     language: listened.language,
+    ...(request.segment === undefined ? {} : { segment: request.segment }),
   });
 
   // Actual seconds when the WAV could be measured, otherwise the estimate. Recorded for every delivery, cached or not.
@@ -147,5 +153,5 @@ export async function speakTalkLine(actor: ServiceActor, input: unknown): Promis
       .execute(),
   ).catch(rethrow);
 
-  return { bytes: audio.bytes, mime: audio.mime, aiLabel: true, durationMs };
+  return { bytes: audio.bytes, mime: audio.mime, aiLabel: true, durationMs, segmentCount: audio.segmentCount, gapAfterMs: audio.gapAfterMs };
 }
