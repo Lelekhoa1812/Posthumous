@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import type { TalkAnswerView, TalkLine, TalkSafety, TalkSource, TalkSourceDetail } from "@posthumous/contracts";
 import { Monogram } from "@/components/app/monogram";
 import { TALK_TERMINAL_CODES, talkCopy, type TalkLocale } from "@/lib/i18n/talk";
 import styles from "./talk.module.css";
+import { useHandsFree } from "./use-hands-free";
 
 type Phase = "opening" | "open-failed" | "ready" | "listening" | "thinking" | "closed" | "goodbye";
 
@@ -21,6 +22,44 @@ type Exchange = {
 };
 
 type ClipResult = { url: string } | { code: string };
+
+/** localStorage key for the hands-free choice. "1" is on; anything else is off. */
+const HANDS_FREE_KEY = "posthumous.talk.handsFree";
+
+/** The hands-free choice for this page load, read from localStorage once. Storage can be blocked: then it is off. */
+let handsFreeValue: boolean | null = null;
+const handsFreeListeners = new Set<() => void>();
+
+function readHandsFree(): boolean {
+  if (handsFreeValue === null) {
+    try {
+      handsFreeValue = window.localStorage.getItem(HANDS_FREE_KEY) === "1";
+    } catch {
+      handsFreeValue = false;
+    }
+  }
+  return handsFreeValue;
+}
+
+function subscribeHandsFree(listener: () => void): () => void {
+  handsFreeListeners.add(listener);
+  return () => {
+    handsFreeListeners.delete(listener);
+  };
+}
+
+/** Sets the choice. persist is false when the mode is switched off by a failure: that should not stick. */
+function setHandsFreePref(value: boolean, persist: boolean) {
+  handsFreeValue = value;
+  if (persist) {
+    try {
+      window.localStorage.setItem(HANDS_FREE_KEY, value ? "1" : "0");
+    } catch {
+      // Storage is blocked. The choice lasts this page load.
+    }
+  }
+  handsFreeListeners.forEach((listener) => listener());
+}
 
 type Props = {
   subjectId: string;
@@ -100,6 +139,25 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const [voiceAvailable, setVoiceAvailable] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
   const [speaking, setSpeaking] = useState<{ requestId: string; index: number } | null>(null);
+  const handsFreeOn = useSyncExternalStore(subscribeHandsFree, readHandsFree, () => false);
+  /** Reply lines the user spoke over, keyed by request and line index. The text stays on screen. */
+  const [interrupted, setInterrupted] = useState<Record<string, true>>({});
+  const speakingNow = useRef<{ requestId: string; index: number } | null>(null);
+  const roomClosed = phase === "goodbye" || phase === "closed";
+  const { status: hands, setMuted } = useHandsFree({
+    enabled: handsFreeOn && sessionId !== null && !roomClosed,
+    sessionId,
+    locale,
+    agentSpeaking: speaking !== null,
+    onTranscript: (text) => void ask(text, newId()),
+    onBargeIn: () => bargeIn(),
+    onMissed: () => setNote(copy.missed),
+    onFailed: (reason) => {
+      // Not saved: a blocked microphone on this visit should not switch the mode off for next time.
+      setHandsFreePref(false, false);
+      setNote(reason === "mic" ? copy.handsFreeMicBlocked : copy.handsFreeFailed);
+    },
+  });
 
   // Open the room. The effect is guarded by an AbortController, and the server reuses the open session,
   // so React Strict Mode's second run does not leave an orphan session behind.
@@ -167,6 +225,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (phase === "goodbye") backRef.current?.focus();
   }, [phase]);
 
+  useEffect(() => {
+    speakingNow.current = speaking;
+  }, [speaking]);
+
   /** Stops playback and cancels the run that drives it. Used for barge-in, goodbye, leaving the page and turning voice off. */
   function stopVoice() {
     voiceRun.current += 1;
@@ -179,6 +241,18 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   function toggleVoice() {
     if (voiceOn) stopVoice();
     setVoiceOn(!voiceOn);
+  }
+
+  function toggleHandsFree() {
+    setHandsFreePref(!handsFreeOn, true);
+    setNote("");
+  }
+
+  /** The user spoke over the memorial's voice. Playback stops, and the line that was playing is marked. */
+  function bargeIn() {
+    const current = speakingNow.current;
+    stopVoice();
+    if (current) setInterrupted((prev) => ({ ...prev, [`${current.requestId}:${current.index}`]: true }));
   }
 
   function isPlaying(requestId: string, index: number): boolean {
@@ -393,6 +467,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   async function finishRecording(mime: string) {
+    setMuted(false);
     const blob = new Blob(chunks.current, { type: mime || "audio/webm" });
     chunks.current = [];
     setPhase((current) => (current === "listening" ? "ready" : current));
@@ -427,10 +502,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       return;
     }
     holding.current = true;
+    // Hold-to-talk takes the microphone from hands-free while it is held.
+    setMuted(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (!holding.current) {
         stream.getTracks().forEach((track) => track.stop());
+        setMuted(false);
         return;
       }
       streamRef.current = stream;
@@ -449,6 +527,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       setNote("");
       stopTimer.current = window.setTimeout(() => stopRecorder(), 60_000);
     } catch {
+      setMuted(false);
       setNote(copy.micBlocked);
     }
   }
@@ -498,6 +577,19 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const lastFailed = [...exchanges].reverse().find((item) => item.status === "failed");
   const canRetry = Boolean(issue) && lastFailed != null && !["session_unavailable", "rate_limited", "turn_cancelled", "request_conflict"].includes(issue ?? "");
 
+  const handsState: "off" | "starting" | "listening" | "hearing" | "thinking" =
+    !handsFreeOn || roomClosed ? "off" : !hands.active ? "starting" : hands.hearing ? "hearing" : hands.transcribing ? "thinking" : "listening";
+  const handsLine =
+    handsState === "off"
+      ? ""
+      : handsState === "starting"
+        ? copy.handsFreeStarting
+        : handsState === "hearing"
+          ? copy.handsFreeHearing
+          : handsState === "thinking"
+            ? copy.thinking
+            : copy.handsFreeListening;
+
   const display =
     phase === "closed" && closedCode
       ? (copy.errors[closedCode] ?? copy.paused)
@@ -511,7 +603,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               ? copy.listening
               : issue
                 ? (copy.errors[issue] ?? copy.paused)
-                : note;
+                : note || handsLine;
 
   const ended = phase === "goodbye" || phase === "closed";
 
@@ -532,6 +624,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                   {line.text}
                 </p>
                 {line.caption ? <p className={styles.caption}>{line.caption}</p> : null}
+                {interrupted[`${item.requestId}:${index}`] ? <span className={styles.interrupted}>{copy.interrupted}</span> : null}
                 {isPlaying(item.requestId, index) ? <span className={styles.voiceLabel}>{copy.aiVoiceLabel}</span> : null}
                 {line.sources.length > 0 ? (
                   <div className={styles.sources}>
@@ -591,6 +684,18 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             <button type="button" className={`${styles.voiceStop} ${styles.control}`} onClick={() => stopVoice()}>
               {copy.stopVoice}
             </button>
+          ) : null}
+        </div>
+      ) : null}
+      {!ended && sessionId ? (
+        <div className={styles.voiceRow}>
+          <button type="button" className={`${styles.voiceToggle} ${styles.control}`} aria-pressed={handsFreeOn} onClick={toggleHandsFree}>
+            {copy.handsFree}
+          </button>
+          {handsFreeOn ? (
+            <span className={styles.handsIndicator} data-state={handsState} aria-hidden="true">
+              {handsLine}
+            </span>
           ) : null}
         </div>
       ) : null}

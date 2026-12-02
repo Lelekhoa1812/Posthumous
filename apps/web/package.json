@@ -3,10 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copy-vad-assets.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-vad-assets.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "vitest run --config vitest.unit.config.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "engines": {
@@ -21,6 +24,7 @@
     "@posthumous/store-scope": "workspace:*",
     "@react-three/fiber": "9.8.2",
     "@react-three/postprocessing": "3.2.2",
+    "@ricky0123/vad-web": "0.0.31",
     "@upstash/redis": "1.41.1",
     "@vercel/config": "^0.15.1",
     "@vercel/functions": "3.12.0",

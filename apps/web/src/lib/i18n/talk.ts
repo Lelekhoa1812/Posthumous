@@ -17,6 +17,15 @@ export type TalkCopy = {
   voiceQuota: string;
   /** Shown when a line's audio cannot be fetched or the browser blocks playback. The reply stays readable. */
   voiceFailed: string;
+  /** Mode toggle. The mic stays open and each pause sends the question. Pressed state carries on or off. */
+  handsFree: string;
+  handsFreeListening: string;
+  handsFreeHearing: string;
+  handsFreeStarting: string;
+  handsFreeMicBlocked: string;
+  handsFreeFailed: string;
+  /** Marks a reply line the user spoke over. The text stays on screen. */
+  interrupted: string;
   goodbye: string;
   goodbyeDone: string;
   goodbyeNotConfirmed: string;
@@ -59,6 +68,13 @@ const EN: TalkCopy = {
   stopVoice: "Stop voice",
   voiceQuota: "You have heard a lot of voice today. The reply is still here to read.",
   voiceFailed: "The voice could not play. The reply is still here to read.",
+  handsFree: "Hands-free",
+  handsFreeListening: "Listening. Talk, then pause when you are done.",
+  handsFreeHearing: "Hearing you…",
+  handsFreeStarting: "Getting the microphone ready…",
+  handsFreeMicBlocked: "The microphone is not available, so hands-free is off. You can hold to talk or type.",
+  handsFreeFailed: "Hands-free could not start on this device. You can hold to talk or type.",
+  interrupted: "Interrupted",
   goodbye: "Say goodbye",
   goodbyeDone: "You said goodbye for now. Their stories stay on the memorial.",
   goodbyeNotConfirmed: "We could not confirm the goodbye yet. Try again.",
@@ -117,6 +133,13 @@ const VI: TalkCopy = {
   stopVoice: "Dừng giọng",
   voiceQuota: "Hôm nay bạn đã nghe khá nhiều giọng nói. Lời trả lời vẫn ở đây để đọc.",
   voiceFailed: "Không phát được giọng nói. Lời trả lời vẫn ở đây để đọc.",
+  handsFree: "Rảnh tay",
+  handsFreeListening: "Đang nghe. Bạn cứ nói, rồi ngừng khi xong.",
+  handsFreeHearing: "Đang nghe bạn…",
+  handsFreeStarting: "Đang chuẩn bị micro…",
+  handsFreeMicBlocked: "Micro không dùng được nên chế độ rảnh tay đã tắt. Bạn có thể giữ để nói hoặc gõ.",
+  handsFreeFailed: "Chế độ rảnh tay chưa chạy được trên thiết bị này. Bạn có thể giữ để nói hoặc gõ.",
+  interrupted: "Đã ngắt lời",
   goodbye: "Tạm biệt",
   goodbyeDone: "Bạn đã tạm biệt. Những câu chuyện vẫn ở trên trang tưởng nhớ.",
   goodbyeNotConfirmed: "Chưa xác nhận được lời tạm biệt. Hãy thử lại.",

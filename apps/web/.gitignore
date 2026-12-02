@@ -40,3 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 /.swc
+
+# VAD runtime copied from node_modules by scripts/copy-vad-assets.mjs
+/public/vad/

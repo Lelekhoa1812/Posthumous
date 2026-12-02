@@ -1,0 +1,277 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { TalkLocale } from "@/lib/i18n/talk";
+import { createEndpointer, type Endpointer, type EndpointOutput } from "@/lib/talk/endpoint";
+
+import { encodeWavBlob } from "@/lib/talk/wav";
+import { VAD_SAMPLE_RATE, createVoiceDetector, type VoiceDetector, type VoiceFrame } from "@/lib/talk/voice-detector";
+
+/** Audio kept before the VAD's speech start, so the first word is not clipped. */
+const PRE_ROLL_MS = 300;
+/** Audio kept after the last voiced frame. */
+const TAIL_MS = 400;
+/** Frames kept in memory for pre-roll. */
+const HISTORY_MS = 1000;
+/** The server refuses audio longer than this. */
+const MAX_TURN_SAMPLES = 60 * VAD_SAMPLE_RATE;
+
+type Frame = { tMs: number; samples: Float32Array };
+
+export type HandsFreeOptions = {
+  enabled: boolean;
+  sessionId: string | null;
+  locale: TalkLocale;
+  /** True while the memorial's voice is playing. Drives barge-in. */
+  agentSpeaking: boolean;
+  /** A finished turn was transcribed. The caller sends it as a question, with no review step. */
+  onTranscript: (text: string) => void;
+  /** The user spoke over the memorial's voice. The caller stops playback and marks the line. */
+  onBargeIn: () => void;
+  /** A turn was too quiet, or could not be transcribed. */
+  onMissed: () => void;
+  /** The microphone or the voice detector could not start. The caller turns the mode off. */
+  onFailed: (reason: "mic" | "detector") => void;
+};
+
+export type HandsFreeStatus = {
+  /** The microphone is open and the detector is running. */
+  active: boolean;
+  /** The user is speaking now. */
+  hearing: boolean;
+  /** A finished turn is being transcribed. */
+  transcribing: boolean;
+};
+
+export type HandsFree = {
+  status: HandsFreeStatus;
+  /** Hold-to-talk takes the microphone while it is held. Stable across renders. */
+  setMuted: (muted: boolean) => void;
+};
+
+const IDLE: HandsFreeStatus = { active: false, hearing: false, transcribing: false };
+
+function concatTail(frames: Frame[], maxSamples: number): Float32Array {
+  let total = 0;
+  for (const frame of frames) total += frame.samples.length;
+  const keep = Math.min(total, maxSamples);
+  const out = new Float32Array(keep);
+  let skip = total - keep;
+  let offset = 0;
+  for (const frame of frames) {
+    let part = frame.samples;
+    if (skip >= part.length) {
+      skip -= part.length;
+      continue;
+    }
+    if (skip > 0) {
+      part = part.subarray(skip);
+      skip = 0;
+    }
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+/**
+ * Hands-free listening. While enabled, the microphone stays open; the VAD and the end-of-turn machine
+ * decide when a question starts and ends. Each finished turn is recorded from the VAD's 16 kHz frames
+ * (with pre-roll), transcribed by the existing route, and handed to onTranscript.
+ *
+ * Nothing here logs audio or transcripts.
+ */
+export function useHandsFree(options: HandsFreeOptions): HandsFree {
+  const latest = useRef(options);
+  const [status, setStatus] = useState<HandsFreeStatus>(IDLE);
+  const endpointer = useRef<Endpointer | null>(null);
+  const history = useRef<Frame[]>([]);
+  const recording = useRef<Frame[] | null>(null);
+  const sampleCount = useRef(0);
+  const lastT = useRef(0);
+  const agentSpeaking = useRef(false);
+  const muted = useRef(false);
+  /** Incremented on every start and stop, so a transcription that finishes after a stop is dropped. */
+  const generation = useRef(0);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const pendingSends = useRef(0);
+  const hearingRef = useRef(false);
+
+  useEffect(() => {
+    latest.current = options;
+  });
+
+  const setHearing = useCallback((value: boolean) => {
+    if (hearingRef.current === value) return;
+    hearingRef.current = value;
+    setStatus((prev) => ({ ...prev, hearing: value }));
+  }, []);
+
+  const send = useCallback(
+    (frames: Frame[]) => {
+      const gen = generation.current;
+      pendingSends.current += 1;
+      setStatus((prev) => ({ ...prev, transcribing: true }));
+      const job = queue.current
+        .then(async () => {
+          if (gen !== generation.current) return;
+          const { sessionId, locale, onTranscript, onMissed } = latest.current;
+          if (!sessionId) return;
+          const samples = concatTail(frames, MAX_TURN_SAMPLES);
+          const blob = encodeWavBlob(samples, VAD_SAMPLE_RATE);
+          let text: string | null = null;
+          try {
+            const response = await fetch(`/api/v1/talk/${sessionId}/transcribe?locale=${locale}`, {
+              method: "POST",
+              headers: { "content-type": "audio/wav" },
+              body: blob,
+            });
+            const body = (await response.json().catch(() => null)) as { text?: string } | null;
+            text = response.ok && body?.text ? body.text.trim() : null;
+          } catch {
+            text = null;
+          }
+          if (gen !== generation.current) return;
+          if (text) onTranscript(text);
+          else onMissed();
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          pendingSends.current -= 1;
+          if (pendingSends.current === 0) setStatus((prev) => ({ ...prev, transcribing: false }));
+        });
+      queue.current = job;
+    },
+    [],
+  );
+
+  const handleOutput = useCallback(
+    (output: EndpointOutput) => {
+      if (output.type === "speechStart") {
+        recording.current = history.current.filter((frame) => frame.tMs >= output.startMs - PRE_ROLL_MS);
+        setHearing(true);
+      } else if (output.type === "bargeIn") {
+        latest.current.onBargeIn();
+      } else if (output.type === "turnEnded") {
+        const frames = (recording.current ?? []).filter((frame) => frame.tMs <= output.endMs + TAIL_MS);
+        recording.current = null;
+        setHearing(false);
+        send(frames);
+      } else if (output.type === "turnDropped") {
+        recording.current = null;
+        setHearing(false);
+      }
+    },
+    [send, setHearing],
+  );
+
+  const resetMachine = useCallback(() => {
+    recording.current = null;
+    setHearing(false);
+    const next = createEndpointer();
+    if (agentSpeaking.current) next.push({ type: "agentSpeakingStart", tMs: lastT.current });
+    endpointer.current = next;
+  }, [setHearing]);
+
+  const handleFrame = useCallback(
+    (frame: VoiceFrame) => {
+      const tMs = (sampleCount.current / VAD_SAMPLE_RATE) * 1000;
+      sampleCount.current += frame.samples.length;
+      lastT.current = tMs;
+      const item: Frame = { tMs, samples: frame.samples };
+      history.current.push(item);
+      while (history.current.length > 0 && tMs - history.current[0]!.tMs > HISTORY_MS) history.current.shift();
+      if (muted.current) return;
+      if (recording.current) recording.current.push(item);
+      const machine = endpointer.current;
+      if (!machine) return;
+      for (const output of machine.push({ type: "frame", tMs, speechProb: frame.speechProb })) handleOutput(output);
+    },
+    [handleOutput],
+  );
+
+  const setMuted = useCallback(
+    (value: boolean) => {
+      if (muted.current === value) return;
+      muted.current = value;
+      // Hold-to-talk takes the microphone. Whatever the detector heard so far is dropped.
+      if (value && endpointer.current) resetMachine();
+    },
+    [resetMachine],
+  );
+
+  // Open the microphone and the detector while enabled. The cleanup releases both.
+  useEffect(() => {
+    if (!options.enabled || !options.sessionId) return;
+    let cancelled = false;
+    let stream: MediaStream | null = null;
+    let detector: VoiceDetector | null = null;
+    const gen = ++generation.current;
+    const stopStream = () => stream?.getTracks().forEach((track) => track.stop());
+
+    void (async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        latest.current.onFailed("mic");
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+      } catch {
+        if (!cancelled && gen === generation.current) latest.current.onFailed("mic");
+        return;
+      }
+      if (cancelled || gen !== generation.current) {
+        stopStream();
+        return;
+      }
+      try {
+        detector = await createVoiceDetector(stream, handleFrame);
+        if (cancelled || gen !== generation.current) {
+          await detector.destroy().catch(() => undefined);
+          stopStream();
+          return;
+        }
+        await detector.start();
+      } catch {
+        stopStream();
+        if (!cancelled && gen === generation.current) latest.current.onFailed("detector");
+        return;
+      }
+      history.current = [];
+      sampleCount.current = 0;
+      lastT.current = 0;
+      muted.current = false;
+      resetMachine();
+      setStatus({ active: true, hearing: false, transcribing: pendingSends.current > 0 });
+    })();
+
+    return () => {
+      cancelled = true;
+      generation.current += 1;
+      void detector?.destroy().catch(() => undefined);
+      stopStream();
+      stream = null;
+      endpointer.current = null;
+      recording.current = null;
+      history.current = [];
+      hearingRef.current = false;
+      setStatus(IDLE);
+    };
+  }, [options.enabled, options.sessionId, handleFrame, resetMachine]);
+
+  // The memorial's voice starting or stopping. Barge-in needs this to know the agent is audible.
+  useEffect(() => {
+    agentSpeaking.current = options.agentSpeaking;
+    const machine = endpointer.current;
+    if (!machine) return;
+    for (const output of machine.push(
+      options.agentSpeaking ? { type: "agentSpeakingStart", tMs: lastT.current } : { type: "agentSpeakingStop", tMs: lastT.current },
+    )) {
+      handleOutput(output);
+    }
+  }, [options.agentSpeaking, handleOutput]);
+
+  return { status, setMuted };
+}
