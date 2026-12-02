@@ -11,6 +11,8 @@ export type VoiceErrorCode =
   | "not_found"
   | "provider_error"
   | "timeout"
+  | "tts_truncated"
+  | "speaker_verifier_unavailable"
   | "schema";
 
 export interface VoiceErrorOptions {

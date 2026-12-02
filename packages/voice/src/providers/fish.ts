@@ -164,13 +164,40 @@ const MIME: Record<NonNullable<FishTtsOptions["format"]>, SynthesisOutput["mime"
   pcm: "audio/pcm",
 };
 
+/**
+ * A RIFF/WAVE body must hold every byte its headers declare. A cut stream has a data chunk longer than the bytes it got.
+ * Bodies that are not RIFF (MP3, Opus) are not checked here; the transport checks below cover them.
+ */
+export function wavBodyComplete(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 12) return false;
+  const ascii = (start: number, len: number) => String.fromCharCode(...bytes.subarray(start, start + len));
+  if (ascii(0, 4) !== "RIFF" || ascii(8, 4) !== "WAVE") return true;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(4, true) + 8 > bytes.byteLength) return false;
+  let offset = 12;
+  while (offset + 8 <= bytes.byteLength) {
+    const id = ascii(offset, 4);
+    const size = view.getUint32(offset + 4, true);
+    if (id === "data") return offset + 8 + size <= bytes.byteLength;
+    offset += 8 + size + (size % 2);
+  }
+  return false;
+}
+
+/**
+ * Reads the streamed body up to the deadline. When the deadline cancels the stream, the reader sees a normal end,
+ * so the deadline flag decides the outcome. A cut body is `tts_truncated`, never a success, and is never cached.
+ */
 async function readStreamedAudio(response: Response, startedAt: number, timeoutMs: number): Promise<{ bytes: Uint8Array; ttfbMs: number }> {
   const body = response.body;
   if (!body) throw new VoiceError("schema", "fish synthesis returned no audio");
-  const timer = setTimeout(() => {
-    void body.cancel().catch(() => undefined);
-  }, timeoutMs);
+  // A locked stream cannot be cancelled through the stream itself. Cancel through the reader, which ends a pending read.
   const reader = body.getReader();
+  let deadlineHit = false;
+  const timer = setTimeout(() => {
+    deadlineHit = true;
+    void reader.cancel().catch(() => undefined);
+  }, timeoutMs);
   const parts: Uint8Array[] = [];
   let total = 0;
   let ttfbMs: number | null = null;
@@ -187,16 +214,26 @@ async function readStreamedAudio(response: Response, startedAt: number, timeoutM
     if (ttfbMs === null) {
       throw new VoiceError("timeout", "fish synthesis timed out before the first audio byte", { retryable: true });
     }
+    if (deadlineHit) throw new VoiceError("tts_truncated", "fish synthesis stopped before the end of the audio", { retryable: true });
     throw error;
   } finally {
     clearTimeout(timer);
   }
-  if (ttfbMs === null || total < 64) throw new VoiceError("schema", "fish synthesis returned no audio");
+  if (ttfbMs === null || total < 64) {
+    if (deadlineHit) throw new VoiceError("timeout", "fish synthesis timed out before the first audio byte", { retryable: true });
+    throw new VoiceError("schema", "fish synthesis returned no audio");
+  }
   const bytes = new Uint8Array(total);
   let offset = 0;
   for (const part of parts) {
     bytes.set(part, offset);
     offset += part.byteLength;
+  }
+  const declared = Number(response.headers.get("content-length"));
+  const truncatedByDeadline = deadlineHit;
+  const shortOfLength = Number.isFinite(declared) && declared > 0 && total < declared;
+  if (truncatedByDeadline || shortOfLength || !wavBodyComplete(bytes)) {
+    throw new VoiceError("tts_truncated", "fish synthesis returned incomplete audio", { retryable: true });
   }
   return { bytes, ttfbMs };
 }

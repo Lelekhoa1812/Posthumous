@@ -83,6 +83,67 @@ function inharmonicPeakCount(samples: Float32Array, sampleRate: number): number 
   return extra;
 }
 
+const DRONE_BAND_HZ: [number, number] = [40, 1500];
+const DRONE_FRAMES = 24;
+
+/** Power spectrum of one Hann-windowed frame, for bins k0..k1 (index 0 is bin k0). Naive DFT: only a few frames are read. */
+function framePower(samples: Float32Array, start: number, n: number, k0: number, k1: number): Float64Array {
+  const out = new Float64Array(k1 - k0 + 1);
+  const windowed = new Float64Array(n);
+  for (let i = 0; i < n; i += 1) windowed[i] = (samples[start + i] ?? 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1)));
+  for (let k = k0; k <= k1; k += 1) {
+    let real = 0;
+    let imag = 0;
+    const angle = (-2 * Math.PI * k) / n;
+    for (let i = 0; i < n; i += 1) {
+      const phase = angle * i;
+      const x = windowed[i] ?? 0;
+      real += x * Math.cos(phase);
+      imag += x * Math.sin(phase);
+    }
+    out[k - k0] = real * real + imag * imag;
+  }
+  return out;
+}
+
+/**
+ * A drone under speech: a steady tone that is still there in the quiet frames. Speech harmonics drop out in pauses,
+ * so a peak that holds in at least 80 % of the quietest half of the frames is a bed, not the voice.
+ * Only checked when the level changes across the file. A steady tone on its own is handled as the tone (see analyseSpeech).
+ */
+function droneBed(samples: Float32Array, sampleRate: number): boolean {
+  const n = 1 << Math.ceil(Math.log2(Math.max(512, Math.round(sampleRate / 8))));
+  if (samples.length < n * 4) return false;
+  const rows: { start: number; rms: number }[] = [];
+  for (let f = 0; f < DRONE_FRAMES; f += 1) {
+    const start = Math.floor(((samples.length - n) * f) / (DRONE_FRAMES - 1));
+    let e = 0;
+    for (let i = 0; i < n; i += 1) e += (samples[start + i] ?? 0) ** 2;
+    rows.push({ start, rms: Math.sqrt(e / n) });
+  }
+  rows.sort((a, b) => a.rms - b.rms);
+  const quietest = rows[0]?.rms ?? 0;
+  const loudest = rows[rows.length - 1]?.rms ?? 0;
+  if (quietest <= 1e-4 || loudest < quietest * 3) return false;
+  const quiet = rows.slice(0, Math.floor(DRONE_FRAMES / 2));
+  const binHz = sampleRate / n;
+  const k0 = Math.max(1, Math.ceil(DRONE_BAND_HZ[0] / binHz));
+  const k1 = Math.min(Math.floor(n / 2) - 2, Math.floor(DRONE_BAND_HZ[1] / binHz));
+  if (k1 <= k0 + 12) return false;
+  const spectra = quiet.map((row) => framePower(samples, row.start, n, k0, k1));
+  const need = Math.ceil(quiet.length * 0.8);
+  // A drone bin must stand 10× above the mean of the whole band in the quiet frames. Broadband hiss does not reach that.
+  const bandMeans = spectra.map((spectrum) => Math.max(spectrum.reduce((a, b) => a + b, 0) / spectrum.length, 1e-18));
+  for (let i = 0; i < k1 - k0; i += 1) {
+    let holds = 0;
+    spectra.forEach((spectrum, frame) => {
+      if ((spectrum[i] ?? 0) >= 10 * (bandMeans[frame] ?? 1)) holds += 1;
+    });
+    if (holds >= need) return true;
+  }
+  return false;
+}
+
 export interface SampleMetrics {
   durationMs: number;
   activeSpeechMs: number;
@@ -180,8 +241,8 @@ export function analyseSpeech(wav: WavInfo): SampleMetrics {
     activeFrames > 0 ? Math.sqrt(activeEnergySum / activeFrames) : rms;
   const noiseCount = Math.max(1, Math.floor(sorted.length * 0.15));
   let noiseRms = Math.sqrt(sorted.slice(0, noiseCount).reduce((a, e) => a + e * e, 0) / noiseCount);
-  if (sustainedBed(sorted, samples, sampleRate)) {
-    // A chord that never drops out is the noise. Do not cap it.
+  if (sustainedBed(sorted, samples, sampleRate) || (!lowDynamic && droneBed(samples, sampleRate))) {
+    // A chord or a drone that never drops out is the noise. Do not cap it.
     noiseRms = Math.max(noiseRms, rms * 0.4);
   } else if (lowDynamic) {
     // A steady tone has no pause to measure. The quiet frames are the tone, not a bed.

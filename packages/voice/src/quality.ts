@@ -1,16 +1,13 @@
 import { speakerWavFromProbe } from "./audio/probe-wav";
 import { ROUND_TRIP_PROBES, ROUND_TRIP_THRESHOLDS, scoreRoundTrip, type Lang, type RoundTripThresholds } from "./metrics/index";
-import {
-  decideSpeakerCriterion,
-  SPEAKER_CRITERION_POLICY,
-  type SpeakerCriterionEvidence,
-  type SpeakerCriterionPolicy,
-  type SpeakerUnmeasuredReason,
-  type SpeakerVerifier,
-} from "./speaker";
+import { wavDurationMs, scoreHeldOutWindows } from "./speaker-cloud";
+import { decideSpeakerCriterion, type SpeakerLineScore, type SpeakerUnmeasuredReason, type SpeakerVerifier } from "./speaker";
 import type { Transcriber } from "./stt";
 import type { Synthesiser } from "./tts";
 import type { VoiceRef } from "./types";
+
+/** DoD VO-4: token error per prose line, every line, at or under 0.08. The mean uses the same bar. */
+export const DOD_VO4_TOKEN_BAR = 0.08;
 
 export interface ProbeScore {
   probe: number;
@@ -26,14 +23,9 @@ export type CloneFlag = "similarity_unmeasured";
 /**
  * Round-trip metrics. Probe texts are fixed. Transcripts are not returned.
  *
- * `pass` is the round-trip gate: every selected probe must pass, and the mean token error
- * must sit at or under the token bar. One failed probe fails the clone. There is no n-1 waiver.
- *
- * Speaker likeness is a separate criterion. Every probe must clear the lowest genuine held-out window.
- * `speakerSimilarity: "not_measured"` is never a pass (`speakerCriterion` stays `not_measured`).
- * The overall `pass` flag still follows the round trip when no verifier is configured, and `flags`
- * contains `similarity_unmeasured`. One line under the floor fails `pass`.
- * An MP3 probe is decoded before the score. A decode failure does not throw.
+ * `pass` is the whole gate: the round trip must pass (every probe, and the mean token error at or under the bar), and
+ * the speaker criterion must be `pass`. `not_measured` is never a pass. A check that cannot run counts as a fail.
+ * Speaker likeness is length-matched: each probe line must clear the floor of held-out windows of its own length.
  */
 export interface CloneEvaluation {
   lang: Lang;
@@ -53,32 +45,30 @@ export interface EvaluateCloneOptions {
   /** How many probes to run, from the front of the list. Omit this to run every probe. */
   probes?: number;
   /**
-   * Ceiling for the mean token error. Defaults to ROUND_TRIP_THRESHOLDS[lang].maxTokenErrorRate.
-   * Each probe still uses scoreRoundTrip. That call uses ROUND_TRIP_THRESHOLDS, except Vietnamese
-   * tone, which this gate sets to 0.
+   * Ceiling for the mean token error. Defaults to the DoD VO-4 bar (0.08). Each probe is also held to that bar.
    */
   tokenBar?: number;
   speaker?: SpeakerVerifier;
-  /** Reference clips of the person this clone was built from. Required to measure similarity. */
+  /**
+   * Training reference: clips of the person this clone was built from, each at most 96 s (use `trainingReferenceWavs`).
+   * Probes and held-out windows are scored against this centroid. Held-out audio must not be in it.
+   */
   referenceAudio?: readonly Uint8Array[];
-  /** Cosine floor. Overrides the policy floor for this call. */
-  speakerFloor?: number;
-  /** Defaults to SPEAKER_CRITERION_POLICY. One object is the whole likeness rule. */
-  speakerPolicy?: SpeakerCriterionPolicy;
-  genuineHeldOutCloud?: readonly number[];
-  impostorReference?: readonly number[];
+  /** Held-out real audio of the same person, as WAV pieces. Windows of each probe line's length are cut from these. */
+  heldOutAudio?: readonly Uint8Array[];
 }
 
 /**
  * Thresholds this gate hands to scoreRoundTrip.
- * English uses ROUND_TRIP_THRESHOLDS.en unchanged.
- * Vietnamese uses the same token and character bars, and sets maxToneErrorRate to 0.
- * The exported ROUND_TRIP_THRESHOLDS.vi.maxToneErrorRate stays 0.05 for other callers.
+ * Both languages use the DoD VO-4 token bar (0.08) for every line.
+ * Vietnamese uses the same character bar and sets maxToneErrorRate to 0.
+ * The exported ROUND_TRIP_THRESHOLDS stays unchanged for other callers.
  */
 export function cloneRoundTripThresholds(lang: Lang): RoundTripThresholds {
   const base = ROUND_TRIP_THRESHOLDS[lang];
-  if (lang === "vi") return { ...base, maxToneErrorRate: 0 };
-  return { ...base };
+  const token = { ...base, maxTokenErrorRate: DOD_VO4_TOKEN_BAR };
+  if (lang === "vi") return { ...token, maxToneErrorRate: 0 };
+  return token;
 }
 
 /**
@@ -121,7 +111,7 @@ export async function evaluateClone(
   const bar = opts.tokenBar ?? thresholds.maxTokenErrorRate;
   const roundTripPass = probes.length > 0 && probes.every((p) => p.scriptOk && p.pass) && meanTokenErrorRate <= bar;
   const speaker = await scoreSpeaker(opts, clips);
-  const pass = roundTripPass && speaker.speakerCriterion !== "fail";
+  const pass = roundTripPass && speaker.speakerCriterion === "pass";
   return {
     lang,
     probes,
@@ -137,13 +127,13 @@ export async function evaluateClone(
   };
 }
 
-function unmeasuredSpeaker() {
+function unmeasuredSpeaker(reason: SpeakerUnmeasuredReason | null = null) {
   return {
     speakerSimilarity: "not_measured" as const,
     speakerCriterion: "not_measured" as const,
     speakerFloor: null,
     speakerWindowCount: 0,
-    speakerReason: null,
+    speakerReason: reason,
     flags: ["similarity_unmeasured" as const],
   };
 }
@@ -153,32 +143,32 @@ async function scoreSpeaker(
   clips: readonly Uint8Array[],
 ): Promise<Pick<CloneEvaluation, "speakerSimilarity" | "speakerCriterion" | "speakerFloor" | "speakerWindowCount" | "speakerReason" | "flags">> {
   const refs = opts.referenceAudio ?? [];
+  const pieces = opts.heldOutAudio ?? [];
   if (!opts.speaker || refs.length === 0 || clips.length === 0) return unmeasuredSpeaker();
-  const wavs: Uint8Array[] = [];
+  const speaker = opts.speaker;
+  const lines: { wav: Uint8Array; lengthMs: number }[] = [];
   for (const clip of clips) {
+    // A missing ffmpeg throws `not_configured` from here. A bad MP3 returns null and the speaker check is not measured.
     const wav = speakerWavFromProbe(clip);
     if (!wav) return unmeasuredSpeaker();
-    wavs.push(wav);
+    const lengthMs = wavDurationMs(wav);
+    if (lengthMs === null) return unmeasuredSpeaker();
+    lines.push({ wav, lengthMs });
   }
-  const scores: number[] = [];
+  const scores: SpeakerLineScore[] = [];
+  const windowsByLength = new Map<number, number[]>();
   try {
-    for (const wav of wavs) scores.push(await opts.speaker.similarity(refs, wav));
+    for (const line of lines) {
+      scores.push({ lengthMs: line.lengthMs, cosine: await speaker.similarity(refs, line.wav) });
+    }
+    for (const length of new Set(lines.map((line) => line.lengthMs))) {
+      windowsByLength.set(length, await scoreHeldOutWindows(speaker, refs, pieces, length));
+    }
   } catch (error) {
     if (isSpeakerContainerError(error)) return unmeasuredSpeaker();
     throw error;
   }
-  const policy: SpeakerCriterionPolicy = { ...(opts.speakerPolicy ?? SPEAKER_CRITERION_POLICY) };
-  if (opts.speakerFloor !== undefined) {
-    policy.floor = opts.speakerFloor;
-    policy.floorSource = "fixed";
-    policy.aboveImpostor = false;
-  }
-  const evidence: SpeakerCriterionEvidence = {
-    perLineScores: scores,
-    ...(opts.genuineHeldOutCloud ? { genuineHeldOutCloud: opts.genuineHeldOutCloud } : {}),
-    ...(opts.impostorReference ? { impostorReference: opts.impostorReference } : {}),
-  };
-  const decision = decideSpeakerCriterion(evidence, policy);
+  const decision = decideSpeakerCriterion(scores, windowsByLength);
   if (decision.speakerCriterion === "not_measured" || typeof decision.speakerSimilarity !== "number") {
     return {
       speakerSimilarity: "not_measured",

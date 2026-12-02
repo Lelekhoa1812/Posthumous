@@ -293,8 +293,14 @@ export class EcapaSpeakerVerifier implements SpeakerVerifier {
    */
   async similarity(reference: readonly Uint8Array[], clip: Uint8Array): Promise<number> {
     if (reference.length === 0) throw new VoiceError("invalid_audio", "speaker reference audio is empty");
+    // No self-inclusion: a reference entry with the same bytes as the clip is left out of the centroid it is scored against.
+    const clipKey = sha256Hex(clip);
     const rows: Float64Array[] = [];
-    for (const bytes of reference) rows.push(await this.embedWav(bytes));
+    for (const bytes of reference) {
+      if (sha256Hex(bytes) === clipKey) continue;
+      rows.push(await this.embedWav(bytes));
+    }
+    if (rows.length === 0) throw new VoiceError("invalid_audio", "speaker reference is empty once the clip is left out");
     return cosine(await this.embedWav(clip), subjectCentroid(rows));
   }
 

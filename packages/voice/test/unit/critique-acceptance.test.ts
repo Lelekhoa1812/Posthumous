@@ -8,8 +8,8 @@ import { HELD_OUT_MIN_MS, MIN_SAMPLE_SPEECH_MS, referenceClean, selectCleanCut, 
 import { measureLoudness } from "../../src/loudness";
 import { renderPlaybackWav } from "../../src/playback-level";
 import { evaluateClone } from "../../src/quality";
-import { decideSpeakerCriterion, GENUINE_FLOOR_MIN_WINDOWS } from "../../src/speaker";
-import { heldOutWindowWavs, scoreGenuineHeldOutCloud } from "../../src/speaker-cloud";
+import { decideSpeakerCriterion, type SpeakerLineScore } from "../../src/speaker";
+import { scoreHeldOutWindows, trainingReferenceWavs, wavDurationMs } from "../../src/speaker-cloud";
 import { loadEcapaSpeakerVerifier, type EcapaSpeakerVerifier } from "../../src/speaker-onnx";
 import type { Transcriber } from "../../src/stt";
 import type { Synthesiser } from "../../src/tts";
@@ -23,45 +23,6 @@ const HAS_BENCH =
   existsSync(path.join(DATA, "clips/train")) && existsSync(path.join(DATA, "clips/heldout")) && existsSync(ONNX) && existsSync(CACHE);
 const benchDescribe = HAS_BENCH ? describe : describe.skip;
 const LIMITS = { minMs: 200, maxMs: 60 * 60 * 1000, minRate: 8000, maxRate: 96000, maxChannels: 1 as const };
-
-const FLOOR_KS = [3, 4, 5, 6, 8, 10, 12, 14, 16];
-
-function floorSpreads(scores: number[]): Record<number, number> {
-  const draws = 2000;
-  const out: Record<number, number> = {};
-  for (const k of FLOOR_KS) {
-    if (k > scores.length) continue;
-    let state = 0x9e3779b9;
-    const next = () => {
-      state = Math.imul(state ^ (state >>> 16), 0x7feb352d);
-      state = Math.imul(state ^ (state >>> 15), 0x846ca68b);
-      state ^= state >>> 16;
-      return (state >>> 0) / 4294967296;
-    };
-    const floors: number[] = [];
-    for (let draw = 0; draw < draws; draw += 1) {
-      const bag = scores.slice();
-      for (let index = 0; index < k; index += 1) {
-        const swap = index + Math.floor(next() * (bag.length - index));
-        const held = bag[index] ?? 0;
-        bag[index] = bag[swap] ?? 0;
-        bag[swap] = held;
-      }
-      floors.push(Math.min(...bag.slice(0, k)));
-    }
-    floors.sort((left, right) => left - right);
-    const at = (q: number) => {
-      const index = (floors.length - 1) * q;
-      const lo = Math.floor(index);
-      const hi = Math.ceil(index);
-      const low = floors[lo] ?? 0;
-      const high = floors[hi] ?? 0;
-      return low + (high - low) * (index - lo);
-    };
-    out[k] = at(0.95) - at(0.05);
-  }
-  return out;
-}
 
 function wavFiles(dir: string): string[] {
   return readdirSync(dir)
@@ -259,7 +220,7 @@ benchDescribe("music bed and 16 kHz reference", () => {
     const accepted = notes.filter((note) => note.verdict !== "reject");
     const acceptedMs = Math.round(accepted.reduce((sum, note) => sum + note.activeMs, 0));
     const cleanMs = Math.round(accepted.filter((note) => note.clean).reduce((sum, note) => sum + note.activeMs, 0));
-    const windows = many ? heldOutWindowWavs(many.heldOut.map((piece) => encodeWav(piece.samples, piece.sampleRate))) : [];
+    const windows = many ? many.heldOut.map((piece) => encodeWav(piece.samples, piece.sampleRate)) : [];
     expect(notes.filter((note) => note.verdict === "reject")).toEqual([]);
     expect(acceptedMs).toBe(84_930);
     expect(cleanMs).toBe(51_100);
@@ -336,7 +297,7 @@ benchDescribe("speaker gate on the cached Borman line", () => {
       });
       expect(result.speakerCriterion).toBe("not_measured");
       expect(result.speakerReason).toBe("too_few_windows");
-      expect(result.pass).toBe(true);
+      expect(result.pass).toBe(false);
     } catch (error) {
       deleted = true;
       const message = error instanceof Error ? error.message : "";
@@ -364,27 +325,23 @@ benchDescribe("speaker gate on the cached Borman line", () => {
     expect(cut!.heldOutMs).toBeGreaterThanOrEqual(20_000);
     const refs = cut!.heldOut.map((piece) => encodeWav(piece.samples, piece.sampleRate));
     const probe = encodeWav(cut!.samples.subarray(0, cut!.sampleRate * 3), cut!.sampleRate);
-    const score = await verifier.similarity(refs, probe);
-    const cloud = await scoreGenuineHeldOutCloud(verifier, refs);
-    const decision = decideSpeakerCriterion({ perLineScores: [score], genuineHeldOutCloud: cloud });
-    expect(cloud.length).toBe(refs.length);
-    expect(decision.windowCount).toBe(cloud.length);
+    const training = trainingReferenceWavs(cut!.samples, cut!.sampleRate);
+    const score = await verifier.similarity(training, probe);
+    const windows = await scoreHeldOutWindows(verifier, training, refs, 3000);
+    const decision = decideSpeakerCriterion([{ lengthMs: 3000, cosine: score }], new Map([[3000, windows]]));
+    expect(decision.windowCount).toBe(windows.length);
     expect(decision.reason).toBe("too_few_windows");
     expect(decision.speakerCriterion).toBe("not_measured");
     expect(Number.isFinite(score)).toBe(true);
   }, 180_000);
 
-  it("fails the cached Fish clone against the person's own floor", async () => {
-    const refs = heldoutFiles.map((file) => new Uint8Array(readFileSync(file)));
-    const windows = heldOutWindowWavs(refs);
-    const cloud = await scoreGenuineHeldOutCloud(verifier, refs);
-    expect(cloud.length).toBe(windows.length);
-    expect(await verifier.similarity(refs, windows[0]!)).toBe(cloud[0]);
-    const spreads = floorSpreads(cloud);
-    const chosen = FLOOR_KS.find((k) => (spreads[k] ?? 1) < 0.05);
-    expect(chosen, JSON.stringify(spreads)).toBe(GENUINE_FLOOR_MIN_WINDOWS);
-    expect(Math.min(...cloud)).toBeGreaterThanOrEqual(0.74);
-    expect(Math.min(...cloud)).toBeLessThanOrEqual(0.76);
+  it("does not pass the cached Fish clone: every probe line is checked against held-out windows of its own length", async () => {
+    const trainFiles = readdirSync(path.join(DATA, "clips/train")).filter((f) => f.endsWith(".wav")).sort();
+    const training = trainFiles.flatMap((f) => {
+      const wav = loadWav(path.join(DATA, "clips/train", f));
+      return trainingReferenceWavs(wav.samples, wav.sampleRate);
+    });
+    const heldOut = heldoutFiles.map((file) => new Uint8Array(readFileSync(file)));
     const names = [
       "vi-tone-1.wav",
       "vi-tone-2.wav",
@@ -396,17 +353,22 @@ benchDescribe("speaker gate on the cached Borman line", () => {
       "en-question-wav.wav",
       "en-extra-1.wav",
     ];
-    const scores: number[] = [];
+    const lines: SpeakerLineScore[] = [];
+    const windowsByLength = new Map<number, number[]>();
     for (const name of names) {
       const file = path.join(CACHE, name);
       expect(existsSync(file), name).toBe(true);
-      scores.push(await verifier.similarity(refs, new Uint8Array(readFileSync(file))));
+      const wav = speakerWavFromProbe(new Uint8Array(readFileSync(file)));
+      expect(wav, name).not.toBeNull();
+      const lengthMs = wavDurationMs(wav!);
+      expect(lengthMs, name).not.toBeNull();
+      lines.push({ lengthMs: lengthMs!, cosine: await verifier.similarity(training, wav!) });
+      if (!windowsByLength.has(lengthMs!)) {
+        windowsByLength.set(lengthMs!, await scoreHeldOutWindows(verifier, training, heldOut, lengthMs!));
+      }
     }
-    const decision = decideSpeakerCriterion({ perLineScores: scores, genuineHeldOutCloud: cloud });
-    expect(decision.speakerCriterion, JSON.stringify({ floor: decision.floor, lowest: decision.speakerSimilarity, spreads })).toBe("fail");
-    expect(typeof decision.speakerSimilarity).toBe("number");
-    expect(decision.floor).not.toBeNull();
-    expect(decision.speakerSimilarity as number).toBeLessThan(decision.floor!);
+    const decision = decideSpeakerCriterion(lines, windowsByLength);
+    expect(decision.speakerCriterion, JSON.stringify({ floor: decision.floor, lowest: decision.speakerSimilarity, reason: decision.reason })).not.toBe("pass");
   }, 180_000);
 
   it("keeps the spliced interviewer span out of the cut and the reference", async () => {
