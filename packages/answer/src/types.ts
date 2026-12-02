@@ -17,7 +17,7 @@ export type Route =
   /** Warm, short replies to greetings, farewells, thanks and grief. No retrieval and no likeness. */
   | { kind: "WARM"; reason: WarmReason };
 
-export type WarmReason = "GREETING_FAMILY" | "FAREWELL" | "THANKS" | "GRIEF";
+export type WarmReason = "GREETING_FAMILY" | "FAREWELL" | "THANKS" | "GRIEF" | "ADVICE";
 
 export type NeutralReason =
   | "HIGH_RISK_TOPIC"

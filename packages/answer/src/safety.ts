@@ -248,13 +248,24 @@ export function isHighRiskTopic(text: string): boolean {
 
 /** Short, warm messages only. A longer message that names a record is left to the archive routes. */
 const WARM_MAX_LENGTH = 120;
+const KIN_EN = "(you|him|her|mum|mom|mummy|mama|dad|daddy|papa|grandma|grandpa|nana|granny|gran|my (mum|mom|dad|mother|father|grandma|grandpa|grandmother|grandfather))";
+const KIN_VI = "(ba|bo|me|ma|ong|ba noi|ba ngoai|ong noi|ong ngoai|noi|ngoai|cha|thay|u|anh|chi|em)";
 const WARM: Array<[WarmReason, RegExp]> = [
-  ["GRIEF", /\bi miss (you|him|her|mum|mom|dad|my (mum|mom|dad|mother|father))\b/],
-  ["GRIEF", /\bcon nho (ba|me|bo|ong|ngoai|noi)\b/],
-  ["GRIEF", /\bnho (ba|me|bo|ong|ngoai|noi) (qua|lam)\b/],
-  ["GREETING_FAMILY", /^(chao|xin chao) (con|ba|me|bo|ong|ngoai|noi|anh|chi|em)\b/],
-  ["THANKS", /^(thank you|thanks|thank u|cam on)\b/],
-  ["FAREWELL", /^(goodbye|good night|bye|tam biet|chuc ngu ngon)\b/],
+  ["GRIEF", new RegExp(`\\b(i|we) (really |still |so )?(miss|love) ${KIN_EN}\\b`)],
+  ["GRIEF", /\bi wish you were (here|still here|with us)\b/],
+  ["GRIEF", new RegExp(`\\b(con|chau|em|anh|chi) (rat |van |that )?(nho|thuong|yeu) ${KIN_VI}\\b`)],
+  ["GRIEF", new RegExp(`\\b(nho|thuong) ${KIN_VI} (qua|lam|nhieu)\\b`)],
+  ["GRIEF", new RegExp(`^${KIN_VI} oi[, ]+(con|chau) (nho|thuong|yeu)\\b`)],
+  ["ADVICE", /\bwhat would you (tell|say to|want for) (me|us)\b/],
+  ["ADVICE", /\bwhat advice would you (give|have for) (me|us)\b/],
+  ["ADVICE", /\b(neu|ne) (ba|me|ong|ba noi|ba ngoai) (con )?o day[^?]*(noi|khuyen|dan)\b/],
+  ["ADVICE", new RegExp(`\\b${KIN_VI} (se )?(khuyen|dan|noi gi voi) (con|chau)\\b`)],
+  ["GREETING_FAMILY", new RegExp(`^(hi|hello|hey|good morning|good evening|morning) ${KIN_EN}\\b`)],
+  ["GREETING_FAMILY", new RegExp(`^(con |chau |em )?(chao|xin chao) ${KIN_VI}\\b`)],
+  ["GREETING_FAMILY", /^(chao|xin chao) (con|chau)\b/],
+  ["GREETING_FAMILY", /^(hi|hello|hey)[.! ]*$/],
+  ["THANKS", /^(thank you|thanks|thank u|cam on|con cam on|chau cam on)\b/],
+  ["FAREWELL", /^(goodbye|good night|night night|bye|see you|tam biet|chuc ngu ngon|con chao|con di|chau di)\b/],
 ];
 
 function warmReason(folded: string): WarmReason | null {

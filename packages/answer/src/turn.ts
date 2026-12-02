@@ -2,6 +2,7 @@
  * One turn. The ledger runs each model step at most once. A moved generation cancels the likeness.
  * Retrieval is injected until `retrieve` is exported from ./retrieve.
  */
+import { pickWarmQuote, warmLine, warmQueryText, WARM_FALLBACK } from "./warm-quote";
 import type { AnswerEnvelope } from "@posthumous/contracts";
 import type { Tx } from "@posthumous/db";
 import { StyleProfileSchema, type StyleProfile } from "@posthumous/memory";
@@ -42,27 +43,7 @@ const STYLE_MS = 2_000;
 const EMBED_MS = 400;
 export const RETRIEVE_MS = 1_500;
 
-/** Short warm replies for the WARM route. No retrieval, no likeness, no claim about the subject. Copy is draft pending review. */
-const WARM_TEXT: Record<WarmReason, Record<Locale, string>> = {
-  GREETING_FAMILY: {
-    en: "Hello. I am glad you came. When you are ready, ask about a letter or a day the family saved.",
-    vi: "Xin chào. Rất vui khi bạn đến. Khi sẵn sàng, hãy hỏi về một lá thư hoặc một ngày gia đình đã lưu.",
-  },
-  GRIEF: {
-    en: "I am sorry. Missing someone is hard. When you want to remember them together, ask about a letter or a day the family saved.",
-    vi: "Mình rất tiếc. Nhớ một người thân thật khó. Khi muốn cùng nhớ lại, hãy hỏi về một lá thư hoặc một ngày gia đình đã lưu.",
-  },
-  THANKS: {
-    en: "You are welcome. Ask about a letter or a day the family saved whenever you are ready.",
-    vi: "Không có gì. Khi sẵn sàng, hãy hỏi về một lá thư hoặc một ngày gia đình đã lưu.",
-  },
-  FAREWELL: {
-    en: "Take care. The letters and days saved will be here when you come back.",
-    vi: "Bạn giữ gìn sức khỏe nhé. Những lá thư và ngày đã lưu vẫn ở đây khi bạn quay lại.",
-  },
-};
-
-function warmEnvelope(input: { turnId: string; snapshotId: string; policyEpoch: number; reason: WarmReason; locale: Locale }): AnswerEnvelope {
+function warmFallbackEnvelope(input: { turnId: string; snapshotId: string; policyEpoch: number; reason: WarmReason; locale: Locale }): AnswerEnvelope {
   return {
     turnId: input.turnId,
     snapshotId: input.snapshotId,
@@ -70,7 +51,7 @@ function warmEnvelope(input: { turnId: string; snapshotId: string; policyEpoch: 
     mode: "NEUTRAL",
     disclosure: "SYSTEM",
     outcome: "NEUTRAL",
-    utterances: [{ text: WARM_TEXT[input.reason][input.locale], kind: "SYSTEM", claimIds: [], evidence: [] }],
+    utterances: [{ text: WARM_FALLBACK[input.reason][input.locale], kind: "SYSTEM", claimIds: [], evidence: [] }],
   };
 }
 
@@ -362,13 +343,53 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     };
     const base = { turnId: accepted.turn.id, snapshotId: session.snapshot_id, policyEpoch: Number(accepted.turn.policy_epoch) };
     if (decision.route.kind === "WARM") {
-      return await finish({
-        envelope: warmEnvelope({ ...base, reason: decision.route.reason, locale }),
-        route: decision.route,
-        timings,
-        suggestions: [],
-        models,
+      const reason = decision.route.reason;
+      const fallback = () => finish({ envelope: warmFallbackEnvelope({ ...base, reason, locale }), route: decision.route, timings, suggestions: [], models });
+      if (!snapshot || snapshot.status !== "PUBLISHED") return await fallback();
+      // Grounded warmth: the person's own affectionate words, cited. Never a generated feeling in their voice.
+      const warmText = warmQueryText(input.text, reason, locale);
+      const warmQuery = extractQuery(warmText);
+      const warmVector = await timed("embed", 2, "embed", false, async () => {
+        try {
+          return (await withDeadline(limits.embed, stop.signal, (signal) => deps.embedQuery(warmText, { signal, deadlineMs: limits.embed }))) ?? null;
+        } catch {
+          return null;
+        }
       });
+      const warmScope: TurnScope = {
+        accountId: input.accountId,
+        workspaceId: session.workspace_id,
+        subjectId: session.subject_id,
+        snapshotId: session.snapshot_id,
+        policyEpoch: Number(session.policy_epoch),
+        embeddingModelId: snapshot.embedding_model_id ?? "unknown",
+      };
+      const warmRetrieve = resolveRetrieve(deps);
+      const warmPack = await timed<EvidencePack | null>("retrieve", 3, "retrieve", true, async () => {
+        try {
+          return plain(await withDeadline(limits.retrieve, stop.signal, () =>
+            retrieveWithEmbedFallback(warmVector, (vector) => deps.run((tx) => warmRetrieve(tx, warmScope, warmQuery, vector))),
+          ));
+        } catch {
+          return null;
+        }
+      });
+      if (stop.signal.aborted) return await finish(stopped());
+      const picked = warmPack ? pickWarmQuote(warmPack.units, { reason, locale, viewerRelation: input.viewerRelation ?? null }) : null;
+      if (!warmPack || !picked) return await fallback();
+      seenPack = warmPack;
+      const envelope = answerEnvelope({
+        ...base,
+        requestedMode: session.effective_mode,
+        locale,
+        pack: warmPack,
+        lines: [warmLine(picked)],
+        gap: false,
+        clipUnitId: picked.unit.startMs != null && picked.unit.endMs != null ? picked.unit.unitId : null,
+        highRisk: false,
+      });
+      if (envelope.outcome === "ABSTAIN") return await fallback();
+      return await finish({ envelope, route: decision.route, timings, suggestions: [], models });
     }
     if (decision.route.kind !== "MEMORIAL") {
       return await finish({
