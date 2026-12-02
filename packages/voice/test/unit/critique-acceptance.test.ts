@@ -298,7 +298,8 @@ benchDescribe("speaker gate on the cached Borman line", () => {
         referenceAudio: refs,
       });
       expect(result.speakerCriterion).toBe("not_measured");
-      expect(result.speakerReason).toBe("too_few_windows");
+      // ADR 0011 amendment 2026-12-02: the warm line is under 3 s, so it is not judged for likeness. Still not_measured.
+      expect(result.speakerReason).toBe("too_short_for_likeness");
       expect(result.pass).toBe(false);
     } catch (error) {
       deleted = true;
