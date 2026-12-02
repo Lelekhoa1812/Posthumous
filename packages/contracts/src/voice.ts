@@ -199,7 +199,7 @@ export const VoiceQualitySchema = z.strictObject({
   speakerFloor: z.number().nullable().optional(),
   /** Held-out windows scored against the same reference as the probes. */
   speakerWindowCount: z.number().int().nonnegative().optional(),
-  speakerReason: z.enum(["too_few_windows", "reference_unstable"]).optional(),
+  speakerReason: z.enum(["too_few_windows", "reference_unstable", "too_short_for_likeness"]).optional(),
   flags: z.array(z.enum(VOICE_QUALITY_FLAGS)).optional(),
   spokenLanguages: z.array(z.enum(["en", "vi"])).max(2).optional(),
   probes: z.array(
@@ -211,6 +211,8 @@ export const VoiceQualitySchema = z.strictObject({
       toneErrorRate: z.number().nullable(),
       scriptOk: z.boolean(),
       pass: z.boolean(),
+      /** Set when the line is shorter than 3 s: not judged for speaker likeness (ADR 0011 amendment 2026-12-02). */
+      likenessReason: z.enum(["too_short_for_likeness"]).optional(),
     }),
   ),
   evaluatedAt: z.string(),

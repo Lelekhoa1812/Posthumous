@@ -76,6 +76,16 @@ The owner chose `same_length` (decision board "Voice pass mark: what counts as o
 - **Replaces** treating each whole held-out recording as one window (commit f2bb627, minimum 14 recordings).
 - **Consequence.** The family needs about two to two and a half minutes of clean speech, not fourteen separate recordings. The landing line that says thirty seconds is wrong and must change with this rule.
 
+### Amendment (2026-12-02): probe lines under 3 seconds
+
+The product owner decided this on 2026-12-02.
+
+- **Rule.** Speaker likeness is judged only on probe lines of 3 s or more (`SPEAKER_MIN_PROBE_MS = 3000`, `packages/voice/src/speaker.ts`). A probe line shorter than 3 s is excluded from the likeness decision. It is still scored for tone and round trip, as before. Each excluded line is reported as `too_short_for_likeness`.
+- **Genuine-level rule unchanged.** Every probe line of 3 s or more must still reach the lowest held-out score of its own length, scored against the same reference. The 0.25 floor, the window counts and the round-trip bars are unchanged.
+- **Not measured.** If fewer than `SPEAKER_MIN_LIKENESS_LINES` (1) lines of 3 s or more remain, the speaker criterion is `not_measured` with reason `too_short_for_likeness`. It is never a pass, and Activate stays locked.
+- **Reason.** ECAPA speaker-embedding scores on very short audio are unstable. The short Vietnamese tone-carrier lines were blocking activation unfairly, which is not what the likeness check is for.
+- **Replaces** nothing. This narrows which probe lines the likeness rule applies to. Earlier sections are not rewritten.
+
 ## Consequences
 
 - The family hears one consistent voice. Cost moves from zero to the Fish paid rate.

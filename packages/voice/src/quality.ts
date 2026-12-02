@@ -2,7 +2,13 @@ import { speakerWavFromProbe } from "./audio/probe-wav";
 import { ROUND_TRIP_PROBES, ROUND_TRIP_THRESHOLDS, scoreRoundTrip, type Lang, type RoundTripThresholds } from "./metrics/index";
 import { toneErrorRate as toneErrorRateF0 } from "./metrics/tone-f0";
 import { wavDurationMs, scoreHeldOutWindows } from "./speaker-cloud";
-import { decideSpeakerCriterion, type SpeakerLineScore, type SpeakerUnmeasuredReason, type SpeakerVerifier } from "./speaker";
+import {
+  decideSpeakerCriterion,
+  SPEAKER_MIN_PROBE_MS,
+  type SpeakerLineScore,
+  type SpeakerUnmeasuredReason,
+  type SpeakerVerifier,
+} from "./speaker";
 import type { Transcriber } from "./stt";
 import type { Synthesiser } from "./tts";
 import type { VoiceRef } from "./types";
@@ -19,6 +25,11 @@ export interface ProbeScore {
   f0ToneErrorRate: number | null;
   scriptOk: boolean;
   pass: boolean;
+  /**
+   * Set when the probe line is shorter than `SPEAKER_MIN_PROBE_MS`: it is scored for tone and round trip, but not for
+   * speaker likeness (ADR 0011 amendment 2026-12-02). Absent when the line was judged or no speaker check ran.
+   */
+  likenessReason?: "too_short_for_likeness";
 }
 
 export type CloneFlag = "similarity_unmeasured";
@@ -117,7 +128,12 @@ export async function evaluateClone(
   const f0Tones = probes.map((p) => p.f0ToneErrorRate).filter((x): x is number => x !== null);
   const bar = opts.tokenBar ?? thresholds.maxTokenErrorRate;
   const roundTripPass = probes.length > 0 && probes.every((p) => p.scriptOk && p.pass) && meanTokenErrorRate <= bar;
-  const speaker = await scoreSpeaker(opts, clips);
+  const { excludedLineIndexes, ...speaker } = await scoreSpeaker(opts, clips);
+  // clips[i] is the audio of probes[i], so the excluded clip indexes are the excluded probe indexes.
+  for (const index of excludedLineIndexes) {
+    const probe = probes[index];
+    if (probe) probe.likenessReason = "too_short_for_likeness";
+  }
   const pass = roundTripPass && speaker.speakerCriterion === "pass";
   return {
     lang,
@@ -145,7 +161,9 @@ function f0ToneMeasure(bytes: Uint8Array, mime: string, text: string): number | 
   }
 }
 
-function unmeasuredSpeaker(reason: SpeakerUnmeasuredReason | null = null) {
+type SpeakerFields = Pick<CloneEvaluation, "speakerSimilarity" | "speakerCriterion" | "speakerFloor" | "speakerWindowCount" | "speakerReason" | "flags">;
+
+function unmeasuredSpeaker(reason: SpeakerUnmeasuredReason | null = null): SpeakerFields & { excludedLineIndexes: number[] } {
   return {
     speakerSimilarity: "not_measured" as const,
     speakerCriterion: "not_measured" as const,
@@ -153,13 +171,15 @@ function unmeasuredSpeaker(reason: SpeakerUnmeasuredReason | null = null) {
     speakerWindowCount: 0,
     speakerReason: reason,
     flags: ["similarity_unmeasured" as const],
+    excludedLineIndexes: [],
   };
 }
 
+/** Speaker fields for the clone, plus the probe indexes whose lines were too short to judge for likeness. */
 async function scoreSpeaker(
   opts: EvaluateCloneOptions,
   clips: readonly Uint8Array[],
-): Promise<Pick<CloneEvaluation, "speakerSimilarity" | "speakerCriterion" | "speakerFloor" | "speakerWindowCount" | "speakerReason" | "flags">> {
+): Promise<SpeakerFields & { excludedLineIndexes: number[] }> {
   const refs = opts.referenceAudio ?? [];
   const pieces = opts.heldOutAudio ?? [];
   if (!opts.speaker || refs.length === 0 || clips.length === 0) return unmeasuredSpeaker();
@@ -179,7 +199,8 @@ async function scoreSpeaker(
     for (const line of lines) {
       scores.push({ lengthMs: line.lengthMs, cosine: await speaker.similarity(refs, line.wav) });
     }
-    for (const length of new Set(lines.map((line) => line.lengthMs))) {
+    // Held-out windows are only needed for lines that are judged for likeness.
+    for (const length of new Set(lines.filter((line) => line.lengthMs >= SPEAKER_MIN_PROBE_MS).map((line) => line.lengthMs))) {
       windowsByLength.set(length, await scoreHeldOutWindows(speaker, refs, pieces, length));
     }
   } catch (error) {
@@ -187,6 +208,7 @@ async function scoreSpeaker(
     throw error;
   }
   const decision = decideSpeakerCriterion(scores, windowsByLength);
+  const excludedLineIndexes = decision.excludedLineIndexes;
   if (decision.speakerCriterion === "not_measured" || typeof decision.speakerSimilarity !== "number") {
     return {
       speakerSimilarity: "not_measured",
@@ -195,6 +217,7 @@ async function scoreSpeaker(
       speakerWindowCount: decision.windowCount,
       speakerReason: decision.reason,
       flags: ["similarity_unmeasured"],
+      excludedLineIndexes,
     };
   }
   return {
@@ -204,6 +227,7 @@ async function scoreSpeaker(
     speakerWindowCount: decision.windowCount,
     speakerReason: null,
     flags: [],
+    excludedLineIndexes,
   };
 }
 

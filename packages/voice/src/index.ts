@@ -24,6 +24,8 @@ export { evaluateClone, cloneRoundTripThresholds, DOD_VO4_TOKEN_BAR, type CloneE
 export {
   decideSpeakerCriterion,
   GENUINE_FLOOR_MIN_WINDOWS,
+  SPEAKER_MIN_LIKENESS_LINES,
+  SPEAKER_MIN_PROBE_MS,
   SPEAKER_SIMILARITY_FLOOR,
   type SpeakerCriterionDecision,
   type SpeakerLineScore,

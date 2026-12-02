@@ -74,7 +74,7 @@ describe("scoreHeldOutWindows", () => {
 describe("evaluateClone speaker gate with held-out windows", () => {
   it("passes when every probe line clears the floor of its own length", async () => {
     const reference = [tone(6), tone(4)];
-    const heldOut = [tone(50)]; // 25 windows of 2 s
+    const heldOut = [tone(90)]; // 25 windows of 3.5 s
     const probeText = ROUND_TRIP_PROBES.en[0]!;
     const seenRefs: (readonly Uint8Array[])[] = [];
     const speaker: SpeakerVerifier = {
@@ -85,7 +85,7 @@ describe("evaluateClone speaker gate with held-out windows", () => {
     };
     const tts: Synthesiser = {
       async speak() {
-        return { bytes: tone(2), mime: "audio/wav" };
+        return { bytes: tone(3.5), mime: "audio/wav" };
       },
     };
     const stt: Transcriber = {
@@ -111,7 +111,7 @@ describe("evaluateClone speaker gate with held-out windows", () => {
   it("is not measured, and never passes, when the held-out audio is too short for the window count", async () => {
     const tts: Synthesiser = {
       async speak() {
-        return { bytes: tone(2), mime: "audio/wav" };
+        return { bytes: tone(3.5), mime: "audio/wav" };
       },
     };
     const stt: Transcriber = {
