@@ -43,3 +43,5 @@ next-env.d.ts
 
 # VAD runtime copied from node_modules by scripts/copy-vad-assets.mjs
 /public/vad/
+# Smart Turn model downloaded and sha256-checked by scripts/fetch-smart-turn.mjs
+/public/smart-turn/

@@ -21,12 +21,21 @@ export const BLIP_MS = 250;
 export const BLIP_FRAMES = 2;
 /**
  * Silence that ends a turn. People reminiscing pause mid-thought; 1.5 s keeps most of those inside the turn while a
- * finished question still feels answered promptly. A learned end-of-turn model (mission C4) should replace the fixed
- * window.
+ * finished question still feels answered promptly. This is the fallback when no end-of-turn verdict arrives.
  */
 export const SILENCE_END_MS = 1500;
 /** Silence that ends a turn when the utterance is short or the speaker was hesitating ("so... um..."). */
 export const HESITANT_END_MS = 2800;
+/**
+ * Trailing silence that asks the end-of-turn model for a verdict. Once per pause. Short enough that the verdict
+ * usually arrives before SILENCE_END_MS, long enough that a comma-sized breath does not ask.
+ */
+export const CANDIDATE_MS = 400;
+/**
+ * Silence that ends a turn after the model says the speaker has not finished. Long, so a reminiscing pause stays
+ * inside the turn. Applies to that pause only.
+ */
+export const INCOMPLETE_END_MS = 5000;
 /** Speech shorter than this is "short": the speaker may only be answering. */
 export const SHORT_UTTERANCE_MS = 1500;
 /** Hesitant frames after the last voiced frame that count as hesitation. One transition frame does not. */
@@ -39,19 +48,34 @@ export type EndpointState = "idle" | "speaking" | "trailing-silence" | "ended";
 export type EndpointEvent =
   | { type: "frame"; tMs: number; speechProb: number }
   | { type: "agentSpeakingStart"; tMs: number; positionMs?: number }
-  | { type: "agentSpeakingStop"; tMs: number };
+  | { type: "agentSpeakingStop"; tMs: number }
+  /**
+   * The end-of-turn model's answer for the pause that the last endCandidate asked about. Ignored unless that pause
+   * is still open. complete ends the turn now; incomplete keeps it open for INCOMPLETE_END_MS of silence.
+   */
+  | { type: "turnVerdict"; tMs: number; complete: boolean };
 
 export type EndpointOutput =
   /** A user turn has started. startMs is the first voiced frame, for pre-roll. */
   | { type: "speechStart"; tMs: number; startMs: number }
   /** The user spoke over the memorial's voice. agentPositionMs is where that voice had got to. */
   | { type: "bargeIn"; tMs: number; startMs: number; agentPositionMs: number }
+  /**
+   * The pause has reached CANDIDATE_MS. The caller may answer with a turnVerdict for this pause. Emitted once per pause.
+   * endMs is the last voiced frame before the pause.
+   */
+  | { type: "endCandidate"; tMs: number; startMs: number; endMs: number }
   /** A user turn is complete. endMs is the last voiced frame. */
-  | { type: "turnEnded"; tMs: number; startMs: number; endMs: number; speechMs: number; reason: "silence" | "max_length" }
+  | { type: "turnEnded"; tMs: number; startMs: number; endMs: number; speechMs: number; reason: TurnEndReason }
   /** A turn finished but was too small to be speech. Nothing should be sent. */
   | { type: "turnDropped"; tMs: number; startMs: number; reason: "blip" };
 
+/** "model": the end-of-turn model said the turn was complete. */
+export type TurnEndReason = "silence" | "max_length" | "model";
+
 type Run = { startMs: number; lastMs: number; frames: number };
+
+type Verdict = "complete" | "incomplete" | null;
 
 export class Endpointer {
   private state: EndpointState = "idle";
@@ -65,6 +89,10 @@ export class Endpointer {
   private voicedFrames = 0;
   /** Hesitant frames since the last voiced frame. */
   private hoverFrames = 0;
+  /** The current pause has reached CANDIDATE_MS and asked for a verdict. Reset when speech resumes. */
+  private candidateSent = false;
+  /** The verdict for the current pause, if one arrived while the pause was open. */
+  private verdict: Verdict = null;
 
   get current(): EndpointState {
     return this.state;
@@ -81,7 +109,19 @@ export class Endpointer {
       this.agentSpeaking = false;
       return [];
     }
+    if (event.type === "turnVerdict") return this.verdictFor(event.tMs, event.complete);
     return this.frame(event.tMs, event.speechProb);
+  }
+
+  /**
+   * Applies a verdict only to an open pause that asked for one. A verdict that arrives after the turn ended, after the
+   * speaker resumed, or for a pause that never asked is ignored, so the fixed windows stay the fallback.
+   */
+  private verdictFor(tMs: number, complete: boolean): EndpointOutput[] {
+    if (this.state !== "trailing-silence" || !this.candidateSent || this.verdict !== null) return [];
+    if (complete) return this.finish(Math.max(tMs, this.lastVoicedMs), "model");
+    this.verdict = "incomplete";
+    return [];
   }
 
   private frame(tMs: number, prob: number): EndpointOutput[] {
@@ -131,6 +171,9 @@ export class Endpointer {
       this.lastVoicedMs = tMs;
       this.voicedFrames += 1;
       this.hoverFrames = 0;
+      // Speech resumed: the next pause is a new pause and may ask for its own verdict.
+      this.candidateSent = false;
+      this.verdict = null;
     } else {
       this.state = "trailing-silence";
       if (hover) this.hoverFrames += 1;
@@ -138,26 +181,37 @@ export class Endpointer {
 
     // The cap counts speech. Trailing silence is ended by the silence window, not by the cap.
     if (voiced && tMs - this.turnStartMs >= MAX_UTTERANCE_MS) return this.finish(tMs, "max_length");
-    if (this.state === "trailing-silence" && tMs - this.lastVoicedMs >= this.endWindowMs()) {
-      return this.finish(tMs, "silence");
+    if (this.state !== "trailing-silence") return [];
+
+    const silenceMs = tMs - this.lastVoicedMs;
+    if (silenceMs >= this.endWindowMs()) return this.finish(tMs, "silence");
+    if (!this.candidateSent && silenceMs >= CANDIDATE_MS) {
+      this.candidateSent = true;
+      return [{ type: "endCandidate", tMs, startMs: this.turnStartMs, endMs: this.lastVoicedMs }];
     }
     return [];
   }
 
-  /** Silence that ends the turn now. Stretched for a short answer or when the speaker hesitated. */
+  /**
+   * Silence that ends the turn now. A model "incomplete" verdict holds the pause open for INCOMPLETE_END_MS. Otherwise
+   * the fixed window applies: stretched for a short answer or when the speaker hesitated.
+   */
   private endWindowMs(): number {
+    if (this.verdict === "incomplete") return INCOMPLETE_END_MS;
     const short = this.lastVoicedMs - this.turnStartMs < SHORT_UTTERANCE_MS;
     const hesitant = this.hoverFrames >= HESITATION_FRAMES;
     return short || hesitant ? HESITANT_END_MS : SILENCE_END_MS;
   }
 
-  private finish(tMs: number, reason: "silence" | "max_length"): EndpointOutput[] {
+  private finish(tMs: number, reason: TurnEndReason): EndpointOutput[] {
     const startMs = this.turnStartMs;
     const speechMs = this.lastVoicedMs - startMs;
     const blip = speechMs < BLIP_MS && this.voicedFrames < BLIP_FRAMES;
     this.state = "ended";
     this.hoverFrames = 0;
     this.voicedFrames = 0;
+    this.candidateSent = false;
+    this.verdict = null;
     if (blip) return [{ type: "turnDropped", tMs, startMs, reason: "blip" }];
     return [{ type: "turnEnded", tMs, startMs, endMs: this.lastVoicedMs, speechMs, reason }];
   }

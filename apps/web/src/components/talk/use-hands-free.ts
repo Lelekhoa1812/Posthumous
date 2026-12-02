@@ -6,6 +6,7 @@ import { createEndpointer, type Endpointer, type EndpointOutput } from "@/lib/ta
 
 import { encodeWavBlob } from "@/lib/talk/wav";
 import { VAD_SAMPLE_RATE, createVoiceDetector, type VoiceDetector, type VoiceFrame } from "@/lib/talk/voice-detector";
+import { SMART_TURN_SAMPLES, isTurnComplete, loadSmartTurn, predictComplete } from "@/lib/talk/smart-turn";
 
 /** Audio kept before the VAD's speech start, so the first word is not clipped. */
 const PRE_ROLL_MS = 300;
@@ -96,6 +97,8 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
   const queue = useRef<Promise<void>>(Promise.resolve());
   const pendingSends = useRef(0);
   const hearingRef = useRef(false);
+  /** The latest output handler, so an asynchronous verdict can feed the machine's outputs back in. */
+  const outputSink = useRef<(output: EndpointOutput) => void>(() => undefined);
 
   useEffect(() => {
     latest.current = options;
@@ -145,11 +148,35 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     [],
   );
 
+  /**
+   * Asks the end-of-turn model about the pause that just reached CANDIDATE_MS. The verdict goes back to the machine
+   * for that pause only. If the model is unavailable, or the answer comes too late, nothing is pushed and the fixed
+   * silence windows end the turn.
+   */
+  const judgeTurn = useCallback((frames: Frame[]) => {
+    const machine = endpointer.current;
+    if (!machine) return;
+    const gen = generation.current;
+    const samples = concatTail(frames, SMART_TURN_SAMPLES);
+    predictComplete(samples).then(
+      (probability) => {
+        if (gen !== generation.current || endpointer.current !== machine) return;
+        const complete = isTurnComplete(probability);
+        for (const output of machine.push({ type: "turnVerdict", tMs: lastT.current, complete })) {
+          outputSink.current(output);
+        }
+      },
+      () => undefined,
+    );
+  }, []);
+
   const handleOutput = useCallback(
     (output: EndpointOutput) => {
       if (output.type === "speechStart") {
         recording.current = history.current.filter((frame) => frame.tMs >= output.startMs - PRE_ROLL_MS);
         setHearing(true);
+      } else if (output.type === "endCandidate") {
+        if (recording.current) judgeTurn(recording.current);
       } else if (output.type === "bargeIn") {
         latest.current.onBargeIn();
       } else if (output.type === "turnEnded") {
@@ -162,8 +189,12 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
         setHearing(false);
       }
     },
-    [send, setHearing],
+    [judgeTurn, send, setHearing],
   );
+
+  useEffect(() => {
+    outputSink.current = handleOutput;
+  }, [handleOutput]);
 
   const resetMachine = useCallback(() => {
     recording.current = null;
@@ -203,6 +234,8 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
   // Open the microphone and the detector while enabled. The cleanup releases both.
   useEffect(() => {
     if (!options.enabled || !options.sessionId) return;
+    // Start loading the end-of-turn model with the microphone. A failed load only means the fixed windows are used.
+    void loadSmartTurn().catch(() => undefined);
     let cancelled = false;
     let stream: MediaStream | null = null;
     let detector: VoiceDetector | null = null;
