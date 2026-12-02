@@ -174,6 +174,11 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
             if (!res.ok) return say(res.code);
             await refresh();
           }}
+          onChooseSpeaker={async (id, speaker) => {
+            const res = await api(`/voice/samples/${id}`, { method: "PATCH", json: { speaker } });
+            if (!res.ok) return say(res.code);
+            await refresh();
+          }}
         />
       ) : null}
 
@@ -301,7 +306,60 @@ function TakeResult({ t, locale, take }: { t: NavMessages; locale: "en-AU" | "vi
   );
 }
 
-function Takes({ t, samples, onDelete }: { t: NavMessages; samples: VoiceSampleDto[]; onDelete: (id: string) => Promise<void> }) {
+function speechShare(ms: number, t: NavMessages): string {
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)} ${t.speakerMinutes} ${s % 60} ${t.speakerSeconds}`;
+}
+
+/** Asks which diarized voice is the person. Shown only when a take has two or more voices. */
+function SpeakerChoice({ t, sample, onChoose }: { t: NavMessages; sample: VoiceSampleDto; onChoose: (speaker: string | null) => Promise<void> }) {
+  const [saving, setSaving] = useState(false);
+  if (!sample.id || sample.speakers.length < 2) return null;
+  const name = `subject-speaker-${sample.id}`;
+  const choose = async (speaker: string | null) => {
+    setSaving(true);
+    await onChoose(speaker);
+    setSaving(false);
+  };
+  return (
+    <div className={styles.speakerChoice}>
+      <fieldset className={styles.speakerFieldset} disabled={saving}>
+        <legend className={styles.speakerQuestion}>{t.speakerQuestion}</legend>
+        {sample.speakers.map((speaker, i) => (
+          <label key={speaker.label} className={styles.speakerOption}>
+            <input
+              type="radio"
+              name={name}
+              value={speaker.label}
+              checked={sample.subjectSpeaker === speaker.label}
+              onChange={() => choose(speaker.label)}
+            />
+            <span>
+              {`${t.speakerVoice} ${i + 1}`} <span className={styles.takeDuration}>({speechShare(speaker.speechMs, t)})</span>
+            </span>
+          </label>
+        ))}
+        <label className={styles.speakerOption}>
+          <input type="radio" name={name} value="" checked={sample.subjectSpeaker === null} onChange={() => choose(null)} />
+          <span>{t.speakerNotSure}</span>
+        </label>
+      </fieldset>
+      {sample.subjectSpeaker === null ? <p className={styles.speakerHint}>{t.speakerHint}</p> : null}
+    </div>
+  );
+}
+
+function Takes({
+  t,
+  samples,
+  onDelete,
+  onChooseSpeaker,
+}: {
+  t: NavMessages;
+  samples: VoiceSampleDto[];
+  onDelete: (id: string) => Promise<void>;
+  onChooseSpeaker: (id: string, speaker: string | null) => Promise<void>;
+}) {
   const [deleting, setDeleting] = useState<string | null>(null);
   return (
     <section className={styles.section} aria-labelledby="takes-title">
@@ -336,6 +394,7 @@ function Takes({ t, samples, onDelete }: { t: NavMessages; samples: VoiceSampleD
                 <Trash2 size={16} aria-hidden />
               </Button>
             ) : null}
+            <SpeakerChoice t={t} sample={s} onChoose={(speaker) => (s.id ? onChooseSpeaker(s.id, speaker) : Promise.resolve())} />
           </li>
         ))}
       </ul>

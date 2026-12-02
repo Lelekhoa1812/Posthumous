@@ -135,8 +135,23 @@ export const VoiceSampleSchema = z.strictObject({
   createdAt: z.string().nullable(),
   /** True when the take is telephone-band audio (8 kHz up to, but not including, 16 kHz). */
   bandLimited: z.boolean(),
+  /** Diarized voices in the take, in order of first appearance. Labels are the stored speaker ids. */
+  speakers: z.array(
+    z.strictObject({
+      label: z.string(),
+      speechMs: z.number().int().nonnegative(),
+      firstStartMs: z.number().int().nonnegative(),
+    }),
+  ),
+  /** The speaker label the keeper chose as the person being memorialised. Null until chosen. */
+  subjectSpeaker: z.string().nullable(),
 });
 export type VoiceSampleDto = z.infer<typeof VoiceSampleSchema>;
+
+export const SetSubjectSpeakerRequestSchema = z.strictObject({
+  speaker: z.string().trim().min(1).max(64).nullable(),
+});
+export type SetSubjectSpeakerRequest = z.infer<typeof SetSubjectSpeakerRequestSchema>;
 
 export const VOICE_QUALITY_FLAGS = ["similarity_unmeasured", "band_limited", "held_out_short"] as const;
 

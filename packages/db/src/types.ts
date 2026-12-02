@@ -815,6 +815,7 @@ export interface VoiceSamples {
   source: string;
   status: Generated<string>;
   subject_id: string;
+  subject_speaker: string | null;
   transcript: string | null;
   transcript_language: string | null;
   uploaded_by: string;

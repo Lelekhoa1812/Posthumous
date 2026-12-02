@@ -8,6 +8,7 @@ import {
   PreviewVoiceRequestSchema,
   ReplicaRefRequestSchema,
   SampleRefRequestSchema,
+  SetSubjectSpeakerRequestSchema,
   SubjectVoiceRequestSchema,
   TONE_PREVIEW_IDS,
   VOICE_TERMS_VERSION,
@@ -24,6 +25,7 @@ import {
   type ReplicaRefRequest,
   type ReplicaState,
   type SampleRefRequest,
+  type SetSubjectSpeakerRequest,
   type SubjectVoiceRequest,
   type TonePreviewId,
   type VoiceOverview,
@@ -254,6 +256,7 @@ type SampleRow = {
   source: string;
   duration_ms: number;
   transcript_language: string | null;
+  subject_speaker: string | null;
   created_at: Date | string;
 };
 
@@ -284,6 +287,23 @@ function storedBandLimited(metrics: unknown): boolean {
   return typeof rate === "number" && isBandLimitedSampleRate(rate);
 }
 
+/** Per diarized voice: total speech and the first moment it speaks. Ordered by first appearance. */
+function sampleSpeakers(metrics: unknown): { label: string; speechMs: number; firstStartMs: number }[] {
+  const byLabel = new Map<string, { label: string; speechMs: number; firstStartMs: number }>();
+  for (const span of readSpeakers(metrics) ?? []) {
+    const ms = Math.max(0, Math.round(span.endMs - span.startMs));
+    const start = Math.max(0, Math.round(span.startMs));
+    const existing = byLabel.get(span.speaker);
+    if (existing) {
+      existing.speechMs += ms;
+      existing.firstStartMs = Math.min(existing.firstStartMs, start);
+    } else {
+      byLabel.set(span.speaker, { label: span.speaker, speechMs: ms, firstStartMs: start });
+    }
+  }
+  return [...byLabel.values()].sort((a, b) => a.firstStartMs - b.firstStartMs);
+}
+
 function toSampleDto(r: SampleRow): VoiceSampleDto {
   const m = r.metrics as { metrics?: SampleMetrics; verdict?: "accept" | "warn" | "reject"; reasons?: string[] } | null;
   return VoiceSampleSchema.parse({
@@ -297,6 +317,8 @@ function toSampleDto(r: SampleRow): VoiceSampleDto {
     transcriptLanguage: r.transcript_language,
     createdAt: iso(r.created_at),
     bandLimited: storedBandLimited(r.metrics),
+    speakers: sampleSpeakers(r.metrics),
+    subjectSpeaker: r.subject_speaker ?? null,
   });
 }
 
@@ -382,7 +404,7 @@ export async function getVoiceOverview(actor: ServiceActor, input: SubjectVoiceR
       .execute();
     const samples = await tx
       .selectFrom("voice_samples")
-      .select(["id", "status", "metrics", "source", "duration_ms", "transcript_language", "created_at"])
+      .select(["id", "status", "metrics", "source", "duration_ms", "transcript_language", "subject_speaker", "created_at"])
       .where("subject_id", "=", validated.subjectId)
       .where("status", "=", "ACCEPTED")
       .orderBy("created_at", "asc")
@@ -491,6 +513,8 @@ export async function addVoiceSample(
         transcriptLanguage: null,
         createdAt: null,
         bandLimited: false,
+        speakers: [],
+        subjectSpeaker: null,
       }),
       requestId: randomUUID(),
     };
@@ -510,6 +534,8 @@ export async function addVoiceSample(
         transcriptLanguage: null,
         createdAt: null,
         bandLimited: isBandLimitedSampleRate(parsed.wav.sampleRate),
+        speakers: [],
+        subjectSpeaker: null,
       }),
       requestId: randomUUID(),
     };
@@ -569,13 +595,52 @@ export async function addVoiceSample(
         transcript: transcript?.text ?? null,
         transcript_language: transcript?.language ?? null,
       })
-      .returning(["id", "status", "metrics", "source", "duration_ms", "transcript_language", "created_at"])
+      .returning(["id", "status", "metrics", "source", "duration_ms", "transcript_language", "subject_speaker", "created_at"])
       .executeTakeFirstOrThrow();
     await sql`
       insert into audit_events (workspace_id, actor_id, action, target_type, target_id, result, trace_id)
       values (${gate.workspaceId}, ${actor.accountId}, ${"voice.sample_add"}, ${"voice_sample"}, ${row.id}, ${"OK"}, ${actor.traceId ?? null})
     `.execute(tx);
     return { ...toSampleDto(row), requestId: randomUUID() };
+  }).catch(rethrowService);
+}
+
+/**
+ * The keeper's choice of which diarized voice is the person. Null means "not sure", which keeps the sample out of the
+ * clone until a voice is chosen. Changing it bumps the subject's policy epoch in the same transaction.
+ */
+export async function setSubjectSpeaker(
+  actor: ServiceActor,
+  input: { sampleId: string; speaker: SetSubjectSpeakerRequest["speaker"] },
+): Promise<VoiceSampleDto & { requestId: string }> {
+  const { sampleId } = SampleRefRequestSchema.parse({ sampleId: input.sampleId });
+  const { speaker } = SetSubjectSpeakerRequestSchema.parse({ speaker: input.speaker });
+  const requestId = randomUUID();
+  return withActor(actor, async (tx) => {
+    const sample = await tx
+      .selectFrom("voice_samples")
+      .select(["id", "workspace_id", "subject_id", "status", "metrics"])
+      .where("id", "=", sampleId)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!sample || sample.status === "DELETED") throw new ServiceError("not_found", "sample_not_found");
+    await requireAbac(tx, actor.accountId, sample.subject_id, "provision_replica", abacAudit(actor, "voice.subject_speaker", "voice_sample", sample.id));
+    if (speaker !== null) {
+      const labels = new Set((readSpeakers(sample.metrics) ?? []).map((span) => span.speaker));
+      if (!labels.has(speaker)) throw new ServiceError("invalid", "speaker_unknown");
+    }
+    const row = await tx
+      .updateTable("voice_samples")
+      .set({ subject_speaker: speaker })
+      .where("id", "=", sample.id)
+      .returning(["id", "status", "metrics", "source", "duration_ms", "transcript_language", "subject_speaker", "created_at"])
+      .executeTakeFirstOrThrow();
+    await sql`select app.bump_policy_epoch(${sample.subject_id}::uuid, ${"voice.subject_speaker"})`.execute(tx);
+    await sql`
+      insert into audit_events (workspace_id, actor_id, action, target_type, target_id, result, trace_id)
+      values (${sample.workspace_id}, ${actor.accountId}, ${"voice.subject_speaker"}, ${"voice_sample"}, ${sample.id}, ${"OK"}, ${actor.traceId ?? null})
+    `.execute(tx);
+    return { ...toSampleDto(row), requestId };
   }).catch(rethrowService);
 }
 
@@ -659,7 +724,7 @@ export async function createVoiceReplica(
       .executeTakeFirstOrThrow();
     const samples = await tx
       .selectFrom("voice_samples")
-      .select(["id", "object_key", "duration_ms", "metrics", "transcript", "transcript_language"])
+      .select(["id", "object_key", "duration_ms", "metrics", "transcript", "transcript_language", "subject_speaker"])
       .where("subject_id", "=", validated.subjectId)
       .where("status", "=", "ACCEPTED")
       .execute();
@@ -1256,7 +1321,7 @@ function trainingTranscript(
 }
 
 function toCutCandidate(
-  row: { id: string; metrics: unknown },
+  row: { id: string; metrics: unknown; subject_speaker: string | null },
   samples: Float32Array,
   sampleRate: number,
 ): CutCandidate {
@@ -1269,6 +1334,7 @@ function toCutCandidate(
     clean: referenceClean(typeof blob?.verdict === "string" ? blob.verdict : undefined, readReasons(row.metrics)),
     samples,
     speakers: readSpeakers(row.metrics),
+    subjectSpeaker: row.subject_speaker ?? null,
   };
 }
 

@@ -389,6 +389,43 @@
   font-size: var(--ph-text-xs);
 }
 
+/* Whose voice is this? (one choice per take with two or more voices) */
+.speakerChoice {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--ph-space-2);
+}
+
+.speakerFieldset {
+  display: grid;
+  gap: var(--ph-space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.speakerQuestion {
+  padding: 0;
+  margin-bottom: var(--ph-space-1);
+  font-size: var(--ph-text-sm);
+  font-weight: 600;
+}
+
+.speakerOption {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ph-space-2);
+  font-size: var(--ph-text-sm);
+  cursor: pointer;
+}
+
+.speakerHint {
+  margin: 0;
+  color: var(--ph-muted);
+  font-size: var(--ph-text-sm);
+}
+
 /* Build */
 .buildRow {
   display: flex;
