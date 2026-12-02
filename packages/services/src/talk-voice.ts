@@ -129,6 +129,7 @@ export async function speakTalkLine(actor: ServiceActor, input: unknown): Promis
     subjectId: session.subject_id,
     replicaId: voice.replicaId,
     ref: voice.ref,
+    fishModel: voice.fishModel,
     spoken,
     language: listened.language,
     ...(request.segment === undefined ? {} : { segment: request.segment }),

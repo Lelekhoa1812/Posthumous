@@ -81,13 +81,17 @@ export { CLAUSE_GAP_MS, renderPlaybackWav, SENTENCE_GAP_MS, speechSegments, SPLI
 export { setProbeDecodeLogger, speakerWavFromProbe, type ProbeDecodeReason } from "./audio/probe-wav";
 export {
   FISH_FREE_MODEL,
+  FISH_MEMORIAL_MODELS,
   FISH_PAID_MODEL,
   MEMORIAL_FISH_CHUNK_LENGTH,
   MEMORIAL_FISH_LATENCY,
   assertMemorialFishModel,
+  isFishMemorialModel,
   memorialFishPlayback,
+  type FishMemorialModel,
   type FishSample,
 } from "./providers/fish";
+export { chooseFishModel, medianMs, resolveFishModel, type FishModelCandidate } from "./fish-model";
 export { elevenSubscription, type ElevenCapability } from "./providers/elevenlabs";
 export {
   MINIMAX_DEFAULT_TTS_MODEL,
