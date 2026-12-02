@@ -19,7 +19,7 @@ The StoryFile product found here is retrieval-based: it plays back pre-recorded 
 
 ### Inferences
 - A retrieval-only design (recorded clips) cannot answer questions the person was never recorded answering. Its failure mode is an honest "not recorded" gap, not a fabricated answer. This is a useful safety property to copy, but it also means it does not feel conversational.
-- Marketing testimonials are not evidence of natural feel or of benefit for grieving users. Any AXION claim about "feels natural" needs user testing with bereaved people.
+- Marketing testimonials are not evidence of natural feel or of benefit for grieving users. Any Posthumous claim about "feels natural" needs user testing with bereaved people.
 
 ### Gaps
 - **HereAfter AI**: the vendor page returned 404 and no study was retrieved. Nothing verified about its guided recording, memory or consent design.
@@ -45,7 +45,7 @@ Vendor guidance for TTS is concrete on punctuation, pauses and tags, but thin on
 
 ### Inferences
 - Context-dependence matters more than surface style. Sesame's result suggests that a short answer that ignores conversation history will sound less human than a longer answer that continues the thread. This is an inference from one vendor's listening test, not a controlled study.
-- Practical rule for AXION voice agents, based on the ElevenLabs guidance: keep text punctuation clean, avoid SSML breaks on v3/v4, and use tags sparingly, because experimental tags vary by voice.
+- Practical rule for Posthumous voice agents, based on the ElevenLabs guidance: keep text punctuation clean, avoid SSML breaks on v3/v4, and use tags sparingly, because experimental tags vary by voice.
 
 ### Gaps
 - **Optimal voice turn length**: no source found. Do not state a number.
@@ -76,7 +76,7 @@ Only partial evidence. Sesame says CSM conditions on conversation history and th
 - Sesame's CSM "leverages the history of the conversation" to shape speech. The page says memory is still in progress ("progress on multiple fronts, including personality, memory, expressivity and appropriateness") and does not describe long-term memory beyond the conversation context — [Sesame](https://www.sesame.com/research/crossing_the_uncanny_valley_of_voice)
 
 ### Inferences
-- Short-term conversation context matters for perceived naturalness (see section 2). Long-term memory across sessions is an open problem for the vendor, so AXION should not assume it works well.
+- Short-term conversation context matters for perceived naturalness (see section 2). Long-term memory across sessions is an open problem for the vendor, so Posthumous should not assume it works well.
 
 ### Gaps
 - Coreference ("what about him?"), topic continuity, follow-up question generation and repetition avoidance: no sources retrieved.
@@ -90,7 +90,7 @@ Hume's expression measures describe what a listener is likely to perceive, not t
 ### Cited Findings
 - Hume's EVI transcripts carry expression measures. Each number is the model's confidence that human observers would read an expression as a given category. It indicates the likelihood of an interpretation, not the presence or intensity of an emotion. Each transcript sentence is tied to these measures — [Hume EVI overview](https://dev.hume.ai/docs/speech-to-speech-evi/overview) (search snippet; the fetched copy of this page did not show the same text). Also see [Hume EVI FAQ](https://dev.hume.ai/docs/speech-to-speech-evi/faq) (search snippet only).
 - EVI session limit: maximum 30 minutes. EVI 3 supports English and Spanish only; EVI 4-mini covers more languages — [Hume EVI FAQ](https://dev.hume.ai/docs/speech-to-speech-evi/faq) (search snippet only)
-- **Sunset (critical, conflicting):** a search snippet from Hume's docs says the TTS and EVI APIs are being sunset, with access ending **13 November 2026 at 12:01 a.m. EST**, and points to a "Real World VoiceEQ" page for alternatives. Today is 2 Dec 2026, so if accurate, this date has already passed. The fetched copy of the Hume overview page showed no sunset date and instead described the Expression Measurement API (`/v0/`, MP3/WAV 1s to 5min input, probability outputs, no transcript or reply). Verify the live status before any AXION plan depends on EVI — [Hume overview](https://dev.hume.ai/docs/speech-to-speech-evi/overview)
+- **Sunset (critical, conflicting):** a search snippet from Hume's docs says the TTS and EVI APIs are being sunset, with access ending **13 November 2026 at 12:01 a.m. EST**, and points to a "Real World VoiceEQ" page for alternatives. Today is 2 Dec 2026, so if accurate, this date has already passed. The fetched copy of the Hume overview page showed no sunset date and instead described the Expression Measurement API (`/v0/`, MP3/WAV 1s to 5min input, probability outputs, no transcript or reply). Verify the live status before any Posthumous plan depends on EVI — [Hume overview](https://dev.hume.ai/docs/speech-to-speech-evi/overview)
 - Hume's research page lists perception studies (vocal bursts, prosody across cultures) but no studies on empathic voice interfaces, emotion-aware responses or user outcomes. Dates are missing for several items — [Hume research](https://www.hume.ai/research) (the fetch returned only link labels; treat as partial)
 - Sesame lists "emotional intelligence: reading and responding to emotional contexts" as a key component and says its demo companions were "optimized for friendliness and expressivity". It also says prosody still has a gap in subjective tests — [Sesame](https://www.sesame.com/research/crossing_the_uncanny_valley_of_voice)
 
@@ -113,7 +113,7 @@ No sources retrieved. Vendor pages describe voice cloning and style but give no 
 - Sesame's CSM is trained on about one million hours of mostly English audio and is evaluated on pronunciation and homograph tasks — [Sesame](https://www.sesame.com/research/crossing_the_uncanny_valley_of_voice)
 
 ### Inferences
-- Voice similarity and speaking-style fidelity are separate. Style (phrasing, address terms, catchphrases) must come from text the person actually wrote or said, with cited evidence, which fits AXION's invariant that displayed autobiographical claims cite approved evidence. This is an inference from the project's own AGENTS.md rules, not a research finding.
+- Voice similarity and speaking-style fidelity are separate. Style (phrasing, address terms, catchphrases) must come from text the person actually wrote or said, with cited evidence, which fits Posthumous's invariant that displayed autobiographical claims cite approved evidence. This is an inference from the project's own AGENTS.md rules, not a research finding.
 
 ### Gaps
 - Methods for capturing idiolect from limited data, and evaluations of whether listeners judge a persona as "that person": no sources retrieved.

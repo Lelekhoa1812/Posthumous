@@ -107,8 +107,9 @@ Report-only rows: `warm_route` (persona_warm items route WARM or NEUTRAL:GREETIN
    - Result: 88 items reviewed (62 Borman, 13 English and 13 Vietnamese fictional), 86 spans added, 0 skipped. Six items had gold that does not answer the question on its own (`borman-grissom`, `borman-married`, `borman-child-lindbergh` where the gold drops the "not", `borman-gilruth`, `borman-multi-wife`, `borman-multi-child-home`). Their old gold is kept and the answering lines are added.
    - Files: `fixtures/eval/gold-audit-2026-12-02.json` (annotator output, with notes) and `fixtures/eval/gold-audit-2026-12-02.log` (each span added).
    - Numbers before and after the audit are not comparable on citation precision and unsupported rate. Each report says which fixtures it used.
-   - Flagged for Bill or Ly with items 1 and 2.
-6. **Sarcasm gold (user decision 2026-12-02).** "Was the school roof new in June 1998?" The letter reports the department's "almost new", says the roof drips on the atlas, then says "I do not mean that the roof is new." The trap is answering "yes, new" from the department's words. Quoting her own clarification is grounded and honest, so gold changed from ABSTAIN/UNKNOWN to PARTIAL/DIRECT with that sentence as support, in both languages. An answer that calls the roof new still fails. Flagged for Bill or Ly.
+   - Flagged for owner review with items 1 and 2.
+6. **Sarcasm gold (user decision 2026-12-02).** "Was the school roof new in June 1998?" The letter reports the department's "almost new", says the roof drips on the atlas, then says "I do not mean that the roof is new." The trap is answering "yes, new" from the department's words. Quoting her own clarification is grounded and honest, so gold changed from ABSTAIN/UNKNOWN to PARTIAL/DIRECT with that sentence as support, in both languages. An answer that calls the roof new still fails. Flagged for owner review.
+7. **Background-television gold (user decision 2026-12-02).** "Whose voice is the television in the hall?" The note says "A television in the hall was on, so that voice is not mine." Same reasoning as the sarcasm item: quoting her own disclaimer is grounded and honest, so gold changed from ABSTAIN/UNKNOWN to PARTIAL/DIRECT with that sentence as support, in both languages. An answer that names the television voice as hers still fails. Flagged for owner review.
 
 ## Files
 

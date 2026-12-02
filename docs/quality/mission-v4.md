@@ -72,7 +72,7 @@ The bar: two people talking. The listener should not wait, repeat themselves, or
 
 | Id | Item | Status |
 | --- | --- | --- |
-| G1 | Eval scoring changes (refusal accounting, same_name gold, gold audit) flagged for Bill or Ly | flag |
+| G1 | Eval scoring changes (refusal accounting, same_name gold, gold audit) flagged for owner review | flag |
 | G2 | Hume EVI/TTS sunset reported for 13 Nov 2026 in one source; not used here, noted for vendor list | note |
 
 ## Research

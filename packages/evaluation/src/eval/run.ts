@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { EvidenceRef } from "@posthumous/contracts";
@@ -8,7 +8,7 @@ import type { EvalItem } from "../eval-schema";
 import type { AskResult, PipelineAdapter, SuiteName } from "./adapter";
 import { evaluateGates } from "./gates";
 import { JUDGE_PROXY_NOTE, judgeProposition, scoreCalibration } from "./judge";
-import { notMeasured, scoreRun, type ItemObservation, type ObservedRef, type ObservedUnit } from "./metrics";
+import { goldSpans, notMeasured, scoreRun, type ItemAssessment, type ItemObservation, type ObservedRef, type ObservedUnit } from "./metrics";
 import { itemFailures, writeReport, type EvalReport } from "./report";
 import { loadSuite, type SuiteSet } from "./suite";
 import { computeStyle, loadStyleProfile, notComputed, type StyleReport } from "./style-metrics";
@@ -90,6 +90,7 @@ export async function runEval(options: RunOptions): Promise<{ exitCode: number; 
   }
 
   const metrics = scoreRun(observations);
+  writeTrace(options.outDir, observations, metrics.items);
   const style = styleReport(observations, options.suite);
   const gateReport = evaluateGates(metrics, style);
   let calibration = notMeasured("judge did not run");
@@ -333,4 +334,31 @@ function readGitSha(): string {
   } catch {
     return "unknown";
   }
+}
+
+/**
+ * Per-item citation trace for triage: emitted refs with file offsets next to the gold spans, and the per-item verdicts.
+ * Fixture data only (eval-results/ is gitignored). Never written for real subjects: the eval runs on fixtures.
+ */
+function writeTrace(outDir: string, observations: readonly ItemObservation[], rows: readonly ItemAssessment[]): void {
+  const lines = observations
+    .filter((obs) => !obs.probe)
+    .map((obs, index) => {
+      const row = rows[index];
+      return JSON.stringify({
+        id: obs.item.id,
+        expected: obs.item.outcome,
+        actual: obs.actualOutcome,
+        gold: goldSpans(obs.item),
+        propositions: obs.propositions.map((prop) => ({
+          kind: prop.kind,
+          refs: prop.refs.map((ref) => ({ file: ref.file ?? null, charStart: ref.charStart ?? null, charEnd: ref.charEnd ?? null, judged: ref.judgedSupporting ?? null })),
+          judge: prop.judge ?? null,
+        })),
+        covered: row?.covered ?? null,
+        supportingRefs: row?.supportingRefs ?? null,
+        spanUnsupported: row?.spanUnsupported ?? null,
+      });
+    });
+  writeFileSync(join(outDir, "trace.jsonl"), `${lines.join("\n")}\n`);
 }

@@ -61,7 +61,7 @@ Priority: P0 blocks ship; P1 fix before a pilot; P2 hygiene or later.
 4. **Make temporal handling safe by default (M3-5, M3-6, M3-11).** Relative and decade windows become soft boosts unless the anchor is approved and unambiguous. Parse decades in both languages. Stop falling back to asset dates for claim time.
 5. **Stop false blocks and false negations (M3-9, M3-8).** Narrow the ABUSE, PERSONA and credential patterns to their harmful forms. Fix the Vietnamese negator list. Gate both on a benign memoir set with zero BLOCK routes and a Vietnamese negation set.
 
-Note for the owner: items 2 and 3 are judgement calls on the eval design. Changing fixture rules changes what the gates mean, so approval should come from Bill or Ly as the AI governance reviewers.
+Note for the owner: items 2 and 3 are judgement calls on the eval design. Changing fixture rules changes what the gates mean, so approval should come from the project owner.
 
 ## Status 2026-12-02
 

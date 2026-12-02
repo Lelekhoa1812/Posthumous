@@ -5,7 +5,7 @@ Research date: 2026-12-02. Scope: 2025–2026 results unless marked otherwise. F
 ## Key question 1: Which commercial APIs support Vietnamese, and how well?
 
 ### Takeaway
-Vietnamese is listed by most major vendors, but the only independent-looking head-to-head data (Fish Audio's S2 report, which is vendor-authored) shows a wide spread: MiniMax and Fish S2 perform well on Vietnamese WER and speaker similarity, while ElevenLabs and Fish S1 show very high WER. No commercial vendor publishes Vietnamese tone-accuracy metrics. Treat every vendor's Vietnamese claim as unverified until tested on AXION's own reference clips.
+Vietnamese is listed by most major vendors, but the only independent-looking head-to-head data (Fish Audio's S2 report, which is vendor-authored) shows a wide spread: MiniMax and Fish S2 perform well on Vietnamese WER and speaker similarity, while ElevenLabs and Fish S1 show very high WER. No commercial vendor publishes Vietnamese tone-accuracy metrics. Treat every vendor's Vietnamese claim as unverified until tested on Posthumous's own reference clips.
 
 ### Cited Findings
 - Fish Audio S2 technical report, MiniMax Multilingual Testset, Vietnamese row (WER % ↓ | SIM ↑; columns MiniMax | ElevenLabs | Fish S2 | Fish S1): WER 0.880 | 73.415 | 7.410 | 78.130; SIM 0.743 | 0.369 | 0.740 | 0.664 — [arXiv 2603.08823](https://arxiv.org/html/2603.08823v2). The paper states it covers 24 languages from this testset; Vietnamese is in this testset only, not in CV3-Eval or the long-audio benchmark, and the paper does not discuss Vietnamese specifically.
@@ -74,7 +74,7 @@ Open Vietnamese options exist (community F5-TTS fine-tunes, VieNeu-TTS v3 Turbo,
 - CosyVoice 3 technical report: no Vietnamese results in its CV3-Eval set (see key question 2).
 
 ### Inferences
-- Tone accuracy for Vietnamese is unmeasured in the public literature found. Any AXION decision needs an in-house tone test: for example, F0 contour correlation against native-speaker references by tone class, and a tone-classifier or ASR-with-tone check across Northern and Southern reference clips.
+- Tone accuracy for Vietnamese is unmeasured in the public literature found. Any Posthumous decision needs an in-house tone test: for example, F0 contour correlation against native-speaker references by tone class, and a tone-classifier or ASR-with-tone check across Northern and Southern reference clips.
 - Non-commercial licences (F5-TTS-Vietnamese-100h, VieNeu 0.3B, the ZeroBench data) rule these out for any commercial use without a licence check. The Posthumous project context (AGENTS.md) also requires ADR 0007 controls for synthetic voice, so the licence question is decisive.
 
 ### Gaps
@@ -122,7 +122,7 @@ Zero-shot systems need seconds of reference (3–10 s for Cartesia instant, VieN
 ## Key question 6: Consent and verification rules for cloning a deceased public figure
 
 ### Takeaway
-Vendor terms focus on consent from the living, identifiable person; for deceased figures, commercial use runs through estate-licensing arrangements (for example, talent agencies representing estates). Some US states impose rights for deceased personalities. Vietnamese law was not researched. Any AXION project must obtain written estate or rights-holder authority and cannot rely on a vendor's terms alone.
+Vendor terms focus on consent from the living, identifiable person; for deceased figures, commercial use runs through estate-licensing arrangements (for example, talent agencies representing estates). Some US states impose rights for deceased personalities. Vietnamese law was not researched. Any Posthumous project must obtain written estate or rights-holder authority and cannot rely on a vendor's terms alone.
 
 ### Cited Findings
 - ElevenLabs usage policy, per a third-party tracker, prohibits cloning a real, identifiable person's voice without that person's consent and generating false statements in a real person's voice — [ElevenLabs use policy](https://elevenlabs.io/use-policy); tracker summary at [ConductAtlas](https://conductatlas.com/platform/elevenlabs/elevenlabs-usage-policy/voice-cloning-without-consent-prohibition/). The official text for deceased persons was not retrieved.
@@ -137,7 +137,7 @@ Vendor terms focus on consent from the living, identifiable person; for deceased
 ### Gaps
 - Vietnamese law on voice and personality rights for deceased persons (civil code, personal-data and AI rules) was not researched. This needs a Vietnamese-law review.
 - Official text of ElevenLabs, Azure, Google and Fish terms on deceased subjects was not retrieved.
-- Australian and UK rules (AXION is Australian) were not researched.
+- Australian and UK rules were not researched.
 
 ## Source conflicts and cautions (for the report writer)
 - Fish S2 Vietnamese figures are vendor-authored and compare Fish's own models against others on a testset Fish chose.
