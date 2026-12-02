@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CUT_MAX_MS, CUT_MIN_MS, HELD_OUT_MIN_MS, referenceClean, selectCleanCut, type CutCandidate } from "../../src/cut";
+import { CUT_MAX_MS, CUT_MIN_MS, HELD_OUT_MIN_MS, cutRefusal, referenceClean, selectCleanCut, subjectRanges, type CutCandidate } from "../../src/cut";
 import type { SpeakerVerifier } from "../../src/speaker";
 
 function tone(ms: number, rate: number, hz: number, amp: number, dc = 0): Float32Array {
@@ -110,7 +110,7 @@ describe("selectCleanCut", () => {
     expect(cut!.spans.some((span) => span.sampleId === "aside")).toBe(false);
   });
 
-  it("uses the dominant labelled speaker and marks the cut unverified", async () => {
+  it("uses the keeper-chosen speaker and marks the cut unverified", async () => {
     const cut = await selectCleanCut([
       {
         id: "labelled",
@@ -123,6 +123,7 @@ describe("selectCleanCut", () => {
           { speaker: "subject", startMs: 0, endMs: 70_000 },
           { speaker: "other", startMs: 70_000, endMs: 90_000 },
         ],
+        subjectSpeaker: "subject",
       },
     ]);
     expect(cut).not.toBeNull();
@@ -141,5 +142,84 @@ describe("referenceClean", () => {
     expect(referenceClean("warn", ["band_limited"])).toBe(false);
     expect(referenceClean("warn", ["low_sample_rate", "band_limited"])).toBe(false);
     expect(referenceClean("warn", [])).toBe(false);
+  });
+});
+
+/** Named mock. Same sign of mean as the reference is the same speaker. It reads the reference, unlike mockVerifier. */
+const referenceMockVerifier: SpeakerVerifier = {
+  async similarity(reference, clipBytes) {
+    const sign = (bytes: Uint8Array) => {
+      let sum = 0;
+      for (let i = 44; i + 1 < bytes.length; i += 2) {
+        const sample = bytes[i]! | (bytes[i + 1]! << 8);
+        sum += sample > 0x7fff ? sample - 0x10000 : sample;
+      }
+      return Math.sign(sum);
+    };
+    return sign(reference[0]!) === sign(clipBytes) ? 1 : -1;
+  },
+};
+
+function joined(parts: Float32Array[]): Float32Array {
+  const out = new Float32Array(parts.reduce((n, part) => n + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
+
+describe("subject speaker (critique V3-2)", () => {
+  const RATE = 16_000;
+  // The cleanest file is an interview: 40 s of the interviewer (negative bias), then 30 s of the person.
+  const interview = (subjectSpeaker?: string): CutCandidate => ({
+    id: "interview",
+    sampleRate: RATE,
+    snrDb: 30,
+    bandLimited: false,
+    clean: true,
+    samples: joined([tone(40_000, RATE, 220, 0.05, -0.1), tone(30_000, RATE, 220, 0.05, 0.1)]),
+    speakers: [
+      { speaker: "spk_0", startMs: 0, endMs: 40_000 },
+      { speaker: "spk_1", startMs: 40_000, endMs: 70_000 },
+    ],
+    ...(subjectSpeaker ? { subjectSpeaker } : {}),
+  });
+  const home: CutCandidate = { ...clip("home", 80_000, RATE, 10, true, 0.1), samples: tone(80_000, RATE, 220, 0.05, 0.1) };
+
+  it("anchors on the chosen person, not on the cleanest file, so the interviewer never enters the cut", async () => {
+    const cut = await selectCleanCut([interview("spk_1"), home], referenceMockVerifier);
+    expect(cut).not.toBeNull();
+    expect(cut!.verification).toBe("verified");
+    for (const span of [...cut!.spans, ...cut!.heldOut].filter((piece) => piece.sampleId === "interview")) {
+      expect(span.startMs).toBeGreaterThanOrEqual(40_000);
+    }
+    expect(cut!.spans.some((span) => span.sampleId === "home")).toBe(true);
+  });
+
+  it("leaves out a two-speaker file with no chosen person and says why", async () => {
+    expect(subjectRanges(interview())).toBeNull();
+    const cut = await selectCleanCut([interview(), home], referenceMockVerifier);
+    expect(cut).not.toBeNull();
+    expect([...cut!.spans, ...cut!.heldOut].every((span) => span.sampleId === "home")).toBe(true);
+    expect(await selectCleanCut([interview()], referenceMockVerifier)).toBeNull();
+    expect(cutRefusal([interview()])).toBe("subject_speaker_unchosen");
+    expect(cutRefusal([home])).toBeNull();
+  });
+
+  it("treats a short stray label as noise in the person's own recording and cuts around it", () => {
+    const solo: CutCandidate = {
+      ...home,
+      speakers: [
+        { speaker: "spk_0", startMs: 0, endMs: 50_000 },
+        { speaker: "spk_1", startMs: 50_000, endMs: 51_500 },
+        { speaker: "spk_0", startMs: 51_500, endMs: 80_000 },
+      ],
+    };
+    expect(subjectRanges(solo)).toEqual([
+      { startMs: 0, endMs: 50_000 },
+      { startMs: 51_500, endMs: 80_000 },
+    ]);
   });
 });

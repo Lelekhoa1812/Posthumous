@@ -81,3 +81,7 @@ Severity: P0 blocks the product or makes a wrong voice likely to pass. P1 is a m
 - The cut and held-out mechanics were read directly in `packages/voice/src/cut.ts`. Counts of held-out pieces in production are inferred from that code and need one run to confirm.
 - The claims that Fish stops and returns partial audio on timeout (V3-13) and that cancelled readers end with done follow the stream specification. They were not executed.
 - No file other than this report was written. No code was changed.
+
+## Status 2026-12-02
+
+- **V3-2 (anchor may be the wrong person): engine fixed, keeper choice not yet built.** `cut.ts` `subjectRanges`: a file with one real speaker (stray labels under 5 % and 3 s are noise) is the person's own recording. A file with two real speakers yields only the keeper-chosen label (`CutCandidate.subjectSpeaker`), and nothing when none is chosen. The anchor is up to 30 s of the person's own speech in the best file with at least 4 s of it, never a whole file. Verified windows are intersected with the person's ranges. The build refuses with `subject_speaker_unchosen` instead of `cut_too_short` when a two-voice file is the reason. The old cross-file "dominant label" rule is gone: diarization labels are per file. Regression: `test/unit/cut.test.ts` "subject speaker (critique V3-2)", which fails on the previous code. Open: the studio control, contract field and stored choice per sample, so a keeper can choose the voice; until then, two-voice recordings are left out of a clone.

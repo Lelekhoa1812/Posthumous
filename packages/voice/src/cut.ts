@@ -41,6 +41,8 @@ export interface CutCandidate {
   clean: boolean;
   samples: Float32Array;
   speakers?: readonly SpeakerSpan[];
+  /** The transcript label the keeper confirmed as the person in this file. Labels are per file, never global. */
+  subjectSpeaker?: string | null;
 }
 
 export interface CutSpan {
@@ -142,25 +144,6 @@ function rank(a: CutCandidate, b: CutCandidate): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-function dominantSpeaker(candidates: readonly CutCandidate[]): string | null {
-  const totals = new Map<string, number>();
-  for (const candidate of candidates) {
-    for (const span of candidate.speakers ?? []) {
-      const ms = Math.max(0, span.endMs - span.startMs);
-      totals.set(span.speaker, (totals.get(span.speaker) ?? 0) + ms);
-    }
-  }
-  let best: string | null = null;
-  let bestMs = 0;
-  for (const [speaker, ms] of totals) {
-    if (ms > bestMs || (ms === bestMs && best !== null && speaker < best)) {
-      best = speaker;
-      bestMs = ms;
-    }
-  }
-  return best;
-}
-
 interface Range {
   startMs: number;
   endMs: number;
@@ -195,15 +178,73 @@ function subtractRanges(ranges: readonly Range[], used: readonly Range[]): Range
   return out.filter((r) => r.endMs - r.startMs >= 1);
 }
 
-function labelRanges(candidate: CutCandidate, speaker: string | null): Range[] {
+/** A second label this small (share and length) is diarization noise in a one-speaker file: a cough, a crosstalk word. */
+const MINOR_SPEAKER_SHARE = 0.05;
+const MINOR_SPEAKER_MAX_MS = 3_000;
+/** The anchor needs enough of the person's speech to stand for them. */
+const ANCHOR_MIN_MS = 4_000;
+const ANCHOR_MAX_MS = 30_000;
+
+function intersectRanges(a: readonly Range[], b: readonly Range[]): Range[] {
+  const out: Range[] = [];
+  for (const left of mergeRanges(a)) {
+    for (const right of mergeRanges(b)) {
+      const startMs = Math.max(left.startMs, right.startMs);
+      const endMs = Math.min(left.endMs, right.endMs);
+      if (endMs > startMs) out.push({ startMs, endMs });
+    }
+  }
+  return mergeRanges(out);
+}
+
+/**
+ * The parts of one file that may be the person (critique V3-2). A file with no labels, or with one real speaker and
+ * minor noise labels, is the person's own recording. A file with two real speakers yields only the keeper-chosen
+ * label, and nothing when none is chosen: the cleanest audio may be the interviewer, and nothing else would notice.
+ * Returns null for a multi-speaker file without a choice.
+ */
+export function subjectRanges(candidate: CutCandidate): Range[] | null {
   const full = durationMs(candidate.samples, candidate.sampleRate);
-  const labels = candidate.speakers ?? [];
-  if (!speaker || labels.length === 0) return full > 0 ? [{ startMs: 0, endMs: full }] : [];
-  return mergeRanges(
-    labels
-      .filter((span) => span.speaker === speaker)
-      .map((span) => ({ startMs: Math.max(0, span.startMs), endMs: Math.min(full, span.endMs) })),
-  );
+  if (full <= 0) return [];
+  const labels = (candidate.speakers ?? []).map((span) => ({
+    speaker: span.speaker,
+    startMs: Math.max(0, span.startMs),
+    endMs: Math.min(full, span.endMs),
+  }));
+  if (labels.length === 0) return [{ startMs: 0, endMs: full }];
+  if (candidate.subjectSpeaker) return mergeRanges(labels.filter((span) => span.speaker === candidate.subjectSpeaker));
+  const totals = new Map<string, number>();
+  for (const span of labels) totals.set(span.speaker, (totals.get(span.speaker) ?? 0) + Math.max(0, span.endMs - span.startMs));
+  const ordered = [...totals.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  const top = ordered[0];
+  if (!top) return [{ startMs: 0, endMs: full }];
+  const labelled = ordered.reduce((sum, [, ms]) => sum + ms, 0);
+  const minor = labelled - top[1];
+  if (minor > MINOR_SPEAKER_MAX_MS || minor > labelled * MINOR_SPEAKER_SHARE) return null;
+  return subtractRanges([{ startMs: 0, endMs: full }], labels.filter((span) => span.speaker !== top[0]));
+}
+
+/** Why no cut can be made from the person's own speech, when the reason is an unconfirmed speaker. */
+export function cutRefusal(candidates: readonly CutCandidate[]): "subject_speaker_unchosen" | null {
+  return candidates.some((candidate) => candidate.samples.length > 0 && subjectRanges(candidate) === null)
+    ? "subject_speaker_unchosen"
+    : null;
+}
+
+function anchorClip(candidate: CutCandidate, ranges: readonly Range[]): Float32Array {
+  const parts: Float32Array[] = [];
+  let taken = 0;
+  for (const range of ranges) {
+    if (taken >= ANCHOR_MAX_MS) break;
+    const take = Math.min(range.endMs - range.startMs, ANCHOR_MAX_MS - taken);
+    parts.push(sliceMs(candidate.samples, candidate.sampleRate, range.startMs, range.startMs + take));
+    taken += take;
+  }
+  return fadeJoin(parts, candidate.sampleRate);
+}
+
+function totalMs(ranges: readonly Range[]): number {
+  return ranges.reduce((sum, range) => sum + (range.endMs - range.startMs), 0);
 }
 
 async function verifiedRanges(
@@ -309,7 +350,7 @@ function allocateCut(
  * Propose 60–120 s of one speaker, and up to 77 s of held-out audio for the speaker check.
  * Wideband and clean audio come first, then higher SNR.
  * With a verifier, each 2 s window under the same-speaker floor is left out of the cut and out of the held-out audio.
- * Without a verifier, transcript speaker labels are used when they exist, and the cut is unverified.
+ * Only the person's own speech is used (`subjectRanges`). Without a verifier the cut is unverified.
  * Returns null when one speaker does not yield 60 s. A short held-out hold is reported in `heldOutMs`.
  */
 export async function selectCleanCut(
@@ -318,17 +359,23 @@ export async function selectCleanCut(
 ): Promise<CleanCut | null> {
   const sorted = [...candidates].filter((c) => c.samples.length > 0 && c.sampleRate > 0).sort(rank);
   if (sorted.length === 0) return null;
-  const anchor = sorted[0];
+  const scoped = new Map<string, Range[]>();
+  for (const candidate of sorted) scoped.set(candidate.id, subjectRanges(candidate) ?? []);
+  // The anchor is the person's own speech in the best file that has enough of it, never a whole file.
+  const anchor = sorted.find((candidate) => totalMs(scoped.get(candidate.id) ?? []) >= ANCHOR_MIN_MS);
   if (!anchor) return null;
-  const anchorWav = verifier ? encodeWav(anchor.samples, anchor.sampleRate) : null;
-  const speaker = verifier ? null : dominantSpeaker(sorted);
+  const anchorWav = verifier ? encodeWav(anchorClip(anchor, scoped.get(anchor.id) ?? []), anchor.sampleRate) : null;
   const ranges = new Map<string, Range[]>();
   for (const candidate of sorted) {
-    const next =
-      verifier && anchorWav
-        ? await verifiedRanges(candidate, verifier, anchorWav)
-        : labelRanges(candidate, speaker);
-    ranges.set(candidate.id, next);
+    const own = scoped.get(candidate.id) ?? [];
+    if (own.length === 0) {
+      ranges.set(candidate.id, []);
+      continue;
+    }
+    ranges.set(
+      candidate.id,
+      verifier && anchorWav ? intersectRanges(await verifiedRanges(candidate, verifier, anchorWav), own) : own,
+    );
   }
 
   const allocated = allocateCut(sorted, ranges);

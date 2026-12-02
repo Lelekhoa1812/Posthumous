@@ -54,6 +54,8 @@ export {
   SPEAKER_WINDOW_MS,
   referenceClean,
   selectCleanCut,
+  cutRefusal,
+  subjectRanges,
   type CleanCut,
   type CutCandidate,
   type HeldOutSource,

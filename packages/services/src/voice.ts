@@ -70,6 +70,7 @@ import {
   referenceClean,
   replicaLabelPrefix,
   selectCleanCut,
+  cutRefusal,
   speechCacheDigest,
   spokenText,
   splitSpeechChunks,
@@ -679,7 +680,8 @@ export async function createVoiceReplica(
     candidates.push(toCutCandidate(row, parsed.wav.samples, parsed.wav.sampleRate));
   }
   const cut = await selectCleanCut(candidates, deps.speaker);
-  if (!cut) throw new ServiceError("conflict", "cut_too_short");
+  // A recording with two voices and no chosen person is left out (critique V3-2); say so instead of "too short".
+  if (!cut) throw new ServiceError("conflict", cutRefusal(candidates) ?? "cut_too_short");
 
   const cloner = createCloner(deps);
   const provider = "fish_audio";
