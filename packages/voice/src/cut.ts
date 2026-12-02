@@ -213,15 +213,29 @@ export function subjectRanges(candidate: CutCandidate): Range[] | null {
   }));
   if (labels.length === 0) return [{ startMs: 0, endMs: full }];
   if (candidate.subjectSpeaker) return mergeRanges(labels.filter((span) => span.speaker === candidate.subjectSpeaker));
+  const top = soleSpeaker(labels);
+  if (top === null) return null;
+  return subtractRanges([{ startMs: 0, endMs: full }], labels.filter((span) => span.speaker !== top));
+}
+
+/**
+ * The one real speaker in a file's labels, or null when two or more voices each carry real speech.
+ * Labels from one file only. An empty label list has no named speaker and is not multi-speaker.
+ */
+function soleSpeaker(labels: readonly SpeakerSpan[]): string | null {
   const totals = new Map<string, number>();
   for (const span of labels) totals.set(span.speaker, (totals.get(span.speaker) ?? 0) + Math.max(0, span.endMs - span.startMs));
   const ordered = [...totals.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
   const top = ordered[0];
-  if (!top) return [{ startMs: 0, endMs: full }];
+  if (!top) return null;
   const labelled = ordered.reduce((sum, [, ms]) => sum + ms, 0);
   const minor = labelled - top[1];
-  if (minor > MINOR_SPEAKER_MAX_MS || minor > labelled * MINOR_SPEAKER_SHARE) return null;
-  return subtractRanges([{ startMs: 0, endMs: full }], labels.filter((span) => span.speaker !== top[0]));
+  return minor > MINOR_SPEAKER_MAX_MS || minor > labelled * MINOR_SPEAKER_SHARE ? null : top[0];
+}
+
+/** True when the keeper must say which voice is the person before this file can shape the voice. Labels only. */
+export function needsSubjectChoice(speakers: readonly SpeakerSpan[] | undefined): boolean {
+  return (speakers?.length ?? 0) > 0 && soleSpeaker(speakers ?? []) === null;
 }
 
 /** Why no cut can be made from the person's own speech, when the reason is an unconfirmed speaker. */

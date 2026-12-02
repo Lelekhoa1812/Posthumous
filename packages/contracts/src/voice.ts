@@ -145,6 +145,8 @@ export const VoiceSampleSchema = z.strictObject({
   ),
   /** The speaker label the keeper chose as the person being memorialised. Null until chosen. */
   subjectSpeaker: z.string().nullable(),
+  /** Two or more voices carry real speech, so the take stays out of the voice until the keeper chooses. */
+  needsSubjectChoice: z.boolean(),
 });
 export type VoiceSampleDto = z.infer<typeof VoiceSampleSchema>;
 

@@ -55,6 +55,7 @@ export {
   referenceClean,
   selectCleanCut,
   cutRefusal,
+  needsSubjectChoice,
   subjectRanges,
   type CleanCut,
   type CutCandidate,

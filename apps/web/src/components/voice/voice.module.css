@@ -702,3 +702,9 @@
     grid-column: 2;
   }
 }
+.speakerPreview {
+  display: block;
+  width: min(100%, 18rem);
+  height: 2rem;
+  margin-top: 0.25rem;
+}

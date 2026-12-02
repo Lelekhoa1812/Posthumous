@@ -105,7 +105,25 @@ describe.skipIf(!runIntegration)("subject speaker choice on a voice sample (test
       { label: "SPEAKER_00", speechMs: 9000, firstStartMs: 0 },
       { label: "SPEAKER_01", speechMs: 3000, firstStartMs: 9000 },
     ]);
+    expect(updated.needsSubjectChoice).toBe(true);
     expect(await epochOf()).toBeGreaterThan(before);
+  });
+
+  it("plays a few seconds of one voice from the keeper's own take, and only for that take's voices", async () => {
+    const sampleId = await insertTwoVoiceSample();
+    const storage = await import("@posthumous/storage");
+    const voice = await import("@posthumous/voice");
+    const rate = 24_000;
+    const tone = new Float32Array(rate * 12);
+    for (let i = 0; i < tone.length; i += 1) tone[i] = 0.1 * Math.sin((2 * Math.PI * 220 * i) / rate);
+    await storage.putObjectBytes({ key: `test/voice-subject-speaker/${sampleId}.wav`, bytes: voice.encodeWav(tone, rate), contentType: "audio/wav" });
+    const clip = await services.speakerClip({ accountId: keeper }, { sampleId, speaker: "SPEAKER_01" });
+    expect(clip.mime).toBe("audio/wav");
+    const parsed = voice.parseWav(clip.bytes, { minMs: 1000, maxMs: 20_000, minRate: 8000, maxChannels: 1 });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(Math.round((parsed.wav.samples.length / parsed.wav.sampleRate) * 1000)).toBe(3000);
+    await expect(services.speakerClip({ accountId: keeper }, { sampleId, speaker: "SPEAKER_09" })).rejects.toThrow("speaker_unknown");
+    await expect(services.speakerClip({ accountId: outsider }, { sampleId, speaker: "SPEAKER_00" })).rejects.toThrow();
   });
 
   it("rejects a label that is not in the take, and leaves the choice unchanged", async () => {

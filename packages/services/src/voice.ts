@@ -73,6 +73,7 @@ import {
   replicaLabelPrefix,
   selectCleanCut,
   cutRefusal,
+  needsSubjectChoice,
   speechCacheDigest,
   spokenText,
   splitSpeechChunks,
@@ -319,6 +320,7 @@ function toSampleDto(r: SampleRow): VoiceSampleDto {
     bandLimited: storedBandLimited(r.metrics),
     speakers: sampleSpeakers(r.metrics),
     subjectSpeaker: r.subject_speaker ?? null,
+    needsSubjectChoice: needsSubjectChoice(readSpeakers(r.metrics)),
   });
 }
 
@@ -515,6 +517,7 @@ export async function addVoiceSample(
         bandLimited: false,
         speakers: [],
         subjectSpeaker: null,
+        needsSubjectChoice: false,
       }),
       requestId: randomUUID(),
     };
@@ -536,6 +539,7 @@ export async function addVoiceSample(
         bandLimited: isBandLimitedSampleRate(parsed.wav.sampleRate),
         speakers: [],
         subjectSpeaker: null,
+        needsSubjectChoice: false,
       }),
       requestId: randomUUID(),
     };
@@ -642,6 +646,62 @@ export async function setSubjectSpeaker(
     `.execute(tx);
     return { ...toSampleDto(row), requestId };
   }).catch(rethrowService);
+}
+
+/** Up to this much of one voice, so a keeper can hear who it is before choosing. */
+const SPEAKER_CLIP_MAX_MS = 8_000;
+const SPEAKER_CLIP_MIN_PIECE_MS = 600;
+
+/**
+ * A short WAV of one diarized voice in a take, from its earliest spans. The keeper's own upload, read under their
+ * access; it is never synthetic audio and never leaves this request.
+ */
+export async function speakerClip(
+  actor: ServiceActor,
+  input: { sampleId: string; speaker: string },
+): Promise<{ bytes: Uint8Array; mime: "audio/wav" }> {
+  const { sampleId } = SampleRefRequestSchema.parse({ sampleId: input.sampleId });
+  const { speaker } = SetSubjectSpeakerRequestSchema.parse({ speaker: input.speaker });
+  if (speaker === null) throw new ServiceError("invalid", "speaker_unknown");
+  const row = await withActor(actor, async (tx) => {
+    const sample = await tx
+      .selectFrom("voice_samples")
+      .select(["id", "subject_id", "status", "metrics", "object_key"])
+      .where("id", "=", sampleId)
+      .executeTakeFirst();
+    if (!sample || sample.status === "DELETED") throw new ServiceError("not_found", "sample_not_found");
+    await requireAbac(tx, actor.accountId, sample.subject_id, "provision_replica", abacAudit(actor, "voice.speaker_clip", "voice_sample", sample.id));
+    return sample;
+  }).catch(rethrowService);
+  const spans = (readSpeakers(row.metrics) ?? []).filter((span) => span.speaker === speaker);
+  if (spans.length === 0) throw new ServiceError("invalid", "speaker_unknown");
+  const bytes = await readObjectBytes({ key: row.object_key, maxBytes: MAX_SAMPLE_BYTES });
+  const parsed = parseWav(bytes, { minMs: 1000, maxMs: MAX_SAMPLE_MS, minRate: PHONE_MIN_SAMPLE_RATE, maxChannels: 2 });
+  if (!parsed.ok) throw new ServiceError("conflict", "sample_unreadable");
+  const { samples, sampleRate } = parsed.wav;
+  const pieces: Float32Array[] = [];
+  let taken = 0;
+  for (const span of [...spans].sort((a, b) => a.startMs - b.startMs)) {
+    if (taken >= SPEAKER_CLIP_MAX_MS) break;
+    const length = Math.min(span.endMs - span.startMs, SPEAKER_CLIP_MAX_MS - taken);
+    if (length < SPEAKER_CLIP_MIN_PIECE_MS) continue;
+    const start = Math.max(0, Math.floor((span.startMs / 1000) * sampleRate));
+    const end = Math.min(samples.length, start + Math.floor((length / 1000) * sampleRate));
+    if (end <= start) continue;
+    pieces.push(samples.subarray(start, end));
+    taken += length;
+  }
+  if (pieces.length === 0) throw new ServiceError("conflict", "speaker_too_short");
+  const gap = new Float32Array(Math.round(sampleRate * 0.25));
+  const total = pieces.reduce((n, piece) => n + piece.length, 0) + gap.length * (pieces.length - 1);
+  const out = new Float32Array(total);
+  let at = 0;
+  pieces.forEach((piece, index) => {
+    if (index > 0) at += gap.length;
+    out.set(piece, at);
+    at += piece.length;
+  });
+  return { bytes: encodeWav(out, sampleRate), mime: "audio/wav" };
 }
 
 export async function deleteVoiceSample(

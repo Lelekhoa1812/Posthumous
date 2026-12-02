@@ -314,7 +314,8 @@ function speechShare(ms: number, t: NavMessages): string {
 /** Asks which diarized voice is the person. Shown only when a take has two or more voices. */
 function SpeakerChoice({ t, sample, onChoose }: { t: NavMessages; sample: VoiceSampleDto; onChoose: (speaker: string | null) => Promise<void> }) {
   const [saving, setSaving] = useState(false);
-  if (!sample.id || sample.speakers.length < 2) return null;
+  if (!sample.id || !sample.needsSubjectChoice) return null;
+  const sampleId = sample.id;
   const name = `subject-speaker-${sample.id}`;
   const choose = async (speaker: string | null) => {
     setSaving(true);
@@ -337,6 +338,13 @@ function SpeakerChoice({ t, sample, onChoose }: { t: NavMessages; sample: VoiceS
             <span>
               {`${t.speakerVoice} ${i + 1}`} <span className={styles.takeDuration}>({speechShare(speaker.speechMs, t)})</span>
             </span>
+            <audio
+              className={styles.speakerPreview}
+              controls
+              preload="none"
+              aria-label={`${t.speakerListen} ${t.speakerVoice} ${i + 1}`}
+              src={`/api/v1/voice/samples/${sampleId}/speaker-clip?speaker=${encodeURIComponent(speaker.label)}`}
+            />
           </label>
         ))}
         <label className={styles.speakerOption}>

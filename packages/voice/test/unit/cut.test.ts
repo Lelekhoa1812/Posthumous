@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CUT_MAX_MS, CUT_MIN_MS, HELD_OUT_MIN_MS, cutRefusal, referenceClean, selectCleanCut, subjectRanges, type CutCandidate } from "../../src/cut";
+import { CUT_MAX_MS, CUT_MIN_MS, HELD_OUT_MIN_MS, cutRefusal, needsSubjectChoice, referenceClean, selectCleanCut, subjectRanges, type CutCandidate } from "../../src/cut";
 import type { SpeakerVerifier } from "../../src/speaker";
 
 function tone(ms: number, rate: number, hz: number, amp: number, dc = 0): Float32Array {
@@ -217,6 +217,9 @@ describe("subject speaker (critique V3-2)", () => {
         { speaker: "spk_0", startMs: 51_500, endMs: 80_000 },
       ],
     };
+    expect(needsSubjectChoice(solo.speakers)).toBe(false);
+    expect(needsSubjectChoice(interview().speakers)).toBe(true);
+    expect(needsSubjectChoice(undefined)).toBe(false);
     expect(subjectRanges(solo)).toEqual([
       { startMs: 0, endMs: 50_000 },
       { startMs: 51_500, endMs: 80_000 },

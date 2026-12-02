@@ -48,6 +48,7 @@ export {
   previewVoice,
   recordPreviewEnded,
   setSubjectSpeaker,
+  speakerClip,
   suspendVoice,
 } from "./voice";
 export { BUILD_STALE_MS, DELETE_STALE_MS, reconcileVoiceReplicas, type VoiceReconcileResult } from "./voice-reconcile";

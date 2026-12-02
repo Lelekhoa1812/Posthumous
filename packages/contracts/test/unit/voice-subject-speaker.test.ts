@@ -17,6 +17,7 @@ const SAMPLE = {
     { label: "SPEAKER_01", speechMs: 2000, firstStartMs: 4000 },
   ],
   subjectSpeaker: null,
+  needsSubjectChoice: true,
 };
 
 describe("voice sample speakers (subject speaker choice)", () => {
