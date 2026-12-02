@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEntailment, checkProposition, verifyPlan } from "../../src/verify";
+import { applyEntailment, checkProposition, locateQuote, verifyPlan } from "../../src/verify";
 import { ASSET, CLAIM, SEG, SEG_2, pack, prop, unit } from "./pack";
 
 const letter = "I arrived in Melbourne on 14 February 1979. I did not go back to Huế in 2004.";
@@ -194,5 +194,28 @@ describe("verifier", () => {
     const check = checkProposition(prop({ text: quote, support: [{ unitId: "card", quote }] }), documented);
     expect(check.failures).toEqual(["CLASS_SOURCE_MISMATCH"]);
     expect(ASSET).toBeTruthy();
+  });
+});
+
+describe("locateQuote on hard-wrapped transcripts", () => {
+  const wrapped = "BORMAN: And when they launched Sputnik, it was a\nreal shock to me because it appeared that the—you know, there was a real Cold War going\non back then.  The Russians had a leg up.";
+
+  it("matches a quote whose line breaks and double spaces were read as single spaces, and returns the source span", () => {
+    const quote = "it was a real shock to me because it appeared that the—you know, there was a real Cold War going on back then. The Russians";
+    const found = locateQuote(wrapped, quote);
+    expect(found).not.toBeNull();
+    expect(wrapped.slice(found!.start, found!.start + found!.text.length)).toBe(found!.text);
+    expect(found!.text).toContain("a\nreal shock");
+  });
+
+  it("still rejects a quote whose words differ", () => {
+    expect(locateQuote(wrapped, "it was a huge shock to me")).toBeNull();
+    expect(locateQuote(wrapped, "   ")).toBeNull();
+  });
+
+  it("accepts a wrapped quote end to end", () => {
+    const p = pack([unit({ unitId: "sputnik", text: wrapped })]);
+    const result = checkProposition(prop({ text: "It was a real shock to me.", directQuote: true, support: [{ unitId: "sputnik", quote: "it was a real shock to me" }] }), p);
+    expect(result.failures).not.toContain("QUOTE_NOT_IN_TEXT");
   });
 });

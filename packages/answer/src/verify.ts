@@ -59,6 +59,23 @@ function tokensMissing(proposition: string, allowed: string): string[] {
   return missing;
 }
 
+/**
+ * Finds a model quote in a unit. An exact match wins. Otherwise whitespace may differ, because transcripts are
+ * hard-wrapped and the model reads a line break as a space. Words stay exact. The returned text is the source's own
+ * span, so what we cite is always verbatim from the unit.
+ */
+export function locateQuote(text: string, quote: string): { start: number; text: string } | null {
+  const exact = text.indexOf(quote);
+  if (exact >= 0) return { start: exact, text: quote };
+  const trimmed = quote.trim();
+  if (!trimmed) return null;
+  const at = text.indexOf(trimmed);
+  if (at >= 0) return { start: at, text: trimmed };
+  const words = trimmed.split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const match = new RegExp(words.join("\\s+"), "u").exec(text);
+  return match ? { start: match.index, text: match[0] } : null;
+}
+
 function firstPerson(text: string): boolean {
   if (/\b(i|i'm|i've|i'll|i'd|me|my|mine|toi)\b/.test(fold(text))) return true;
   // "mình" is a pronoun. The name Minh is a different word and must not count.
@@ -98,13 +115,9 @@ export function checkProposition(input: unknown, pack: EvidencePack, options: Ve
     const unit = byId.get(support.unitId);
     if (!unit) return fail(prop.id, "UNIT_NOT_IN_PACK");
     const quote = support.quote;
-    const at = unit.text.indexOf(quote);
-    const trimmed = quote.trim();
-    const atTrim = at >= 0 ? at : unit.text.indexOf(trimmed);
-    if (atTrim < 0) return fail(prop.id, "QUOTE_NOT_IN_TEXT");
-    const exact = at >= 0 ? quote : trimmed;
-    const charStart = at >= 0 ? at : atTrim;
-    spans.push({ unit, quote: exact, charStart, charEnd: charStart + exact.length });
+    const found = locateQuote(unit.text, quote);
+    if (!found) return fail(prop.id, "QUOTE_NOT_IN_TEXT");
+    spans.push({ unit, quote: found.text, charStart: found.start, charEnd: found.start + found.text.length });
   }
 
   if (spans.some((span) => options.styleUnitIds?.has(span.unit.unitId) || options.styleUnitIds?.has(span.unit.segmentId))) {
