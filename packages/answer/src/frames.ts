@@ -62,42 +62,101 @@ const EN_KIN: Record<string, string> = {
   con: "child",
 };
 
-/** Kin words that must not be used for a different viewer relation. */
-const KIN_BLOCK: Record<string, string[]> = {
-  daughter: ["chi", "anh", "em", "co", "di", "chu", "aunt", "uncle", "sister", "brother"],
-  son: ["chi", "co", "di", "aunt", "sister"],
-  child: ["chi", "anh", "aunt", "uncle", "sister", "brother"],
-  sister: ["con", "me", "ba", "mother", "father", "daughter", "son", "em"],
-  brother: ["con", "me", "mother", "daughter", "em"],
-  mother: ["chi", "anh", "aunt", "sister"],
-  aunt: ["con", "me", "chi"],
-  grandchild: ["con", "em", "me", "ba", "mother", "father", "daughter", "son", "chi", "anh", "aunt", "uncle", "sister", "brother"],
-  cháu: ["con", "em", "me", "ba", "mother", "father", "daughter", "son", "chi", "anh", "aunt", "uncle", "sister", "brother"],
+/**
+ * Address words a subject may use for each listener relation (folded, no diacritics).
+ * Parent to child is "con"; grandparent to grandchild is "cháu". A relation missing here (or null)
+ * gets no vocative at all. Spouse has no Vietnamese term, because the profile holds no gender or region data.
+ */
+type RelationKey = "child" | "grandchild" | "mother" | "father" | "sibling" | "aunt" | "uncle" | "cousin" | "spouse" | "friend";
+
+const RELATION_KEY: Record<string, RelationKey> = {
+  child: "child",
+  daughter: "child",
+  son: "child",
+  con: "child",
+  grandchild: "grandchild",
+  chau: "grandchild",
+  mother: "mother",
+  mom: "mother",
+  mum: "mother",
+  me: "mother",
+  ma: "mother",
+  father: "father",
+  dad: "father",
+  ba: "father",
+  bo: "father",
+  sister: "sibling",
+  brother: "sibling",
+  sibling: "sibling",
+  chi: "sibling",
+  anh: "sibling",
+  aunt: "aunt",
+  co: "aunt",
+  di: "aunt",
+  uncle: "uncle",
+  chu: "uncle",
+  bac: "uncle",
+  cousin: "cousin",
+  "anh ho": "cousin",
+  "chi ho": "cousin",
+  "em ho": "cousin",
+  spouse: "spouse",
+  husband: "spouse",
+  wife: "spouse",
+  partner: "spouse",
+  friend: "friend",
+  ban: "friend",
 };
 
-const BARE_KIN_TERMS = new Set(["con", "em", "me", "mẹ", "mother", "chi", "chị", "anh", "bà", "daughter", "son", "child"]);
+const RELATION_ADDRESS: Record<RelationKey, ReadonlySet<string>> = {
+  child: new Set(["con", "love", "sweetheart", "darling", "dear"]),
+  grandchild: new Set(["chau", "love", "sweetheart", "darling", "dear"]),
+  mother: new Set(["me", "ma", "love", "dear"]),
+  father: new Set(["ba", "bo", "dear"]),
+  sibling: new Set(["chi", "anh", "mate", "love", "dear"]),
+  aunt: new Set(["co", "di", "dear"]),
+  uncle: new Set(["chu", "bac", "dear"]),
+  cousin: new Set(["anh", "chi", "em", "mate", "dear"]),
+  spouse: new Set(["love", "darling", "sweetheart", "dear"]),
+  friend: new Set(["ban", "anh", "chi", "mate", "dear"]),
+};
 
-function termAllowedForListener(term: string, viewerRelation: string | null | undefined): boolean {
+/** Every kin or address word the product recognises. A term led by one of these is a kin term, not a name. */
+export const KIN_ADDRESS_WORDS: ReadonlySet<string> = new Set([
+  "con", "chau", "me", "ma", "ba", "bo", "ong", "chi", "anh", "em", "co", "di", "chu", "bac", "ban",
+  "love", "sweetheart", "darling", "dear", "mate",
+]);
+
+export function relationKey(viewerRelation: string | null | undefined): RelationKey | null {
+  const text = fold(viewerRelation ?? "").trim();
+  if (!text) return null;
+  return RELATION_KEY[text] ?? null;
+}
+
+/** The folded address word that leads a term, or null when the term is a bare name. */
+export function leadingAddressWord(term: string): string | null {
+  const first = fold(term).split(/[^\p{L}\p{N}]+/u).find((part) => part.length > 0);
+  return first && KIN_ADDRESS_WORDS.has(first) ? first : null;
+}
+
+/** Address words valid for this listener. Empty when the relation is unknown. */
+export function listenerAddressWords(viewerRelation: string | null | undefined): ReadonlySet<string> {
+  const key = relationKey(viewerRelation);
+  return key ? RELATION_ADDRESS[key] : new Set<string>();
+}
+
+/**
+ * A profile term is usable only when its kin word fits this listener. A bare name fits any known
+ * relation except a grandchild, where the attested term must be the kin word itself.
+ */
+export function termAllowedForListener(term: string, viewerRelation: string | null | undefined): boolean {
   const text = term.trim();
   if (!text) return false;
-  if (termConflicts(text, viewerRelation)) return false;
-  const rel = fold(viewerRelation ?? "");
-  const key = fold(text);
-  if (rel === "grandchild" || rel === "cháu") {
-    return key === "cháu" || key.startsWith("cháu ");
-  }
-  if (rel === "daughter" || rel === "son" || rel === "child") {
-    if (BARE_KIN_TERMS.has(key)) return false;
-    if (key.includes("chị bích") || key.includes("chi bich")) return false;
-    return true;
-  }
-  if (rel === "sister" || rel === "brother") {
-    if (["con", "me", "mẹ", "mother", "daughter", "son"].includes(key)) return false;
-    if (key === "em") return false;
-    return true;
-  }
-  if (!viewerRelation?.trim()) return !BARE_KIN_TERMS.has(key);
-  return true;
+  const key = relationKey(viewerRelation);
+  if (!key) return false;
+  const lead = leadingAddressWord(text);
+  if (lead) return RELATION_ADDRESS[key].has(lead);
+  return key !== "grandchild";
 }
 
 /** First profile term that is attested speech to this listener, not a wrong kinship tic. */
@@ -159,11 +218,9 @@ export function kinLabel(locale: Locale, relation: string | null): string | null
 }
 
 export function termConflicts(term: string, viewerRelation: string | null | undefined): boolean {
-  if (!viewerRelation?.trim()) return false;
-  const blocked = KIN_BLOCK[fold(viewerRelation)];
-  if (!blocked) return false;
-  const tokens = new Set(fold(term).split(/[^\p{L}\p{N}]+/u));
-  return blocked.some((word) => tokens.has(word));
+  if (!relationKey(viewerRelation)) return false;
+  const lead = leadingAddressWord(term);
+  return lead !== null && !listenerAddressWords(viewerRelation).has(lead);
 }
 
 function capFirst(text: string): string {

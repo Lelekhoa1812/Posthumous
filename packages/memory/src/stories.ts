@@ -5,6 +5,7 @@ import { auditOk } from "./audit";
 import { inCall, type MemoryCall } from "./call";
 import { MemoryError } from "./errors";
 import { extractionJobKey, segmentParamsHash, TEXT_PIPELINE_VERSION } from "./prompts";
+import { languageSpansFor } from "./idiolect/spans";
 import { segmentText } from "./segment";
 import { assertStoryText, nfcForSearch } from "./text";
 import { StoryInputSchema, type AddStoryResult, type StoryInput } from "./types";
@@ -198,7 +199,7 @@ async function writeStory(tx: Tx, actorId: string, traceId: string | null, input
         char_end: draft.charEnd,
         native_text: draft.nativeText,
         normalized_text: nfcForSearch(draft.nativeText),
-        language_spans: sql`${JSON.stringify([{ language: validated.language, start: 0, end: draft.nativeText.length }])}::jsonb`,
+        language_spans: sql`${JSON.stringify(languageSpansFor(validated.language, draft.nativeText.length))}::jsonb`,
         speaker_cluster_id: null,
         speaker_label: draft.speakerLabel ?? null,
         attributed_person_id: null,

@@ -16,11 +16,11 @@ describe("templates and prompts", () => {
       expect(line.toLowerCase()).not.toContain("never did");
       expect(line.toLowerCase()).not.toContain("never said");
     }
-    expect(unknownLine("en")).toBe("That isn't something my stories tell.");
-    expect(unknownLine("vi")).toContain("không kể");
+    expect(unknownLine("en")).toBe("Their stories do not say more about this.");
+    expect(unknownLine("vi")).toContain("không nói thêm");
     expect(unknownLine("vi").toLowerCase()).not.toContain("không bao giờ");
-    expect(abstainLine("en")).toBe("That isn't in what the family saved to share.");
-    expect(abstainLine("vi")).toBe("Chuyện đó không nằm trong phần gia đình đã lưu để chia sẻ.");
+    expect(abstainLine("en")).toBe("Their stories do not mention that.");
+    expect(abstainLine("vi")).toBe("Các câu chuyện không nhắc đến điều đó.");
     expect(abstainLine("en").toLowerCase()).not.toMatch(/\bi\b|don't/);
     expect(abstainLine("vi").toLowerCase()).not.toContain("tôi");
     for (const line of [unknownLine("en"), unknownLine("vi"), abstainLine("en"), abstainLine("vi")]) {

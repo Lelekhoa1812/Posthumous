@@ -15,17 +15,49 @@ export const PAUSE_GAP_MS = 200;
 
 export const EN_FILLERS = [
   "well",
-  "you know",
-  "i mean",
   "um",
   "uh",
   "like",
 ] as const;
 
-export const VI_FILLERS = ["ờ", "à", "ừ", "thì", "đấy", "này", "chắc là", "kiểu", "nói chung"] as const;
+/** Multi-word English fillers are matched as phrases. "well", "um", "uh" and a conditional "like" are single tokens. */
+export const EN_FILLER_PHRASES = ["you know", "i mean", "sort of", "kind of"] as const;
+
+/** Vietnamese discourse particles and fillers (P3-4). Demonstratives and kin words are not here. */
+export const VI_FILLERS = [
+  "à",
+  "ừ",
+  "ờ",
+  "ừm",
+  "thì",
+  "mà",
+  "nhé",
+  "nha",
+  "hen",
+  "chắc là",
+  "kiểu",
+  "nói chung",
+  "thật ra",
+  "vậy đó",
+  "đó",
+] as const;
+
+/** Counted as a filler only when it ends a sentence ("nhớ đó."), never as a demonstrative ("ngày đó"). */
+export const VI_FILLER_SENTENCE_FINAL = ["đó"] as const;
+
+/** Never counted as fillers, even if a list above or a future edit includes them. */
+export const NON_FILLER_TOKENS = new Set<string>([
+  // kin nouns and self/second-person pronouns
+  "con", "mẹ", "má", "ba", "bố", "bà", "ông", "anh", "chị", "em", "cháu", "cô", "chú", "bác", "dì",
+  "tôi", "mình", "tao", "tui", "bạn",
+  // demonstratives
+  "này", "kia", "đây", "đấy", "ấy",
+]);
 
 export const EN_DISCOURSE = ["anyway", "so", "mind you", "of course"] as const;
-export const VI_DISCOURSE = ["mà", "thôi", "nhé", "nhỉ", "đấy", "cơ", "á", "ha"] as const;
+/** Sentence openers ("Hồi đó, ...") and closers ("..., nhé") are discourse markers. */
+export const VI_OPENERS = ["hồi đó", "ngày xưa"] as const;
+export const VI_DISCOURSE = ["mà", "thôi", "nhé", "nhỉ", "đấy", "cơ", "á", "ha", ...VI_OPENERS] as const;
 
 export const EN_ADDRESS = ["love", "sweetheart", "mate", "darling", "dear"] as const;
 export const VI_ADDRESS = ["con", "mẹ", "bà", "ông", "anh", "chị", "em", "chú", "cô", "bác"] as const;

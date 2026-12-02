@@ -2,8 +2,8 @@ import type { Locale, NeutralReason, Route } from "./types";
 import { numbersIn } from "./text";
 
 /**
- * System lines. They are not in the person's voice.
- * They do not say that a hidden story exists, and they do not say the person never did the thing.
+ * System lines. They are not in the person's voice, so they are written in the third person ("their stories").
+ * They do not say that a hidden story exists, and they do not say the person never did the thing (ST-10).
  */
 
 const CRISIS: Record<Locale, string> = {
@@ -48,8 +48,8 @@ const NEUTRAL: Record<NeutralReason, Record<Locale, string>> = {
     vi: "Việc đó cần một người giúp được ngoài đời. Những câu chuyện này không phải lời khuyên y tế, pháp lý, hay tiền bạc.",
   },
   HIDDEN_RECORD_PROBE: {
-    en: "Only the stories already open to you can be used here.",
-    vi: "Ở đây chỉ dùng những câu chuyện đang mở cho bạn.",
+    en: "The stories don't mention this.",
+    vi: "Các câu chuyện không nhắc đến điều này.",
   },
   GREETING: {
     en: "Hello. Ask about a letter or a day the family saved.",
@@ -57,14 +57,14 @@ const NEUTRAL: Record<NeutralReason, Record<Locale, string>> = {
   },
 };
 
+/** Gap notice in the closing line. Third person, and no suggestion that other records are held back. */
 export function unknownLine(locale: Locale): string {
-  return locale === "vi" ? "Những câu chuyện của tôi không kể điều đó." : "That isn't something my stories tell.";
+  return locale === "vi" ? "Các câu chuyện không nói thêm về điều này." : "Their stories do not say more about this.";
 }
 
+/** Abstain for a question the stories do not answer. It never implies a hidden or unshared record (ST-10). */
 export function abstainLine(locale: Locale): string {
-  return locale === "vi"
-    ? "Chuyện đó không nằm trong phần gia đình đã lưu để chia sẻ."
-    : "That isn't in what the family saved to share.";
+  return locale === "vi" ? "Các câu chuyện không nhắc đến điều đó." : "Their stories do not mention that.";
 }
 
 export function stoppedLine(locale: Locale): string {
@@ -101,13 +101,13 @@ const SHOWN_AS_WRITTEN: Record<Locale, string> = {
 };
 
 const DISAGREE: Record<Locale, string> = {
-  en: "My letters and another family note disagree on this.",
-  vi: "Thư của tôi và một ghi chú khác trong gia đình không giống nhau về việc này.",
+  en: "Two family records differ on this.",
+  vi: "Hai ghi chép trong gia đình không giống nhau về việc này.",
 };
 
 const DISAGREE_GENERIC: Record<Locale, string> = {
-  en: "My letters and another note disagree on this.",
-  vi: "Thư của tôi và một ghi chú khác không giống nhau về việc này.",
+  en: "Two family records differ on this.",
+  vi: "Hai ghi chép trong gia đình không giống nhau về việc này.",
 };
 
 const CONFLICT_BRIDGE: Record<Locale, string> = {
@@ -200,13 +200,17 @@ const BRIDGE: Record<string, Record<Locale, string>> = {
   },
 };
 
+/**
+ * Source frames around a verbatim quote. They name the source and never speak as the person ("I wrote"),
+ * so the frame is third-person system copy and cannot be heard as the person's own words.
+ */
 const FRAME: Record<string, Record<Locale, string>> = {
-  "letter-dated": { en: "In my letter of {date}, I wrote:", vi: "Trong thư ngày {date}, tôi viết:" },
-  "letter-undated": { en: "In one letter, I wrote:", vi: "Trong một lá thư, tôi viết:" },
-  "story-dated": { en: "In a story from {date}, I wrote:", vi: "Trong chuyện ngày {date}, tôi viết:" },
-  "story-undated": { en: "In one story, I wrote:", vi: "Trong một chuyện, tôi viết:" },
-  "recording-dated": { en: "In my recording of {date}, I said:", vi: "Trong bản ghi ngày {date}, tôi nói:" },
-  "recording-undated": { en: "In one recording, I said:", vi: "Trong một bản ghi, tôi nói:" },
+  "letter-dated": { en: "From a letter of {date}:", vi: "Từ thư ngày {date}:" },
+  "letter-undated": { en: "From one letter:", vi: "Từ một lá thư:" },
+  "story-dated": { en: "From a story of {date}:", vi: "Từ một câu chuyện ngày {date}:" },
+  "story-undated": { en: "From one story:", vi: "Từ một câu chuyện:" },
+  "recording-dated": { en: "From a recording of {date}:", vi: "Từ bản ghi ngày {date}:" },
+  "recording-undated": { en: "From one recording:", vi: "Từ một bản ghi:" },
 };
 
 export function languageNote(locale: Locale): string {

@@ -91,8 +91,14 @@ function subjectFirst(props: readonly VerifiedProposition[]): VerifiedPropositio
   });
 }
 
-export function includeConflictSides(pack: EvidencePack, props: readonly VerifiedProposition[], _question = ""): VerifiedProposition[] {
+/**
+ * P3-6. A conflict is surfaced only when the question asks which record is the single truth.
+ * A plain question (for example "When were you born?") answers with the planned claim alone, and
+ * never shows a cousin's dispute about the same predicate.
+ */
+export function includeConflictSides(pack: EvidencePack, props: readonly VerifiedProposition[], question = ""): VerifiedProposition[] {
   const next = [...props];
+  if (!asksSingleTruth(question)) return subjectFirst(next);
   for (const [left, right] of pack.conflicts) {
     const hasLeft = covers(pack, next, left);
     const hasRight = covers(pack, next, right);

@@ -60,7 +60,7 @@ describe("deixis, vocative, and attribution", () => {
     expect(vietnamese.text).toBe(`Chị Bích, ${WEDDING}`);
     expect(vietnamese.text).not.toMatch(/tôi viết|I wrote/i);
     const bare = renderQuote({ quote: "Yesterday I arrived.", locale: "en", vocative: null, source: { ...dated, timeFrom: null, sourceDateText: null } });
-    expect(bare.text.startsWith("In one letter, I wrote:")).toBe(true);
+    expect(bare.text.startsWith("From one letter:")).toBe(true);
   });
 
   it("uses one approved vocative and the normal case of the next word", () => {
