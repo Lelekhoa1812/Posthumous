@@ -85,6 +85,23 @@ export {
 } from "./providers/fish";
 export { elevenSubscription, type ElevenCapability } from "./providers/elevenlabs";
 export {
+  MINIMAX_DEFAULT_TTS_MODEL,
+  MINIMAX_MAX_CHARS,
+  assertBenchVoiceId,
+  baseRespError,
+  classifyBaseResp,
+  looksVietnamese,
+  minimaxBaseUrl,
+  minimaxCreateVoice,
+  minimaxDeleteVoice,
+  minimaxListCloned,
+  minimaxProbe,
+  minimaxTts,
+  type MiniMaxCloneOptions,
+  type MiniMaxProbe,
+  type MiniMaxTtsOptions,
+} from "./providers/minimax";
+export {
   formatVoiceRef,
   parseVoiceRef,
   type AudioInput,

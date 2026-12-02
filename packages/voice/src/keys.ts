@@ -1,6 +1,6 @@
 import { addSecrets, keyFingerprint } from "@posthumous/router";
 
-export type SpeechProvider = "elevenlabs" | "fish_audio";
+export type SpeechProvider = "elevenlabs" | "fish_audio" | "minimax";
 
 export interface SpeechKey {
   provider: SpeechProvider;
@@ -12,6 +12,7 @@ export interface SpeechKey {
 const ENV_PREFIX: Record<SpeechProvider, string> = {
   elevenlabs: "ELEVENLABS_API_KEY",
   fish_audio: "FISH_AUDIO_API_KEY",
+  minimax: "MINIMAX_API_KEY",
 };
 
 export function envPrefix(provider: SpeechProvider): string {
@@ -30,6 +31,12 @@ export function loadSpeechKeys(
     if (!secret || seen.has(secret)) continue;
     seen.add(secret);
     out.push({ provider, slot, fp: keyFingerprint(secret), secret });
+  }
+  // MiniMax also accepts one unnumbered key, MINIMAX_API_KEY. It takes slot 0, outside the 1-9 pool numbering.
+  const single = provider === "minimax" ? env.MINIMAX_API_KEY?.trim() : undefined;
+  if (single && !seen.has(single)) {
+    seen.add(single);
+    out.push({ provider, slot: 0, fp: keyFingerprint(single), secret: single });
   }
   addSecrets(out.map((k) => k.secret));
   return out;

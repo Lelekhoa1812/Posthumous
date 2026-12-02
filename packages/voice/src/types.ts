@@ -39,7 +39,7 @@ export interface VoiceRef {
   voiceId: string;
 }
 
-const REF = /^(elevenlabs|fish_audio):([0-9a-f]{12}):([A-Za-z0-9_-]{1,128})$/;
+const REF = /^(elevenlabs|fish_audio|minimax):([0-9a-f]{12}):([A-Za-z0-9_-]{1,128})$/;
 
 export function formatVoiceRef(ref: VoiceRef): string {
   return `${ref.provider}:${ref.keyFp}:${ref.voiceId}`;
