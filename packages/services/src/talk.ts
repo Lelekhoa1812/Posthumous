@@ -51,6 +51,7 @@ import { inspectTalkAudio } from "./talk-audio";
 import { talkAccess } from "./talk-access";
 import {
   resolveCitation,
+  segmentSpanInUnit,
   storyCitationKey,
   storyDate,
   storyLabel,
@@ -416,19 +417,34 @@ type CitationRef = { segmentId: string; charStart?: number; charEnd?: number };
  * only units whose text holds the span, and that agree on it, become evidence.
  */
 async function resolveEvidence(tx: Tx, session: SessionRow, ref: CitationRef, locale: "en" | "vi"): Promise<TalkEvidence | null> {
-  const units = await sql<{ id: string; text: string; time_from: Date | null }>`
-    select id::text as id, text, time_from
+  const units = await sql<{ id: string; text: string; time_from: Date | null; source_segment_ids: string[] }>`
+    select id::text as id, text, time_from, source_segment_ids::text[] as source_segment_ids
     from retrieval_units
     where subject_id = ${session.subject_id}
       and snapshot_id = ${session.snapshot_id}
       and state = 'ACTIVE'
+      and unit_kind <> 'CLAIM'
       and ${ref.segmentId} = any(source_segment_ids)
     order by id
   `.execute(tx);
   if (units.rows.length === 0) return null;
+  // The verifier's offsets are in the cited segment's own text. Windows join segments, so shift into unit coordinates.
+  const segmentIds = [...new Set(units.rows.flatMap((row) => row.source_segment_ids))];
+  const segmentRows = await tx.selectFrom("segments").select(["id", "native_text"]).where("id", "in", segmentIds).execute();
+  const segmentTexts = new Map(segmentRows.map((row) => [row.id, row.native_text ?? ""]));
+  const candidates = units.rows.flatMap((row) => {
+    const shifted = segmentSpanInUnit(
+      { text: row.text, sourceSegmentIds: row.source_segment_ids },
+      segmentTexts,
+      { segmentId: ref.segmentId, charStart: ref.charStart, charEnd: ref.charEnd },
+    );
+    return shifted ? [{ unitId: row.id, text: row.text, ...shifted }] : [];
+  });
+  if (candidates.length === 0) return null;
+  const first = candidates[0]!;
   const cited = resolveCitation(
-    units.rows.map((row) => ({ unitId: row.id, text: row.text })),
-    { charStart: ref.charStart, charEnd: ref.charEnd },
+    candidates.filter((item) => item.charStart === first.charStart).map((item) => ({ unitId: item.unitId, text: item.text })),
+    { charStart: first.charStart, charEnd: first.charEnd },
   );
   if (!cited) return null;
   const unit = units.rows.find((row) => row.id === cited.unitId);
@@ -447,6 +463,7 @@ async function resolveEvidence(tx: Tx, session: SessionRow, ref: CitationRef, lo
   const info = meta.rows[0];
   const date = storyDate(info?.source_date_text, unit?.time_from);
   return {
+    refKey: storyCitationKey(ref),
     segmentId: ref.segmentId,
     unitId: cited.unitId,
     label: storyLabel(readTitle(info?.metadata_json), locale),

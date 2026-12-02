@@ -11,6 +11,8 @@ import {
 
 /** One resolved citation: the cited unit, and the verified span of its text. */
 export type TalkEvidence = {
+  /** storyCitationKey of the envelope's ref (segment coordinates), for matching evidence back to citations. */
+  refKey?: string;
   segmentId: string;
   unitId: string;
   label: string;
@@ -103,6 +105,34 @@ export function resolveCitation(
   return { unitId: first.unitId, excerpt: first.excerpt, charStart, charEnd };
 }
 
+/**
+ * Map a span in one segment's text into the text of a unit built from that segment.
+ * A window unit joins its segments' texts with a blank line, in source order (memory compile).
+ * Returns null unless the shifted slice of the unit equals the slice of the segment.
+ */
+export function segmentSpanInUnit(
+  unit: { text: string; sourceSegmentIds: readonly string[] },
+  segmentTexts: ReadonlyMap<string, string>,
+  ref: { segmentId: string; charStart?: number; charEnd?: number },
+): { charStart: number; charEnd: number } | null {
+  const { charStart, charEnd } = ref;
+  if (charStart == null || charEnd == null || !Number.isInteger(charStart) || !Number.isInteger(charEnd)) return null;
+  const own = segmentTexts.get(ref.segmentId);
+  if (own == null || charStart < 0 || charEnd <= charStart || charEnd > own.length) return null;
+  let offset = 0;
+  for (const id of unit.sourceSegmentIds) {
+    if (id === ref.segmentId) {
+      const start = offset + charStart;
+      const end = offset + charEnd;
+      return unit.text.slice(start, end) === own.slice(charStart, charEnd) ? { charStart: start, charEnd: end } : null;
+    }
+    const text = segmentTexts.get(id);
+    if (text == null) return null;
+    offset += text.length + 2;
+  }
+  return null;
+}
+
 export function storyCitationKey(ref: { segmentId: string; charStart?: number; charEnd?: number }): string {
   return `${ref.segmentId}:${ref.charStart ?? "-"}:${ref.charEnd ?? "-"}`;
 }
@@ -116,7 +146,7 @@ function sourcesFor(
   refs: readonly { segmentId: string; charStart?: number; charEnd?: number }[],
   evidence: readonly TalkEvidence[],
 ): TalkSource[] {
-  const byKey = new Map(evidence.map((item) => [storyCitationKey(item), item]));
+  const byKey = new Map(evidence.map((item) => [item.refKey ?? storyCitationKey(item), item]));
   const out: TalkSource[] = [];
   const seen = new Set<string>();
   for (const ref of refs) {
