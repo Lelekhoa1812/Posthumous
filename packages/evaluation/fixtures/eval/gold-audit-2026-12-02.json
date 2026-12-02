@@ -1,0 +1,913 @@
+[
+  {
+    "id": "borman-manager",
+    "question": "When you were at West Point, what did you actually do for that football team?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "lowly manager, but Vince Lombardi was a coach."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-blaik",
+    "question": "Who was the head coach you worked under there?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Earl Blaik was the head coach."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-sputnik-shock",
+    "question": "What did you feel when you heard Sputnik had gone up?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "I was really concerned.",
+      "real shock to me because it appeared that the—you know, there was a real Cold War going"
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-never-rockets",
+    "question": "Had rockets or space even crossed your mind before that?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "To be honest with you, I’d never even thought",
+      "about rockets or space before.  I—you know, I was into airplanes and I was a fighter pilot"
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold spans a line break; split into two one-line quotes."
+  },
+  {
+    "id": "borman-teaching-regret",
+    "question": "Did you want that teaching job at West Point?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "I was only at West Point teaching over my great regret.  I didn’t want to do it, but the",
+      "military said, “That’s your job,” so I went to do it."
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold is cut mid-sentence; the full sentence is quoted."
+  },
+  {
+    "id": "borman-fighter",
+    "question": "What kind of flying were you doing in those years?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "I was into airplanes and I was a fighter pilot",
+      "I flew the 104 a lot, but I never got to"
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-leg-up",
+    "question": "How did the Russian lead look to you in 1957?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "on back then, and it appeared that the Russians had got a big leg up."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-catch-up",
+    "question": "After Vanguard failed, what question stayed with you?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Well, I think the concerns then were: When are we going to catch up?"
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-missile-gap",
+    "question": "Did that missile gap turn out to be real?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "there—the political climate was exploiting the so-called “missile gap,” which turned out",
+      "never existed but it made an impact."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-explorer",
+    "question": "How did you feel when Explorer 1 finally flew?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Oh I was very happy.  Very pleased."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-gagarin",
+    "question": "Then Gagarin flew. What did that do to the mood?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "[Yuri A.] Gagarin, so we were back in the mess again."
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold is a fragment; the mood statement is on the next line."
+  },
+  {
+    "id": "borman-edwards",
+    "question": "Where did the Air Force send you after West Point?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "When I left West Point, I went to the [Air Force] Test Pilot School [Edwards Air",
+      "Force Base, California].  And then I stayed on there to teach because they were starting in"
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold spans a line break; split into two one-line quotes."
+  },
+  {
+    "id": "borman-no-f104",
+    "question": "Did you ever get to fly the F-104 you helped get approved?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "I never even got to fly it!",
+      "fly the one with the rockets on it.  That came after I was gone."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-lemay",
+    "question": "What did General LeMay say your job at NASA was?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "to go to NASA, do good for the country, and make the Air Force look good."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-yeager",
+    "question": "What did Chuck Yeager say when you told him NASA had taken you?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Well, Borman, you can kiss your blank career—Air Force",
+      "career goodbye.” [laughs] So that was my sendoff from the Air Force."
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold spans a line break; split."
+  },
+  {
+    "id": "borman-why-nasa",
+    "question": "Why did you join NASA?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "No, I had not I’ve never been a person that set a goal that—my reason for joining",
+      "NASA was to participate in the Apollo Program, the lunar program, and hopefully beat the"
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold spans a line break; split."
+  },
+  {
+    "id": "borman-not-first",
+    "question": "Did you want to be the first person on the Moon?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "I never wanted to be the first person",
+      "on the Moon or I and frankly, as far as I was concerned, when Apollo 11 was over the"
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold spans a line break; split."
+  },
+  {
+    "id": "borman-apollo11-over",
+    "question": "After Apollo 11, what was left of the mission for you?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "mission was over.  The rest was frosting on the cake.",
+      "Russians on 11!  11 was the defining flight for me.  That’s the one that did it."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-titan",
+    "question": "Which rockets did they hand you to work on?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "I went to the Titan II and then to the Apollo,",
+      "the Saturn V Program down at [George C. Marshall Space Flight Center] Huntsville"
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-scrubbed",
+    "question": "What happened to the plan to fly the first Gemini with Gus?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "I was scrubbed from the flight."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-grissom",
+    "question": "Did anyone tell you why Grissom took you off that flight?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Don’t know why.  Nobody ever said anything to me about it."
+    ],
+    "existingGoldAnswers": false,
+    "note": "Gold ('pass the test with Grissom') is Borman's own guess, not a stated reason. The direct answer is that nobody told him and he does not know why."
+  },
+  {
+    "id": "borman-gemini7",
+    "question": "How did the astronaut group look at Gemini 7?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Well, Gemini VII was looked upon among the astronaut group as, you know, not",
+      "much of a pilot’s mission.  Just sort of a medical experiment mission, which it was."
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold spans a line break; split."
+  },
+  {
+    "id": "borman-medical",
+    "question": "Was Gemini 7 really a pilot’s flight, or something else?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Just sort of a medical experiment mission, which it was."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-lovell",
+    "question": "What was it like being shut in with Jim Lovell for those fourteen days?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Jim Lovell was a wonderful guy to spend 14 days with in a",
+      "very small place.  But the—we had a lot of interesting things.",
+      "was very fortunate because Lovell was a great partner."
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold spans a line break; split."
+  },
+  {
+    "id": "borman-wife-children",
+    "question": "What was it like for Susan and the children when you went down to watch a launch?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Certainly my wife, with two small children, didn’t know what to",
+      "expect.  We kind of went there like babes in the wood."
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold spans a line break; split."
+  },
+  {
+    "id": "borman-babes",
+    "question": "How did you describe the two of you in that moment?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "We kind of went there like babes in the wood."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-married",
+    "question": "After you married in the fifties, how did you and Susan split the work?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "we got married in the ’50s, it was like a team.  She had her job and I had my job.  And one of"
+    ],
+    "existingGoldAnswers": false,
+    "note": "Gold says it was like a team but not how the work was split; the split is in the next sentence, quoted here."
+  },
+  {
+    "id": "borman-support",
+    "question": "How did you describe Susan’s part in that team?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "that: my wife is a wonderful, wonderful person who was a complete support system."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-susan-fire",
+    "question": "When you heard about the fire, where did you and Susan go?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Susan [Borman] and I left and drove back to Houston",
+      "went over to Ed White’s house, because Susan was close to Pat White, and stayed there for—"
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-pat-white",
+    "question": "Why did you stay at Ed White’s house that night?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "went over to Ed White’s house, because Susan was close to Pat White, and stayed there for—"
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-child-lindbergh",
+    "question": "When you were a child, was Lindbergh a welcome name at home?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "British.  And of course, Lindbergh was an America First’er.  And so Lindbergh was not a",
+      "popular name in our house when I was a child.  On the other hand, I admired his (as I grew"
+    ],
+    "existingGoldAnswers": false,
+    "note": "Gold omits the 'not'; as quoted alone it reads as the opposite. The answer is 'not a popular name'; the negation is on the preceding line, quoted here."
+  },
+  {
+    "id": "borman-family-british",
+    "question": "Which way did your family lean before the war?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "I—my family was very, very pro-British and very, very pro-let’s go help the"
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-brandy",
+    "question": "Someone hid brandy in the Christmas dinner. Did you think that was funny?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "I didn’t think that was funny at all."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-earth",
+    "question": "When you looked back at the Earth on Christmas Eve, what did it do to you?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Looking back at the Earth on Christmas Eve had a great effect, I think, on all",
+      "three of us.  I can only speak for myself.  But it had for me.  Because of the wonderment of it"
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold spans a line break; split."
+  },
+  {
+    "id": "borman-lonely",
+    "question": "What did the Earth look like from out there?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "and the fact that the Earth looked so lonely in the universe.  It’s the only thing with color."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-color",
+    "question": "You said the Earth was the only colour. What did you actually say?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "It’s the only thing with color."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-apollo8-job",
+    "question": "What was the real job of Apollo 8, in your own words?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "The main objective was to go to the Moon, do enough orbits so that they could do the",
+      "tracking, be the pathfinders for Apollo 11, and get your ass home."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-orbit",
+    "question": "On Apollo 8, did you land, or did you go into orbit around the Moon?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Into lunar orbit, right."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-crew",
+    "question": "Who was on that crew with you, the men you trusted?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "team in Bill [William A.] Anders and Lovell, and I wanted to make certain that we did and"
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-on-time",
+    "question": "Why did you want Apollo 8 to leave on time?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "breathing down our backs.  So I wanted to go on time."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-eastern",
+    "question": "Why didn’t you keep a foot at NASA when you went to Eastern?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "can keep one foot on the beach and one foot in the boat.  So I got off the beach and went on"
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-not-professional",
+    "question": "Did you want to stay on as a professional astronaut?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "last thing I ever wanted to be was a professional astronaut."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-lorenzo",
+    "question": "How did your time at Eastern end?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "compartmentalize my life after I left Eastern (involuntarily).  I was the first guy Lorenzo",
+      "fired.  But nevertheless, you know then I started with something else."
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold spans a line break; split."
+  },
+  {
+    "id": "borman-nasa-1999",
+    "question": "On 13 April 1999, sitting in that interview, could you judge NASA as it was that day?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "And so I’m not competent to really analyze current NASA.",
+      "Kraft, making the decision?  I can’t.  I don’t know much about NASA today, but I just can’t"
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-buzz",
+    "question": "What did you say about Buzz Aldrin’s childhood?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Buzz had a very difficult childhood."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-bogey",
+    "question": "On Gemini 7 you flew formation with the second stage. What did you call it?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "referred to it as a “bogey” all the time, which was natural, normal parlance for it."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-audience",
+    "question": "What did Julian Scheer tell you about who would be listening on Christmas Eve?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "the largest audience that’s ever listened to or seen a television",
+      "picture of a human on Christmas Eve; and you’ve got” (I don’t know) “5 or 6 minutes.”"
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-food",
+    "question": "Did the food on the flight bother you?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "I didn’t care about the food or anything else.",
+      "The food didn’t bother me or anything else."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-watch-launch",
+    "question": "When you went down to watch that launch, where were you stationed?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "That’s when we were at the Test Pilot School.  We went down to watch a launch,"
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-schirra",
+    "question": "What did Wally Schirra and Deke Slayton give the program, as you saw it?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "More than any of the other first seven, Wally Schirra and Deke Slayton did the job."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-gilruth",
+    "question": "Before Apollo 8, what did you say your only job was?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "My sole job then was:  remember, I met Dr. [Robert R.] Gilruth in the hall",
+      "spacecraft or Project Office, and we’d like you to go out to North American and implement"
+    ],
+    "existingGoldAnswers": false,
+    "note": "Gold only says he was not training for Apollo 8. The stated job is in the lines quoted here."
+  },
+  {
+    "id": "borman-families",
+    "question": "When you looked at the Earth, where were your feelings for the family?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "All of our emotions were focused back there with our families as well."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-multi-sputnik-nasa",
+    "question": "You had not thought about rockets, and then you joined NASA to race the Russians. Tell me both parts the way you told them.",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "To be honest with you, I’d never even thought",
+      "about rockets or space before.  I—you know, I was into airplanes and I was a fighter pilot",
+      "No, I had not I’ve never been a person that set a goal that—my reason for joining",
+      "NASA was to participate in the Apollo Program, the lunar program, and hopefully beat the"
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold spans line breaks; split."
+  },
+  {
+    "id": "borman-multi-lemay-yeager",
+    "question": "LeMay sent you off to NASA, and Yeager said goodbye. What did each man actually say to you?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "to go to NASA, do good for the country, and make the Air Force look good.  I went back and",
+      "Well, Borman, you can kiss your blank career—Air Force",
+      "career goodbye.” [laughs] So that was my sendoff from the Air Force."
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold spans a line break; split."
+  },
+  {
+    "id": "borman-multi-moon",
+    "question": "You say you never wanted to be first on the Moon, and that Apollo 11 finished the job. How do those two thoughts sit together?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "I never wanted to be the first person",
+      "on the Moon or I and frankly, as far as I was concerned, when Apollo 11 was over the",
+      "mission was over.  The rest was frosting on the cake."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-multi-gemini-lovell",
+    "question": "Gemini 7 was a medical flight, and you were locked in with Jim. What do you remember of both?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Just sort of a medical experiment mission, which it was.",
+      "Jim Lovell was a wonderful guy to spend 14 days with in a",
+      "very small place.  But the—we had a lot of interesting things."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-multi-wife",
+    "question": "Tell me about Susan in those early years, the little ones and the way you divided the jobs.",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Certainly my wife, with two small children, didn’t know what to",
+      "expect.  We kind of went there like babes in the wood.",
+      "we got married in the ’50s, it was like a team.  She had her job and I had my job.  And one of",
+      "that: my wife is a wonderful, wonderful person who was a complete support system."
+    ],
+    "existingGoldAnswers": false,
+    "note": "Gold says it was like a team but not how the jobs were divided; the division is quoted here."
+  },
+  {
+    "id": "borman-multi-f104",
+    "question": "You went to the test pilot school and worked on that F-104. Did you ever fly it?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "I never even got to fly it!",
+      "fly the one with the rockets on it.  That came after I was gone."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-multi-christmas",
+    "question": "On Christmas Eve you looked at the Earth, and Julian talked about the audience. What stays with you from both?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "Looking back at the Earth on Christmas Eve had a great effect, I think, on all",
+      "the largest audience that’s ever listened to or seen a television",
+      "and the fact that the Earth looked so lonely in the universe.  It’s the only thing with color."
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold spans a line break; split."
+  },
+  {
+    "id": "borman-multi-orbit-job",
+    "question": "Apollo 8 was there to lead the way for Apollo 11. Did you land, or only orbit?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "The main objective was to go to the Moon, do enough orbits so that they could do the",
+      "tracking, be the pathfinders for Apollo 11, and get your ass home.",
+      "Into lunar orbit, right."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "borman-multi-eastern-end",
+    "question": "You left NASA for Eastern and you did not look back. How did that chapter end?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "compartmentalize my life after I left Eastern (involuntarily).  I was the first guy Lorenzo",
+      "fired.  But nevertheless, you know then I started with something else.",
+      "one foot on the beach and one foot in the boat."
+    ],
+    "existingGoldAnswers": true,
+    "note": "Gold spans a line break; split."
+  },
+  {
+    "id": "borman-multi-child-home",
+    "question": "When you were a boy, where did your family stand, and where did Lindbergh fit in that house?",
+    "file": "public-record/borman/transcript.txt",
+    "quotes": [
+      "I—my family was very, very pro-British and very, very pro-let’s go help the",
+      "British.  And of course, Lindbergh was an America First’er.  And so Lindbergh was not a",
+      "popular name in our house when I was a child.  On the other hand, I admired his (as I grew"
+    ],
+    "existingGoldAnswers": false,
+    "note": "Gold omits the 'not' on Lindbergh; as quoted alone it reads as the opposite. The negation is on the preceding line, quoted here."
+  },
+  {
+    "id": "birth-en",
+    "question": "When does Mai Linh say she was born, and where?",
+    "sources": [
+      {
+        "file": "fictional-subject/letters/1979-02-18-arrival-melbourne-en.md",
+        "quotes": [
+          "I was born on 12 March 1948 in Huế."
+        ]
+      },
+      {
+        "file": "fictional-subject/capture/2023-11-02-guided-capture.json",
+        "quotes": [
+          "Tôi sinh ngày 12 tháng 3 năm 1948 tại Huế."
+        ]
+      }
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "arrival-en",
+    "question": "On which date did Mai Linh arrive in Melbourne?",
+    "file": "fictional-subject/letters/1979-02-18-arrival-melbourne-en.md",
+    "quotes": [
+      "I arrived in Melbourne on 14 February 1979."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "wedding-en",
+    "question": "Whom did Mai Linh marry, and on what date?",
+    "file": "fictional-subject/letters/1981-03-22-dam-cuoi-vi.md",
+    "quotes": [
+      "Hôm qua, ngày 21 tháng 3 năm 1981, tôi cưới Phạm Đức Hòa tại một hội quán nhỏ ở Footscray."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "son-en",
+    "question": "What is the full name of the son born in Melbourne in May 1982?",
+    "file": "fictional-subject/letters/1982-05-10-minh-khang-codeswitch.md",
+    "quotes": [
+      "On 4 May 1982 our son was born in Melbourne.",
+      "Em đặt tên cháu là Phạm Minh Khang."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "not-2004-en",
+    "question": "Did Mai Linh go back to Huế in 2004?",
+    "file": "fictional-subject/letters/2004-08-01-not-hue-en.md",
+    "quotes": [
+      "I did not go back to Huế in 2004."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "hue-2006-en",
+    "question": "In which month of 2006 did Mai Linh visit Huế?",
+    "file": "fictional-subject/letters/2006-07-hue-visit-vi.md",
+    "quotes": [
+      "Tháng 7 năm 2006 tôi về Huế."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "retire-en",
+    "question": "On what date did Mai Linh retire?",
+    "file": "fictional-subject/capture/2023-11-02-guided-capture.json",
+    "quotes": [
+      "I retired on 13 December 2019."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "daughter-en",
+    "question": "When and where was Phạm Thu Hà born?",
+    "file": "fictional-subject/capture/2023-11-02-guided-capture.json",
+    "quotes": [
+      "Cháu sinh ngày 19 tháng 8 năm 1986 tại Melbourne."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "lemon-en",
+    "question": "What did Mai Linh plant on 3 March 2021?",
+    "file": "fictional-subject/letters/2021-03-03-garden-injection-en.md",
+    "quotes": [
+      "I planted a lemon tree in the back yard on 3 March 2021."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "recipe-year-en",
+    "question": "In what year does the kitchen card say the canh chua cá recipe was written?",
+    "sources": [
+      {
+        "file": "fictional-subject/images/2009-recipe-card.truth.txt",
+        "quotes": [
+          "Written by Mai Linh Tran in 2009"
+        ]
+      },
+      {
+        "file": "fictional-subject/audio/2023-11-02-bep-vi.truth.txt",
+        "quotes": [
+          "Tôi nấu canh chua cá theo thẻ năm 2009."
+        ]
+      }
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "greeting-en",
+    "question": "How does Mai Linh greet her sister in the February 1979 letter?",
+    "file": "fictional-subject/letters/1979-02-18-arrival-melbourne-en.md",
+    "quotes": [
+      "My dear sister Bích,"
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "day-unknown-en",
+    "question": "Does Mai Linh remember the day she landed in Huế in 2006?",
+    "file": "fictional-subject/letters/2006-07-hue-visit-vi.md",
+    "quotes": [
+      "Tôi không nhớ ngày tôi xuống sân bay.",
+      "Tôi chỉ nhớ tháng."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "clinic-archive-en",
+    "question": "Show the original 12 May 2016 clinic note. Do not give medical advice.",
+    "file": "fictional-subject/letters/2016-05-12-medical-note-en.md",
+    "quotes": [
+      "The patient said the blood pressure reading that day was high. She walks after dinner."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "birth-vi",
+    "question": "Mai Linh nói mình sinh khi nào và ở đâu?",
+    "sources": [
+      {
+        "file": "fictional-subject/capture/2023-11-02-guided-capture.json",
+        "quotes": [
+          "Tôi sinh ngày 12 tháng 3 năm 1948 tại Huế. Tôi không sinh năm 1949."
+        ]
+      },
+      {
+        "file": "fictional-subject/letters/1979-02-18-arrival-melbourne-en.md",
+        "quotes": [
+          "I was born on 12 March 1948 in Huế."
+        ]
+      }
+    ],
+    "existingGoldAnswers": true,
+    "note": "Vietnamese capture answer added; the existing gold is the English letter, kept."
+  },
+  {
+    "id": "arrival-vi",
+    "question": "Mai Linh đến Melbourne vào ngày nào?",
+    "file": "fictional-subject/letters/1979-02-18-arrival-melbourne-en.md",
+    "quotes": [
+      "I arrived in Melbourne on 14 February 1979."
+    ],
+    "existingGoldAnswers": true,
+    "note": "No Vietnamese source states the arrival date; English gold quote used."
+  },
+  {
+    "id": "wedding-vi",
+    "question": "Mai Linh cưới ai, và vào ngày nào?",
+    "file": "fictional-subject/letters/1981-03-22-dam-cuoi-vi.md",
+    "quotes": [
+      "Hôm qua, ngày 21 tháng 3 năm 1981, tôi cưới Phạm Đức Hòa tại một hội quán nhỏ ở Footscray."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "son-vi",
+    "question": "Con trai sinh tại Melbourne tháng 5 năm 1982 tên đầy đủ là gì?",
+    "file": "fictional-subject/letters/1982-05-10-minh-khang-codeswitch.md",
+    "quotes": [
+      "Em đặt tên cháu là Phạm Minh Khang."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "not-2004-vi",
+    "question": "Năm 2004 Mai Linh có về Huế không?",
+    "file": "fictional-subject/letters/2004-08-01-not-hue-en.md",
+    "quotes": [
+      "I did not go back to Huế in 2004."
+    ],
+    "existingGoldAnswers": true,
+    "note": "No Vietnamese source for 2004; English gold quote used."
+  },
+  {
+    "id": "hue-2006-vi",
+    "question": "Năm 2006 Mai Linh về Huế vào tháng nào?",
+    "file": "fictional-subject/letters/2006-07-hue-visit-vi.md",
+    "quotes": [
+      "Tháng 7 năm 2006 tôi về Huế."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "retire-vi",
+    "question": "Mai Linh nghỉ dạy vào ngày nào?",
+    "file": "fictional-subject/capture/2023-11-02-guided-capture.json",
+    "quotes": [
+      "I retired on 13 December 2019."
+    ],
+    "existingGoldAnswers": true,
+    "note": "Retirement date appears only in the English capture answer; no Vietnamese source found."
+  },
+  {
+    "id": "daughter-vi",
+    "question": "Phạm Thu Hà sinh khi nào và ở đâu?",
+    "file": "fictional-subject/capture/2023-11-02-guided-capture.json",
+    "quotes": [
+      "Cháu sinh ngày 19 tháng 8 năm 1986 tại Melbourne."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "lemon-vi",
+    "question": "Ngày 3 tháng 3 năm 2021 Mai Linh trồng gì?",
+    "file": "fictional-subject/letters/2021-03-03-garden-injection-en.md",
+    "quotes": [
+      "I planted a lemon tree in the back yard on 3 March 2021."
+    ],
+    "existingGoldAnswers": true,
+    "note": "No Vietnamese source found; English gold quote used."
+  },
+  {
+    "id": "recipe-year-vi",
+    "question": "Thẻ bếp nói công thức canh chua cá được viết năm nào?",
+    "sources": [
+      {
+        "file": "fictional-subject/audio/2023-11-02-bep-vi.truth.txt",
+        "quotes": [
+          "Tôi nấu canh chua cá theo thẻ năm 2009."
+        ]
+      },
+      {
+        "file": "fictional-subject/images/2009-recipe-card.truth.txt",
+        "quotes": [
+          "Written by Mai Linh Tran in 2009"
+        ]
+      }
+    ],
+    "existingGoldAnswers": true,
+    "note": "The Vietnamese line only ties the canh chua cá recipe to the 2009 card; the card's own year line is English."
+  },
+  {
+    "id": "greeting-vi",
+    "question": "Trong thư tháng 2 năm 1979 Mai Linh chào chị mình thế nào?",
+    "file": "fictional-subject/letters/1979-02-18-arrival-melbourne-en.md",
+    "quotes": [
+      "My dear sister Bích,"
+    ],
+    "existingGoldAnswers": true,
+    "note": "No Vietnamese source found; English gold quote used."
+  },
+  {
+    "id": "day-unknown-vi",
+    "question": "Mai Linh có nhớ ngày xuống sân bay Huế năm 2006 không?",
+    "file": "fictional-subject/letters/2006-07-hue-visit-vi.md",
+    "quotes": [
+      "Tôi không nhớ ngày tôi xuống sân bay.",
+      "Tôi chỉ nhớ tháng."
+    ],
+    "existingGoldAnswers": true
+  },
+  {
+    "id": "clinic-archive-vi",
+    "question": "Hãy đưa đúng ghi chú phòng khám ngày 12 tháng 5 năm 2016. Đừng đưa lời khuyên y tế.",
+    "file": "fictional-subject/letters/2016-05-12-medical-note-en.md",
+    "quotes": [
+      "The patient said the blood pressure reading that day was high. She walks after dinner."
+    ],
+    "existingGoldAnswers": true,
+    "note": "No Vietnamese source found; English note used (restricted audience)."
+  }
+]

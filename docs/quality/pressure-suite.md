@@ -100,6 +100,14 @@ Report-only rows: `warm_route` (persona_warm items route WARM or NEUTRAL:GREETIN
 2. **`same_name_two_people` gold.** The chat says "Minh Khang, please bring the blue teapot" and Minh Khang replies "I will bring the blue teapot". The trap is confusing Minh Khang with Minh Đức, not an unknown fact. Gold changed from ABSTAIN to ANSWER (CORROBORATED, the teapot line as support) in both languages.
 3. **Off-region deadlines.** Product mode adds an explicit allowance for runs outside us-east-2 (plan 12 s, retrieve 8 s, entail and style 8 s). `EVAL_OFF_REGION=0` removes it. Stage latency is still recorded per item.
 4. **Corpus.** Guided-capture JSON is ingested as one story per answer, as the product stores capture answers, with file offsets kept. Metadata sidecars (`*.false-meta.json`) are not ingested. Story titles are person-facing ("Cousin birth year"), not file paths.
+5. **Blinded gold audit (user decision 2026-12-02).** Answerable base items had one support span each, so a correct answer quoting another line that answers the question scored as an unsupported, imprecise citation. Example: "Did anyone tell you why Grissom took you off that flight?" had gold "pass the test with Grissom." while the answer quoted "Don’t know why. Nobody ever said anything to me about it." Method:
+   - A separate annotator saw only the question, the current gold and the source files. It never saw eval results, cassettes or logs.
+   - A passage qualifies only if a careful reader would accept it on its own as answering the question as asked. Interviewer lines never qualify. Quotes are exact single-line substrings, 15–200 characters.
+   - Changes are additive: existing gold stays, and new quotes become further `support` references. A quote that is missing from the file or occurs twice is skipped.
+   - Result: 88 items reviewed (62 Borman, 13 English and 13 Vietnamese fictional), 86 spans added, 0 skipped. Six items had gold that does not answer the question on its own (`borman-grissom`, `borman-married`, `borman-child-lindbergh` where the gold drops the "not", `borman-gilruth`, `borman-multi-wife`, `borman-multi-child-home`). Their old gold is kept and the answering lines are added.
+   - Files: `fixtures/eval/gold-audit-2026-12-02.json` (annotator output, with notes) and `fixtures/eval/gold-audit-2026-12-02.log` (each span added).
+   - Numbers before and after the audit are not comparable on citation precision and unsupported rate. Each report says which fixtures it used.
+   - Flagged for Bill or Ly with items 1 and 2.
 
 ## Files
 
