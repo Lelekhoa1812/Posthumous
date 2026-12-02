@@ -21,3 +21,5 @@ shots/
 
 # UI capture rounds
 .ui-shots/
+# ADR 0009 amendment 1: consented test speaker data never enters git
+packages/evaluation/fixtures/consented/

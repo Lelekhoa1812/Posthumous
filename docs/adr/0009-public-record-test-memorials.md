@@ -48,3 +48,24 @@ The owner chose the Vercel Preview deployment on the Neon `test` branch as the t
   - Test objects must use the `test/` key prefix, so the bucket lifecycle expires them.
   - Test audio needed for longer than the lifecycle period must be re-derived from the public source. It must not be copied to a permanent prefix.
 - Band-limited archive audio (about 8 kHz of useful band) is the normal case for deceased people. The voice benchmark must report results on such audio and must not hide them behind studio-quality samples.
+
+## Amendment 1 (owner decision, 2 December 2026): Vietnamese test subjects
+
+### Context
+
+Two more research passes on 2 December 2026 found no deceased Vietnamese-speaking public figure who meets the bar in Decision 2. The passes covered US federal sources, VOA, the Library of Congress, NARA, Wikimedia Commons and archive.org with explicit licences. Evidence: `reports/Vietnamese subjects and voice cloning.md` and `research_notes/Vietnamese subjects and voice cloning/`. Living celebrities stay excluded: provider terms require the speaker's consent (Decision 7), and the owner declined living people on 1 December.
+
+The owner asked for extensive Vietnamese testing of voice, memory and speaking style (AskUserQuestion `VI subject`, 2 December 2026).
+
+### Decision
+
+1. **Consented test speaker.** A living adult who speaks Vietnamese and signs the consent note in `docs/ops/vietnamese-test-speaker-kit.md` may serve as a test memorial. This replaces the deceased-only rule for that person alone.
+   - Consent is recorded in writing before any upload. It names the providers, the purpose (private, non-commercial quality testing), where the data lives, and the right to withdraw.
+   - On withdrawal, the speaker's clones are deleted at the provider and their data is deleted from the test branch and storage within 7 days.
+   - Their stories and audio never enter git. Local files live under `packages/evaluation/fixtures/consented/`, which is gitignored. Database rows live only on the Neon `test` branch, and objects only under the `test/` prefix.
+   - Third parties named in their stories appear under pseudonyms unless those people also consent.
+   - `docs/quality/definition-of-done.md` Rule 6 ("no real family data") is satisfied by this consent. The data is test data given for testing, not family data from a real memorial.
+2. **Benchmark-only corpora.** Anonymous Vietnamese speech from research corpora may be used to measure clone similarity and tone error across many speakers, Northern and Southern. Each corpus's licence is recorded in the bench manifest, and the terms must allow private non-commercial research. Corpus speakers are never shown as memorials, named, or given a memory.
+3. **Continued public-record search.** A deceased VOA Vietnamese Service staff member, speaking in a VOA-produced programme, qualifies under Decision 2 (a federal work). Guest speech does not.
+4. **Providers.** MiniMax is added as a second clone and TTS provider for a head-to-head bench, under the same rules as Fish: labels `pr-test-` or `bench-`, ids recorded in `research_notes/voice-bench/clones.json`, AI label on every playback.
+5. **Budget.** Every provider account is on its free tier. Credit-consuming batches (clone builds, TTS probe runs) are estimated and confirmed with the owner before they run.
