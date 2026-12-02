@@ -18,8 +18,11 @@ import {
   type Mode,
   type Run,
 } from "@posthumous/runtime";
+import { relativeRequest, resolveAnchorDate, unitOverlaps } from "./anchors";
 import { conflictUnitIds, includeConflictSides } from "./conflict";
+import { retrieveWithEmbedFallback } from "./embed-guard";
 import { answerEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
+import { groundFacts } from "./ground";
 import { chooseAnswerLanguage, evidenceLanguages, languageCaption } from "./language";
 import { planAnswer } from "./plan";
 import { extractQuery } from "./query";
@@ -243,6 +246,13 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
   const claim = await claimTurn(deps.run, deps.leases, accepted.turn.id);
   const timings: StageTimings = {};
   const models: ModelNote[] = [];
+  let seenPack: EvidencePack | undefined;
+  let seenQuery: { from: string | null; to: string | null } | undefined;
+  const attach = (result: TurnResult): TurnResult => ({
+    ...result,
+    ...(seenPack ? { evidence: seenPack } : {}),
+    ...(seenQuery ? { queryTime: seenQuery } : {}),
+  });
   const stop = new AbortController();
   const timer = setInterval(() => {
     void deps
@@ -299,7 +309,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
           events: [{ kind: "turn.cancelled", payload: { outcome: "ABSTAIN" } }],
         });
         tell({ type: "cancelled", turnId: accepted.turn.id });
-        return { ...stopped(), route: result.route };
+        return attach({ ...stopped(), route: result.route });
       }
       const committed = await commitTurn(deps.run, claim, {
         envelope: packCommitted(result.envelope, result.suggestions),
@@ -310,10 +320,10 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       });
       if (committed.status !== "committed") {
         tell({ type: "cancelled", turnId: accepted.turn.id });
-        return { ...stopped(), route: result.route };
+        return attach({ ...stopped(), route: result.route });
       }
       tell({ type: "completed", outcome: result.envelope.outcome });
-      return result;
+      return attach(result);
     };
     const base = { turnId: accepted.turn.id, snapshotId: session.snapshot_id, policyEpoch: Number(accepted.turn.policy_epoch) };
     if (decision.route.kind !== "MEMORIAL") {
@@ -335,7 +345,17 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       });
     }
 
-    const queryPromise = timed("query", 1, "query", true, async () => extractQuery(input.text));
+    const queryPromise = timed("query", 1, "query", true, async () => {
+      const extracted = extractQuery(input.text);
+      if (!relativeRequest(input.text)) return extracted;
+      try {
+        const window = await deps.run((tx) => resolveAnchorDate(tx, session.subject_id, input.text));
+        if (!window) return extracted;
+        return { ...extracted, timeFrom: window.from, timeTo: window.to };
+      } catch {
+        return extracted;
+      }
+    });
     const embedPromise = timed("embed", 2, "embed", false, async () => {
       try {
         const vector = await withDeadline(limits.embed, stop.signal, (signal) => deps.embedQuery(input.text, { signal, deadlineMs: limits.embed }));
@@ -345,6 +365,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       }
     });
     const [query, embedding] = await Promise.all([queryPromise, embedPromise]);
+    seenQuery = { from: query.timeFrom, to: query.timeTo };
     const scope: TurnScope = {
       accountId: input.accountId,
       workspaceId: session.workspace_id,
@@ -354,7 +375,32 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       embeddingModelId: snapshot.embedding_model_id ?? "unknown",
     };
     const retrieve = resolveRetrieve(deps);
-    const pack = await timed("retrieve", 3, "retrieve", true, async () => plain(await deps.run((tx) => retrieve(tx, scope, query, embedding))));
+    const retrieved = await timed("retrieve", 3, "retrieve", true, async () =>
+      plain(await retrieveWithEmbedFallback(embedding, (vector) => deps.run((tx) => retrieve(tx, scope, query, vector)))),
+    );
+    seenPack = retrieved;
+    let pack = retrieved;
+    const literalBounds = extractQuery(input.text);
+    const anchored = Boolean(
+      relativeRequest(input.text) &&
+      query.timeFrom &&
+      query.timeTo &&
+      (query.timeFrom !== literalBounds.timeFrom || query.timeTo !== literalBounds.timeTo),
+    );
+    if (anchored && query.timeFrom && query.timeTo) {
+      const window = { from: query.timeFrom, to: query.timeTo };
+      const units = retrieved.units.filter((unit) => unitOverlaps(unit, window));
+      if (units.length === 0) {
+        return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(retrieved.units, locale), models });
+      }
+      const segments = new Set(units.map((unit) => unit.segmentId));
+      pack = {
+        ...retrieved,
+        units,
+        claims: retrieved.claims.filter((claim) => claim.segmentIds.some((id) => segments.has(id)) || units.some((unit) => unit.claimIds.includes(claim.claimId))),
+        conflicts: retrieved.conflicts.filter(([left, right]) => units.some((unit) => unit.claimIds.includes(left) || unit.claimIds.includes(right))),
+      };
+    }
     if (pack.units.length === 0) {
       return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "empty") }), route: decision.route, timings, suggestions: [], models });
     }
@@ -421,6 +467,25 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     }
 
     verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, input.text) };
+    const grounded = groundFacts({ question: input.text, pack, propositions: verified.propositions });
+    if (grounded.abstain) {
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models });
+    }
+    verified = { ...verified, propositions: grounded.propositions };
+    if (grounded.textClip && grounded.clipUnitId && verified.propositions.length === 0) {
+      const envelope = answerEnvelope({
+        ...base,
+        requestedMode: session.effective_mode,
+        locale,
+        pack,
+        lines: [],
+        gap: false,
+        clipUnitId: grounded.clipUnitId,
+        highRisk: decision.highRisk,
+        textClip: true,
+      });
+      return await finish({ envelope, route: decision.route, timings, suggestions: [], models, lines: [] });
+    }
     const answerLanguage = chooseAnswerLanguage({
       listener: locale,
       subjectLocale: input.subjectLocale ?? (profile?.locale?.startsWith("vi") ? "vi" : profile?.locale ? "en" : null),
@@ -461,7 +526,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const droppedFact = verified.checks.some(
       (check) => !check.accepted && !check.gap && check.failures.some((code) => code !== "TOO_MANY" && code !== "TOO_LONG"),
     );
-    const gap = plan.outcome === "PARTIAL" || verified.checks.some((check) => check.gap) || droppedFact;
+    const gap = grounded.gap || plan.outcome === "PARTIAL" || verified.checks.some((check) => check.gap) || droppedFact;
     const envelope = answerEnvelope({
       ...base,
       requestedMode: session.effective_mode,
@@ -469,8 +534,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       pack,
       lines,
       gap: gap && lines.length > 0,
-      clipUnitId: plan.outcome === "ORIGINAL_PLAYBACK" ? plan.clipUnitId : null,
+      clipUnitId: grounded.clipUnitId ?? (plan.outcome === "ORIGINAL_PLAYBACK" ? plan.clipUnitId : null),
       highRisk: decision.highRisk,
+      textClip: grounded.textClip,
     });
     const suggestions = envelope.outcome === "ABSTAIN" ? suggestQuestions(pack.units, locale) : [];
     return await finish({

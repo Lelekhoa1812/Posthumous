@@ -1,0 +1,81 @@
+import { z } from "zod";
+import { DisclosureSchema, ResponseClassSchema, UtteranceKindSchema } from "./enums";
+import { LocaleSchema, UuidSchema } from "./ids";
+
+/**
+ * Listener view of one committed turn.
+ * Lines and sources come from the envelope the viewer was allowed to commit.
+ * The voice flag is kept for later playback. This phase shows captions only.
+ */
+export const TalkVoiceSchema = z.enum(["SPEAK", "TEXT_ONLY"]);
+export type TalkVoice = z.infer<typeof TalkVoiceSchema>;
+
+export const TalkSourceSchema = z.strictObject({
+  unitId: UuidSchema,
+  label: z.string().min(1).max(120),
+  excerpt: z.string().min(1).max(400),
+  date: z.string().min(1).max(40).optional(),
+});
+export type TalkSource = z.infer<typeof TalkSourceSchema>;
+
+export const TalkLineSchema = z.strictObject({
+  text: z.string().min(1).max(1200),
+  language: LocaleSchema,
+  voice: TalkVoiceSchema,
+  kind: UtteranceKindSchema,
+  caption: z.string().min(1).max(240).optional(),
+  sources: z.array(TalkSourceSchema).max(4),
+});
+export type TalkLine = z.infer<typeof TalkLineSchema>;
+
+export const TalkSuggestionSchema = z.strictObject({
+  text: z.string().min(1).max(200),
+  unitId: UuidSchema,
+});
+export type TalkSuggestionView = z.infer<typeof TalkSuggestionSchema>;
+
+export const TalkAnswerViewSchema = z.strictObject({
+  outcome: ResponseClassSchema,
+  disclosure: DisclosureSchema,
+  lines: z.array(TalkLineSchema).min(1).max(12),
+  suggestions: z.array(TalkSuggestionSchema).max(6),
+});
+export type TalkAnswerView = z.infer<typeof TalkAnswerViewSchema>;
+
+export const TalkOpenRequestSchema = z.strictObject({
+  locale: LocaleSchema,
+});
+export type TalkOpenRequest = z.infer<typeof TalkOpenRequestSchema>;
+
+export const TalkOpenResponseSchema = z.strictObject({
+  sessionId: UuidSchema,
+  locale: LocaleSchema,
+  displayName: z.string().min(1).max(200),
+});
+export type TalkOpenResponse = z.infer<typeof TalkOpenResponseSchema>;
+
+export const TalkTurnRequestSchema = z.strictObject({
+  requestId: UuidSchema,
+  text: z.string().trim().min(1).max(500),
+  locale: LocaleSchema,
+});
+export type TalkTurnRequest = z.infer<typeof TalkTurnRequestSchema>;
+
+export const TalkSourceDetailSchema = z.strictObject({
+  label: z.string().min(1).max(120),
+  excerpt: z.string().min(1).max(400),
+  date: z.string().min(1).max(40).optional(),
+});
+export type TalkSourceDetail = z.infer<typeof TalkSourceDetailSchema>;
+
+export const TalkTranscriptSchema = z.strictObject({
+  text: z.string().trim().min(1).max(500),
+});
+export type TalkTranscript = z.infer<typeof TalkTranscriptSchema>;
+
+export const TalkGateSchema = z.strictObject({
+  state: z.enum(["open", "closed", "unpublished"]),
+  subjectId: UuidSchema,
+  displayName: z.string().min(1).max(200),
+});
+export type TalkGate = z.infer<typeof TalkGateSchema>;

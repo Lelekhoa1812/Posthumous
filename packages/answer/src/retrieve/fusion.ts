@@ -8,7 +8,7 @@ import {
   TOKEN_BUDGET,
   VI_CHARS_PER_TOKEN,
 } from "./constants";
-import { addressesSubject, toneContentTokens } from "./terms";
+import { addressesSubject, foldSearch, toneContentTokens } from "./terms";
 import type { RetrievalQuery } from "../types";
 
 export type PathName = "fts" | "trigram" | "vector";
@@ -37,6 +37,90 @@ const PATHS: PathName[] = ["fts", "trigram", "vector"];
  * Trace label. The function counts embedded packable units and applies the same cutoff.
  * A row the viewer cannot read can put the function one side of the cutoff and this label on the other.
  */
+/** Short kinship words whose folded form collides with a different Vietnamese tone. */
+const KINSHIP_FOLD = new Set([
+  "ba",
+  "ma",
+  "bo",
+  "me",
+  "co",
+  "ong",
+  "chi",
+  "anh",
+  "em",
+  "di",
+  "cha",
+  "noi",
+  "ngoai",
+  "bac",
+  "chu",
+  "cu",
+  "cau",
+  "mo",
+]);
+
+export function kinshipToneTokens(query: RetrievalQuery): string[] {
+  return toneContentTokens(query.raw).filter((token) => {
+    const folded = foldSearch(token);
+    return folded.length >= 2 && folded.length <= 6 && KINSHIP_FOLD.has(folded);
+  });
+}
+
+export function unitHasKinshipToken(text: string, tokens: string[]): boolean {
+  const words = new Set(
+    text
+      .normalize("NFC")
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((word) => word.length > 0),
+  );
+  return tokens.every((token) => words.has(token.normalize("NFC").toLowerCase()));
+}
+
+/**
+ * Place the best visible unit for the other side of an approved contradiction next to its sibling.
+ * A claim with no visible unit is left out. The caller must not mark that conflict.
+ */
+export function insertContradictionSiblings<T extends FusionUnit>(
+  ranked: T[],
+  conflicts: Array<[string, string]>,
+  pool: T[],
+): T[] {
+  const topClaims = new Set(ranked.slice(0, 30).flatMap((unit) => unit.claimIds));
+  const byClaim = new Map<string, T[]>();
+  for (const unit of pool) {
+    for (const claimId of unit.claimIds) {
+      const list = byClaim.get(claimId) ?? [];
+      list.push(unit);
+      byClaim.set(claimId, list);
+    }
+  }
+  const order = [...ranked];
+  const scored = new Map(ranked.map((unit) => [unit.id, unit]));
+  for (const [left, right] of conflicts) {
+    const trigger = topClaims.has(left) ? left : topClaims.has(right) ? right : null;
+    if (!trigger) continue;
+    const missing = trigger === left ? right : left;
+    const options = byClaim.get(missing) ?? [];
+    if (options.length === 0) continue;
+    const best = [...options].sort((a, b) => {
+      const scoreA = scored.get(a.id)?.score ?? a.score;
+      const scoreB = scored.get(b.id)?.score ?? b.score;
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      if (a.unitKind !== b.unitKind) return a.unitKind === "SEGMENT_WINDOW" ? -1 : 1;
+      return a.id.localeCompare(b.id);
+    })[0];
+    if (!best) continue;
+    const placed = scored.get(best.id) ?? best;
+    const existing = order.findIndex((unit) => unit.id === placed.id);
+    if (existing >= 0) order.splice(existing, 1);
+    const triggerAt = order.findIndex((unit) => unit.claimIds.includes(trigger));
+    order.splice(triggerAt + 1, 0, placed);
+    topClaims.add(missing);
+  }
+  return order;
+}
+
 export function selectVectorMode(authorizedCount: number, hasEmbedding: boolean): "exact" | "hnsw" | "skipped" {
   if (!hasEmbedding) return "skipped";
   if (authorizedCount <= EXACT_VECTOR_LIMIT) return "exact";
@@ -75,19 +159,26 @@ function day(value: string | null): string | null {
   return match?.[1] ?? null;
 }
 
-/** Closed overlap. A missing bound on one side copies the bound that is present, so a single date is a point. */
+const OPEN_START = "0001-01-01";
+const OPEN_END = "9999-12-31";
+
+/**
+ * Closed overlap. A missing start is open toward the past. A missing end is open toward the future.
+ * A side with neither bound does not overlap.
+ */
 export function rangesOverlap(
   qFrom: string | null,
   qTo: string | null,
   uFrom: string | null,
   uTo: string | null,
 ): boolean {
-  const left0 = day(qFrom) ?? day(qTo);
-  const left1 = day(qTo) ?? day(qFrom);
-  const right0 = day(uFrom) ?? day(uTo);
-  const right1 = day(uTo) ?? day(uFrom);
-  if (!left0 || !left1 || !right0 || !right1) return false;
-  return left0 <= right1 && right0 <= left1;
+  const qStart = day(qFrom);
+  const qEnd = day(qTo);
+  const uStart = day(uFrom);
+  const uEnd = day(uTo);
+  if (!qStart && !qEnd) return false;
+  if (!uStart && !uEnd) return false;
+  return (qStart ?? OPEN_START) <= (uEnd ?? OPEN_END) && (uStart ?? OPEN_START) <= (qEnd ?? OPEN_END);
 }
 
 function toneExactFactor(query: RetrievalQuery, text: string): number {
@@ -151,6 +242,8 @@ export function collapseClaimsIntoWindows(units: FusionUnit[]): FusionUnit[] {
       if (window && window.id !== unit.id && (!target || window.score > target.score)) target = window;
     }
     if (!target) continue;
+    // A higher-scoring claim is an independent contributor voice. Keep that unit.
+    if (unit.score > target.score) continue;
     target.claimIds = [...new Set([...target.claimIds, ...unit.claimIds])];
     if (unit.score > target.score) target.score = unit.score;
     target.ranks = bestRanks(target.ranks, unit.ranks);

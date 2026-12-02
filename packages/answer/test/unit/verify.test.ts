@@ -149,6 +149,45 @@ describe("verifier", () => {
     expect(result.checks.find((check) => check.id === "p5")?.failures).toEqual(["TOO_MANY"]);
   });
 
+  it("rejects a DIRECT number that is only on the claim, not in the quote", () => {
+    const quote = "I arrived in Melbourne.";
+    const withClaim = pack([unit({ unitId: "arrival", text: quote })], {
+      claims: [{ claimId: CLAIM, statement: "I arrived on 14 February 1979", predicate: "arrive", polarity: "POSITIVE", modality: "ASSERTED", sensitivity: "NORMAL", assertionKind: "SUBJECT_DIRECT", segmentIds: [SEG] }],
+    });
+    const check = checkProposition(
+      prop({ text: "I arrived in Melbourne in 1979.", directQuote: false, claimIds: [CLAIM], support: [{ unitId: "arrival", quote }] }),
+      withClaim,
+    );
+    expect(check.failures[0]).toMatch(/UNSUPPORTED_TOKEN:1979/);
+  });
+
+  it("rejects a first-person paraphrase of someone else's story", () => {
+    const quote = "Helen will bring the biscuits next week.";
+    const third = pack([
+      unit({ unitId: "helen", text: quote, assertionKind: "THIRD_PARTY", authoredBySubject: false, contributorRelation: "friend", sourceTitle: "Helen Carter" }),
+    ]);
+    const paraphrase = checkProposition(
+      prop({ text: "I will bring the biscuits next week.", kind: "CORROBORATED", directQuote: false, support: [{ unitId: "helen", quote }] }),
+      third,
+    );
+    expect(paraphrase.failures).toEqual(["NOT_OWN_MEMORY"]);
+    const exact = checkProposition(
+      prop({ text: quote, kind: "CORROBORATED", support: [{ unitId: "helen", quote }] }),
+      third,
+    );
+    expect(exact.accepted).toBe(true);
+  });
+
+  it("rejects a literal reading that the same unit denies", () => {
+    const text = "The department wrote that the roof is almost new. I do not mean that the roof is new.";
+    const roof = pack([unit({ unitId: "roof", text })]);
+    const check = checkProposition(
+      prop({ text: "The department wrote that the roof is almost new.", support: [{ unitId: "roof", quote: "The department wrote that the roof is almost new." }] }),
+      roof,
+    );
+    expect(check.failures).toEqual(["DENIED_IN_SOURCE"]);
+  });
+
   it("does not use a documented unit as DIRECT", () => {
     const quote = "Written by Mai Linh Tran in 2009";
     const documented = pack([unit({ unitId: "card", text: quote, assertionKind: "DOCUMENTED", authoredBySubject: true })]);

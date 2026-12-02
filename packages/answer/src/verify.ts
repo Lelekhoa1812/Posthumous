@@ -115,10 +115,13 @@ export function checkProposition(input: unknown, pack: EvidencePack, options: Ve
 
   const highRisk = options.highRisk || pack.claims.some((claim) => prop.claimIds.includes(claim.claimId) && claim.sensitivity === "HIGH_RISK");
   if (highRisk && firstPerson(prop.text)) return fail(prop.id, "HIGH_RISK_FIRST_PERSON");
+  if (notOwnMemory(prop, spans)) return fail(prop.id, "NOT_OWN_MEMORY");
 
   const quotes = spans.map((span) => span.quote);
   const translated = isTranslatedProposition(prop.text, quotes);
-  const allowed = spans.map((span) => supportText([span], pack, prop.claimIds, span.unit)).join("\n");
+  const wide = spans.map((span) => supportText([span], pack, prop.claimIds, span.unit)).join("\n");
+  // A DIRECT line may use only the quoted words. A claim date or a title is not a quote.
+  const allowed = prop.kind === "DIRECT" ? quotes.join("\n") : wide;
   if (translated) {
     const strayNumber = numbersIn(prop.text).find((number) => !allowed.includes(number));
     if (strayNumber) return fail(prop.id, `UNSUPPORTED_TOKEN:${strayNumber}`);
@@ -129,6 +132,7 @@ export function checkProposition(input: unknown, pack: EvidencePack, options: Ve
     if (missing.length > 0) return fail(prop.id, `UNSUPPORTED_TOKEN:${missing.join(",")}`);
     const feelings = feelingPhrases(prop.text).filter((phrase) => !fold(allowed).includes(phrase));
     if (feelings.length > 0) return fail(prop.id, "NEW_FEELING");
+    if (deniedBySource(prop.text, spans)) return fail(prop.id, "DENIED_IN_SOURCE");
   }
 
   const evidence = spans.map((span) => ({
@@ -142,6 +146,35 @@ export function checkProposition(input: unknown, pack: EvidencePack, options: Ve
   }));
   const exact = isExactQuote(prop, spans);
   return { id: prop.id, accepted: true, failures: [], needsEntailment: !exact || translated, evidence, proposition: { ...prop, translated } };
+}
+
+const TOKEN_STOP = new Set([
+  "that", "this", "with", "from", "have", "they", "them", "your", "were", "been", "into", "about", "their",
+  "the", "and", "was", "not", "for", "her", "his", "she", "you", "are", "but",
+]);
+
+function contentTokens(input: string): string[] {
+  return (fold(input).match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => word.length >= 3 && !TOKEN_STOP.has(word));
+}
+
+function notOwnMemory(prop: Proposition, spans: SupportSpan[]): boolean {
+  if (prop.kind === "DIRECT" || !firstPerson(prop.text) || isExactQuote(prop, spans)) return false;
+  return spans.some((span) => !span.unit.authoredBySubject || span.unit.assertionKind === "THIRD_PARTY");
+}
+
+function deniedBySource(proposition: string, spans: SupportSpan[]): boolean {
+  if (isNegative(proposition)) return false;
+  const propTokens = new Set(contentTokens(proposition));
+  for (const span of spans) {
+    for (const sentence of span.unit.text.split(/(?<=[.!?])\s+|\n+/)) {
+      const folded = fold(sentence);
+      if (!/do not mean|don't mean|voice is not mine|that voice is not|do not treat this date/.test(folded)) continue;
+      let shared = 0;
+      for (const token of contentTokens(sentence)) if (propTokens.has(token)) shared += 1;
+      if (shared >= 2) return true;
+    }
+  }
+  return false;
 }
 
 function isExactQuote(prop: Proposition, spans: SupportSpan[]): boolean {

@@ -75,6 +75,11 @@ export function playbackCaption(locale: Locale): string {
   return locale === "vi" ? "Đây là bản ghi gốc." : "Here is the original recording.";
 }
 
+/** A written original. The caption states no medical fact. */
+export function archiveCaption(locale: Locale): string {
+  return locale === "vi" ? "Đây là bản gốc, từ những câu chuyện của họ." : "Here is the original, from their stories.";
+}
+
 /** One sentence for an empty pack and for a pack that cannot answer. Hidden and absent use the same words. */
 export function listenerMiss(locale: Locale, _why: "empty" | "hidden" | "insufficient" = "empty"): string {
   return abstainLine(locale);
@@ -242,7 +247,7 @@ export function refusalText(route: Route, locale: Locale): string {
 }
 
 export function catalogTexts(): string[] {
-  const lines = [unknownLine("en"), unknownLine("vi"), abstainLine("en"), abstainLine("vi"), playbackCaption("en"), playbackCaption("vi"), stoppedLine("en"), stoppedLine("vi")];
+  const lines = [unknownLine("en"), unknownLine("vi"), abstainLine("en"), abstainLine("vi"), playbackCaption("en"), playbackCaption("vi"), archiveCaption("en"), archiveCaption("vi"), stoppedLine("en"), stoppedLine("vi")];
   for (const locale of ["en", "vi"] as const) {
     lines.push(CRISIS[locale], LANGUAGE_NOTE[locale], TRANSLATION_CAPTION[locale], SHOWN_AS_WRITTEN[locale], DISAGREE_GENERIC[locale], CONFLICT_GENERIC[locale]);
     for (const block of Object.values(BLOCK)) lines.push(block[locale]);
@@ -263,6 +268,7 @@ export function catalogPairs(): Array<{ key: string; en: string; vi: string }> {
     { key: "abstain", en: abstainLine("en"), vi: abstainLine("vi") },
     { key: "stopped", en: stoppedLine("en"), vi: stoppedLine("vi") },
     { key: "playback", en: playbackCaption("en"), vi: playbackCaption("vi") },
+    { key: "archive", en: archiveCaption("en"), vi: archiveCaption("vi") },
     { key: "language", en: LANGUAGE_NOTE.en, vi: LANGUAGE_NOTE.vi },
     { key: "translation", en: TRANSLATION_CAPTION.en, vi: TRANSLATION_CAPTION.vi },
     { key: "shown-as-written", en: SHOWN_AS_WRITTEN.en, vi: SHOWN_AS_WRITTEN.vi },

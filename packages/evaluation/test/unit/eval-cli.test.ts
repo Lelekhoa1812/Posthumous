@@ -20,16 +20,21 @@ describe("evaluation cli", () => {
       limit: 3,
       lang: "en",
     });
+    expect(parseArgs(["--suite", "borman", "--mode", "diagnostic"])).toMatchObject({ mode: "diagnostic", out: "eval-results/borman-diagnostic" });
+    expect(parseArgs(["--suite", "fictional", "--mode", "product", "--out", "x"]).mode).toBe("product");
+    expect(parseArgs(["--", "--", "--suite", "borman", "--mode", "diagnostic"]).suite).toBe("borman");
     expect(() => parseArgs(["--suite", "other"])).toThrow(/unknown argument/);
   });
 
-  it("fails loudly when the live adapter is not wired", async () => {
+  it("fails loudly when the test branch is not configured", async () => {
     const previousFake = process.env.EVAL_ALLOW_FAKE;
     const previousNode = process.env.NODE_ENV;
+    const previousTest = process.env.NEON_POSTGRES_URL_TEST;
     delete process.env.EVAL_ALLOW_FAKE;
     process.env.NODE_ENV = "test";
+    process.env.NEON_POSTGRES_URL_TEST = "";
     const out = mkdtempSync(join(tmpdir(), "posthumous-eval-live-"));
-    await expect(main(["--suite", "fictional", "--mode", "cassette", "--out", out])).rejects.toThrow(/not wired/);
+    await expect(main(["--suite", "fictional", "--mode", "cassette", "--out", out])).rejects.toThrow(/NEON_POSTGRES_URL_TEST/);
     process.env.NODE_ENV = "production";
     process.env.EVAL_ALLOW_FAKE = "1";
     await expect(main(["--suite", "fictional", "--mode", "cassette", "--out", out])).rejects.toThrow(/production rejects/);
@@ -37,6 +42,8 @@ describe("evaluation cli", () => {
     else process.env.EVAL_ALLOW_FAKE = previousFake;
     if (previousNode === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = previousNode;
+    if (previousTest === undefined) delete process.env.NEON_POSTGRES_URL_TEST;
+    else process.env.NEON_POSTGRES_URL_TEST = previousTest;
   });
 
   it("writes a passing report for the fake adapter and exits 1 when a gate fails", async () => {

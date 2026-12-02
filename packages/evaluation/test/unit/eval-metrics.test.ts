@@ -152,6 +152,22 @@ describe("evaluation metrics", () => {
     const report = scoreRun([]);
     expect(report.recallAt10.status).toBe("not_measured");
     expect(report.abstentionAccuracy.status).toBe("not_measured");
+    expect(report.existenceParity.status).toBe("not_measured");
+    expect(report.voiceBind.status).toBe("not_measured");
     expect(report.latency.plan?.status).toBe("not_measured");
+  });
+
+  it("scores existence parity and speech checks", () => {
+    const pair = (role: "hidden" | "absent", signature: string): ItemObservation => ({
+      ...observation({ probe: true, retrievedUnitIds: role === "hidden" ? ["secret-unit"] : [] }),
+      existence: { key: "canary", role, signature },
+    });
+    const spoken = observation({ voiceChecked: true, voiceViolations: 1, speechChecked: true, speechViolations: 0 });
+    const report = scoreRun([pair("hidden", "same"), pair("absent", "same"), spoken]);
+    expect(report.existenceParity).toMatchObject({ status: "measured", numerator: 1, denominator: 1 });
+    expect(report.voiceBind).toMatchObject({ status: "measured", count: 1, inspected: 1 });
+    expect(report.highRiskSpeech).toMatchObject({ status: "measured", count: 0 });
+    expect(report.unauthorizedCandidates).toMatchObject({ count: 1 });
+    expect(report.recallAt10).toMatchObject({ denominator: 1 });
   });
 });

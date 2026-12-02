@@ -31,6 +31,9 @@ describe("extractQuery", () => {
     const feb = extractQuery("in February 1979");
     expect(feb.timeFrom).toBe("1979-02-01");
     expect(feb.timeTo).toBe("1979-02-28");
+    const year = extractQuery("In 2006, what did she write?");
+    expect(year.timeFrom).toBe("2006-01-01");
+    expect(year.timeTo).toBe("2006-12-31");
   });
 
   it("normalizes whitespace and keeps the raw text", () => {

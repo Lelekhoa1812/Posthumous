@@ -1,16 +1,22 @@
+import { appendFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { scrubKeys } from "@posthumous/router";
 import type { SuiteName } from "./adapter";
 import { livePipelineAdapter } from "./adapter-live";
+import { loadDotEnv } from "./env";
 import { fakePipelineAdapter } from "./fake-adapter";
-import { runEval } from "./run";
+import { runEval, type RunMode } from "./run";
 
 export type CliArgs = {
   suite: SuiteName;
-  mode: "cassette" | "live";
+  mode: RunMode;
   out: string;
   limit?: number;
   lang?: "en" | "vi";
 };
+
+const MODES = new Set<RunMode>(["cassette", "live", "product", "diagnostic"]);
 
 export function parseArgs(argv: readonly string[]): CliArgs {
   let suite: CliArgs["suite"] | undefined;
@@ -21,13 +27,14 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
     const next = argv[index + 1];
+    if (arg === "--") continue;
     if (arg === "--suite" && (next === "fictional" || next === "borman")) {
       suite = next;
       index += 1;
       continue;
     }
-    if (arg === "--mode" && (next === "cassette" || next === "live")) {
-      mode = next;
+    if (arg === "--mode" && next && MODES.has(next as RunMode)) {
+      mode = next as RunMode;
       index += 1;
       continue;
     }
@@ -48,28 +55,39 @@ export function parseArgs(argv: readonly string[]): CliArgs {
     }
     throw new Error(`unknown argument: ${arg ?? ""}`);
   }
-  if (!suite || !mode || !out) {
-    throw new Error("usage: pnpm eval --suite fictional|borman --mode cassette|live --out eval-results/ [--limit N] [--lang en|vi]");
+  if (!suite || !mode) {
+    throw new Error("usage: pnpm eval --suite fictional|borman --mode cassette|live|product|diagnostic [--out eval-results/] [--limit N] [--lang en|vi]");
   }
-  return { suite, mode, out, ...(limit != null ? { limit } : {}), ...(lang ? { lang } : {}) };
+  return { suite, mode, out: out ?? `eval-results/${suite}-${mode}`, ...(limit != null ? { limit } : {}), ...(lang ? { lang } : {}) };
 }
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
   if (process.env.NODE_ENV === "production" && process.env.EVAL_ALLOW_FAKE === "1") {
     throw new Error("production rejects the fake pipeline adapter");
   }
+  loadDotEnv();
   const args = parseArgs(argv);
   const mock = process.env.EVAL_ALLOW_FAKE === "1";
-  const adapter = mock ? fakePipelineAdapter("fail") : livePipelineAdapter();
+  const diagnostic = args.mode === "diagnostic";
+  mkdirSync(args.out, { recursive: true });
+  const log = (line: string) => {
+    const safe = scrubKeys(line);
+    appendFileSync(join(args.out, "progress.log"), `${safe}\n`);
+    process.stderr.write(`${safe}\n`);
+  };
+  const adapter = mock ? fakePipelineAdapter("fail") : livePipelineAdapter({ mode: args.mode === "live" ? "product" : args.mode, log });
   const result = await runEval({
     suite: args.suite,
     mode: args.mode,
     outDir: args.out,
     adapter,
     mock,
+    gatesApply: !diagnostic,
+    log,
     ...(args.limit != null ? { limit: args.limit } : {}),
     ...(args.lang ? { lang: args.lang } : {}),
   });
+  if (!mock && !diagnostic && result.report.gates.some((gate) => gate.required && gate.status !== "pass")) return 1;
   return result.exitCode;
 }
 

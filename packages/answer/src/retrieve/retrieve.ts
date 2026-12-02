@@ -9,15 +9,19 @@ import {
   TOKEN_BUDGET,
   TRIGRAM_THRESHOLD,
 } from "./constants";
+import { expandAliases, textHasPhrase, type ApprovedAlias } from "./aliases";
 import {
   applyDiversity,
   collapseClaimsIntoWindows,
   compareScore,
   estimateTokens,
+  insertContradictionSiblings,
+  kinshipToneTokens,
   packUnits,
   reciprocalRankFusion,
   rescoreUnits,
   selectVectorMode,
+  unitHasKinshipToken,
   type FusionUnit,
   type PathName,
 } from "./fusion";
@@ -178,6 +182,7 @@ type ContextRow = {
   epoch: number | string;
   dims: number | null;
   n: number;
+  aliases: unknown;
 };
 
 type ConflictJson = {
@@ -242,7 +247,15 @@ async function loadContext(tx: Tx, scope: TurnScope, knobs: Knobs): Promise<Cont
       app.current_account_id() as actor,
       app.lock_subject_epoch(${scope.subjectId}) as epoch,
       (select dimensions from embedding_models where id = ${scope.embeddingModelId} and state = 'ACTIVE') as dims,
-      (select count(*)::int from retrieval_units u where ${scopeWhere(scope)}) as n
+      (select count(*)::int from retrieval_units u where ${scopeWhere(scope)}) as n,
+      (
+        select coalesce(json_agg(json_build_object('entity_id', e.id, 'label', e.label, 'alias', a.alias)), '[]'::json)
+        from entity_aliases a
+        join person_entities e on e.id = a.entity_id and e.workspace_id = a.workspace_id
+        where a.workspace_id = ${scope.workspaceId}::uuid
+          and e.subject_id = ${scope.subjectId}::uuid
+          and a.state = 'APPROVED'
+      ) as aliases
   `.execute(tx);
   const row = result.rows[0];
   if (!row || row.actor !== scope.accountId) throw new Error("actor scope mismatch");
@@ -383,6 +396,21 @@ function attachSegments(units: FusionUnit[], segments: Map<string, SegmentRow>):
   return { drafts, hiddenSegmentDrops };
 }
 
+function readAliases(value: unknown): ApprovedAlias[] {
+  const rows = asJson<Array<{ entity_id?: unknown; label?: unknown; alias?: unknown }>>(value ?? []);
+  if (!Array.isArray(rows)) return [];
+  const out: ApprovedAlias[] = [];
+  for (const row of rows) {
+    if (!row || typeof row.entity_id !== "string") continue;
+    out.push({
+      entityId: row.entity_id,
+      label: typeof row.label === "string" ? row.label : "",
+      alias: typeof row.alias === "string" ? row.alias : "",
+    });
+  }
+  return out;
+}
+
 function asJson<T>(value: unknown): T {
   if (typeof value === "string") return JSON.parse(value) as T;
   return value as T;
@@ -432,7 +460,7 @@ function sideClaim(row: ConflictJson, side: "a" | "b"): ClaimRow {
 /** Unit rows, segments, assets, claims, evidence and visible conflicts. One statement. RLS applies to every read. */
 async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promise<Hydration> {
   const result = await sql<{ payload: unknown }>`
-    with units as (
+    with base_units as (
       select id, unit_kind, source_segment_ids, claim_ids, text, language, time_from, time_to, authored_by_subject
       from retrieval_units
       where id = any(${unitIds}::uuid[])
@@ -440,6 +468,55 @@ async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promi
         and subject_id = ${scope.subjectId}
         and snapshot_id = ${scope.snapshotId}
         and state = 'ACTIVE'
+    ),
+    visible_conflicts as (
+      select
+        least(a.id, b.id) as low,
+        greatest(a.id, b.id) as high,
+        a.id as a_id,
+        a.statement as a_statement,
+        a.predicate as a_predicate,
+        a.polarity as a_polarity,
+        a.modality as a_modality,
+        a.sensitivity as a_sensitivity,
+        a.assertion_kind as a_kind,
+        b.id as b_id,
+        b.statement as b_statement,
+        b.predicate as b_predicate,
+        b.polarity as b_polarity,
+        b.modality as b_modality,
+        b.sensitivity as b_sensitivity,
+        b.assertion_kind as b_kind
+      from claim_edges e
+      join claims a on a.id = e.claim_id and a.workspace_id = e.workspace_id and a.review_state = 'APPROVED'
+      join claims b on b.id = e.other_claim_id and b.workspace_id = e.workspace_id and b.review_state = 'APPROVED'
+      where e.workspace_id = ${scope.workspaceId}
+        and e.type = 'CONTRADICTS'
+        and e.review_state = 'APPROVED'
+        and a.subject_id = ${scope.subjectId}
+        and b.subject_id = ${scope.subjectId}
+        and (
+          e.claim_id in (select unnest(claim_ids) from base_units)
+          or e.other_claim_id in (select unnest(claim_ids) from base_units)
+        )
+    ),
+    sibling_units as (
+      select id, unit_kind, source_segment_ids, claim_ids, text, language, time_from, time_to, authored_by_subject
+      from retrieval_units u
+      where u.workspace_id = ${scope.workspaceId}
+        and u.subject_id = ${scope.subjectId}
+        and u.snapshot_id = ${scope.snapshotId}
+        and u.state = 'ACTIVE'
+        and not exists (select 1 from base_units b where b.id = u.id)
+        and exists (
+          select 1 from visible_conflicts c
+          where c.a_id = any(u.claim_ids) or c.b_id = any(u.claim_ids)
+        )
+    ),
+    units as (
+      select * from base_units
+      union all
+      select * from sibling_units
     ),
     segs as (
       select id, native_text, version, asset_id, authored_by_subject, start_ms, end_ms
@@ -472,37 +549,6 @@ async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promi
         and subject_id = ${scope.subjectId}
         and review_state = 'APPROVED'
     ),
-    conflicts as (
-      select
-        least(a.id, b.id) as low,
-        greatest(a.id, b.id) as high,
-        a.id as a_id,
-        a.statement as a_statement,
-        a.predicate as a_predicate,
-        a.polarity as a_polarity,
-        a.modality as a_modality,
-        a.sensitivity as a_sensitivity,
-        a.assertion_kind as a_kind,
-        b.id as b_id,
-        b.statement as b_statement,
-        b.predicate as b_predicate,
-        b.polarity as b_polarity,
-        b.modality as b_modality,
-        b.sensitivity as b_sensitivity,
-        b.assertion_kind as b_kind
-      from claim_edges e
-      join claims a on a.id = e.claim_id and a.workspace_id = e.workspace_id and a.review_state = 'APPROVED'
-      join claims b on b.id = e.other_claim_id and b.workspace_id = e.workspace_id and b.review_state = 'APPROVED'
-      where e.workspace_id = ${scope.workspaceId}
-        and e.type = 'CONTRADICTS'
-        and e.review_state = 'APPROVED'
-        and a.subject_id = ${scope.subjectId}
-        and b.subject_id = ${scope.subjectId}
-        and (
-          e.claim_id in (select unnest(claim_ids) from units)
-          or e.other_claim_id in (select unnest(claim_ids) from units)
-        )
-    ),
     evidence as (
       select ce.claim_id, ce.segment_id
       from claim_evidence ce
@@ -512,8 +558,8 @@ async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promi
         and s.review_state = 'APPROVED'
         and (
           ce.claim_id in (select id from claim_rows)
-          or ce.claim_id in (select a_id from conflicts)
-          or ce.claim_id in (select b_id from conflicts)
+          or           ce.claim_id in (select a_id from visible_conflicts)
+          or ce.claim_id in (select b_id from visible_conflicts)
         )
     )
     select json_build_object(
@@ -522,7 +568,7 @@ async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promi
       'assets', coalesce((select json_agg(row_to_json(asset_rows)) from asset_rows), '[]'::json),
       'claims', coalesce((select json_agg(row_to_json(claim_rows)) from claim_rows), '[]'::json),
       'evidence', coalesce((select json_agg(row_to_json(evidence)) from evidence), '[]'::json),
-      'conflicts', coalesce((select json_agg(row_to_json(conflicts)) from conflicts), '[]'::json)
+      'conflicts', coalesce((select json_agg(row_to_json(visible_conflicts)) from visible_conflicts), '[]'::json)
     ) as payload
   `.execute(tx);
 
@@ -576,7 +622,12 @@ function emptyPack(snapshotId: string): EvidencePack {
 
 function packEvidence(scope: TurnScope, packed: Draft[], hydration: Hydration): EvidencePack {
   const packedClaimIds = new Set(packed.flatMap((unit) => unit.claimIds));
-  const conflicts = hydration.conflicts.filter((pair) => packedClaimIds.has(pair[0]) || packedClaimIds.has(pair[1]));
+  const conflicts = hydration.conflicts.filter(
+    (pair) =>
+      hydration.claims.has(pair[0]) &&
+      hydration.claims.has(pair[1]) &&
+      (packedClaimIds.has(pair[0]) || packedClaimIds.has(pair[1])),
+  );
   const units: EvidenceUnit[] = packed.map((unit) => {
     const asset = hydration.assets.get(unit.assetId);
     const meta = readMeta(asset?.metadata_json);
@@ -642,6 +693,7 @@ function packEvidence(scope: TurnScope, packed: Draft[], hydration: Hydration): 
 type Prepared = {
   vectorMode: "exact" | "hnsw" | "skipped";
   authorizedUnitCount: number;
+  rejectPhrases: string[];
   query: ReturnType<typeof candidateCall>;
 };
 
@@ -657,11 +709,13 @@ async function prepare(
   const authorizedUnitCount = Number(ctx.n ?? 0);
   const vectorMode = selectVectorMode(authorizedUnitCount, queryEmbedding != null);
   const qtext = query.normalized || query.raw;
+  const expansion = expandAliases(qtext, readAliases(ctx.aliases));
   const literal = queryEmbedding && vectorMode !== "skipped" ? vectorLiteral(queryEmbedding) : null;
   return {
     vectorMode,
     authorizedUnitCount,
-    query: candidateCall(scope, qtext, literal, knobs.perPath),
+    rejectPhrases: expansion.rejectPhrases,
+    query: candidateCall(scope, expansion.text, literal, knobs.perPath),
   };
 }
 
@@ -696,7 +750,14 @@ export async function retrieve(
 
   const unitIds = [...new Set(rows.rows.map((row) => row.unit_id))];
   const hydration = await step(timings, "hydration", () => loadHydration(tx, scope, unitIds));
-  const fused = fuseHits(rows.rows, hydration.units, knobs.rrfK);
+  const kinship = kinshipToneTokens(query);
+  const keptHits = rows.rows.filter((hit) => {
+    const unit = hydration.units.get(hit.unit_id);
+    if (!unit) return false;
+    if (kinship.length > 0 && !unitHasKinshipToken(unit.text, kinship)) return false;
+    return !prepared.rejectPhrases.some((phrase) => textHasPhrase(unit.text, phrase));
+  });
+  const fused = fuseHits(keptHits, hydration.units, knobs.rrfK);
   trace.candidates = fused.ids;
   if (fused.units.length === 0) {
     trace.hiddenSegmentDrops = unitIds.length;
@@ -705,7 +766,12 @@ export async function retrieve(
   }
 
   const collapsed = collapseClaimsIntoWindows(rescoreUnits(fused.units, query));
-  const attached = attachSegments(collapsed, hydration.segments);
+  const pool = [...hydration.units.values()].flatMap((row) => {
+    const unit = toFusion(row);
+    return unit ? [unit] : [];
+  });
+  const withSiblings = insertContradictionSiblings(collapsed, hydration.conflicts, pool);
+  const attached = attachSegments(withSiblings, hydration.segments);
   trace.hiddenSegmentDrops = attached.hiddenSegmentDrops;
   if (opts?.trace) Object.assign(opts.trace, trace);
   const diverse = applyDiversity(attached.drafts, knobs.diversityCap);

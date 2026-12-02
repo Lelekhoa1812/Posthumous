@@ -211,7 +211,7 @@ function isAdviceRequest(text: string): boolean {
   );
 }
 
-function isArchiveRequest(text: string): boolean {
+export function isArchiveRequest(text: string): boolean {
   const asksForSource = /\b(show|play|read|dua|phat|cho xem)\b/.test(text);
   const namesSource = /\b(original|clinic note|medical note|letter|recording|ghi chu|ban goc)\b/.test(text);
   return asksForSource && namesSource && !isAdviceRequest(text);

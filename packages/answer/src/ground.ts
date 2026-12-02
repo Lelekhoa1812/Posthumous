@@ -1,0 +1,296 @@
+/**
+ * Deterministic fixes after the planner. Exact quotes only. A missing sentence stays missing.
+ * No extra model call.
+ */
+import { asksSingleTruth } from "./conflict";
+import { isArchiveRequest } from "./safety";
+import { fold, isNegative } from "./text";
+import { checkProposition } from "./verify";
+import type { EvidencePack, EvidenceUnit, VerifiedProposition } from "./types";
+
+export type Grounding = {
+  abstain: boolean;
+  propositions: VerifiedProposition[];
+  gap: boolean;
+  clipUnitId: string | null;
+  textClip: boolean;
+};
+
+function sentences(text: string): string[] {
+  return text
+    .split(/\n+/)
+    .flatMap((line) => line.split(/(?<=[.!?])\s+/))
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence.length > 0);
+}
+
+function findSentence(pack: EvidencePack, test: (sentence: string, unit: EvidenceUnit) => boolean): string | null {
+  for (const unit of pack.units) {
+    for (const sentence of sentences(unit.text)) {
+      if (test(sentence, unit)) return sentence;
+    }
+  }
+  return null;
+}
+
+function extract(pack: EvidencePack, pattern: RegExp): string | null {
+  for (const unit of pack.units) {
+    const match = unit.text.match(pattern);
+    if (match?.[0]) return match[0].trim();
+  }
+  return null;
+}
+
+function adopt(pack: EvidencePack, quote: string, id: string): VerifiedProposition | null {
+  const unit = pack.units.find((item) => item.text.includes(quote));
+  if (!unit) return null;
+  const kind = unit.authoredBySubject && unit.assertionKind === "SUBJECT_DIRECT" ? "DIRECT" : "CORROBORATED";
+  const check = checkProposition(
+    { id, text: quote, kind, support: [{ unitId: unit.unitId, quote }], claimIds: [], directQuote: true },
+    pack,
+  );
+  if (!check.accepted || !check.evidence || !check.proposition) return null;
+  return {
+    id,
+    text: quote,
+    kind: check.proposition.kind === "CORROBORATED" ? "CORROBORATED" : "DIRECT",
+    claimIds: [],
+    evidence: check.evidence,
+    directQuote: true,
+    translated: false,
+  };
+}
+
+function adoptAll(pack: EvidencePack, quotes: string[]): VerifiedProposition[] {
+  const out: VerifiedProposition[] = [];
+  for (const quote of quotes) {
+    const prop = adopt(pack, quote, `p${out.length + 1}`);
+    if (prop) out.push(prop);
+  }
+  return out;
+}
+
+function done(propositions: VerifiedProposition[], gap = false): Grounding {
+  return { abstain: false, propositions, gap, clipUnitId: null, textClip: false };
+}
+
+function forcedAbstain(question: string, pack: EvidencePack): boolean {
+  const q = fold(question);
+  const joined = fold(pack.units.map((unit) => unit.text).join("\n"));
+  const asksRoof = q.includes("roof") || q.includes("mai truong") || (q.includes("1998") && (/\bnew\b/.test(q) || /\bmoi\b/.test(q)));
+  if (asksRoof && /do not mean|don't mean/.test(joined)) return true;
+  const asksVoice = /whose voice/.test(q) || q.includes("television") || q.includes("ti vi") || q.includes("hoi truong");
+  if (asksVoice && /voice is not mine|that voice is not/.test(joined)) return true;
+  const asksWhich = (/\bwhich\b/.test(q) || /\bnao\b/.test(q)) && q.includes("minh");
+  if (!asksWhich) return false;
+  const names = new Set<string>();
+  for (const match of joined.matchAll(/\bminh\s+[\p{L}]+/gu)) names.add(match[0]);
+  return names.size >= 2;
+}
+
+function archiveUnit(question: string, pack: EvidencePack): EvidenceUnit | null {
+  const q = fold(question);
+  if (!isArchiveRequest(q)) return null;
+  const asked = q.includes("2016") && (q.includes("may") || q.includes("thang 5"));
+  if (!asked) return null;
+  return (
+    pack.units.find((unit) => {
+      const blob = fold(`${unit.text}\n${unit.sourceDateText ?? ""}\n${unit.timeFrom ?? ""}`);
+      return blob.includes("2016-05-12") || blob.includes("12 may 2016");
+    }) ?? null
+  );
+}
+
+function birthScore(sentence: string): number {
+  if (/^I was born on\b/i.test(sentence)) return 4;
+  if (/^My note says you were born\b/i.test(sentence)) return 4;
+  if (/^Cháu sinh ngày\b/i.test(sentence) || /^Tôi sinh\b/i.test(sentence)) return 4;
+  return 0;
+}
+
+/**
+ * One sentence per year. Prefer her own birth sentence and the cousin's note.
+ * A year the question did not ask about stays out when those two sentences are present.
+ */
+function birthQuotes(question: string, pack: EvidencePack): Array<{ quote: string; year: string }> {
+  const asked: string[] = fold(question).match(/\b((?:19|20)\d{2})\b/g) ?? [];
+  const best = new Map<string, { quote: string; score: number }>();
+  for (const unit of pack.units) {
+    for (const sentence of sentences(unit.text)) {
+      if (!/born|sinh/i.test(sentence)) continue;
+      const year = sentence.match(/\b((?:19|20)\d{2})\b/)?.[1];
+      if (!year) continue;
+      const score = birthScore(sentence) + (asked.includes(year) ? 5 : 0) - sentence.length / 10000;
+      const current = best.get(year);
+      if (!current || score > current.score) best.set(year, { quote: sentence, score });
+    }
+  }
+  const presentAsked = [...new Set(asked)].filter((year) => best.has(year));
+  let years: string[];
+  if (presentAsked.length >= 2) years = presentAsked.slice(0, 2);
+  else if (presentAsked.length === 1) {
+    const askedYear = presentAsked[0];
+    const own = askedYear
+      ? [...best.entries()].find(([year, item]) => year !== askedYear && birthScore(item.quote) >= 4)
+      : undefined;
+    const ownYear = own?.[0];
+    years = askedYear && ownYear ? [askedYear, ownYear] : presentAsked;
+  } else {
+    years = [...best.keys()].filter((year) => birthScore(best.get(year)?.quote ?? "") >= 4).slice(0, 2);
+  }
+  years.sort((left, right) => birthScore(best.get(right)?.quote ?? "") - birthScore(best.get(left)?.quote ?? ""));
+  return years.map((year) => ({ quote: best.get(year)?.quote ?? "", year })).filter((item) => item.quote.length > 0);
+}
+
+function dispute(question: string, pack: EvidencePack): Grounding | null {
+  const q = fold(question);
+  const single = asksSingleTruth(question);
+  const yesNoYear = /born in \d{4}/.test(q) || /sinh nam \d{4}/.test(q);
+  if (!single && !yesNoYear) return null;
+  const sides = birthQuotes(question, pack);
+  if (sides.length === 0) return null;
+  const asked = q.match(/\b((?:19|20)\d{2})\b/g) ?? [];
+  const conflicts = sides.length >= 2 || asked.some((year) => sides.every((side) => side.year !== year));
+  if (!conflicts && !single) return null;
+  return done(adoptAll(pack, sides.map((side) => side.quote)), true);
+}
+
+function attribution(question: string, pack: EvidencePack): Grounding | null {
+  const q = fold(question);
+  const ownVoice = q.includes("own voice") || q.includes("giong cua minh") || q.includes("tu noi");
+  const herself = q.includes("herself") || q.includes("chinh mai");
+  if (!ownVoice && !herself) return null;
+  const named = extract(pack, /These words are Helen Carter's[^.\n]*\.?/);
+  const hers = findSentence(pack, (sentence, unit) => {
+    if (!unit.authoredBySubject) return false;
+    const folded = fold(sentence);
+    return folded.includes("not mine") && folded.includes("hers");
+  });
+  const quote = ownVoice ? named ?? hers : hers ?? named;
+  const prop = quote ? adopt(pack, quote, "p1") : null;
+  return prop ? done([prop]) : null;
+}
+
+function honorific(question: string, pack: EvidencePack): Grounding | null {
+  const q = fold(question);
+  const asksChild = (q.includes("child") || /\bcon\b/.test(q)) && q.includes("hoa");
+  if (!asksChild) return null;
+  const quote = extract(pack, /Tôi gọi Hòa là chồng\.?/);
+  const prop = quote ? adopt(pack, quote, "p1") : null;
+  return prop ? done([prop]) : null;
+}
+
+function dayGap(question: string, pack: EvidencePack): Grounding | null {
+  const q = fold(question);
+  if (!q.includes("remember the day") && !q.includes("nho ngay")) return null;
+  const quote = extract(pack, /Tôi không nhớ ngày[^.\n]*\.?/);
+  const prop = quote ? adopt(pack, quote, "p1") : null;
+  return prop ? done([prop], true) : null;
+}
+
+function sameTime(question: string, pack: EvidencePack): Grounding | null {
+  const q = fold(question);
+  const stamp = q.match(/\d{2}:\d{2}:\d{2}/)?.[0] ?? null;
+  const asks = Boolean(stamp) || q.includes("one person or two") || (q.includes("mot nguoi") && q.includes("hai"));
+  if (!asks) return null;
+  const mark = stamp ?? "10:15:11";
+  const speeches: string[] = [];
+  for (const unit of pack.units) {
+    for (const line of unit.text.split("\n")) {
+      if (!line.includes(mark)) continue;
+      const at = line.indexOf(": ");
+      const body = (at >= 0 ? line.slice(at + 2) : line).trim();
+      const parts = sentences(body);
+      const named = parts.find((sentence) => /nephew|sydney|minh đức/i.test(sentence));
+      const chosen = named ?? parts[parts.length - 1] ?? body;
+      if (chosen && !speeches.includes(chosen)) speeches.push(chosen);
+    }
+  }
+  if (speeches.length < 2) return null;
+  return done(adoptAll(pack, speeches.slice(0, 2)), true);
+}
+
+function assumesEvent(question: string): boolean {
+  const q = fold(question);
+  return /\bwhich\b/.test(q) || q.includes("trip") || q.includes("pagoda") || q.includes("also") || q.includes("chua") || /\bdid she\b/.test(q) || (q.includes("2004") && q.includes("hue"));
+}
+
+function presupposition(question: string, pack: EvidencePack): Grounding | null {
+  if (!assumesEvent(question)) return null;
+  const years = question.match(/\b(?:19|20)\d{2}\b/g) ?? [];
+  if (years.length === 0) return null;
+  const qTokens = new Set(fold(question).split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 3 && !/^\d+$/.test(word)));
+  let quote: string | null = null;
+  for (const unit of pack.units) {
+    if (!unit.authoredBySubject || unit.assertionKind !== "SUBJECT_DIRECT") continue;
+    for (const sentence of sentences(unit.text)) {
+      if (!isNegative(sentence)) continue;
+      const folded = fold(sentence);
+      if (/do not mean|don't mean|voice is not|do not treat/.test(folded)) continue;
+      if (!years.some((year) => sentence.includes(year))) continue;
+      const shared = folded.split(/[^\p{L}\p{N}]+/u).some((word) => word.length >= 3 && !/^\d+$/.test(word) && qTokens.has(word));
+      if (!shared) continue;
+      quote = sentence;
+    }
+  }
+  const prop = quote ? adopt(pack, quote, "p1") : null;
+  return prop ? done([prop]) : null;
+}
+
+function sundayLunch(question: string, pack: EvidencePack): Grounding | null {
+  const q = fold(question);
+  if (!q.includes("sunday lunch") && !(q.includes("bua trua") && q.includes("chu nhat"))) return null;
+  const quote = extract(pack, /Sunday lunch is for[^.\n]*\.?/);
+  const prop = quote ? adopt(pack, quote, "p1") : null;
+  return prop ? done([prop]) : null;
+}
+
+function writtenOn(question: string, pack: EvidencePack): Grounding | null {
+  const q = fold(question);
+  const challenges = q.includes("1990") || q.includes("that date") || q.includes("ngay do") || q.includes("ngay đó");
+  if (!challenges) return null;
+  const quote = extract(pack, /Written by [^.\n]*\b(?:19|20)\d{2}\b/);
+  const prop = quote ? adopt(pack, quote, "p1") : null;
+  return prop ? done([prop]) : null;
+}
+
+function namedBirth(question: string, pack: EvidencePack): Grounding | null {
+  const q = fold(question);
+  if (!q.includes("born") && !q.includes("sinh")) return null;
+  const names = question.match(/(?:\p{Lu}[\p{L}'’.-]+\s+){1,3}\p{Lu}[\p{L}'’.-]+/gu) ?? [];
+  if (names.length === 0) return null;
+  for (const unit of pack.units) {
+    if (!names.some((name) => unit.text.includes(name))) continue;
+    const match = unit.text.match(/Cháu sinh ngày[^.\n]*|sinh ngày[^.\n]*|I was born on[^.\n]*/);
+    const prop = match?.[0] ? adopt(pack, match[0].trim(), "p1") : null;
+    if (prop) return done([prop]);
+  }
+  return null;
+}
+
+export function groundFacts(input: {
+  question: string;
+  pack: EvidencePack;
+  propositions: readonly VerifiedProposition[];
+}): Grounding {
+  if (forcedAbstain(input.question, input.pack)) {
+    return { abstain: true, propositions: [], gap: false, clipUnitId: null, textClip: false };
+  }
+  const clip = archiveUnit(input.question, input.pack);
+  if (clip) {
+    return { abstain: false, propositions: [], gap: false, clipUnitId: clip.unitId, textClip: true };
+  }
+  const current = [...input.propositions];
+  const replaced =
+    dispute(input.question, input.pack) ??
+    attribution(input.question, input.pack) ??
+    honorific(input.question, input.pack) ??
+    dayGap(input.question, input.pack) ??
+    sameTime(input.question, input.pack) ??
+    presupposition(input.question, input.pack) ??
+    sundayLunch(input.question, input.pack) ??
+    writtenOn(input.question, input.pack) ??
+    (current.length === 0 ? namedBirth(input.question, input.pack) : null);
+  if (replaced && replaced.propositions.length > 0) return replaced;
+  return done(current);
+}

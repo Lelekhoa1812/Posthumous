@@ -153,13 +153,13 @@ describe("rescore", () => {
 describe("collapse, diversity, pack", () => {
   it("folds a claim unit into the segment window and keeps the claim ids", () => {
     const out = collapseClaimsIntoWindows([
-      unit({ id: "w", sourceSegmentIds: ["s1"], score: 0.2, ranks: { fts: 2 } }),
+      unit({ id: "w", sourceSegmentIds: ["s1"], score: 0.5, ranks: { fts: 2 } }),
       unit({
         id: "c",
         unitKind: "CLAIM",
         sourceSegmentIds: ["s1"],
         claimIds: ["claim-1"],
-        score: 0.5,
+        score: 0.2,
         ranks: { fts: 1, vector: 4 },
       }),
       unit({ id: "o", unitKind: "CLAIM", sourceSegmentIds: ["s9"], claimIds: ["claim-2"], score: 0.1, ranks: { trigram: 1 } }),
@@ -169,6 +169,23 @@ describe("collapse, diversity, pack", () => {
     expect(window?.claimIds).toEqual(["claim-1"]);
     expect(window?.score).toBeCloseTo(0.5);
     expect(window?.ranks).toEqual({ fts: 1, vector: 4 });
+  });
+
+  it("keeps a claim that outranks the window on the same segment", () => {
+    const out = collapseClaimsIntoWindows([
+      unit({ id: "w", sourceSegmentIds: ["s1"], score: 0.2 }),
+      unit({ id: "c", unitKind: "CLAIM", sourceSegmentIds: ["s1"], claimIds: ["cousin"], score: 0.8 }),
+    ]);
+    expect(out.map((row) => row.id).sort()).toEqual(["c", "w"]);
+  });
+
+  it("treats a missing query end as open toward the future", () => {
+    const later = unit({ id: "later", timeFrom: "1980-01-01", timeTo: "1980-12-31", score: 1 });
+    const earlier = unit({ id: "earlier", timeFrom: "1960-01-01", timeTo: "1960-12-31", score: 1 });
+    const scored = rescoreUnits([later, earlier], query("after", "1976-01-01", null));
+    expect(scored.find((row) => row.id === "later")?.score).toBeCloseTo(RESCORE_WEIGHTS.timeOverlap);
+    expect(scored.find((row) => row.id === "earlier")?.score).toBeCloseTo(1);
+    expect(scored[0]?.id).toBe("later");
   });
 
   it("keeps at most three units per asset and continues with the next asset", () => {

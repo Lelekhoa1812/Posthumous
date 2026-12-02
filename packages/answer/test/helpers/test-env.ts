@@ -1,0 +1,38 @@
+/**
+ * Load the repo env without printing values. Live answer tests use the Neon test branch only.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
+
+export function loadDotEnv(): void {
+  const path = join(REPO_ROOT, ".env");
+  if (!existsSync(path)) return;
+  for (const rawLine of readFileSync(path, "utf8").split(/\n/)) {
+    let line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    if (line.startsWith("export ")) line = line.slice(7).trim();
+    const eq = line.indexOf("=");
+    if (eq < 0) continue;
+    const key = line.slice(0, eq).trim();
+    if (!key || process.env[key] !== undefined) continue;
+    let value = line.slice(eq + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    process.env[key] = value;
+  }
+}
+
+/** Point the app pool at the test branch. Never keep the owner URL. */
+export function bindTestBranch(): void {
+  const test = process.env.NEON_POSTGRES_URL_TEST;
+  if (!test) throw new Error("NEON_POSTGRES_URL_TEST is required. The harness uses the Neon test branch.");
+  if (process.env.NEON_POSTGRES_URL_DIRECT && process.env.NEON_POSTGRES_URL_DIRECT === test) {
+    throw new Error("NEON_POSTGRES_URL_TEST must not be the direct owner URL");
+  }
+  delete process.env.NEON_POSTGRES_URL_DIRECT;
+  process.env.NEON_POSTGRES_URL = test;
+}

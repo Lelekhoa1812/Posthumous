@@ -1,0 +1,153 @@
+.shell {
+  animation: none;
+}
+
+.stack {
+  display: grid;
+  gap: var(--ph-space-4);
+  max-width: 40rem;
+}
+
+.story {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: var(--ph-font-display);
+  font-size: 1.2rem;
+  line-height: 1.65;
+}
+
+.mark {
+  background: #f6d48a;
+  color: #2a1d0c;
+  border-radius: 0.2em;
+  padding: 0 0.12em;
+}
+
+.caption {
+  margin: 0;
+  color: var(--ph-accent-strong);
+  font-size: var(--ph-text-sm);
+  font-weight: 600;
+}
+
+.note {
+  margin: 0;
+  padding: var(--ph-space-3) var(--ph-space-4);
+  border-radius: var(--ph-r-md);
+  background: var(--ph-accent-soft);
+  color: var(--ph-ink);
+  line-height: 1.5;
+}
+
+.list {
+  display: grid;
+  gap: var(--ph-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  gap: var(--ph-space-1);
+  padding: var(--ph-space-4);
+  border: 1px solid var(--ph-line);
+  border-radius: var(--ph-r-lg);
+  background: var(--ph-surface);
+}
+
+.itemTitle {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.status {
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ph-space-3);
+}
+
+.area {
+  width: 100%;
+  min-height: 12rem;
+  padding: var(--ph-space-4);
+  border: 1px solid #6b5644;
+  border-radius: var(--ph-r-md);
+  background: #fff;
+  color: var(--ph-ink);
+  font: inherit;
+  font-size: var(--ph-text-md);
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.area:focus-visible {
+  border-color: var(--ph-accent);
+  outline: none;
+  box-shadow: var(--ph-focus);
+}
+
+.live {
+  margin: 0;
+  font-size: var(--ph-text-lg);
+  line-height: 1.5;
+}
+
+.fact {
+  display: grid;
+  gap: var(--ph-space-3);
+  padding: var(--ph-space-4);
+  border: 1px solid var(--ph-line);
+  border-radius: var(--ph-r-lg);
+  background: var(--ph-paper);
+}
+
+.factText {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.45;
+}
+
+.flags {
+  display: grid;
+  gap: var(--ph-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flags li {
+  margin: 0;
+  color: var(--ph-muted);
+  font-size: var(--ph-text-sm);
+  line-height: 1.45;
+}
+
+@media (max-width: 480px) {
+  .actions {
+    display: grid;
+  }
+
+  .story {
+    font-size: 1.1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell,
+  .shell :global(*) {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.shell :focus-visible {
+  outline: 2px solid var(--ph-accent-strong);
+  outline-offset: 3px;
+}

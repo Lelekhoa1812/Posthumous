@@ -22,8 +22,9 @@ export type EvalReport = {
   suite: string;
   datasetId: string;
   datasetVersion: string;
-  mode: "cassette" | "live";
+  mode: "cassette" | "live" | "product" | "diagnostic";
   mock: boolean;
+  gatesApply: boolean;
   models: string;
   gitSha: string;
   generatedAt: string;
@@ -87,6 +88,7 @@ function renderMarkdown(report: EvalReport): string {
   lines.push(`Suite: ${report.suite}.`);
   lines.push(`Dataset: ${report.datasetId} ${report.datasetVersion}.`);
   lines.push(`Mode: ${report.mode}.`);
+  lines.push(report.gatesApply ? "Gates apply: yes." : "Gates apply: no. This run is diagnostic.");
   lines.push(report.mock ? "Mock adapter: yes." : "Mock adapter: no.");
   lines.push(`Models: ${report.models}.`);
   lines.push(`Git: ${report.gitSha}.`);
@@ -116,6 +118,20 @@ function renderMarkdown(report: EvalReport): string {
   lines.push(rateLine("Abstention", report.metrics.abstentionAccuracy));
   lines.push(rateLine("Supported answers", report.metrics.supportedAnswerCoverage));
   lines.push(rateLine("Judge calibration agreement", report.calibration));
+  lines.push(rateLine("Existence parity", report.metrics.existenceParity));
+  lines.push("");
+  lines.push("## Latency");
+  lines.push("");
+  lines.push("| Stage | n | p50 ms | p95 ms |");
+  lines.push("| --- | --- | --- | --- |");
+  for (const stage of Object.keys(report.metrics.latency)) {
+    const metric = report.metrics.latency[stage];
+    if (!metric || metric.status !== "measured") {
+      lines.push(`| ${stage} |  | not_measured |  |`);
+      continue;
+    }
+    lines.push(`| ${stage} | ${metric.n} | ${metric.p50.toFixed(0)} | ${metric.p95.toFixed(0)} |`);
+  }
   lines.push("");
   lines.push("The hard unsupported rate uses character overlap with the gold spans.");
   lines.push("The judge rate is an automated proxy.");

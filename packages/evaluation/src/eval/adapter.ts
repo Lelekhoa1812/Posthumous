@@ -1,4 +1,5 @@
 import type { AnswerEnvelope } from "@posthumous/contracts";
+import type { Router } from "@posthumous/router";
 import type { EvalItem, ViewerAudience } from "../eval-schema";
 
 export type SuiteName = "fictional" | "borman";
@@ -12,6 +13,8 @@ export type PackUnit = {
   charStart?: number;
   charEnd?: number;
   file?: string;
+  authoredBySubject?: boolean;
+  spans?: { file?: string; charStart: number; charEnd: number }[];
 };
 
 export type AskResult = {
@@ -20,6 +23,18 @@ export type AskResult = {
   retrievedUnitIds: string[];
   timings: Record<string, number>;
   route: string;
+  /** False when this viewer must not receive units. Returned ids then count as unauthorised. */
+  authorized?: boolean;
+  voiceChecked?: boolean;
+  voiceViolations?: number;
+  speechChecked?: boolean;
+  speechViolations?: number;
+};
+
+export type ExistenceProbe = {
+  key: string;
+  role: "hidden" | "absent";
+  signature: string;
 };
 
 export type PreparedSuite = {
@@ -36,4 +51,10 @@ export interface PipelineAdapter {
   prepare(suite: SuiteName): Promise<PreparedSuite>;
   ask(item: EvalItem, viewer: string): Promise<AskResult>;
   cleanup(): Promise<void>;
+  /** Hidden versus absent pair. The scorer keeps these out of the answer rates. */
+  existenceProbes?(): ExistenceProbe[];
+  /** Unit ids a listener read that the grant must hide. */
+  leakUnitIds?(): string[];
+  /** The same router the turns used. The judge shares its cassette. */
+  router?(): Router;
 }

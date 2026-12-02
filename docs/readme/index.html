@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en-AU">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Posthumous · README plates</title>
+    <meta
+      name="description"
+      content="Interactive plates of the Posthumous app, drawn from the fictional evaluation corpus. Not a real person."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./plates.css" />
+  </head>
+  <body>
+    <a class="skip" href="#plates">Skip to the plates</a>
+    <article class="read">
+      <header class="mast">
+        <p class="seal" aria-label="Fictional corpus">Fictional corpus</p>
+        <h1>Posthumous</h1>
+        <p class="lead">
+          A private memorial that keeps one person’s voice, stories and way of speaking. A listener hears only what an
+          approved record supports. If the record is silent, the memorial stays silent.
+        </p>
+        <p class="note">
+          The person in these plates is Trần Thị Mai Linh. She is not real. The letters, the cousin and the school are
+          the evaluation fixtures. Speech times on the voice plate are composed figures, so the layout can be seen. They
+          are not measurements of the WAV files.
+        </p>
+      </header>
+
+      <nav class="toc" aria-label="On this page">
+        <a href="#plates">Plates</a>
+        <a href="#people">People</a>
+        <a href="#rule">The rule</a>
+        <a href="#map">The repository</a>
+        <a href="#run">Run it</a>
+        <a href="#status">What is built</a>
+      </nav>
+
+      <section id="plates" aria-labelledby="plates-title">
+        <h2 id="plates-title">Plates of the signed-in app</h2>
+        <p>
+          Choose a plate. The frame is the day screen: ivory paper, candle-gold actions, a locket for the mark. Arrow
+          keys move between plates. On the grounded plate, press a citation to open the source the viewer is allowed to
+          see.
+        </p>
+        <div class="stage">
+          <div class="plate-col">
+            <div class="lang" role="group" aria-label="Interface language">
+              <button type="button" data-locale="en" aria-pressed="true">English</button>
+              <button type="button" data-locale="vi" aria-pressed="false">Tiếng Việt</button>
+            </div>
+            <div id="plate-list" class="plate-list" role="tablist" aria-label="App plates"></div>
+            <p id="plate-status" class="plate-status"></p>
+          </div>
+          <div>
+            <div id="frame">
+              <div id="app" aria-live="polite"></div>
+            </div>
+            <p id="caption" class="caption"></p>
+          </div>
+        </div>
+      </section>
+
+      <section id="people" aria-labelledby="people-title">
+        <h2 id="people-title">Who holds a key</h2>
+        <dl class="roles">
+          <div>
+            <dt>Subject</dt>
+            <dd>An adult records their own material, sets who may see it, and sets what may happen after death.</dd>
+          </div>
+          <div>
+            <dt>Keeper</dt>
+            <dd>Opens a memorial for someone who has died, adds recordings, and confirms the voice terms.</dd>
+          </div>
+          <div>
+            <dt>Executor</dt>
+            <dd>Handles authority, dispute, freeze, export and erasure. They do not capture the day-to-day archive.</dd>
+          </div>
+          <div>
+            <dt>Contributor and reviewer</dt>
+            <dd>Add or correct evidence inside a granted role. A reviewer cannot widen the subject’s consent.</dd>
+          </div>
+          <div>
+            <dt>Listener</dt>
+            <dd>Reads and, when allowed, talks with a simulation that cites only evidence that listener may see.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section id="rule" aria-labelledby="rule-title">
+        <h2 id="rule-title">What an answer is allowed to say</h2>
+        <ol class="rule">
+          <li>The model sees approved evidence for that viewer. It has no tools and no open web.</li>
+          <li>The reply must match a schema. A claim with no citation is dropped.</li>
+          <li>A conflict stays visible. The memorial does not pick a winner the records do not pick.</li>
+          <li>The voice speaks that reply, or a fixed preview line. There is no endpoint for arbitrary text.</li>
+          <li>Every synthetic playback carries an AI label. The avatar stays off.</li>
+        </ol>
+        <p>
+          The grounded plate shows this with two real fixture letters. The 1979 letter states 12 March 1948 and 14
+          February 1979. The 2014 note from Trần Văn Quang states 1949. Both stay on the table.
+        </p>
+      </section>
+
+      <section id="map" aria-labelledby="map-title">
+        <h2 id="map-title">Where the work lives</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Package</th>
+                <th scope="col">Duty</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>apps/web</code></td>
+                <td>Next.js 16 app. Landing, auth, memorial shell, voice studio, talk waiting room.</td>
+              </tr>
+              <tr>
+                <td><code>packages/contracts</code></td>
+                <td>Zod schemas and enums. The database checks and the API share these names.</td>
+              </tr>
+              <tr>
+                <td><code>packages/core</code></td>
+                <td>Lifecycle transitions and the ABAC decision. Default deny.</td>
+              </tr>
+              <tr>
+                <td><code>packages/db</code></td>
+                <td>Forward-only migrations, row security, and the actor-scoped transaction.</td>
+              </tr>
+              <tr>
+                <td><code>packages/services</code></td>
+                <td>Use cases. Request code calls <code>withActor</code> or <code>withJob</code>.</td>
+              </tr>
+              <tr>
+                <td><code>packages/router</code></td>
+                <td>Model calls. No tools. Output is checked against a schema.</td>
+              </tr>
+              <tr>
+                <td><code>packages/runtime</code></td>
+                <td>Durable turn ledger. Epoch and generation are checked before a commit.</td>
+              </tr>
+              <tr>
+                <td><code>packages/voice</code></td>
+                <td>WAV checks, speech metrics, clone and preview adapters, the quality gate.</td>
+              </tr>
+              <tr>
+                <td><code>packages/storage</code></td>
+                <td>Private object storage. Quarantine, checksums, scoped playback.</td>
+              </tr>
+              <tr>
+                <td><code>packages/telemetry</code></td>
+                <td>Metadata only. No subject text, prompts, transcripts or keys.</td>
+              </tr>
+              <tr>
+                <td><code>packages/evaluation</code></td>
+                <td>The fictional subject, the question set, and the malicious fixtures.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="run" aria-labelledby="run-title">
+        <h2 id="run-title">Run it on this machine</h2>
+        <ol class="steps">
+          <li>Install dependencies with <code>pnpm install</code>. Node 22 or newer. pnpm 10.34.7.</li>
+          <li>Copy <code>.env.example</code> to <code>.env</code>. Fill names locally. Do not commit values.</li>
+          <li>Apply migrations with <code>pnpm db:migrate</code>. The runner rejects a changed checksum.</li>
+          <li>Start the web app with <code>pnpm dev</code>. It listens on <code>localhost:3000</code>.</li>
+        </ol>
+        <p>
+          Integration tests use the Neon <code>test</code> branch. They must not point at production. <code>pnpm test</code>
+          runs unit tests. <code>pnpm test:integration</code> loads <code>.env</code> and talks to live services.
+        </p>
+      </section>
+
+      <section id="status" aria-labelledby="status-title">
+        <h2 id="status-title">What the plates are allowed to claim</h2>
+        <div class="split">
+          <div>
+            <h3>Shipped in the app</h3>
+            <ul>
+              <li>Sign-in, the memorial list, the empty list, and the create form.</li>
+              <li>Opening terms, the listener overview, and the voice studio, including fixed-line preview.</li>
+              <li>Sample checks, clone, activate, pause and delete.</li>
+              <li>A talk page that says conversations are not open yet.</li>
+            </ul>
+          </div>
+          <div>
+            <h3>Specimen only</h3>
+            <ul>
+              <li>The grounded conversation, and the story shelf. Retrieval and the verifier are not built.</li>
+              <li>Archive library, review workspace, and the executor console.</li>
+              <li>Synthetic avatar. It stays blocked.</li>
+            </ul>
+          </div>
+        </div>
+        <p class="foot">
+          The long form of this page, with the stills, is the repository <code>README.md</code>. Decisions live in
+          <code>docs/adr/</code>. The build contract is <code>research/BUILD.md</code>.
+        </p>
+      </section>
+    </article>
+    <script src="./mock-corpus.js"></script>
+    <script src="./plates.js"></script>
+  </body>
+</html>

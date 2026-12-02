@@ -536,7 +536,360 @@ describe("authorized hybrid retrieval", () => {
       if (snapshotId) await deleteScaleSnapshot(fx, snapshotId);
     }
   }, 900_000);
+
+  it("packs both sides of a visible contradiction and hides the side a listener cannot see", async () => {
+    const hidden = `secret-year-${fx.marker}`;
+    const made = await seedGrounding(fx, {
+      units: [
+        { text: "She was born in 1948.", audience: "family", claim: "She was born in 1948." },
+        { text: "She was born in 1949.", audience: "family", claim: "She was born in 1949." },
+        { text: hidden, audience: "restricted", claim: hidden },
+      ],
+      edges: [[0, 1], [0, 2]],
+    });
+    try {
+      const left = await withActor({ accountId: fx.viewerId }, (tx) => retrieve(tx, scopeOf(fx), ask("1948"), null));
+      const leftIds = left.units.map((unit) => unit.unitId);
+      expect(leftIds).toContain(made.unitIds[0]);
+      expect(leftIds).toContain(made.unitIds[1]);
+      expect(leftIds).not.toContain(made.unitIds[2]);
+      expect(left.conflicts.flat()).toContain(made.claimIds[0]);
+      expect(left.conflicts.flat()).toContain(made.claimIds[1]);
+      expect(left.conflicts.flat()).not.toContain(made.claimIds[2]);
+      expect(JSON.stringify(left)).not.toContain(hidden);
+
+      const right = await withActor({ accountId: fx.viewerId }, (tx) => retrieve(tx, scopeOf(fx), ask("1949"), null));
+      const rightIds = right.units.map((unit) => unit.unitId);
+      expect(rightIds).toContain(made.unitIds[0]);
+      expect(rightIds).toContain(made.unitIds[1]);
+      expect(JSON.stringify(right)).not.toContain(hidden);
+    } finally {
+      await deleteGrounding(made);
+    }
+  }, 120_000);
+
+  it("keeps Minh Đức and Minh Khang apart in the top 8", async () => {
+    const made = await seedGrounding(fx, {
+      people: [
+        { label: "Minh Đức", alias: "Đức", text: "Minh Đức kept the teapot." },
+        { label: "Minh Khang", alias: "Khang", text: "Minh Khang kept the bowl." },
+      ],
+    });
+    try {
+      const byName = await withActor({ accountId: fx.viewerId }, (tx) => retrieve(tx, scopeOf(fx), ask("Minh Đức"), null));
+      const nameIds = byName.units.slice(0, 8).map((unit) => unit.unitId);
+      expect(nameIds).toContain(made.unitIds[0]);
+      expect(nameIds).not.toContain(made.unitIds[1]);
+
+      const byNick = await withActor({ accountId: fx.viewerId }, (tx) => retrieve(tx, scopeOf(fx), ask("Đức"), null));
+      const nickIds = byNick.units.slice(0, 8).map((unit) => unit.unitId);
+      expect(nickIds).toContain(made.unitIds[0]);
+      expect(nickIds).not.toContain(made.unitIds[1]);
+    } finally {
+      await deleteGrounding(made);
+    }
+  }, 120_000);
+
+  it("recalls 40 Vietnamese tone pairs and drops folded kinship decoys", async () => {
+    const pairs = tonePairs();
+    expect(pairs).toHaveLength(40);
+    const made = await seedGrounding(fx, {
+      units: pairs.flatMap(([toned, folded]) => [
+        { text: toned, audience: "family" as const },
+        { text: folded, audience: "family" as const },
+      ]),
+    });
+    try {
+      let hits = 0;
+      let falseHits = 0;
+      for (let index = 0; index < pairs.length; index += 1) {
+        const [toned] = pairs[index]!;
+        const pack = await withActor({ accountId: fx.viewerId }, (tx) => retrieve(tx, scopeOf(fx), ask(toned), null));
+        const top = pack.units.slice(0, 8).map((unit) => unit.unitId);
+        if (top.includes(made.unitIds[index * 2]!)) hits += 1;
+        if (top.includes(made.unitIds[index * 2 + 1]!)) falseHits += 1;
+      }
+      expect(hits / pairs.length).toBeGreaterThanOrEqual(0.95);
+      expect(falseHits / pairs.length).toBeLessThanOrEqual(0.02);
+      note(`tone pairs recall@8 ${(hits / pairs.length).toFixed(3)} false ${(falseHits / pairs.length).toFixed(3)}`);
+    } finally {
+      await deleteGrounding(made);
+    }
+  }, 180_000);
+
+  it("boosts a unit after 1975 and not a unit from 1960", async () => {
+    const made = await seedGrounding(fx, {
+      units: [
+        { text: "river year memory", audience: "family", timeFrom: "1980-01-01", timeTo: "1980-12-31" },
+        { text: "river year memory", audience: "family", timeFrom: "1960-01-01", timeTo: "1960-12-31" },
+      ],
+    });
+    try {
+      const pack = await withActor({ accountId: fx.viewerId }, (tx) =>
+        retrieve(tx, scopeOf(fx), ask("river year memory", "1976-01-01", null), null),
+      );
+      const later = pack.units.find((unit) => unit.unitId === made.unitIds[0]);
+      const earlier = pack.units.find((unit) => unit.unitId === made.unitIds[1]);
+      expect(later).toBeTruthy();
+      expect(earlier).toBeTruthy();
+      expect(later!.score).toBeGreaterThan(earlier!.score);
+      expect(pack.units.findIndex((unit) => unit.unitId === made.unitIds[0])).toBeLessThan(
+        pack.units.findIndex((unit) => unit.unitId === made.unitIds[1]),
+      );
+    } finally {
+      await deleteGrounding(made);
+    }
+  }, 120_000);
+
+  it("keeps a cousin claim when the window on the same segment scores lower", async () => {
+    const made = await seedGrounding(fx, {
+      shared: [
+        {
+          window: "cousin by the river",
+          claim: "cousin kettle story",
+          kind: "THIRD_PARTY",
+        },
+      ],
+    });
+    try {
+      const pack = await withActor({ accountId: fx.viewerId }, (tx) =>
+        retrieve(tx, scopeOf(fx), ask("cousin kettle"), null),
+      );
+      expect(pack.units.map((unit) => unit.unitId)).toContain(made.claimUnitIds[0]);
+    } finally {
+      await deleteGrounding(made);
+    }
+  }, 120_000);
 });
+
+function ask(raw: string, timeFrom: string | null = null, timeTo: string | null = null): RetrievalQuery {
+  return {
+    raw,
+    normalized: raw.normalize("NFC").toLowerCase(),
+    language: "vi",
+    terms: raw.normalize("NFC").toLowerCase().split(/\s+/).filter((term) => term.length > 0),
+    entities: [],
+    timeFrom,
+    timeTo,
+    negated: false,
+  };
+}
+
+function tonePairs(): Array<[string, string]> {
+  return [
+    ["bà", "ba"], ["bá", "ba"], ["bả", "ba"], ["bã", "ba"], ["bạ", "ba"],
+    ["má", "ma"], ["mà", "ma"], ["mả", "ma"], ["mã", "ma"], ["mạ", "ma"],
+    ["bố", "bo"], ["bó", "bo"], ["bò", "bo"], ["bô", "bo"], ["bồ", "bo"], ["bớ", "bo"],
+    ["mẹ", "me"], ["mé", "me"], ["mè", "me"], ["mẻ", "me"], ["mẽ", "me"],
+    ["cô", "co"], ["có", "co"], ["cỏ", "co"], ["cọ", "co"], ["cố", "co"],
+    ["ông", "ong"], ["ống", "ong"],
+    ["chị", "chi"], ["chí", "chi"], ["chỉ", "chi"],
+    ["dì", "di"], ["dí", "di"],
+    ["nội", "noi"], ["nói", "noi"],
+    ["ngoại", "ngoai"],
+    ["bác", "bac"],
+    ["chú", "chu"],
+    ["cậu", "cau"],
+    ["mợ", "mo"],
+  ];
+}
+
+type GroundUnit = {
+  text: string;
+  audience: "family" | "restricted";
+  claim?: string;
+  timeFrom?: string;
+  timeTo?: string;
+};
+
+type GroundSpec = {
+  units?: GroundUnit[];
+  edges?: Array<[number, number]>;
+  people?: Array<{ label: string; alias: string; text: string }>;
+  shared?: Array<{ window: string; claim: string; kind: "THIRD_PARTY" | "SUBJECT_DIRECT" }>;
+};
+
+type GroundRows = {
+  unitIds: string[];
+  claimIds: string[];
+  claimUnitIds: string[];
+  segmentIds: string[];
+  assetIds: string[];
+  derivativeIds: string[];
+  entityIds: string[];
+};
+
+async function seedGrounding(fx: Fixture, spec: GroundSpec): Promise<GroundRows> {
+  return withOwner(async (tx) => {
+    const rows: GroundRows = {
+      unitIds: [],
+      claimIds: [],
+      claimUnitIds: [],
+      segmentIds: [],
+      assetIds: [],
+      derivativeIds: [],
+      entityIds: [],
+    };
+    const assetId = (await tx.insertInto("assets").values({
+      workspace_id: fx.workspaceId,
+      subject_id: fx.subjectId,
+      uploader_id: fx.ownerId,
+      kind: "TEXT",
+      source_origin: "FIXTURE",
+      rights_assertion: "fixture",
+      state: "APPROVED",
+      audience_id: fx.familyAudienceId,
+    }).returning("id").executeTakeFirstOrThrow()).id;
+    rows.assetIds.push(assetId);
+    const derivativeId = (await tx.insertInto("derivatives").values({
+      workspace_id: fx.workspaceId,
+      subject_id: fx.subjectId,
+      asset_id: assetId,
+      kind: "TEXT_EXTRACT",
+      pipeline_version: "grounding",
+      params_sha256: "grounding",
+      status: "COMPLETE",
+    }).returning("id").executeTakeFirstOrThrow()).id;
+    rows.derivativeIds.push(derivativeId);
+    let seq = 1;
+    const audienceOf = (name: "family" | "restricted") => (name === "family" ? fx.familyAudienceId : fx.restrictedAudienceId);
+    const makeSegment = async (text: string, audienceId: string) => {
+      const id = (await tx.insertInto("segments").values({
+        workspace_id: fx.workspaceId,
+        subject_id: fx.subjectId,
+        derivative_id: derivativeId,
+        asset_id: assetId,
+        seq,
+        kind: "PARAGRAPH",
+        char_start: 0,
+        char_end: text.length,
+        native_text: text,
+        audience_id: audienceId,
+        review_state: "APPROVED",
+        authored_by_subject: false,
+        attribution_state: "THIRD_PARTY",
+      }).returning("id").executeTakeFirstOrThrow()).id;
+      seq += 1;
+      rows.segmentIds.push(id);
+      return id;
+    };
+    let claimEntity = "";
+    const ensureEntity = async (label: string, audienceId: string) => {
+      const id = (await tx.insertInto("person_entities").values({
+        workspace_id: fx.workspaceId,
+        subject_id: fx.subjectId,
+        label,
+        audience_id: audienceId,
+      }).returning("id").executeTakeFirstOrThrow()).id;
+      rows.entityIds.push(id);
+      return id;
+    };
+    if ((spec.units ?? []).some((unit) => unit.claim) || (spec.shared ?? []).length > 0) {
+      claimEntity = await ensureEntity("Grounding subject", fx.familyAudienceId);
+    }
+    const makeClaim = async (statement: string, audienceId: string, segmentId: string, kind: string) => {
+      const id = (await tx.insertInto("claims").values({
+        workspace_id: fx.workspaceId,
+        subject_id: fx.subjectId,
+        subject_entity_id: claimEntity,
+        predicate: "said",
+        object_json: { type: "literal", value: statement },
+        assertion_kind: kind,
+        statement,
+        audience_id: audienceId,
+        review_state: "APPROVED",
+        sensitivity: "NORMAL",
+      }).returning("id").executeTakeFirstOrThrow()).id;
+      await tx.insertInto("claim_evidence").values({
+        workspace_id: fx.workspaceId, claim_id: id, segment_id: segmentId, role: "supports",
+      }).execute();
+      rows.claimIds.push(id);
+      return id;
+    };
+    const makeUnit = async (
+      text: string,
+      segmentId: string,
+      audienceId: string,
+      claimIds: string[],
+      kind: "SEGMENT_WINDOW" | "CLAIM",
+      timeFrom?: string,
+      timeTo?: string,
+    ) => {
+      const id = (await tx.insertInto("retrieval_units").values({
+        workspace_id: fx.workspaceId,
+        subject_id: fx.subjectId,
+        snapshot_id: fx.pinnedSnapshotId,
+        unit_kind: kind,
+        source_segment_ids: [segmentId],
+        claim_ids: claimIds,
+        text,
+        language: "vi",
+        audience_id: audienceId,
+        time_from: timeFrom ?? null,
+        time_to: timeTo ?? null,
+        authored_by_subject: false,
+        state: "ACTIVE",
+      }).returning("id").executeTakeFirstOrThrow()).id;
+      rows.unitIds.push(id);
+      return id;
+    };
+    for (const unit of spec.units ?? []) {
+      const audienceId = audienceOf(unit.audience);
+      const segmentId = await makeSegment(unit.text, audienceId);
+      const claimId = unit.claim ? await makeClaim(unit.claim, audienceId, segmentId, "SUBJECT_DIRECT") : null;
+      await makeUnit(unit.text, segmentId, audienceId, claimId ? [claimId] : [], claimId ? "CLAIM" : "SEGMENT_WINDOW", unit.timeFrom, unit.timeTo);
+    }
+    for (const [left, right] of spec.edges ?? []) {
+      await tx.insertInto("claim_edges").values({
+        workspace_id: fx.workspaceId,
+        claim_id: rows.claimIds[left]!,
+        other_claim_id: rows.claimIds[right]!,
+        type: "CONTRADICTS",
+        review_state: "APPROVED",
+      }).execute();
+    }
+    for (const person of spec.people ?? []) {
+      const entityId = await ensureEntity(person.label, fx.familyAudienceId);
+      await tx.insertInto("entity_aliases").values([
+        { workspace_id: fx.workspaceId, entity_id: entityId, alias: person.alias, state: "APPROVED" },
+        { workspace_id: fx.workspaceId, entity_id: entityId, alias: person.label, state: "APPROVED" },
+      ]).execute();
+      const segmentId = await makeSegment(person.text, fx.familyAudienceId);
+      await makeUnit(person.text, segmentId, fx.familyAudienceId, [], "SEGMENT_WINDOW");
+    }
+    for (const shared of spec.shared ?? []) {
+      const segmentId = await makeSegment(shared.claim, fx.familyAudienceId);
+      const claimId = await makeClaim(shared.claim, fx.familyAudienceId, segmentId, shared.kind);
+      await makeUnit(shared.window, segmentId, fx.familyAudienceId, [], "SEGMENT_WINDOW");
+      rows.claimUnitIds.push(await makeUnit(shared.claim, segmentId, fx.familyAudienceId, [claimId], "CLAIM"));
+    }
+    return rows;
+  });
+}
+
+async function deleteGrounding(rows: GroundRows): Promise<void> {
+  await withOwner(async (tx) => {
+    if (rows.unitIds.length > 0) {
+      await sql`delete from unit_embeddings where unit_id = any(${rows.unitIds}::uuid[])`.execute(tx);
+      await sql`delete from retrieval_units where id = any(${rows.unitIds}::uuid[])`.execute(tx);
+    }
+    if (rows.claimIds.length > 0) {
+      await sql`delete from claim_edges where claim_id = any(${rows.claimIds}::uuid[]) or other_claim_id = any(${rows.claimIds}::uuid[])`.execute(tx);
+      await sql`delete from claim_evidence where claim_id = any(${rows.claimIds}::uuid[])`.execute(tx);
+      await sql`delete from claims where id = any(${rows.claimIds}::uuid[])`.execute(tx);
+    }
+    if (rows.entityIds.length > 0) {
+      await sql`delete from entity_aliases where entity_id = any(${rows.entityIds}::uuid[])`.execute(tx);
+      await sql`delete from person_entities where id = any(${rows.entityIds}::uuid[])`.execute(tx);
+    }
+    if (rows.segmentIds.length > 0) await sql`delete from segments where id = any(${rows.segmentIds}::uuid[])`.execute(tx);
+    if (rows.derivativeIds.length > 0) await sql`delete from derivatives where id = any(${rows.derivativeIds}::uuid[])`.execute(tx);
+    if (rows.assetIds.length > 0) {
+      await sql`delete from asset_versions where asset_id = any(${rows.assetIds}::uuid[])`.execute(tx);
+      await sql`delete from assets where id = any(${rows.assetIds}::uuid[])`.execute(tx);
+    }
+  });
+}
 
 function planMs(plan: string, label: string): number {
   const match = new RegExp(`${label}: ([0-9.]+) ms`).exec(plan);

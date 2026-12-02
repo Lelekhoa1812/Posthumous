@@ -198,4 +198,8 @@ export type TurnResult = {
   cancelled?: boolean;
   /** Provider and model names for stages that returned. No prompt text. */
   models?: Array<{ task: string; provider: string; model: string }>;
+  /** Pack returned by retrieval. Absent when the turn stopped before retrieval. */
+  evidence?: EvidencePack;
+  /** Bounds passed to retrieval. A year, a decade, or a resolved anchor sets both ends. */
+  queryTime?: { from: string | null; to: string | null };
 };

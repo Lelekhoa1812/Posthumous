@@ -1,2 +1,4 @@
 eval-results/
+.eval-cache/
 fixtures/public-record/**/*.pdf
+cassettes/

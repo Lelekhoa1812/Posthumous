@@ -1,0 +1,320 @@
+"use client";
+
+import { STORY_BATCH, type StoryCard, type StoryDesk } from "@posthumous/contracts/stories";
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useState } from "react";
+import forms from "@/components/app/forms.module.css";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { errorSentence, getJson, postJson } from "./client";
+import styles from "./stories.module.css";
+import { useStoriesCopy } from "./use-stories-copy";
+
+type Draft = {
+  title: string;
+  text: string;
+  language: "en" | "vi" | "mixed";
+  authorship: "SUBJECT" | "CONTRIBUTOR";
+  authorRelation: string;
+  sourceDateText: string;
+  audienceId: string;
+  rights: boolean;
+};
+
+const EMPTY: Draft = {
+  title: "",
+  text: "",
+  language: "en",
+  authorship: "SUBJECT",
+  authorRelation: "",
+  sourceDateText: "",
+  audienceId: "",
+  rights: false,
+};
+
+function draftKey(subjectId: string): string {
+  return `ph.story.draft.v1.${subjectId}`;
+}
+
+function sittingKey(subjectId: string): string {
+  return `ph.story.sitting.${subjectId}`;
+}
+
+function readSitting(subjectId: string): number {
+  const raw = sessionStorage.getItem(sittingKey(subjectId));
+  const count = Number(raw ?? "0");
+  return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+}
+
+function isCard(value: unknown): value is StoryCard & { replayed?: boolean } {
+  return Boolean(value && typeof value === "object" && "phase" in value && "assetId" in value);
+}
+
+export function StoryComposer({
+  subjectId,
+  desk,
+  defaultLanguage,
+}: {
+  subjectId: string;
+  desk: StoryDesk;
+  defaultLanguage: "en" | "vi";
+}) {
+  const copy = useStoriesCopy();
+  const router = useRouter();
+  const baseId = useId();
+  const [draft, setDraft] = useState<Draft>({ ...EMPTY, language: defaultLanguage });
+  const [ready, setReady] = useState(false);
+  const [mode, setMode] = useState<"edit" | "working" | "after">("edit");
+  const [card, setCard] = useState<StoryCard | null>(null);
+  const [sitting, setSitting] = useState(0);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    const raw = localStorage.getItem(draftKey(subjectId));
+    if (raw) {
+      try {
+        const saved = JSON.parse(raw) as Partial<Draft>;
+        if (saved && typeof saved.text === "string") {
+          setDraft({ ...EMPTY, language: defaultLanguage, ...saved });
+        }
+      } catch {
+        localStorage.removeItem(draftKey(subjectId));
+      }
+    }
+    setSitting(readSitting(subjectId));
+    setReady(true);
+  }, [subjectId, defaultLanguage]);
+
+  useEffect(() => {
+    if (!ready || mode !== "edit") return;
+    const blank = draft.text.trim() === "" && draft.title.trim() === "";
+    if (blank) localStorage.removeItem(draftKey(subjectId));
+    else localStorage.setItem(draftKey(subjectId), JSON.stringify(draft));
+  }, [draft, ready, mode, subjectId]);
+
+  function patch(next: Partial<Draft>) {
+    setDraft((current) => ({ ...current, ...next }));
+  }
+
+  async function follow(assetId: string) {
+    setMode("working");
+    const extracted = await postJson(`/api/v1/memorials/${subjectId}/stories/${assetId}/extract`, {});
+    if (!extracted.ok) {
+      setCard({ assetId, title: draft.title.trim() || null, phase: "failed", authorship: draft.authorship, language: draft.language });
+      setProblem(errorSentence(copy, extracted.error));
+      setMode("after");
+      return;
+    }
+    if (!isCard(extracted.data)) {
+      setProblem(copy.error);
+      setMode("after");
+      return;
+    }
+    setCard(extracted.data);
+    setMode("after");
+    if (extracted.data.phase === "reading") {
+      window.setTimeout(() => void poll(assetId, 20), 3000);
+    }
+  }
+
+  async function poll(assetId: string, left: number) {
+    if (left <= 0) return;
+    const status = await getJson(`/api/v1/memorials/${subjectId}/stories/${assetId}`);
+    if (!status.ok || !isCard(status.data)) return;
+    setCard(status.data);
+    if (status.data.phase === "reading") window.setTimeout(() => void poll(assetId, left - 1), 3000);
+  }
+
+  async function save() {
+    if (!draft.rights || draft.text.trim() === "") return;
+    setPending(true);
+    setProblem(null);
+    const key = crypto.randomUUID();
+    const result = await postJson(
+      `/api/v1/memorials/${subjectId}/stories`,
+      {
+        title: draft.title.trim() || undefined,
+        text: draft.text.trim(),
+        language: draft.language,
+        authorship: draft.authorship,
+        authorRelation: draft.authorship === "CONTRIBUTOR" ? draft.authorRelation.trim() || undefined : undefined,
+        sourceDateText: draft.sourceDateText.trim() || undefined,
+        audienceId: draft.audienceId || null,
+        rightsConfirmed: true,
+      },
+      key,
+    );
+    setPending(false);
+    if (!result.ok || !isCard(result.data)) {
+      setProblem(errorSentence(copy, result.ok ? "failed" : result.error));
+      return;
+    }
+    localStorage.removeItem(draftKey(subjectId));
+    if (!result.data.replayed) {
+      const next = readSitting(subjectId) + 1;
+      sessionStorage.setItem(sittingKey(subjectId), String(next));
+      setSitting(next);
+    }
+    setCard(result.data);
+    await follow(result.data.assetId);
+  }
+
+  function another() {
+    setCard(null);
+    setProblem(null);
+    setMode("edit");
+    setDraft({ ...EMPTY, language: defaultLanguage });
+    router.refresh();
+  }
+
+  if (mode !== "edit") {
+    const phase = card?.phase ?? "reading";
+    const sentence = problem ?? (phase === "failed" ? copy.failed : phase === "ready" ? copy.ready : phase === "kept" ? copy.kept : copy.reading);
+    const stop = sitting >= STORY_BATCH;
+    return (
+      <div className={styles.stack}>
+        <p className={styles.live} role="status">
+          {sentence}
+        </p>
+        {sitting > 0 ? <p className={styles.status}>{copy.sitting(sitting)}</p> : null}
+        {stop ? <p className={styles.note}>{copy.tenStop}</p> : null}
+        <div className={styles.actions}>
+          {phase === "failed" ? (
+            <Button type="button" onClick={() => card && void follow(card.assetId)} disabled={pending}>
+              {copy.retry}
+            </Button>
+          ) : stop ? (
+            <ButtonLink href={`/app/m/${subjectId}/stories`}>{copy.comeBack}</ButtonLink>
+          ) : (
+            <Button type="button" onClick={another}>
+              {copy.addAnother}
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      className={forms.form}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      {ready && draft.text.trim() !== "" ? <p className={styles.status}>{copy.draftNote}</p> : null}
+      {sitting > 0 ? <p className={styles.status}>{copy.sitting(sitting)}</p> : null}
+      <fieldset className={forms.fieldset}>
+        <legend className={forms.legend}>{copy.who}</legend>
+        <div className={forms.choices}>
+          <label className={forms.choice}>
+            <input
+              type="radio"
+              name={`${baseId}-who`}
+              checked={draft.authorship === "SUBJECT"}
+              onChange={() => patch({ authorship: "SUBJECT" })}
+            />
+            <span className={forms.choiceTitle}>{copy.themselves}</span>
+            <span className={forms.choiceHint}>{copy.themselvesHint}</span>
+          </label>
+          <label className={forms.choice}>
+            <input
+              type="radio"
+              name={`${baseId}-who`}
+              checked={draft.authorship === "CONTRIBUTOR"}
+              onChange={() => patch({ authorship: "CONTRIBUTOR" })}
+            />
+            <span className={forms.choiceTitle}>{copy.familyMember}</span>
+            <span className={forms.choiceHint}>{copy.familyMemberHint}</span>
+          </label>
+        </div>
+      </fieldset>
+      {draft.authorship === "CONTRIBUTOR" ? (
+        <label className={forms.fieldset}>
+          <span className={forms.label}>{copy.relation}</span>
+          <input
+            className={forms.input}
+            value={draft.authorRelation}
+            maxLength={80}
+            placeholder={copy.relationHint}
+            onChange={(event) => patch({ authorRelation: event.target.value })}
+          />
+        </label>
+      ) : null}
+      <fieldset className={forms.fieldset}>
+        <legend className={forms.label}>{copy.language}</legend>
+        <div className={forms.segmented}>
+          {(
+            [
+              ["en", copy.english],
+              ["vi", copy.vietnamese],
+              ["mixed", copy.both],
+            ] as const
+          ).map(([value, label]) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name={`${baseId}-lang`}
+                checked={draft.language === value}
+                onChange={() => patch({ language: value })}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <label className={forms.fieldset}>
+        <span className={forms.label}>{copy.title}</span>
+        <input className={forms.input} value={draft.title} maxLength={200} onChange={(event) => patch({ title: event.target.value })} />
+        <span className={forms.hint}>{copy.titleHint}</span>
+      </label>
+      <label className={forms.fieldset}>
+        <span className={forms.label}>{copy.when}</span>
+        <input
+          className={forms.input}
+          value={draft.sourceDateText}
+          maxLength={120}
+          placeholder={copy.whenHint}
+          onChange={(event) => patch({ sourceDateText: event.target.value })}
+        />
+      </label>
+      <label className={forms.fieldset}>
+        <span className={forms.label}>{copy.audience}</span>
+        <select className={forms.select} value={draft.audienceId} onChange={(event) => patch({ audienceId: event.target.value })}>
+          <option value="">{copy.wholeFamily}</option>
+          {desk.audiences.map((audience) => (
+            <option key={audience.id} value={audience.id}>
+              {audience.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={forms.fieldset}>
+        <span className={forms.label}>{copy.story}</span>
+        <textarea
+          className={styles.area}
+          required
+          value={draft.text}
+          maxLength={50000}
+          onChange={(event) => patch({ text: event.target.value })}
+        />
+        <span className={forms.hint}>{copy.storyHint}</span>
+      </label>
+      <label className={forms.check}>
+        <input type="checkbox" checked={draft.rights} onChange={(event) => patch({ rights: event.target.checked })} />
+        <span>{copy.rights}</span>
+      </label>
+      {problem ? (
+        <p className={forms.error} role="alert">
+          {problem}
+        </p>
+      ) : null}
+      <div className={forms.actions}>
+        <Button type="submit" disabled={pending || !draft.rights || draft.text.trim() === ""}>
+          {copy.save}
+        </Button>
+      </div>
+    </form>
+  );
+}

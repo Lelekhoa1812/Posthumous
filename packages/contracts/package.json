@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./voice": "./src/voice.ts",
-    "./memorials": "./src/memorials.ts"
+    "./memorials": "./src/memorials.ts",
+    "./stories": "./src/stories.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",

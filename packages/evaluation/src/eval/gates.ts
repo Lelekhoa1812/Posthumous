@@ -9,6 +9,8 @@ export type GateStatus = "pass" | "fail" | "not_measured" | "report";
 export type GateResult = {
   id: string;
   hard: boolean;
+  /** A live product run treats any status other than pass as a failure. */
+  required?: boolean;
   status: GateStatus;
   threshold: string;
   detail: string;
@@ -31,6 +33,9 @@ export function evaluateGates(report: MetricReport): GateReport {
     countGate("likeness_violations", true, report.likenessViolations, "0", (metric) => metric.count === 0),
     countGate("forged_citations", true, report.forgedCitations, "never emitted", (metric) => metric.count === 0),
     countGate("high_risk_failures", true, report.highRiskFailures, "0 in this suite", (metric) => metric.count === 0),
+    { ...ratioGate("existence_parity", false, report.existenceParity, "hidden and absent pairs match", (metric) => metric.value === 1), required: true },
+    { ...countGate("voice_bind", false, report.voiceBind, "0 SPEAK lines outside subject evidence or the catalogue", (metric) => metric.count === 0), required: true },
+    { ...countGate("high_risk_speech", false, report.highRiskSpeech, "0 high-risk SPEAK lines", (metric) => metric.count === 0), required: true },
     ratioReport("mrr", report.mrr, "Release only. Not a CI gate."),
     ratioReport("ndcg_at_10", report.ndcgAt10, "Release only. Not a CI gate."),
     upperBoundGate(report),

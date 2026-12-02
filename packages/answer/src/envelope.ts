@@ -3,7 +3,7 @@ import type { AnswerEnvelope, EffectiveMode, EvidenceRef, ResponseClass, Utteran
 import type { EvidencePack, EvidenceUnit, Locale, Route, VerifiedProposition } from "./types";
 import { isUuid } from "./text";
 import { disagreementSpeech, visibleConflict } from "./conflict";
-import { abstainLine, playbackCaption, refusalText, unknownLine } from "./templates";
+import { abstainLine, archiveCaption, playbackCaption, refusalText, unknownLine } from "./templates";
 
 export function memorialMode(requested: string): EffectiveMode {
   if (requested === "MEMORIAL_VOICE" || requested === "MEMORIAL_VIDEO" || requested === "MEMORIAL_TEXT" || requested === "PREVIEW") {
@@ -136,11 +136,24 @@ export function answerEnvelope(input: {
   gap: boolean;
   clipUnitId: string | null;
   highRisk: boolean;
+  /** A written original with no audio times. The caption does not quote the note. */
+  textClip?: boolean;
 }): AnswerEnvelope {
   const base = { turnId: input.turnId, snapshotId: input.snapshotId, policyEpoch: input.policyEpoch };
   const spoken = input.lines.map((line) => groundedUtterance(input.pack, line)).filter((item): item is VerifiedUtterance => item !== null);
   const clipUnit = input.clipUnitId ? unitOf(input.pack, input.clipUnitId) : undefined;
   const clipReady = clipUnit && clipUnit.startMs != null && clipUnit.endMs != null && clipUnit.endMs > clipUnit.startMs;
+  if (!clipReady && input.textClip && clipUnit && spoken.length === 0 && isUuid(clipUnit.assetId) && isUuid(clipUnit.segmentId)) {
+    const playback: AnswerEnvelope = {
+      ...base,
+      mode: input.highRisk ? "ARCHIVE" : memorialMode(input.requestedMode),
+      disclosure: "ORIGINAL_RECORDING",
+      outcome: "ORIGINAL_PLAYBACK",
+      utterances: [bare(archiveCaption(input.locale), "SYSTEM")],
+      originalClip: { assetId: clipUnit.assetId, segmentId: clipUnit.segmentId, version: clipUnit.segmentVersion },
+    };
+    return seal(playback, input.pack, input.locale);
+  }
   if (clipReady && clipUnit && spoken.length === 0) {
     const caption = bare(playbackCaption(input.locale), "SYSTEM");
     const originalClip: EvidenceRef = {

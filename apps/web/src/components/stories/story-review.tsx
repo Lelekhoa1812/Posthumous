@@ -1,0 +1,251 @@
+"use client";
+
+import { approveAllReady, type ReviewOutcome, type StoryReviewDesk } from "@posthumous/contracts/stories";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import forms from "@/components/app/forms.module.css";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { errorSentence, postJson } from "./client";
+import { StoryQuote } from "./story-quote";
+import styles from "./stories.module.css";
+import { useStoriesCopy } from "./use-stories-copy";
+
+type Choice = { decision: "APPROVE" | "REJECT" | "RESTRICT"; correctedStatement?: string };
+
+function isOutcome(value: unknown): value is { outcome: ReviewOutcome } {
+  return Boolean(value && typeof value === "object" && "outcome" in value);
+}
+
+export function StoryReview({
+  subjectId,
+  desk,
+  canPublish,
+}: {
+  subjectId: string;
+  desk: StoryReviewDesk;
+  canPublish: boolean;
+}) {
+  const copy = useStoriesCopy();
+  const router = useRouter();
+  const [index, setIndex] = useState(0);
+  const [factIndex, setFactIndex] = useState(0);
+  const [seen, setSeen] = useState<string[]>([]);
+  const [choices, setChoices] = useState<Record<string, Choice>>({});
+  const [editing, setEditing] = useState(false);
+  const [wording, setWording] = useState("");
+  const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<ReviewOutcome | null>(null);
+  const story = desk.stories[index];
+
+  useEffect(() => {
+    const fact = story?.facts[factIndex];
+    if (!fact) return;
+    setSeen((current) => (current.includes(fact.claimId) ? current : [...current, fact.claimId]));
+  }, [story, factIndex]);
+
+  if (!story) {
+    return (
+      <div className={styles.stack}>
+        <p className={styles.live}>{copy.empty}</p>
+        <ButtonLink href={`/app/m/${subjectId}/stories/new`}>{copy.add}</ButtonLink>
+      </div>
+    );
+  }
+
+  if (outcome) {
+    const last = index + 1 >= desk.stories.length;
+    return (
+      <div className={styles.stack}>
+        <p className={styles.live} role="status">
+          {copy.outcome(outcome)}
+        </p>
+        <div className={styles.actions}>
+          {last ? (
+            <ButtonLink href={canPublish ? `/app/m/${subjectId}/stories/publish` : `/app/m/${subjectId}/stories`}>
+              {canPublish ? copy.share : copy.backToStories}
+            </ButtonLink>
+          ) : (
+            <Button
+              type="button"
+              onClick={() => {
+                setOutcome(null);
+                setChoices({});
+                setSeen([]);
+                setFactIndex(0);
+                setEditing(false);
+                setIndex((current) => current + 1);
+                router.refresh();
+              }}
+            >
+              {copy.nextStory}
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const fact = story.facts[factIndex];
+  const ids = story.facts.map((item) => item.claimId);
+  const allChosen = ids.every((id) => choices[id]);
+  const canApproveAll = approveAllReady(seen, ids);
+
+  function choose(claimId: string, choice: Choice) {
+    setChoices((current) => ({ ...current, [claimId]: choice }));
+    setEditing(false);
+    if (factIndex < story.facts.length - 1) setFactIndex((current) => current + 1);
+  }
+
+  function keepAll() {
+    if (!canApproveAll) return;
+    setChoices((current) => {
+      const next = { ...current };
+      for (const id of ids) {
+        if (!next[id]) next[id] = { decision: "APPROVE" };
+      }
+      return next;
+    });
+  }
+
+  async function save(approveText: boolean, claimChoices: Record<string, Choice>) {
+    setPending(true);
+    setProblem(null);
+    const claims = story.facts.map((item) => {
+      const choice = claimChoices[item.claimId] ?? { decision: approveText ? "APPROVE" : "REJECT" };
+      const decision = approveText ? choice.decision : "REJECT";
+      return {
+        claimId: item.claimId,
+        decision,
+        correctedStatement: decision === "REJECT" ? undefined : choice.correctedStatement,
+      };
+    });
+    const result = await postJson(`/api/v1/memorials/${subjectId}/stories/${story.assetId}/decision`, {
+      approveText,
+      claims,
+    });
+    setPending(false);
+    if (!result.ok || !isOutcome(result.data)) {
+      setProblem(errorSentence(copy, result.ok ? "failed" : result.error));
+      return;
+    }
+    setOutcome(result.data.outcome);
+  }
+
+  return (
+    <div className={styles.stack}>
+      <p className={styles.status}>{copy.batch(index + 1, desk.stories.length)}</p>
+      {desk.waiting > desk.stories.length ? <p className={styles.status}>{copy.moreWait}</p> : null}
+      <h2 className={styles.itemTitle}>{story.title ?? copy.untitled}</h2>
+      {story.authorship === "CONTRIBUTOR" ? <p className={styles.note}>{copy.familyTold}</p> : null}
+      {story.authorRelation ? <p className={styles.status}>{story.authorRelation}</p> : null}
+      {fact ? (
+        <StoryQuote
+          text={story.text}
+          start={fact.quoteStart}
+          end={fact.quoteEnd}
+          quote={fact.quote}
+          caption={copy.inTheirWords}
+          missing={copy.quoteMissing}
+        />
+      ) : (
+        <p className={styles.story}>{story.text}</p>
+      )}
+      <p className={styles.caption}>{copy.fromTheirStories}</p>
+      {fact ? (
+        <article className={styles.fact}>
+          <p className={styles.factText}>{editing ? copy.wordingLabel : fact.statement}</p>
+          <ul className={styles.flags}>
+            {fact.familyWords ? <li>{copy.notOwnWords}</li> : null}
+            {fact.sensitive ? <li>{copy.sensitive}</li> : null}
+            {fact.disagrees ? <li>{copy.disagrees}</li> : null}
+            {fact.repeats ? <li>{copy.repeats}</li> : null}
+          </ul>
+          {editing ? (
+            <label className={forms.fieldset}>
+              <span className={forms.label}>{copy.wordingLabel}</span>
+              <textarea className={styles.area} value={wording} maxLength={400} onChange={(event) => setWording(event.target.value)} />
+            </label>
+          ) : null}
+          <div className={styles.actions}>
+            {editing ? (
+              <Button
+                type="button"
+                disabled={wording.trim().length < 3}
+                onClick={() => choose(fact.claimId, { decision: "APPROVE", correctedStatement: wording.trim() })}
+              >
+                {copy.useWording}
+              </Button>
+            ) : (
+              <Button type="button" onClick={() => choose(fact.claimId, { decision: "APPROVE" })}>
+                {copy.keepFact}
+              </Button>
+            )}
+            {!editing ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setWording(fact.statement);
+                  setEditing(true);
+                }}
+              >
+                {copy.changeWords}
+              </Button>
+            ) : null}
+            {!editing ? (
+              <Button type="button" variant="secondary" onClick={() => choose(fact.claimId, { decision: "REJECT" })}>
+                {copy.leaveOut}
+              </Button>
+            ) : null}
+            {!editing ? (
+              <Button type="button" variant="secondary" onClick={() => choose(fact.claimId, { decision: "RESTRICT" })}>
+                {copy.keepPrivate}
+              </Button>
+            ) : null}
+          </div>
+        </article>
+      ) : (
+        <p className={styles.live}>{copy.noFacts}</p>
+      )}
+      <div className={styles.actions}>
+        {fact && factIndex > 0 ? (
+          <Button type="button" variant="ghost" onClick={() => setFactIndex((current) => current - 1)}>
+            {copy.previousFact}
+          </Button>
+        ) : null}
+        {fact && factIndex < story.facts.length - 1 ? (
+          <Button type="button" variant="ghost" onClick={() => setFactIndex((current) => current + 1)}>
+            {copy.nextFact}
+          </Button>
+        ) : null}
+        {canApproveAll ? (
+          <Button type="button" variant="secondary" onClick={keepAll}>
+            {copy.keepAll}
+          </Button>
+        ) : null}
+        {story.facts.length === 0 || allChosen ? (
+          <Button type="button" disabled={pending} onClick={() => void save(true, choices)}>
+            {copy.saveStory}
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={pending}
+          onClick={() => {
+            const rejected = Object.fromEntries(ids.map((id) => [id, { decision: "REJECT" as const }]));
+            void save(false, rejected);
+          }}
+        >
+          {copy.leaveStory}
+        </Button>
+      </div>
+      {problem ? (
+        <p className={forms.error} role="alert">
+          {problem}
+        </p>
+      ) : null}
+    </div>
+  );
+}

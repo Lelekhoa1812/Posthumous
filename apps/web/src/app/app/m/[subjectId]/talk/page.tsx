@@ -1,38 +1,78 @@
 import type { CSSProperties } from "react";
+import { ServiceError, getTalkGate } from "@posthumous/services";
+import { notFound } from "next/navigation";
 import { Monogram } from "@/components/app/monogram";
+import styles from "@/components/app/page.module.css";
+import { TalkRoom } from "@/components/talk/talk-room";
+import talkStyles from "@/components/talk/talk.module.css";
+import { requireActor } from "@/lib/auth/server";
+import { talkCopy } from "@/lib/i18n/talk";
 import { serverCopy } from "@/lib/i18n/server";
 import { loadMemorial } from "@/lib/memorial-data";
-import styles from "@/components/app/page.module.css";
 
 export const instant = false;
 
 const BARS = [10, 22, 36, 18, 40, 16, 12];
 
-/**
- * Grounded turns (B05) are not built yet, so the room says so plainly and shows no
- * microphone, instead of an invented conversation or a control that cannot work.
- */
 export default async function TalkPage({ params }: PageProps<"/app/m/[subjectId]/talk">) {
   const { subjectId } = await params;
-  const [memorial, { t }] = await Promise.all([loadMemorial(subjectId), serverCopy()]);
-  const voiceReady = memorial.voiceState === "ACTIVE";
-  const state = voiceReady ? t.talkStateNoStories : memorial.deceasedAttested ? t.talkStateNoVoice : t.talkStateNoVoiceSelf;
+  const actor = await requireActor();
+  const [memorial, { locale, t }, gate] = await Promise.all([
+    loadMemorial(subjectId),
+    serverCopy(),
+    getTalkGate({ accountId: actor.accountId }, { subjectId }).catch((err: unknown) => {
+      if (err instanceof ServiceError && (err.code === "not_found" || err.code === "forbidden")) notFound();
+      throw err;
+    }),
+  ]);
+  const talkLocale = locale === "vi-VN" ? "vi" : "en";
+
+  if (gate.state === "unpublished") {
+    const voiceReady = memorial.voiceState === "ACTIVE";
+    const state = voiceReady ? t.talkStateNoStories : memorial.deceasedAttested ? t.talkStateNoVoice : t.talkStateNoVoiceSelf;
+    return (
+      <section className={styles.room} aria-labelledby="room-name">
+        <Monogram name={memorial.displayName} deceased={memorial.deceasedAttested} size="lg" />
+        <h1 id="room-name" className={styles.roomName}>
+          {memorial.displayName}
+        </h1>
+        <p className={styles.roomState}>{state}</p>
+        <span className={styles.roomAi}>{t.roomAiLabel}</span>
+        <div className={styles.roomWave} aria-hidden>
+          {BARS.map((h, i) => (
+            <span key={i} style={{ "--h": `${h}px`, "--i": i } as CSSProperties} />
+          ))}
+        </div>
+        <p className={styles.roomCaption} aria-live="polite" />
+        <p className={styles.roomNotice}>{t.roomNotice}</p>
+      </section>
+    );
+  }
+
+  if (gate.state === "closed") {
+    const copy = talkCopy(talkLocale);
+    return (
+      <section className={styles.room} aria-labelledby="room-name">
+        <Monogram name={memorial.displayName} deceased={memorial.deceasedAttested} size="lg" />
+        <h1 id="room-name" className={styles.roomName}>
+          {memorial.displayName}
+        </h1>
+        <p className={styles.roomState}>{copy.closedTitle}</p>
+        <span className={styles.roomAi}>{copy.aiLabel}</span>
+        <p className={styles.roomNotice}>{copy.closedBody}</p>
+        <a className={talkStyles.back} href={`/app/m/${subjectId}`}>
+          {copy.back}
+        </a>
+      </section>
+    );
+  }
 
   return (
-    <section className={styles.room} aria-labelledby="room-name">
-      <Monogram name={memorial.displayName} deceased={memorial.deceasedAttested} size="lg" />
-      <h1 id="room-name" className={styles.roomName}>
-        {memorial.displayName}
-      </h1>
-      <p className={styles.roomState}>{state}</p>
-      <span className={styles.roomAi}>{t.roomAiLabel}</span>
-      <div className={styles.roomWave} aria-hidden>
-        {BARS.map((h, i) => (
-          <span key={i} style={{ "--h": `${h}px`, "--i": i } as CSSProperties} />
-        ))}
-      </div>
-      <p className={styles.roomCaption} aria-live="polite" />
-      <p className={styles.roomNotice}>{t.roomNotice}</p>
-    </section>
+    <TalkRoom
+      subjectId={subjectId}
+      displayName={memorial.displayName}
+      deceased={memorial.deceasedAttested}
+      locale={talkLocale}
+    />
   );
 }

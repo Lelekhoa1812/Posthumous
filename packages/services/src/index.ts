@@ -52,3 +52,28 @@ export {
 export { BUILD_STALE_MS, DELETE_STALE_MS, reconcileVoiceReplicas, type VoiceReconcileResult } from "./voice-reconcile";
 export { SPEAKER_MODEL_OBJECT_KEY, ensureSpeakerVerifier } from "./voice-speaker";
 export { addStory, decideStory, listReview, publishSnapshot, restrictClaim } from "./memory";
+export {
+  buildStorySnapshot,
+  configureStoriesRuntimeForTests,
+  extractStory,
+  getStoryDesk,
+  hideStoryClaim,
+  publishStorySnapshot,
+  readStoryCard,
+  readStoryReview,
+  submitStory,
+  submitStoryReview,
+} from "./stories";
+export {
+  cancelTalkTurn,
+  closeTalk,
+  configureTalkRuntimeForTests,
+  getTalkGate,
+  openTalk,
+  readTalkSource,
+  runTalkTurn,
+  talkErrorCode,
+  transcribeTalk,
+} from "./talk";
+export { encodeHeartbeat, encodeSse, TALK_HEARTBEAT_MS, TALK_MAX_DURATION_S } from "./talk-sse";
+export type { TalkGate } from "@posthumous/contracts";
