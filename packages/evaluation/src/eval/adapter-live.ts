@@ -21,14 +21,24 @@ const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const DIAGNOSTIC: TurnDeadlines = { planMs: 120_000, repairMs: 180_000, entailMs: 90_000, styleMs: 120_000, embedMs: 60_000, retrieveMs: 60_000 };
 
 /**
- * Product deadlines are the product's own, except retrieval. Production runs beside the database (cle1, us-east-2,
- * about 36 ms server side); a local run crosses the Pacific (about 4.3 s, MR-8). EVAL_RETRIEVE_MS sets an explicit
- * off-region allowance (default 8,000 ms) that the run log prints. MR-8 latency is measured on its own and is not
- * excused by this allowance. Set EVAL_RETRIEVE_MS=1500 when the run is in region.
+ * Product deadlines are the product's own, plus an explicit off-region allowance. Production runs beside the database
+ * and the model APIs (cle1, us-east-2). A local run from Australia crosses the Pacific: retrieve takes about 4.3 s
+ * (MR-8) and a Flash-Lite plan over a 3,500-token pack takes 3 to 9 s, against a product plan deadline of 2.2 s.
+ * Without the allowance the eval scores distance from the server as abstention.
+ * EVAL_OFF_REGION=0 removes every allowance (use it when the run is in region). EVAL_RETRIEVE_MS overrides retrieve.
+ * Stage latency is still recorded per item and judged by the latency gates, which this allowance does not excuse.
  */
 export function productDeadlines(env: NodeJS.ProcessEnv = process.env): TurnDeadlines {
+  if (env.EVAL_OFF_REGION === "0") return {};
   const raw = Number(env.EVAL_RETRIEVE_MS ?? 8_000);
-  return { retrieveMs: Number.isFinite(raw) && raw > 0 ? raw : 8_000 };
+  return {
+    retrieveMs: Number.isFinite(raw) && raw > 0 ? raw : 8_000,
+    planMs: 12_000,
+    repairMs: 12_000,
+    entailMs: 8_000,
+    styleMs: 8_000,
+    embedMs: 8_000,
+  };
 }
 const SESSION_FRESH_MS = 20 * 60 * 1000;
 
@@ -77,7 +87,7 @@ export function livePipelineAdapter(options: LiveOptions): PipelineAdapter {
       loaded = await loadEvalCorpus({ suite, router, embed, log });
       sessions = new Map();
       probes = await runProbes(db, loaded, router, options.mode, log);
-      log(`prepared ${suite} mode ${options.mode} retrieve deadline ${options.mode === "diagnostic" ? DIAGNOSTIC.retrieveMs : productDeadlines().retrieveMs} ms`);
+      log(`prepared ${suite} mode ${options.mode} deadlines ${JSON.stringify(options.mode === "diagnostic" ? DIAGNOSTIC : productDeadlines())}`);
       return { subjectId: loaded.subjectId, snapshotId: loaded.snapshotId, viewers: loaded.viewers };
     },
     async ask(item, viewer) {

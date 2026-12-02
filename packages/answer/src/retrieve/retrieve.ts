@@ -24,10 +24,11 @@ import {
   reciprocalRankFusion,
   rescoreUnits,
   selectVectorMode,
-  unitHasKinshipToken,
+  toneCollisionOnly,
   type FusionUnit,
   type PathName,
 } from "./fusion";
+import { lexicalText } from "./terms";
 import type { EvidencePack, EvidenceUnit, PackedClaim, RetrievalQuery, TurnScope } from "../types";
 
 const DATE_PRECISIONS: readonly DatePrecision[] = ["UNKNOWN", "DECADE", "YEAR", "MONTH", "DAY"];
@@ -676,7 +677,7 @@ async function prepare(
     vectorMode,
     authorizedUnitCount,
     rejectPhrases: expansion.rejectPhrases,
-    query: candidateCall(scope, expansion.text, literal, knobs.perPath),
+    query: candidateCall(scope, lexicalText(expansion.text, query.language), literal, knobs.perPath),
   };
 }
 
@@ -715,7 +716,7 @@ export async function retrieve(
   const keptHits = rows.rows.filter((hit) => {
     const unit = hydration.units.get(hit.unit_id);
     if (!unit) return false;
-    if (kinship.length > 0 && !unitHasKinshipToken(unit.text, kinship)) return false;
+    if (toneCollisionOnly(unit, kinship, query.terms)) return false;
     return !prepared.rejectPhrases.some((phrase) => textHasPhrase(unit.text, phrase));
   });
   const fused = fuseHits(keptHits, hydration.units, knobs.rrfK);

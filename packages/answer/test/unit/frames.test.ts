@@ -83,21 +83,26 @@ describe("deixis, vocative, and attribution", () => {
 
   it("writes the attribution in the answer language and keeps the original quote", () => {
     const quote = "My note says you were born in 1949.";
-    const source = { relation: "cousin", title: "Trần Văn Quang", sourceDateText: null, timeFrom: null, sourceKind: "letter" as const, authoredBySubject: false };
+    const source = { relation: "cousin", title: "Thư năm sinh", sourceDateText: null, timeFrom: null, sourceKind: "letter" as const, authoredBySubject: false };
     const english = renderQuote({ quote, locale: "en", vocative: "Bích", source });
-    expect(english.text).toBe(`Trần Văn Quang wrote: "${quote}"`);
+    expect(english.text).toBe(`In "Thư năm sinh", a cousin wrote: "${quote}"`);
     const vietnamese = renderQuote({ quote, locale: "vi", vocative: null, source });
-    expect(vietnamese.text).toBe(`Trần Văn Quang viết: "${quote}"`);
+    expect(vietnamese.text).toBe(`Trong "Thư năm sinh", người cousin viết: "${quote}"`);
     expect(vietnamese.text).not.toContain("anh em họ");
     const sister = renderQuote({ quote, locale: "vi", vocative: null, source: { ...source, relation: "chị họ" } });
-    expect(sister.text).toBe(`Trần Văn Quang viết: "${quote}"`);
-    const unknown = renderQuote({ quote, locale: "vi", vocative: null, source: { ...source, relation: "neighbour", title: null } });
+    expect(sister.text).toBe(`Trong "Thư năm sinh", người chị họ viết: "${quote}"`);
+    const titled = renderQuote({ quote, locale: "en", vocative: null, source: { ...source, relation: null } });
+    expect(titled.text).toBe(`From "Thư năm sinh": "${quote}"`);
+    expect(titled.text).not.toMatch(/Thư năm sinh wrote/);
+    const aunt = renderQuote({ quote, locale: "en", vocative: null, source: { ...source, relation: "aunt", title: null } });
+    expect(aunt.text).toBe(`An aunt wrote: "${quote}"`);
+    const unknown = renderQuote({ quote, locale: "vi", vocative: null, source: { ...source, relation: null, title: null } });
     expect(unknown.text).toBe(`Một ghi chú trong gia đình ghi: "${quote}"`);
     expect(kinLabel("vi", "cousin")).toBe("anh họ");
     const presented = presentLines(
       [{ ...proposition("A translation of the note.", quote, "CORROBORATED"), translated: true }],
       { profile: null, listenerScope: null, locale: "vi", sources: new Map([["u", source]]) },
-      [`Trần Văn Quang viết: "${quote}"`],
+      [`Trong "Thư năm sinh", người cousin viết: "${quote}"`],
     );
     expect(presented.lines[0]?.voice).toBe("SPEAK");
     expect(presented.lines[0]?.caption).toContain(translationCaption("vi"));

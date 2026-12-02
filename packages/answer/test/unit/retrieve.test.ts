@@ -6,13 +6,15 @@ import {
   applyDiversity,
   collapseClaimsIntoWindows,
   estimateTokens,
+  kinshipToneTokens,
   packUnits,
   reciprocalRankFusion,
   rescoreUnits,
   selectVectorMode,
+  toneCollisionOnly,
   type FusionUnit,
 } from "../../src/retrieve/fusion";
-import { addressesSubject, extractOrTerms, foldSearch } from "../../src/retrieve/terms";
+import { addressesSubject, extractOrTerms, foldSearch, lexicalText } from "../../src/retrieve/terms";
 import type { RetrievalQuery } from "../../src/types";
 
 function unit(partial: Partial<FusionUnit> & Pick<FusionUnit, "id">): FusionUnit {
@@ -65,6 +67,48 @@ describe("query terms", () => {
     expect(addressesSubject("ông sống ở Huế")).toBe(true);
     expect(addressesSubject("the young tree")).toBe(false);
     expect(addressesSubject("the river in hue")).toBe(false);
+  });
+});
+
+describe("lexical text", () => {
+  it("drops English question scaffolding so rare content words decide the rank", () => {
+    expect(lexicalText("What did you feel when you heard Sputnik had gone up?", "en")).toBe("feel heard Sputnik gone");
+    expect(lexicalText("When you were at West Point, what did you actually do for that football team?", "en")).toBe("West Point, football team?");
+  });
+
+  it("keeps the question when only scaffolding is left, and never strips Vietnamese", () => {
+    expect(lexicalText("What did you do?", "en")).toBe("What did you do?");
+    expect(lexicalText("Mẹ có ăn me không?", "vi")).toBe("Mẹ có ăn me không?");
+    expect(lexicalText("Mai Linh's garden", "en")).toBe("Mai Linh's garden");
+  });
+});
+
+describe("tone collision gate", () => {
+  const vi = (text: string) => ({ text, language: "vi" });
+  const gate = (raw: string, text: string, language = "vi") =>
+    toneCollisionOnly({ text, language }, kinshipToneTokens(query(raw)), query(raw).terms);
+
+  it("drops a wrong-tone decoy that shares nothing else with the query", () => {
+    expect(gate("bà", "ba")).toBe(true);
+    expect(gate("nói", "noi")).toBe(true);
+    expect(gate("mẹ", "Ông ấy ăn mè")).toBe(true);
+  });
+
+  it("keeps units for a full Vietnamese question whose verb collides with a kinship word", () => {
+    const raw = "Mai Linh nói mình sinh khi nào và ở đâu?";
+    expect(kinshipToneTokens(query(raw))).toEqual(["nói"]);
+    expect(gate(raw, "Tôi sinh ở Huế năm 1948.")).toBe(false);
+    expect(gate(raw, "Bà nội tôi sinh ở Huế.")).toBe(false);
+    expect(gate(raw, "Mai Linh nói: tôi sinh ở Huế.")).toBe(false);
+  });
+
+  it("keeps the toned word and never gates English units", () => {
+    expect(gate("bà nội", vi("Bà nội tôi trồng rau.").text)).toBe(false);
+    expect(gate("mẹ", "She told me about her mother.", "en")).toBe(false);
+  });
+
+  it("keeps a unit holding neither form", () => {
+    expect(gate("bà", "Năm ấy trời mưa nhiều.")).toBe(false);
   });
 });
 

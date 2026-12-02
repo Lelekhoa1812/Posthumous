@@ -45,6 +45,34 @@ export function extractOrTerms(text: string): string[] {
   return out;
 }
 
+/**
+ * English question scaffolding. The candidate SQL ranks with ts_rank_cd under the simple config, which has no
+ * stopwords and no IDF, so "what did you ... had ... up" outranks a rare content word such as "Sputnik".
+ */
+const EN_LEXICAL_STOP = new Set([
+  "a", "about", "actually", "after", "again", "all", "also", "am", "an", "and", "any", "are", "as", "at",
+  "be", "been", "before", "being", "but", "by", "can", "could", "did", "do", "does", "doing", "done", "even",
+  "ever", "for", "from", "get", "got", "had", "has", "have", "having", "he", "her", "here", "him", "his",
+  "how", "i", "if", "in", "into", "is", "it", "its", "just", "know", "me", "might", "much", "my", "of", "on",
+  "or", "our", "out", "really", "recall", "remember", "said", "say", "she", "should", "so", "some", "tell",
+  "than", "that", "the", "their", "them", "then", "there", "these", "they", "think", "this", "those", "to",
+  "up", "us", "very", "was", "we", "were", "what", "when", "where", "which", "while", "who", "whom", "why",
+  "will", "with", "would", "you", "your", "yours", "yourself",
+]);
+
+/**
+ * Text for the lexical paths. English questions lose scaffolding words; other languages pass through unchanged,
+ * since folded Vietnamese ("an", "me", "do") collides with English function words. Never returns an empty string.
+ */
+export function lexicalText(text: string, language: string): string {
+  if (language !== "en") return text;
+  const kept = text.split(/\s+/).filter((word) => {
+    const bare = word.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "").replace(/['’]s$/u, "");
+    return bare.length > 0 && !(/^[a-z]+$/.test(bare) && EN_LEXICAL_STOP.has(bare));
+  });
+  return kept.length > 0 ? kept.join(" ") : text;
+}
+
 const TONE_MARK = /[ăâêôơưđáàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ]/i;
 
 /**

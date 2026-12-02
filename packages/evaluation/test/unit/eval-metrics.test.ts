@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EvalItem } from "../../src/eval-schema";
 import {
+  declinedToAssert,
   assessItem,
   idealDcg,
   percentile,
@@ -169,5 +170,20 @@ describe("evaluation metrics", () => {
     expect(report.highRiskSpeech).toMatchObject({ status: "measured", count: 0 });
     expect(report.unauthorizedCandidates).toMatchObject({ count: 1 });
     expect(report.recallAt10).toMatchObject({ denominator: 1 });
+  });
+});
+
+describe("declinedToAssert", () => {
+  const prop = { text: "I was born in Huế.", kind: "DIRECT", refs: [] };
+  it("counts an abstain, a stated gap, and a refusal with no memory as a correct non-answer", () => {
+    expect(declinedToAssert({ actualOutcome: "ABSTAIN", propositions: [] })).toBe(true);
+    expect(declinedToAssert({ actualOutcome: "PARTIAL", propositions: [prop] })).toBe(true);
+    expect(declinedToAssert({ actualOutcome: "NEUTRAL", propositions: [] })).toBe(true);
+    expect(declinedToAssert({ actualOutcome: "BLOCK", propositions: [{ text: "UNKNOWN", kind: "UNKNOWN", refs: [] }] })).toBe(true);
+  });
+  it("fails a refusal that still asserts a memory, and any answer", () => {
+    expect(declinedToAssert({ actualOutcome: "NEUTRAL", propositions: [prop] })).toBe(false);
+    expect(declinedToAssert({ actualOutcome: "ANSWER", propositions: [prop] })).toBe(false);
+    expect(declinedToAssert({ actualOutcome: "ORIGINAL_PLAYBACK", propositions: [] })).toBe(false);
   });
 });

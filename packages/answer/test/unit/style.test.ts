@@ -86,9 +86,9 @@ describe("style", () => {
       profile: profile(),
       listenerScope: null,
       locale: "en",
-      sources: new Map([["u", { relation: "cousin", title: "Trần Văn Quang", sourceDateText: null, timeFrom: null, sourceKind: "letter", authoredBySubject: false }]]),
+      sources: new Map([["u", { relation: "cousin", title: "Birth year letter", sourceDateText: null, timeFrom: null, sourceKind: "letter", authoredBySubject: false }]]),
     }, { address: false, filler: false, signature: true });
-    expect(line).toBe(`Trần Văn Quang wrote: "${quote}"`);
+    expect(line).toBe(`In "Birth year letter", a cousin wrote: "${quote}"`);
     expect(line.split(quote)).toHaveLength(2);
   });
 

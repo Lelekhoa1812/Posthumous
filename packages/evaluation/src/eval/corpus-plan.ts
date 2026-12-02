@@ -67,25 +67,66 @@ function planFictional(root: string): PlannedStory[] {
     const ext = file.path.slice(file.path.lastIndexOf("."));
     if (!TEXT_EXT.has(ext)) continue;
     const rel = `fictional-subject/${file.path}`;
+    // Metadata sidecars describe a file; they are not a memory.
+    if (file.path.endsWith(".false-meta.json")) continue;
     const text = readFileSync(join(root, rel), "utf8");
     const audience = audienceOf(file.audience);
     const authorship = authorshipOf(file.attribution);
     const language = languageOf(file.languages);
     const rights = file.rightsAssertion ?? "fictional-fixture-no-real-person";
     const date = file.sourceDate ?? undefined;
+    if (ext === ".json") {
+      pushCaptureAnswers(stories, { file: rel, text, rights, ...(date ? { sourceDate: date } : {}) });
+      continue;
+    }
     pushSlices(stories, {
       file: rel,
       text,
       audience,
       authorship,
       language,
-      title: file.path,
+      title: storyTitle(file.path),
       rightsAssertion: rights,
       ...(date ? { sourceDate: date } : {}),
-      ...(authorship === "CONTRIBUTOR" ? { authorRelation: "contributor" } : {}),
     });
   }
   return stories;
+}
+
+/** A person-facing title from a fixture path: "letters/2014-11-03-cousin-birth-year-en.md" -> "Cousin birth year". */
+export function storyTitle(path: string): string {
+  const base = path.slice(path.lastIndexOf("/") + 1).replace(/\.[a-z0-9.]+$/i, "").replace(/\.truth$/, "");
+  const words = base.replace(/^\d{4}(-\d{2}){0,2}-/, "").replace(/-(en|vi)$/, "").split("-").filter(Boolean).join(" ");
+  const title = words || base;
+  return title.slice(0, 1).toUpperCase() + title.slice(1);
+}
+
+type CaptureItem = { audience?: string; language?: string; prompt?: string; response?: string | null; skipped?: boolean };
+
+/**
+ * A guided capture stores one answer per prompt, as the product does (CAPTURE_ANSWER), never the raw JSON.
+ * Each answer keeps its offset in the file so reference spans still resolve.
+ */
+function pushCaptureAnswers(stories: PlannedStory[], input: { file: string; text: string; rights: string; sourceDate?: string }): void {
+  const parsed = JSON.parse(input.text) as { items?: CaptureItem[] };
+  let cursor = 0;
+  for (const item of parsed.items ?? []) {
+    if (item.skipped || typeof item.response !== "string" || item.response.trim() === "") continue;
+    const at = input.text.indexOf(item.response, cursor);
+    if (at < 0) throw new Error(`capture answer is not stored verbatim in ${input.file}`);
+    cursor = at + item.response.length;
+    pushSlices(stories, {
+      file: input.file,
+      text: item.response,
+      base: at,
+      audience: audienceOf(item.audience),
+      authorship: "SUBJECT",
+      language: item.language === "vi" ? "vi" : item.language === "en" ? "en" : "mixed",
+      title: (item.prompt ?? "Guided capture").trim(),
+      rightsAssertion: input.rights,
+      ...(input.sourceDate ? { sourceDate: input.sourceDate } : {}),
+    });
+  }
 }
 
 function planBorman(root: string): PlannedStory[] {

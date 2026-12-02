@@ -66,15 +66,36 @@ export function kinshipToneTokens(query: RetrievalQuery): string[] {
   });
 }
 
-export function unitHasKinshipToken(text: string, tokens: string[]): boolean {
-  const words = new Set(
+/**
+ * True when a unit reaches the query only through a wrong-tone form of a short kinship-like word.
+ * "ba" (three) is a decoy for "bà" (grandmother). A unit that holds the toned word, holds neither form,
+ * or shares another query term is kept: "nói" in "Mai Linh nói mình sinh ở đâu?" must not force every unit to say "nói".
+ * English units are never gated: "me", "ma", "co" are English words there.
+ */
+export function toneCollisionOnly(
+  unit: { text: string; language: string | null },
+  tokens: string[],
+  terms: string[],
+): boolean {
+  if (tokens.length === 0 || unit.language === "en") return false;
+  const words = textWords(unit.text);
+  const folded = new Set([...words].map((word) => foldSearch(word)));
+  const exact = tokens.map((token) => token.normalize("NFC").toLowerCase());
+  if (exact.some((token) => words.has(token))) return false;
+  const collisionFolds = new Set(exact.map((token) => foldSearch(token)));
+  if (![...collisionFolds].some((fold) => folded.has(fold))) return false;
+  const others = terms.map((term) => foldSearch(term)).filter((term) => term.length >= 2 && !collisionFolds.has(term));
+  return !others.some((term) => folded.has(term));
+}
+
+function textWords(text: string): Set<string> {
+  return new Set(
     text
       .normalize("NFC")
       .toLowerCase()
       .split(/[^\p{L}\p{N}]+/u)
       .filter((word) => word.length > 0),
   );
-  return tokens.every((token) => words.has(token.normalize("NFC").toLowerCase()));
 }
 
 /**

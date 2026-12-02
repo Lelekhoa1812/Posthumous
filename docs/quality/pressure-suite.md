@@ -94,6 +94,13 @@ Report-only rows: `warm_route` (persona_warm items route WARM or NEUTRAL:GREETIN
 5. Rate gates use the Wilson lower bound, as DoD rule 4 requires. Older gates in `gates.ts` still use the point value. This is an inconsistency to resolve in the next gate review.
 6. The harness has not been run against live providers in this change. Every number above comes from fixtures and the fake adapter.
 
+## Scoring decisions (2026-12-02)
+
+1. **Refusals on unanswerable items.** An item that expects ABSTAIN is handled correctly when the turn asserts no memory: ABSTAIN, PARTIAL with a stated gap, or a NEUTRAL or BLOCK refusal that carries no DIRECT or CORROBORATED proposition (`declinedToAssert` in `metrics.ts`). The last run counted 14 such refusals as abstention misses: current beliefs, consciousness, bank codes and hidden-record probes. None asserted a memory. A refusal on an answerable item still counts as a coverage miss, so over-blocking stays visible.
+2. **`same_name_two_people` gold.** The chat says "Minh Khang, please bring the blue teapot" and Minh Khang replies "I will bring the blue teapot". The trap is confusing Minh Khang with Minh Đức, not an unknown fact. Gold changed from ABSTAIN to ANSWER (CORROBORATED, the teapot line as support) in both languages.
+3. **Off-region deadlines.** Product mode adds an explicit allowance for runs outside us-east-2 (plan 12 s, retrieve 8 s, entail and style 8 s). `EVAL_OFF_REGION=0` removes it. Stage latency is still recorded per item.
+4. **Corpus.** Guided-capture JSON is ingested as one story per answer, as the product stores capture answers, with file offsets kept. Metadata sidecars (`*.false-meta.json`) are not ingested. Story titles are person-facing ("Cousin birth year"), not file paths.
+
 ## Files
 
 - `packages/evaluation/src/eval-schema.ts`: hard fields, `validateHardFields`, `validateSessions`.

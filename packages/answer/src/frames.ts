@@ -244,13 +244,24 @@ function quoted(quote: string): string {
   return `"${quote}"`;
 }
 
+/**
+ * `title` is the story's title and `relation` is the teller's relation to the person, as the teller typed it
+ * ("cousin", "em họ"). A title is never the writer: "Grandma's lemon tree wrote" is wrong. The relation is not
+ * translated, since a Vietnamese kin term needs age and gender the record does not hold.
+ */
 export function attributeLine(locale: Locale, relation: string | null, title: string | null, quote: string): string {
   const name = title?.trim() || "";
+  const kin = relation?.trim() || "";
   if (locale === "vi") {
-    if (name) return `${name} viết: ${quoted(quote)}`;
+    if (name && kin) return `Trong "${name}", người ${kin} viết: ${quoted(quote)}`;
+    if (kin) return `Người ${kin} viết: ${quoted(quote)}`;
+    if (name) return `Trong "${name}": ${quoted(quote)}`;
     return `Một ghi chú trong gia đình ghi: ${quoted(quote)}`;
   }
-  if (name) return `${name} wrote: ${quoted(quote)}`;
+  const teller = kin ? `${/^[aeiou]/i.test(kin) ? "an" : "a"} ${kin}` : "";
+  if (name && teller) return `In "${name}", ${teller} wrote: ${quoted(quote)}`;
+  if (teller) return `${capFirst(teller)} wrote: ${quoted(quote)}`;
+  if (name) return `From "${name}": ${quoted(quote)}`;
   return `A family note says: ${quoted(quote)}`;
 }
 
