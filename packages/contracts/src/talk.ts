@@ -42,6 +42,8 @@ export const TalkSafetySchema = z.enum(["NONE", "CRISIS"]);
 export type TalkSafety = z.infer<typeof TalkSafetySchema>;
 
 export const TalkAnswerViewSchema = z.strictObject({
+  /** The committed turn. The room asks for a line's audio with this id and the line index. */
+  turnId: UuidSchema,
   outcome: ResponseClassSchema,
   disclosure: DisclosureSchema,
   safety: TalkSafetySchema.default("NONE"),
@@ -59,6 +61,8 @@ export const TalkOpenResponseSchema = z.strictObject({
   sessionId: UuidSchema,
   locale: LocaleSchema,
   displayName: z.string().min(1).max(200),
+  /** True when this listener may hear the memorial's voice: ABAC allows it and the subject has one active Fish voice. */
+  voiceAvailable: z.boolean(),
 });
 export type TalkOpenResponse = z.infer<typeof TalkOpenResponseSchema>;
 
@@ -80,6 +84,14 @@ export const TalkTranscriptSchema = z.strictObject({
   text: z.string().trim().min(1).max(500),
 });
 export type TalkTranscript = z.infer<typeof TalkTranscriptSchema>;
+
+/** Audio for one SPEAK line of a committed turn. The server reads the text; the client sends only the position. */
+export const TalkLineAudioRequestSchema = z.strictObject({
+  sessionId: UuidSchema,
+  turnId: UuidSchema,
+  lineIndex: z.number().int().nonnegative().max(11),
+});
+export type TalkLineAudioRequest = z.infer<typeof TalkLineAudioRequestSchema>;
 
 export const TalkGateSchema = z.strictObject({
   state: z.enum(["open", "closed", "unpublished"]),

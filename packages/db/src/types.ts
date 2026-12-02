@@ -754,6 +754,7 @@ export interface Turns {
   response_class: string | null;
   seq: number;
   session_id: string;
+  speech: Json | null;
   stage_timings: Generated<Json>;
   state: Generated<string>;
   workspace_id: string;

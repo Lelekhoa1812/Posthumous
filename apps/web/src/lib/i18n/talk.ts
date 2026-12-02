@@ -10,6 +10,13 @@ export type TalkCopy = {
   hold: string;
   send: string;
   stop: string;
+  /** Toggle for replies read aloud. Pressed state carries on or off. */
+  voiceToggle: string;
+  stopVoice: string;
+  /** Shown when the daily voice allowance is used up. The reply stays readable. */
+  voiceQuota: string;
+  /** Shown when a line's audio cannot be fetched or the browser blocks playback. The reply stays readable. */
+  voiceFailed: string;
   goodbye: string;
   goodbyeDone: string;
   goodbyeNotConfirmed: string;
@@ -48,6 +55,10 @@ const EN: TalkCopy = {
   hold: "Hold to talk",
   send: "Send",
   stop: "Stop",
+  voiceToggle: "Hear replies",
+  stopVoice: "Stop voice",
+  voiceQuota: "You have heard a lot of voice today. The reply is still here to read.",
+  voiceFailed: "The voice could not play. The reply is still here to read.",
   goodbye: "Say goodbye",
   goodbyeDone: "You said goodbye for now. Their stories stay on the memorial.",
   goodbyeNotConfirmed: "We could not confirm the goodbye yet. Try again.",
@@ -102,6 +113,10 @@ const VI: TalkCopy = {
   hold: "Giữ để nói",
   send: "Gửi",
   stop: "Dừng",
+  voiceToggle: "Nghe trả lời",
+  stopVoice: "Dừng giọng",
+  voiceQuota: "Hôm nay bạn đã nghe khá nhiều giọng nói. Lời trả lời vẫn ở đây để đọc.",
+  voiceFailed: "Không phát được giọng nói. Lời trả lời vẫn ở đây để đọc.",
   goodbye: "Tạm biệt",
   goodbyeDone: "Bạn đã tạm biệt. Những câu chuyện vẫn ở trên trang tưởng nhớ.",
   goodbyeNotConfirmed: "Chưa xác nhận được lời tạm biệt. Hãy thử lại.",

@@ -76,5 +76,6 @@ export {
   talkErrorCode,
   transcribeTalk,
 } from "./talk";
+export { speakTalkLine, type TalkLineAudio } from "./talk-voice";
 export { encodeHeartbeat, encodeSse, TALK_HEARTBEAT_MS, TALK_MAX_DURATION_S } from "./talk-sse";
 export type { TalkGate } from "@posthumous/contracts";

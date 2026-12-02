@@ -50,6 +50,7 @@ import {
 import { inspectTalkAudio } from "./talk-audio";
 import { talkAccess } from "./talk-access";
 import {
+  parseStoredSpeech,
   resolveCitation,
   segmentSpanInUnit,
   storyCitationKey,
@@ -57,8 +58,11 @@ import {
   storyLabel,
   storyWindow,
   toTalkView,
+  type StoredSpeech,
   type TalkEvidence,
+  type TalkSpeechLine,
 } from "./talk-view";
+import { activeFishVoice, memorialVoicePermitted } from "./talk-voice-access";
 import { ServiceError } from "./errors";
 import type { ServiceActor } from "./types";
 
@@ -174,9 +178,9 @@ export function talkErrorCode(err: unknown): string {
   return "turn_failed";
 }
 
-type SessionRow = { id: string; subject_id: string; snapshot_id: string; workspace_id: string };
+export type SessionRow = { id: string; subject_id: string; snapshot_id: string; workspace_id: string };
 
-async function loadSession(actor: ServiceActor, sessionId: string): Promise<SessionRow> {
+export async function loadSession(actor: ServiceActor, sessionId: string): Promise<SessionRow> {
   const id = UuidSchema.parse(sessionId);
   const row = await withActor(actor, (tx) =>
     tx
@@ -257,12 +261,17 @@ export async function openTalk(actor: ServiceActor, subjectId: string, input: un
   const gate = await getTalkGate(actor, { subjectId });
   if (gate.state === "unpublished") throw new ServiceError("forbidden", "talk_unpublished");
   if (gate.state !== "open") throw new ServiceError("forbidden", "talk_closed");
+  // Voice is offered only when the listener may hear it and the subject has one active Fish voice.
+  // A failed check reads as no voice, so the room stays text-only.
+  const voiceAvailable = await withActor(actor, async (tx) =>
+    (await memorialVoicePermitted(tx, actor.accountId, gate.subjectId)) && (await activeFishVoice(tx, gate.subjectId)) != null,
+  ).catch(() => false);
   const subject = await withActor(actor, (tx) =>
     tx.selectFrom("subjects").select("active_snapshot_id").where("id", "=", gate.subjectId).executeTakeFirst(),
   );
   const existing = subject?.active_snapshot_id ? await reusableSession(actor, gate.subjectId, subject.active_snapshot_id) : null;
   if (existing) {
-    return TalkOpenResponseSchema.parse({ sessionId: existing, locale: validated.locale, displayName: gate.displayName });
+    return TalkOpenResponseSchema.parse({ sessionId: existing, locale: validated.locale, displayName: gate.displayName, voiceAvailable });
   }
   try {
     const opened = await startConversation(
@@ -273,6 +282,7 @@ export async function openTalk(actor: ServiceActor, subjectId: string, input: un
       sessionId: opened.sessionId,
       locale: validated.locale,
       displayName: gate.displayName,
+      voiceAvailable,
     });
   } catch (err) {
     if (err instanceof ConversationUnavailable) throw new ServiceError("forbidden", "talk_unavailable");
@@ -510,6 +520,52 @@ async function visibleUnits(actor: ServiceActor, session: SessionRow, unitIds: s
   return new Set(rows.map((row) => row.id));
 }
 
+/**
+ * The speech plan of a turn. A fresh turn stores its plan with the commit. A replay has no lines, so it reads the stored plan.
+ * If the plan cannot be stored, the turn is shown text-only: a voice never plays without a stored plan.
+ */
+async function speechPlanFor(
+  actor: ServiceActor,
+  sessionId: string,
+  result: { envelope: { turnId: string }; lines?: OutputLine[] },
+  locale: "en" | "vi",
+): Promise<StoredSpeech> {
+  const fresh = (result.lines ?? [])
+    .filter((line) => !line.bridge)
+    .map((line): TalkSpeechLine => ({ text: line.text, voice: line.voice, speakText: line.speakText, caption: line.caption }));
+  if (fresh.length > 0) {
+    const plan: StoredSpeech = { locale, lines: fresh };
+    try {
+      await storeSpeech(actor, sessionId, result.envelope.turnId, plan);
+      return plan;
+    } catch {
+      return { locale, lines: fresh.map((line) => ({ ...line, voice: "TEXT_ONLY", speakText: null })) };
+    }
+  }
+  const stored = await readStoredSpeech(actor, sessionId, result.envelope.turnId);
+  return stored ?? { locale, lines: [] };
+}
+
+async function storeSpeech(actor: ServiceActor, sessionId: string, turnId: string, plan: StoredSpeech): Promise<void> {
+  const updated = await withActor(actor, (tx) =>
+    tx
+      .updateTable("turns")
+      .set({ speech: JSON.parse(JSON.stringify(plan)) })
+      .where("id", "=", turnId)
+      .where("session_id", "=", sessionId)
+      .where("state", "=", "COMMITTED")
+      .executeTakeFirst(),
+  );
+  if (Number(updated.numUpdatedRows) !== 1) throw new Error("speech_plan_not_stored");
+}
+
+async function readStoredSpeech(actor: ServiceActor, sessionId: string, turnId: string): Promise<StoredSpeech | null> {
+  const row = await withActor(actor, (tx) =>
+    tx.selectFrom("turns").select("speech").where("id", "=", turnId).where("session_id", "=", sessionId).executeTakeFirst(),
+  );
+  return parseStoredSpeech(row?.speech);
+}
+
 export async function runTalkTurn(
   actor: ServiceActor,
   sessionId: string,
@@ -559,20 +615,20 @@ export async function runTalkTurn(
       },
     );
     if (opts?.signal?.aborted || result.cancelled) throw new ServiceError("conflict", "turn_cancelled");
-    const speech = (result.lines ?? []).filter((line: OutputLine) => !line.bridge);
     const refs = result.envelope.utterances.flatMap((item) => item.evidence);
     const evidence = await loadEvidence(actor, session, refs, validated.locale);
     const visible = await visibleUnits(actor, session, [
       ...evidence.map((item) => item.unitId),
       ...result.suggestions.map((item) => item.unitId),
     ]);
+    const plan = await speechPlanFor(actor, session.id, result, validated.locale);
     const view = toTalkView({
       envelope: result.envelope,
-      speech,
+      speech: plan.lines,
       evidence,
       suggestions: result.suggestions,
       visibleUnitIds: [...visible],
-      locale: validated.locale,
+      locale: plan.locale,
       safety: result.route.kind === "CRISIS" ? "CRISIS" : "NONE",
     });
     const parsed = TalkAnswerViewSchema.safeParse(view);

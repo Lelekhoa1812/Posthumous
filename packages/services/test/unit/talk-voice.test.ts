@@ -1,0 +1,278 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { encodeWav, spokenText, splitSpeechChunks } from "@posthumous/voice";
+
+/**
+ * Named mocks for this file:
+ * - the database is a mock store. Each query resolves to the rows the test sets for its table; the SQL is covered by the integration suite.
+ * - the ABAC decision is a mock. The decide() rules are covered in the core tests.
+ * - the talk gate and session lookup are mocks, so each refusal can be set directly.
+ * - the synthesiser and the byte cache are mocks injected through configureVoiceRuntimeForTests.
+ * The spoken-text normalisation, the cache key and the SPEAK-only rule are the real code.
+ */
+const SESSION = "00000000-0000-4000-8000-0000000000d1";
+const TURN = "00000000-0000-4000-8000-0000000000d2";
+const SUBJECT = "00000000-0000-4000-8000-0000000000d3";
+const WS = "00000000-0000-4000-8000-0000000000d4";
+const VIEWER = "00000000-0000-4000-8000-0000000000d5";
+const SNAP = "00000000-0000-4000-8000-0000000000d6";
+const REPLICA = "00000000-0000-4000-8000-0000000000d7";
+const FISH = "fish_audio:0123456789ab:voice_abc";
+const DISPLAY = "The river market sold mangoes on Sunday mornings.";
+const SPOKEN = "Your aunt shared a story. The river market sold mangoes on Sunday mornings.";
+
+const fake: { rows: Record<string, Record<string, unknown>[]>; inserted: { table: string; values: Record<string, unknown> }[] } = {
+  rows: {},
+  inserted: [],
+};
+const abac: { deny: string | null; actions: string[] } = { deny: null, actions: [] };
+const gate: { state: "open" | "closed" | "unpublished" } = { state: "open" };
+const synthCalls: { text: string; language?: string }[] = [];
+const byteStore = new Map<string, Uint8Array>();
+
+vi.mock("@posthumous/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@posthumous/db")>();
+  const chain = (table: string) => {
+    const api = {
+      select: () => api,
+      where: () => api,
+      orderBy: () => api,
+      executeTakeFirst: async () => fake.rows[table]?.[0],
+      execute: async () => fake.rows[table] ?? [],
+    };
+    return api;
+  };
+  const tx = {
+    selectFrom: (table: string) => chain(table),
+    insertInto: (table: string) => ({
+      values: (values: Record<string, unknown>) => ({
+        execute: async () => {
+          fake.inserted.push({ table, values });
+          return [];
+        },
+      }),
+    }),
+  };
+  return { ...actual, withActor: async (_actor: unknown, fn: (t: unknown) => unknown) => fn(tx) };
+});
+
+vi.mock("../../src/abac-context", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/abac-context")>();
+  return {
+    ...actual,
+    requireAbac: async (_tx: unknown, _account: string, _subject: string, action: string) => {
+      abac.actions.push(action);
+      if (abac.deny) {
+        const { ServiceError } = await import("../../src/errors");
+        throw new ServiceError("forbidden", abac.deny);
+      }
+      return { workspaceId: WS, policyEpoch: 1 };
+    },
+  };
+});
+
+vi.mock("../../src/talk", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/talk")>();
+  return {
+    ...actual,
+    loadSession: async () => ({ id: SESSION, subject_id: SUBJECT, snapshot_id: SNAP, workspace_id: WS }),
+    getTalkGate: async () => ({ state: gate.state, subjectId: SUBJECT, displayName: "Mai" }),
+  };
+});
+
+const { configureVoiceRuntimeForTests } = await import("../../src/voice");
+const { speakTalkLine, estimateSeconds } = await import("../../src/talk-voice");
+
+const utterance = (text: string, kind: "DIRECT" | "UNKNOWN" = "DIRECT") => ({ text, kind, claimIds: [], evidence: [] });
+
+function turnRow(utterances: ReturnType<typeof utterance>[], speech: unknown, state = "COMMITTED") {
+  return {
+    id: TURN,
+    state,
+    output_envelope: {
+      turnId: TURN,
+      snapshotId: SNAP,
+      policyEpoch: 1,
+      mode: "MEMORIAL_TEXT",
+      disclosure: "AI_REPRESENTATION",
+      outcome: "ANSWER",
+      utterances,
+    },
+    speech,
+  };
+}
+
+const plan = (lines: unknown[]) => ({ locale: "en", lines });
+
+const replicaRow = { id: REPLICA, workspace_id: WS, opaque_provider_ref: FISH, state: "ACTIVE" };
+
+function freshState() {
+  fake.rows = {
+    turns: [
+      turnRow([utterance(DISPLAY)], plan([{ text: DISPLAY, voice: "SPEAK", speakText: SPOKEN, caption: null }])),
+    ],
+    replicas: [replicaRow],
+    speech_usage: [],
+  };
+  fake.inserted = [];
+  abac.deny = null;
+  abac.actions = [];
+  gate.state = "open";
+  synthCalls.length = 0;
+  byteStore.clear();
+}
+
+const request = { sessionId: SESSION, turnId: TURN, lineIndex: 0 };
+const actor = { accountId: VIEWER, traceId: "trace-1" };
+
+beforeEach(() => {
+  freshState();
+  configureVoiceRuntimeForTests({
+    // Named mock synthesiser: returns two seconds of silent WAV and records the text it was asked to speak.
+    synthesiser: {
+      async speak(_ref: unknown, text: string, opts?: { language?: string }) {
+        synthCalls.push({ text, language: opts?.language });
+        return { bytes: encodeWav(new Float32Array(48_000), 24_000), mime: "audio/wav" };
+      },
+    } as never,
+    // Named mock byte cache, same contract as the preview cache.
+    previewCache: {
+      async read(key: string) {
+        return byteStore.get(key) ?? null;
+      },
+      async write(key: string, bytes: Uint8Array) {
+        byteStore.set(key, bytes);
+      },
+    } as never,
+  });
+});
+
+describe("speakTalkLine: the gate and the committed turn", () => {
+  it("refuses a closed talk", async () => {
+    gate.state = "closed";
+    await expect(speakTalkLine(actor, request)).rejects.toMatchObject({ message: "talk_closed" });
+    expect(synthCalls).toHaveLength(0);
+  });
+
+  it("refuses an unpublished memorial", async () => {
+    gate.state = "unpublished";
+    await expect(speakTalkLine(actor, request)).rejects.toMatchObject({ message: "talk_unpublished" });
+  });
+
+  it("refuses a turn that is not committed or not in this session", async () => {
+    fake.rows.turns = [turnRow([utterance(DISPLAY)], null, "PROCESSING")];
+    await expect(speakTalkLine(actor, request)).rejects.toMatchObject({ message: "turn_unknown" });
+    fake.rows.turns = [];
+    await expect(speakTalkLine(actor, request)).rejects.toMatchObject({ message: "turn_unknown" });
+  });
+
+  it("refuses a line index the committed turn does not have", async () => {
+    await expect(speakTalkLine(actor, { ...request, lineIndex: 3 })).rejects.toMatchObject({ message: "line_not_found" });
+  });
+
+  it("rejects a malformed request before any read", async () => {
+    await expect(speakTalkLine(actor, { ...request, lineIndex: -1 })).rejects.toThrow();
+    expect(synthCalls).toHaveLength(0);
+  });
+});
+
+describe("speakTalkLine: only SPEAK lines are spoken", () => {
+  it("refuses a TEXT_ONLY line", async () => {
+    fake.rows.turns = [turnRow([utterance(DISPLAY)], plan([{ text: DISPLAY, voice: "TEXT_ONLY", speakText: null, caption: null }]))];
+    await expect(speakTalkLine(actor, request)).rejects.toMatchObject({ message: "line_not_speakable" });
+    expect(synthCalls).toHaveLength(0);
+  });
+
+  it("refuses a turn with no stored speech plan", async () => {
+    fake.rows.turns = [turnRow([utterance(DISPLAY)], null)];
+    await expect(speakTalkLine(actor, request)).rejects.toMatchObject({ message: "line_not_speakable" });
+  });
+
+  it("refuses an ungrounded utterance even when a SPEAK line has the same text", async () => {
+    fake.rows.turns = [
+      turnRow([utterance("I do not have a story for that.", "UNKNOWN")], plan([{ text: "I do not have a story for that.", voice: "SPEAK", speakText: "I do not have a story for that.", caption: null }])),
+    ];
+    await expect(speakTalkLine(actor, request)).rejects.toMatchObject({ message: "line_not_speakable" });
+    expect(synthCalls).toHaveLength(0);
+  });
+});
+
+describe("speakTalkLine: permission, replica and allowance", () => {
+  it("refuses when ABAC does not allow the memorial voice", async () => {
+    abac.deny = "consent_required";
+    await expect(speakTalkLine(actor, request)).rejects.toMatchObject({ message: "voice_not_permitted" });
+    expect(abac.actions).toEqual(["memorial_voice"]);
+    expect(synthCalls).toHaveLength(0);
+  });
+
+  it("refuses unless the subject has exactly one ACTIVE voice", async () => {
+    fake.rows.replicas = [replicaRow, { ...replicaRow, id: "00000000-0000-4000-8000-0000000000e1" }];
+    await expect(speakTalkLine(actor, request)).rejects.toMatchObject({ message: "voice_unavailable" });
+    fake.rows.replicas = [];
+    await expect(speakTalkLine(actor, request)).rejects.toMatchObject({ message: "voice_unavailable" });
+  });
+
+  it("refuses a voice that is not held by Fish", async () => {
+    fake.rows.replicas = [{ ...replicaRow, opaque_provider_ref: "elevenlabs:0123456789ab:voice_abc" }];
+    await expect(speakTalkLine(actor, request)).rejects.toMatchObject({ message: "voice_unavailable" });
+    expect(synthCalls).toHaveLength(0);
+  });
+
+  it("refuses when today's synthetic voice minutes plus this line exceed the allowance", async () => {
+    // config/limits.yaml: synthetic_voice_minutes_per_viewer_day is 10, so 600 seconds. 599 used plus a short line is over.
+    fake.rows.speech_usage = [{ units: "599", unit_kind: "audio_seconds", feature: "tts", created_at: new Date() }];
+    await expect(speakTalkLine(actor, request)).rejects.toMatchObject({ message: "voice_quota_exceeded" });
+    expect(synthCalls).toHaveLength(0);
+  });
+
+  it("does not count yesterday's usage against today", async () => {
+    const yesterday = new Date(Date.now() - 36 * 60 * 60 * 1000);
+    fake.rows.speech_usage = [{ units: "600", unit_kind: "audio_seconds", feature: "tts", created_at: yesterday }];
+    const out = await speakTalkLine(actor, request);
+    expect(out.aiLabel).toBe(true);
+  });
+});
+
+describe("speakTalkLine: audio", () => {
+  it("speaks the committed speech string through spokenText, not the screen text", async () => {
+    const out = await speakTalkLine(actor, request);
+    // The synthesiser receives the spoken form of the committed speech string, chunk by chunk.
+    const expected = splitSpeechChunks(spokenText(SPOKEN, "en")).map((chunk) => chunk.text);
+    expect(synthCalls.map((call) => call.text)).toEqual(expected);
+    expect(synthCalls.some((call) => call.text.includes("Your aunt shared a story"))).toBe(true);
+    expect(synthCalls.every((call) => call.language === "en")).toBe(true);
+    expect(out.mime).toBe("audio/wav");
+    expect(out.aiLabel).toBe(true);
+    expect(out.durationMs).toBeGreaterThan(0);
+  });
+
+  it("reuses the cached audio for the same line", async () => {
+    const first = await speakTalkLine(actor, request);
+    const chunks = splitSpeechChunks(spokenText(SPOKEN, "en")).length;
+    expect(synthCalls).toHaveLength(chunks);
+    const second = await speakTalkLine(actor, request);
+    expect(synthCalls).toHaveLength(chunks);
+    expect(Array.from(second.bytes)).toEqual(Array.from(first.bytes));
+  });
+
+  it("records the delivered seconds for the viewer, on every delivery", async () => {
+    await speakTalkLine(actor, request);
+    await speakTalkLine(actor, request);
+    const usage = fake.inserted.filter((row) => row.table === "speech_usage");
+    expect(usage).toHaveLength(2);
+    expect(usage[0]?.values).toMatchObject({
+      workspace_id: WS,
+      account_id: VIEWER,
+      provider: "fish_audio",
+      key_fp: "0123456789ab",
+      feature: "tts",
+      unit_kind: "audio_seconds",
+      status: "OK",
+    });
+    expect(Number(usage[0]?.values.units)).toBeGreaterThanOrEqual(1);
+  });
+
+  it("estimates a line at 150 words a minute, at least one second", () => {
+    expect(estimateSeconds("")).toBe(1);
+    expect(estimateSeconds(Array.from({ length: 150 }, () => "word").join(" "))).toBe(60);
+  });
+});
