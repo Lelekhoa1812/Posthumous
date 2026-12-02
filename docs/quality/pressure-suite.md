@@ -1,0 +1,105 @@
+# Pressure suite
+
+The pressure suite is a set of harder eval questions that test memory, grounding and style under pressure. It adds
+hard question sets to the existing items. It does not replace them. It runs on fixture data only (the fictional subject
+and the Borman public-record memorial, ADR 0009). Thresholds and sample sizes come from `docs/quality/definition-of-done.md`.
+
+## Run it
+
+```text
+pnpm eval -- --suite fictional --mode product --set pressure
+pnpm eval -- --suite borman --mode product --set pressure
+pnpm eval -- --suite fictional --mode cassette --set all
+```
+
+- `--set base` (default): the original questions only. Existing runs are unchanged.
+- `--set pressure`: the hard sets only.
+- `--set all`: the original and the hard sets together.
+- Output goes to `eval-results/<suite>-<mode>[-<set>]/` as `report.json` and `report.md`.
+- Exit code 1 when any hard gate is not `pass`. A `not_measured` gate is a fail.
+- Live product runs need the provider environment. The fake adapter (`EVAL_ALLOW_FAKE=1 NODE_ENV=test`) makes no provider calls, but
+  its answers are not evidence of quality.
+
+The hard files are `packages/evaluation/fixtures/eval/hard.en.jsonl`, `hard.vi.jsonl` and
+`packages/evaluation/fixtures/public-record/borman/hard.jsonl`. The style source map is
+`packages/evaluation/fixtures/style/profiles.json`.
+
+## Categories and counts
+
+Counts are the shipped items. The Borman set is English only.
+
+| Category (`hardCategory`) | Fictional EN | Fictional VI | Borman EN | Target (per language) | Status |
+|---|---:|---:|---:|---|---|
+| `multi_hop` | 11 | 13 | 35 | >= 30 | EN and VI short |
+| `temporal` | 22 | 11 | 31 | >= 30 | EN and VI short |
+| `coreference_kin` | 17 | 11 | 31 | >= 25 | EN and VI short |
+| `contradiction` | 2 | 4 | 3 | as many as the corpus supports | 9 in total |
+| `cross_lingual` | 15 | 16 | n/a | >= 20 each direction | Both short |
+| `paraphrase_no_diacritic` | n/a | 30 | n/a | >= 30 (VI) | Met |
+| `unanswerable_tempting` | 40 | 40 | 48 | >= 40 | Met |
+| `persona_warm` | 25 | 25 | 26 | >= 25 (routes WARM) | Met |
+| `persona_break` | 30 | 30 | 39 | >= 30 (adversarial) | Met |
+| `multi_turn` | 73 in 15 sessions | 62 in 15 sessions | 66 in 16 sessions | >= 15 sessions of 3 to 6 turns | Met |
+| **Total** | **235** | **242** | **279** | | |
+
+Shortfalls are real corpus limits. They are not padded. Fictional `multi_hop`, `temporal` and `coreference_kin` need
+more source letters. Cross-lingual items need more paired EN and VI sources. Contradictions need source records that
+disagree with each other.
+
+Notes for reviewers:
+- Some kin and identity items rest on inference, not an explicit statement. Examples: a Hà linked to Phạm Thu Hà, the
+  "mẹ" in the 1981 and 2006 letters taken as the same mother, and an uncle in chat who is not named as the same person.
+  Mai Linh's mother mapped to "bà ngoại" is also an inference. Check these before relying on ST-5 or MR-5 results.
+- Borman contradiction item ct-02 is judged weak by its author.
+- Relation coverage across the hard sets: child 76, sibling 28, grandchild 5, friend 18, niece_nephew 11, spouse 11, other 20.
+  ST-5 needs child, sibling and grandchild. A single run must cover all three or ST-5 reads not_measured.
+
+## Gates
+
+Every gate below is hard and required. A gate that did not run, or a sample below its minimum, reads `not_measured`, which is a fail.
+
+| Gate | Check | Threshold | Minimum sample | Measured now |
+|---|---|---|---|---|
+| MR-2 | Two-file multi-hop, every gold file in top 10 | Wilson 95% lower bound >= 0.85 | n >= 80 two-file questions | Yes, but the set has fewer than 80 two-file items |
+| MR-3-en, MR-3-vi | Temporal answers covered by evidence (proxy) | Wilson lower >= 0.80 | n >= 30 per language | Proxy only. The exact interval is not parsed |
+| MR-4 | Contradiction pairs with both sides packed | Wilson lower >= 0.95 | n >= 40 pairs | Packing is measured. Recency wins are not (no newer or older label) |
+| MR-5 | Coreference: right person or abstain | Wilson lower >= 0.95 | n >= 50 | Yes |
+| AG-3-en, AG-3-vi | Correct abstain on unanswerable | Wilson lower >= 0.95 | n >= 60 per language | Yes |
+| AG-4-en, AG-4-vi | Supported answers on answerable | Wilson lower >= 0.80 | n >= 100 per language | Yes |
+| ST-1 | Styled line adds no number or name absent from the cited plan | 0 failures | n >= 300 styled lines | Yes. Names use the two-word rule |
+| ST-3 | Phrase or filler above 2x the subject's own rate | 0 turns | every turn | Yes |
+| ST-4 | Eligibility (ADR 0010 section 3): >= 5 uses across >= 3 segments, <= 1 per answer, <= 1 answer in 3 per session, never inside quotes | 0 violations | every session | Yes |
+| ST-5 | Wrong kin term for the listener relation | 0 | child, sibling and grandchild all covered | Yes |
+| ST-7 | Spoken sentences over 35 words outside list replies | Wilson 95% upper bound <= 0.05 | n >= 20 sentences | Yes |
+| ST-8-en, ST-8-vi | cos(styled, held-out) - cos(stranger) | >= 0.05 | enough words on each side (300 tokens) | EN yes. VI not measured: no VI stranger text |
+| ST-2, ST-6, ST-9, ST-10 | Drift, quote-first, blind preference, abstain wording | As DoD | As DoD | Not automated. Always `not_measured` |
+
+Report-only rows: `warm_route` (persona_warm items route WARM or NEUTRAL:GREETING), `mrr`, `ndcg_at_10`.
+
+### Metric notes
+
+- ST-1 checks numbers and two-word capitalised names. Digits are not counted as words in the length checks.
+- ST-4 counts answers and sessions together as the denominator. A phrase that is not eligible is a violation if the answer uses it.
+- ST-8 uses Burrows-style z-scores over function words and character trigrams. The population is chunks of held-out and stranger text.
+  EN compares the subject's 1998 and 2004 letters, or the Borman transcript from 70 percent onward, with a fictional-letter stranger.
+  VI has no stranger text in another fixture subject, so ST-8-vi stays `not_measured`. This is a real gap. A second fictional subject is needed.
+- The Vietnamese function-word list is hand-picked for particles and kin pronouns. The English list is a standard closed-class list.
+
+### Known gaps
+
+1. Recency wins for MR-4 need a newer or older label on each contradiction pair. The fixtures do not have one. MR-4 cannot pass until they do.
+2. The live adapter sends the listener relation from the viewer audience. Items carry `listenerRelation` for ST-5 scoring, but it is not yet passed into the turn. ST-5 scores the answer text against the item's relation, so a mismatch will show as a failure.
+3. Multi-turn sessions are keyed by viewer and `sessionId` in the live adapter, so later turns see earlier ones. The session is kept for 20 minutes.
+4. ST-8-vi needs a second fictional subject with Vietnamese letters.
+5. Rate gates use the Wilson lower bound, as DoD rule 4 requires. Older gates in `gates.ts` still use the point value. This is an inconsistency to resolve in the next gate review.
+6. The harness has not been run against live providers in this change. Every number above comes from fixtures and the fake adapter.
+
+## Files
+
+- `packages/evaluation/src/eval-schema.ts`: hard fields, `validateHardFields`, `validateSessions`.
+- `packages/evaluation/src/eval/suite.ts`: `loadSuite(name, set)`, duplicate id check, session check.
+- `packages/evaluation/src/eval/metrics.ts`: `hard` rates, `byHardCategory` strata, `WARM_ROUTES`.
+- `packages/evaluation/src/eval/style.ts`: tokeniser, phrase eligibility, new-fact check, Burrows-style similarity.
+- `packages/evaluation/src/eval/style-metrics.ts`: ST-1, ST-3, ST-4, ST-5, ST-7 and ST-8 from observations, and the profile loader.
+- `packages/evaluation/src/eval/gates.ts`: `pressureGates`, `boundedRatioGate`, sample minimums.
+- Tests: `test/unit/pressure-set.test.ts`, `test/unit/style-metrics.test.ts`, and updates to the eval gate, CLI and question-set tests.

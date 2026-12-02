@@ -107,7 +107,7 @@ async function askItem(
     return await askWithSession(db, loaded, router, embedQuery, sessions, item, viewer, suite, mode);
   } catch (err) {
     if (!(err instanceof Error) || err.name !== "SessionUnavailable") throw err;
-    sessions.delete(viewer);
+    sessions.delete(sessionKeyOf(item, viewer));
     return askWithSession(db, loaded, router, embedQuery, sessions, item, viewer, suite, mode);
   }
 }
@@ -123,7 +123,7 @@ async function askWithSession(
   suite: SuiteName,
   mode: LiveMode,
 ): Promise<AskResult> {
-  const session = await openViewer(db, loaded, sessions, viewer);
+  const session = await openViewer(db, loaded, sessions, viewer, sessionKeyOf(item, viewer));
   const scope = {
     accountId: viewer,
     workspaceId: loaded.workspaceId,
@@ -261,20 +261,29 @@ function numberTimings(timings: Record<string, number | undefined>): Record<stri
   return out;
 }
 
+/**
+ * Single questions share one session per viewer. Multi-turn items (sessionId set) share one session per
+ * viewer and session, so the later turns see the earlier ones.
+ */
+export function sessionKeyOf(item: EvalItem, viewer: string): string {
+  return item.sessionId ? `${viewer}#${item.sessionId}` : viewer;
+}
+
 async function openViewer(
   db: typeof import("@posthumous/db"),
   loaded: LoadedCorpus,
   sessions: Sessions,
   viewer: string,
+  key: string,
 ): Promise<{ sessionId: string; policyEpoch: number }> {
-  const existing = sessions.get(viewer);
+  const existing = sessions.get(key);
   if (existing && Date.now() - existing.openedAt < SESSION_FRESH_MS) return existing;
   const opened = await startConversation(
     { run: ((fn) => db.withActor({ accountId: viewer }, fn)) as Run },
     { accountId: viewer, subjectId: loaded.subjectId, mode: "MEMORIAL_TEXT" },
   );
   const session = { sessionId: opened.sessionId, policyEpoch: opened.policyEpoch, openedAt: Date.now() };
-  sessions.set(viewer, session);
+  sessions.set(key, session);
   return session;
 }
 

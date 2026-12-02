@@ -7,9 +7,11 @@ import { livePipelineAdapter } from "./adapter-live";
 import { loadDotEnv } from "./env";
 import { fakePipelineAdapter } from "./fake-adapter";
 import { runEval, type RunMode } from "./run";
+import { SUITE_SETS, type SuiteSet } from "./suite";
 
 export type CliArgs = {
   suite: SuiteName;
+  set: SuiteSet;
   mode: RunMode;
   out: string;
   limit?: number;
@@ -20,6 +22,7 @@ const MODES = new Set<RunMode>(["cassette", "live", "product", "diagnostic"]);
 
 export function parseArgs(argv: readonly string[]): CliArgs {
   let suite: CliArgs["suite"] | undefined;
+  let set: SuiteSet = "base";
   let mode: CliArgs["mode"] | undefined;
   let out: string | undefined;
   let limit: number | undefined;
@@ -30,6 +33,11 @@ export function parseArgs(argv: readonly string[]): CliArgs {
     if (arg === "--") continue;
     if (arg === "--suite" && (next === "fictional" || next === "borman")) {
       suite = next;
+      index += 1;
+      continue;
+    }
+    if (arg === "--set" && next && (SUITE_SETS as readonly string[]).includes(next)) {
+      set = next as SuiteSet;
       index += 1;
       continue;
     }
@@ -56,9 +64,10 @@ export function parseArgs(argv: readonly string[]): CliArgs {
     throw new Error(`unknown argument: ${arg ?? ""}`);
   }
   if (!suite || !mode) {
-    throw new Error("usage: pnpm eval --suite fictional|borman --mode cassette|live|product|diagnostic [--out eval-results/] [--limit N] [--lang en|vi]");
+    throw new Error("usage: pnpm eval --suite fictional|borman --mode cassette|live|product|diagnostic [--set base|pressure|all] [--out eval-results/] [--limit N] [--lang en|vi]");
   }
-  return { suite, mode, out: out ?? `eval-results/${suite}-${mode}`, ...(limit != null ? { limit } : {}), ...(lang ? { lang } : {}) };
+  const setSuffix = set === "base" ? "" : `-${set}`;
+  return { suite, set, mode, out: out ?? `eval-results/${suite}-${mode}${setSuffix}`, ...(limit != null ? { limit } : {}), ...(lang ? { lang } : {}) };
 }
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
@@ -78,6 +87,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   const adapter = mock ? fakePipelineAdapter("fail") : livePipelineAdapter({ mode: args.mode === "live" ? "product" : args.mode, log });
   const result = await runEval({
     suite: args.suite,
+    set: args.set,
     mode: args.mode,
     outDir: args.out,
     adapter,

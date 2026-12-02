@@ -1,0 +1,49 @@
+{
+  "$comment": "Style reference texts for ST-3, ST-4 and ST-8. subject = the person's own texts (phrase eligibility and rates). heldout = the subset used as the real-voice reference for ST-8. stranger = text from another fixture subject (the control). A source with speaker takes only that speaker's turns; fromFraction keeps the later share of those turns. Files without speaker are split into paragraphs. Excluded: the pasted block in the 2021 garden letter, which is not the subject's voice, and the restricted and friends files.",
+  "fictional": {
+    "names": ["Trần Thị Mai Linh", "Mai Linh"],
+    "en": {
+      "subject": [
+        { "file": "fictional-subject/letters/1979-02-18-arrival-melbourne-en.md" },
+        { "file": "fictional-subject/letters/1998-06-12-roof-sarcasm-en.md" },
+        { "file": "fictional-subject/letters/2004-08-01-not-hue-en.md" },
+        { "file": "fictional-subject/notes/1999-06-02-recording-hazards-en.md" },
+        { "file": "fictional-subject/audio/2023-11-02-lemon-tree-en.truth.txt" }
+      ],
+      "heldout": [
+        { "file": "fictional-subject/letters/1998-06-12-roof-sarcasm-en.md" },
+        { "file": "fictional-subject/letters/2004-08-01-not-hue-en.md" }
+      ],
+      "stranger": [
+        { "file": "public-record/borman/transcript.txt", "speaker": "BORMAN" }
+      ]
+    },
+    "vi": {
+      "subject": [
+        { "file": "fictional-subject/letters/1981-03-22-dam-cuoi-vi.md" },
+        { "file": "fictional-subject/letters/2006-07-hue-visit-vi.md" },
+        { "file": "fictional-subject/audio/2023-11-02-bep-vi.truth.txt" }
+      ],
+      "heldout": [
+        { "file": "fictional-subject/letters/2006-07-hue-visit-vi.md" }
+      ],
+      "stranger": []
+    }
+  },
+  "borman": {
+    "names": ["Frank Borman"],
+    "en": {
+      "subject": [
+        { "file": "public-record/borman/transcript.txt", "speaker": "BORMAN" }
+      ],
+      "heldout": [
+        { "file": "public-record/borman/transcript.txt", "speaker": "BORMAN", "fromFraction": 0.7 }
+      ],
+      "stranger": [
+        { "file": "fictional-subject/letters/1979-02-18-arrival-melbourne-en.md" },
+        { "file": "fictional-subject/letters/1998-06-12-roof-sarcasm-en.md" },
+        { "file": "fictional-subject/letters/2004-08-01-not-hue-en.md" }
+      ]
+    }
+  }
+}

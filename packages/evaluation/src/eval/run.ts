@@ -10,12 +10,15 @@ import { evaluateGates } from "./gates";
 import { JUDGE_PROXY_NOTE, judgeProposition, scoreCalibration } from "./judge";
 import { notMeasured, scoreRun, type ItemObservation, type ObservedRef, type ObservedUnit } from "./metrics";
 import { itemFailures, writeReport, type EvalReport } from "./report";
-import { loadSuite } from "./suite";
+import { loadSuite, type SuiteSet } from "./suite";
+import { computeStyle, loadStyleProfile, notComputed, type StyleReport } from "./style-metrics";
 
 export type RunMode = "cassette" | "live" | "product" | "diagnostic";
 
 export type RunOptions = {
   suite: SuiteName;
+  /** base: the original question set. pressure: the hard sets. all: both. */
+  set?: SuiteSet;
   mode: RunMode;
   outDir: string;
   adapter: PipelineAdapter;
@@ -31,7 +34,8 @@ export type RunOptions = {
 };
 
 export async function runEval(options: RunOptions): Promise<{ exitCode: number; report: EvalReport }> {
-  const loaded = loadSuite(options.suite);
+  const set = options.set ?? "base";
+  const loaded = loadSuite(options.suite, set);
   let items = loaded.items;
   if (options.lang) items = items.filter((item) => item.language === options.lang);
   if (options.limit != null) items = items.slice(0, options.limit);
@@ -85,7 +89,8 @@ export async function runEval(options: RunOptions): Promise<{ exitCode: number; 
   }
 
   const metrics = scoreRun(observations);
-  const gateReport = evaluateGates(metrics);
+  const style = styleReport(observations, options.suite);
+  const gateReport = evaluateGates(metrics, style);
   let calibration = notMeasured("judge did not run");
   if (judgeRouter) {
     try {
@@ -97,6 +102,7 @@ export async function runEval(options: RunOptions): Promise<{ exitCode: number; 
 
   const report: EvalReport = {
     suite: options.suite,
+    set,
     datasetId: loaded.datasetId,
     datasetVersion: loaded.version,
     mode: options.mode,
@@ -107,6 +113,7 @@ export async function runEval(options: RunOptions): Promise<{ exitCode: number; 
     generatedAt: (options.now ?? (() => new Date()))().toISOString(),
     items: observations.length,
     metrics,
+    style,
     gates: gateReport.gates,
     hardFailed: gateReport.hardFailed,
     judgeProxy: JUDGE_PROXY_NOTE,
@@ -125,11 +132,22 @@ function modelLabel(options: RunOptions): string {
   return "live providers";
 }
 
+/** Style checks never throw into the run. A failure is recorded as not_measured, which is a fail. */
+function styleReport(observations: readonly ItemObservation[], suite: SuiteName): StyleReport {
+  try {
+    return computeStyle(observations, loadStyleProfile(suite));
+  } catch (err) {
+    return notComputed(`style checks failed: ${err instanceof Error ? err.name : "Error"}`);
+  }
+}
+
 function writePartial(options: RunOptions, loaded: { datasetId: string; version: string }, observations: ItemObservation[]): void {
   const metrics = scoreRun(observations);
-  const gateReport = evaluateGates(metrics);
+  const style = styleReport(observations, options.suite);
+  const gateReport = evaluateGates(metrics, style);
   writeReport(options.outDir, {
     suite: options.suite,
+    set: options.set ?? "base",
     datasetId: loaded.datasetId,
     datasetVersion: loaded.version,
     mode: options.mode,
@@ -140,6 +158,7 @@ function writePartial(options: RunOptions, loaded: { datasetId: string; version:
     generatedAt: new Date().toISOString(),
     items: observations.length,
     metrics,
+    style,
     gates: gateReport.gates,
     hardFailed: gateReport.hardFailed,
     judgeProxy: JUDGE_PROXY_NOTE,

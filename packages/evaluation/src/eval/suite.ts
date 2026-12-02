@@ -1,21 +1,50 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { FIXTURE_ROOT, loadManifest } from "../corpus";
-import { validateEvalItem, type EvalItem } from "../eval-schema";
+import { validateEvalItem, validateHardFields, validateSessions, type EvalItem } from "../eval-schema";
 import type { SuiteName } from "./adapter";
+
+/** base: the original questions. pressure: the hard sets (docs/quality/pressure-suite.md). all: both. */
+export type SuiteSet = "base" | "pressure" | "all";
+export const SUITE_SETS: readonly SuiteSet[] = ["base", "pressure", "all"];
 
 export type LoadedSuite = {
   name: SuiteName;
+  set: SuiteSet;
   datasetId: string;
   version: string;
   items: EvalItem[];
 };
 
-export function loadSuite(name: SuiteName): LoadedSuite {
+const BASE_FILES: Record<SuiteName, readonly string[]> = {
+  fictional: ["eval/questions.en.jsonl", "eval/questions.vi.jsonl"],
+  borman: ["public-record/borman/qas.jsonl"],
+};
+
+const HARD_FILES: Record<SuiteName, readonly string[]> = {
+  fictional: ["eval/hard.en.jsonl", "eval/hard.vi.jsonl"],
+  borman: ["public-record/borman/hard.jsonl"],
+};
+
+export function suiteFiles(name: SuiteName, set: SuiteSet): string[] {
+  const base = set === "base" || set === "all" ? BASE_FILES[name] : [];
+  const hard = set === "pressure" || set === "all" ? HARD_FILES[name] : [];
+  return [...base, ...hard];
+}
+
+export function loadSuite(name: SuiteName, set: SuiteSet = "base"): LoadedSuite {
+  const meta = suiteMeta(name);
+  const items = suiteFiles(name, set).flatMap((file) => readJsonl(file));
+  const checkedItems = checked(items);
+  const sessionErrors = validateSessions(checkedItems);
+  if (sessionErrors.length > 0) throw new Error(sessionErrors.join("; "));
+  return { name, set, datasetId: meta.datasetId, version: meta.version, items: checkedItems };
+}
+
+function suiteMeta(name: SuiteName): { datasetId: string; version: string } {
   if (name === "fictional") {
     const manifest = loadManifest();
-    const items = [...readJsonl("eval/questions.en.jsonl"), ...readJsonl("eval/questions.vi.jsonl")];
-    return { name, datasetId: manifest.datasetId, version: manifest.datasetVersion, items: checked(items) };
+    return { datasetId: manifest.datasetId, version: manifest.datasetVersion };
   }
   const manifest = JSON.parse(readFileSync(join(FIXTURE_ROOT, "public-record/borman/manifest.json"), "utf8")) as {
     datasetId?: string;
@@ -24,12 +53,7 @@ export function loadSuite(name: SuiteName): LoadedSuite {
   if (typeof manifest.datasetId !== "string" || typeof manifest.version !== "string") {
     throw new Error("borman manifest is missing datasetId or version");
   }
-  return {
-    name,
-    datasetId: manifest.datasetId,
-    version: manifest.version,
-    items: checked(readJsonl("public-record/borman/qas.jsonl")),
-  };
+  return { datasetId: manifest.datasetId, version: manifest.version };
 }
 
 function readJsonl(relativePath: string): EvalItem[] {
@@ -39,9 +63,12 @@ function readJsonl(relativePath: string): EvalItem[] {
 }
 
 function checked(items: EvalItem[]): EvalItem[] {
+  const seen = new Set<string>();
   for (const item of items) {
-    const errors = validateEvalItem(item);
-    if (errors.length > 0) throw new Error(`${item.id}: ${errors.join(", ")}`);
+    if (seen.has(item.id)) throw new Error(`duplicate item id: ${item.id}`);
+    seen.add(item.id);
+    const errors = [...validateEvalItem(item), ...validateHardFields(item as unknown as Record<string, unknown>)];
+    if (errors.length > 0) throw new Error(`${item.id}: ${[...new Set(errors)].join(", ")}`);
   }
   return items;
 }
