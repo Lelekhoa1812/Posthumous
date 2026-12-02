@@ -51,15 +51,16 @@ function toneWav(seconds: number, phase = 0): Uint8Array {
 }
 
 /**
- * Speaker fixture with WAV probes. Probe lines are 1.5 s tones and get `probeCosine`. Every other clip (held-out windows)
- * gets `windowCosine`. The probe set is the clips the fake TTS returned, so identity tells them apart.
+ * Speaker fixture with WAV probes. Probe lines are 3.5 s tones (lines under 3 s are not judged for likeness, ADR 0011
+ * amendment 2026-12-02) and get `probeCosine`. Every other clip (held-out windows) gets `windowCosine`. The probe set is
+ * the clips the fake TTS returned, so identity tells them apart.
  */
 function speakerFixture(probeCosine: number, windowCosine: number) {
   const probeClips = new Set<Uint8Array>();
   const textOf = new Map<Uint8Array, string>();
   const tts: Synthesiser = {
     async speak(_voice, text) {
-      const bytes = toneWav(1.5, text.length);
+      const bytes = toneWav(3.5, text.length);
       probeClips.add(bytes);
       textOf.set(bytes, text);
       return { bytes, mime: "audio/wav" };
@@ -161,7 +162,7 @@ describe("evaluateClone speaker criterion (V3-21)", () => {
       probes: 2,
       speaker: fixture.speaker,
       referenceAudio: [toneWav(3)],
-      heldOutAudio: [toneWav(80)],
+      heldOutAudio: [toneWav(90)],
     });
     expect(result.speakerCriterion).toBe("fail");
     expect(result.speakerFloor).toBe(0.8);
@@ -174,7 +175,7 @@ describe("evaluateClone speaker criterion (V3-21)", () => {
       probes: 2,
       speaker: fixture.speaker,
       referenceAudio: [toneWav(3)],
-      heldOutAudio: [toneWav(80)],
+      heldOutAudio: [toneWav(90)],
     });
     expect(result.speakerCriterion).toBe("pass");
     expect(result.speakerSimilarity).toBe(0.9);
@@ -249,13 +250,13 @@ describe("decideSpeakerCriterion (length-matched)", () => {
 
   it("fails one line under the floor of its own length, even when the median would pass", () => {
     const byLength = new Map([
-      [1500, windows(GENUINE_FLOOR_MIN_WINDOWS, 0.75)],
-      [900, windows(GENUINE_FLOOR_MIN_WINDOWS, 0.7)],
+      [3500, windows(GENUINE_FLOOR_MIN_WINDOWS, 0.75)],
+      [3000, windows(GENUINE_FLOOR_MIN_WINDOWS, 0.7)],
     ]);
     const decision = decideSpeakerCriterion(
       [
-        { lengthMs: 1500, cosine: 0.95 },
-        { lengthMs: 900, cosine: 0.6 },
+        { lengthMs: 3500, cosine: 0.95 },
+        { lengthMs: 3000, cosine: 0.6 },
       ],
       byLength,
     );
@@ -264,15 +265,15 @@ describe("decideSpeakerCriterion (length-matched)", () => {
     expect(decision.floor).toBe(0.75);
   });
 
-  it("does not let a long-line floor judge a short line", () => {
+  it("judges each line against the floor of its own length, not a longer line's floor", () => {
     const byLength = new Map([
-      [1500, windows(GENUINE_FLOOR_MIN_WINDOWS, 0.85)],
-      [900, windows(GENUINE_FLOOR_MIN_WINDOWS, 0.5)],
+      [3500, windows(GENUINE_FLOOR_MIN_WINDOWS, 0.85)],
+      [3000, windows(GENUINE_FLOOR_MIN_WINDOWS, 0.5)],
     ]);
     const decision = decideSpeakerCriterion(
       [
-        { lengthMs: 1500, cosine: 0.9 },
-        { lengthMs: 900, cosine: 0.55 },
+        { lengthMs: 3500, cosine: 0.9 },
+        { lengthMs: 3000, cosine: 0.55 },
       ],
       byLength,
     );
@@ -280,14 +281,14 @@ describe("decideSpeakerCriterion (length-matched)", () => {
   });
 
   it("returns not_measured when the windows of a length are too few or the genuine minimum is below 0.25", () => {
-    const short = decideSpeakerCriterion([{ lengthMs: 1500, cosine: 0.9 }], new Map([[1500, windows(GENUINE_FLOOR_MIN_WINDOWS - 1, 0.8)]]));
+    const short = decideSpeakerCriterion([{ lengthMs: 3500, cosine: 0.9 }], new Map([[3500, windows(GENUINE_FLOOR_MIN_WINDOWS - 1, 0.8)]]));
     expect(short.speakerCriterion).toBe("not_measured");
     expect(short.reason).toBe("too_few_windows");
     expect(short.floor).toBeNull();
 
     const unstable = decideSpeakerCriterion(
-      [{ lengthMs: 1500, cosine: 0.9 }],
-      new Map([[1500, Array.from({ length: GENUINE_FLOOR_MIN_WINDOWS }, (_, i) => (i === 0 ? 0.2 : 0.8))]]),
+      [{ lengthMs: 3500, cosine: 0.9 }],
+      new Map([[3500, Array.from({ length: GENUINE_FLOOR_MIN_WINDOWS }, (_, i) => (i === 0 ? 0.2 : 0.8))]]),
     );
     expect(unstable.speakerCriterion).toBe("not_measured");
     expect(unstable.reason).toBe("reference_unstable");
