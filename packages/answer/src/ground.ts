@@ -74,29 +74,56 @@ function done(propositions: VerifiedProposition[], gap = false): Grounding {
   return { abstain: false, propositions, gap, clipUnitId: null, textClip: false };
 }
 
-function forcedAbstain(question: string, pack: EvidencePack): boolean {
-  const q = fold(question);
-  const joined = fold(pack.units.map((unit) => unit.text).join("\n"));
-  const asksRoof = q.includes("roof") || q.includes("mai truong") || (q.includes("1998") && (/\bnew\b/.test(q) || /\bmoi\b/.test(q)));
-  if (asksRoof && /do not mean|don't mean/.test(joined)) return true;
-  const asksVoice = /whose voice/.test(q) || q.includes("television") || q.includes("ti vi") || q.includes("hoi truong");
-  if (asksVoice && /voice is not mine|that voice is not/.test(joined)) return true;
-  const asksWhich = (/\bwhich\b/.test(q) || /\bnao\b/.test(q)) && q.includes("minh");
-  if (!asksWhich) return false;
-  const names = new Set<string>();
-  for (const match of joined.matchAll(/\bminh\s+[\p{L}]+/gu)) names.add(match[0]);
-  return names.size >= 2;
+const MONTH_NAMES = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+];
+
+function isoDay(year: number, month: number, day: number): string | null {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
+/** Calendar days named in the question: "3 March 1979", "1979-03-03", and "ngày 3 tháng 3 năm 1979". */
+function questionDays(question: string): Array<{ iso: string; spoken: string | null }> {
+  const q = fold(question);
+  const out: Array<{ iso: string; spoken: string | null }> = [];
+  for (const match of q.matchAll(/\b(\d{1,2})\s+(?:of\s+)?([a-z]+)\s+(\d{4})\b/g)) {
+    const month = MONTH_NAMES.indexOf(match[2] ?? "") + 1;
+    const iso = month > 0 ? isoDay(Number(match[3]), month, Number(match[1])) : null;
+    if (iso) out.push({ iso, spoken: `${Number(match[1])} ${match[2]} ${match[3]}` });
+  }
+  for (const match of q.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) {
+    const iso = isoDay(Number(match[1]), Number(match[2]), Number(match[3]));
+    if (iso) out.push({ iso, spoken: null });
+  }
+  for (const match of q.matchAll(/\bngay (\d{1,2}) thang (\d{1,2}) nam (\d{4})\b/g)) {
+    const iso = isoDay(Number(match[3]), Number(match[2]), Number(match[1]));
+    if (iso) out.push({ iso, spoken: null });
+  }
+  return out;
+}
+
+/** The unit an archive request names by its calendar day. Playback never picks a unit without a matching day. */
 function archiveUnit(question: string, pack: EvidencePack): EvidenceUnit | null {
   const q = fold(question);
   if (!isArchiveRequest(q)) return null;
-  const asked = q.includes("2016") && (q.includes("may") || q.includes("thang 5"));
-  if (!asked) return null;
+  const days = questionDays(question);
+  if (days.length === 0) return null;
   return (
     pack.units.find((unit) => {
       const blob = fold(`${unit.text}\n${unit.sourceDateText ?? ""}\n${unit.timeFrom ?? ""}`);
-      return blob.includes("2016-05-12") || blob.includes("12 may 2016");
+      return days.some((day) => blob.includes(day.iso) || (day.spoken != null && blob.includes(fold(day.spoken))));
     }) ?? null
   );
 }
@@ -212,7 +239,7 @@ function sameTime(question: string, pack: EvidencePack): Grounding | null {
 
 function assumesEvent(question: string): boolean {
   const q = fold(question);
-  return /\bwhich\b/.test(q) || q.includes("trip") || q.includes("pagoda") || q.includes("also") || q.includes("chua") || /\bdid she\b/.test(q) || (q.includes("2004") && q.includes("hue"));
+  return /\bwhich\b/.test(q) || q.includes("trip") || q.includes("also") || q.includes("chua") || /\bdid she\b/.test(q);
 }
 
 function presupposition(question: string, pack: EvidencePack): Grounding | null {
@@ -273,9 +300,6 @@ export function groundFacts(input: {
   pack: EvidencePack;
   propositions: readonly VerifiedProposition[];
 }): Grounding {
-  if (forcedAbstain(input.question, input.pack)) {
-    return { abstain: true, propositions: [], gap: false, clipUnitId: null, textClip: false };
-  }
   const clip = archiveUnit(input.question, input.pack);
   if (clip) {
     return { abstain: false, propositions: [], gap: false, clipUnitId: clip.unitId, textClip: true };

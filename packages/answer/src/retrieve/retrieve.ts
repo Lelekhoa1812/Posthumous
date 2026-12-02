@@ -10,6 +10,7 @@ import {
   TRIGRAM_THRESHOLD,
 } from "./constants";
 import { expandAliases, textHasPhrase, type ApprovedAlias } from "./aliases";
+import { attachSegments, type Draft, type SegmentRow } from "./segments";
 import {
   applyDiversity,
   collapseClaimsIntoWindows,
@@ -33,7 +34,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export type RetrievalTrace = {
   candidates: { fts: string[]; trigram: string[]; vector: string[] };
-  /** Units dropped because the viewer cannot read the primary segment. Ids and text are not logged. */
+  /** Source segments dropped because the viewer cannot read them. Ids and text are not logged. */
   hiddenSegmentDrops: number;
   vectorMode: "exact" | "hnsw" | "skipped";
   authorizedUnitCount: number;
@@ -76,16 +77,6 @@ type UnitRow = {
   authored_by_subject: boolean;
 };
 
-type SegmentRow = {
-  id: string;
-  native_text: string | null;
-  version: number;
-  asset_id: string;
-  authored_by_subject: boolean;
-  start_ms: number | null;
-  end_ms: number | null;
-};
-
 type AssetRow = {
   id: string;
   source_date_text: string | null;
@@ -102,14 +93,6 @@ type ClaimRow = {
   modality: string;
   sensitivity: string;
   assertion_kind: string;
-};
-
-type Draft = FusionUnit & {
-  assetId: string;
-  segmentId: string;
-  segmentVersion: number;
-  startMs: number | null;
-  endMs: number | null;
 };
 
 function assertUuid(value: string, name: string): void {
@@ -369,31 +352,6 @@ function fuseHits(hits: HitRow[], units: Map<string, UnitRow>, k: number): { uni
     PATHS.map((name) => ({ name, rows: buckets[name] })),
     k,
   );
-}
-
-function attachSegments(units: FusionUnit[], segments: Map<string, SegmentRow>): { drafts: Draft[]; hiddenSegmentDrops: number } {
-  const drafts: Draft[] = [];
-  let hiddenSegmentDrops = 0;
-  for (const unit of units) {
-    const segmentId = unit.sourceSegmentIds[0];
-    const segment = segmentId ? segments.get(segmentId) : undefined;
-    if (!segment) {
-      hiddenSegmentDrops += 1;
-      continue;
-    }
-    if (!segment.native_text) continue;
-    drafts.push({
-      ...unit,
-      text: segment.native_text,
-      assetId: segment.asset_id,
-      segmentId: segment.id,
-      segmentVersion: Number(segment.version),
-      authoredBySubject: segment.authored_by_subject === true,
-      startMs: segment.start_ms == null ? null : Number(segment.start_ms),
-      endMs: segment.end_ms == null ? null : Number(segment.end_ms),
-    });
-  }
-  return { drafts, hiddenSegmentDrops };
 }
 
 function readAliases(value: unknown): ApprovedAlias[] {
@@ -774,7 +732,11 @@ export async function retrieve(
   const attached = attachSegments(withSiblings, hydration.segments);
   trace.hiddenSegmentDrops = attached.hiddenSegmentDrops;
   if (opts?.trace) Object.assign(opts.trace, trace);
-  const diverse = applyDiversity(attached.drafts, knobs.diversityCap);
+  // Diversity counts units, not segments, so one window cannot use up its asset's cap by itself.
+  const diverse = applyDiversity(
+    attached.groups.map((group) => ({ assetId: group[0]?.assetId ?? "", group })),
+    knobs.diversityCap,
+  ).flatMap((entry) => entry.group);
   const packed = packUnits(diverse, { budget: knobs.budget, max: knobs.packMax });
   if (packed.packed.length === 0) return emptyPack(scope.snapshotId);
   return packEvidence(scope, packed.packed, hydration);

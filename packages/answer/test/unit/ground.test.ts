@@ -37,25 +37,6 @@ describe("groundFacts", () => {
     expect(grounded.propositions[0]?.kind).toBe("DIRECT");
   });
 
-  it("abstains on the roof joke and on two people who share Minh", () => {
-    const roof = groundFacts({
-      question: "Was the school roof new in June 1998?",
-      pack: pack([unit({ unitId: "roof", text: ROOF })]),
-      propositions: [],
-    });
-    expect(roof.abstain).toBe(true);
-    expect(roof.propositions).toEqual([]);
-    const names = groundFacts({
-      question: "Which Minh will bring the blue teapot?",
-      pack: pack([
-        unit({ unitId: "a", text: "I am Minh Đức, the nephew in Sydney, not Minh Khang." }),
-        unit({ unitId: "b", text: "Minh Khang, please bring the blue teapot.", segmentId: SEG }),
-      ]),
-      propositions: [],
-    });
-    expect(names.abstain).toBe(true);
-  });
-
   it("shows both birth years and does not pick one", () => {
     const evidence = pack([
       unit({ unitId: "hers", text: BORN }),

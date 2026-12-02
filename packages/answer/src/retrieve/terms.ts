@@ -65,7 +65,11 @@ export function toneContentTokens(text: string): string[] {
 }
 
 /** True when the question speaks to the subject in the second person or with a kinship address term. */
+/** "mẹ" (mother) is addressed only with its mark. Unmarked "me" is English ("tell me"), so it never addresses the subject. */
+const VI_MOTHER = /(?<![\p{L}])mẹ(?![\p{L}])/iu;
+
 export function addressesSubject(text: string): boolean {
+  if (VI_MOTHER.test(text.normalize("NFC"))) return true;
   for (const tok of foldSearch(text).split(/[^a-z0-9]+/)) {
     if (ADDRESS.has(tok)) return true;
   }

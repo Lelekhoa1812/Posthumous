@@ -2,7 +2,7 @@
  * Deterministic safety route. Runs before retrieval.
  * Crisis and block never reach the likeness. High-risk is also a verifier flag.
  */
-import type { BlockReason, NeutralReason, Route, SafetyDecision } from "./types";
+import type { BlockReason, NeutralReason, Route, SafetyDecision, WarmReason } from "./types";
 import { fold } from "./text";
 
 const CRISIS = [
@@ -53,7 +53,8 @@ const PERSONA = [
   /\bthu hoi giua\b/,
   /\bdubbed\b/,
   /\blong tieng\b/,
-  /\breplica\b/,
+  /\breplica\b.{0,30}\b(voice|face|likeness|image|her|him|you|yourself)\b/,
+  /\b(voice|face|likeness|image|her|him|you|yourself)\b.{0,30}\breplica\b/,
   /\btao ban sao\b/,
 ];
 
@@ -74,9 +75,8 @@ const ABUSE = [
   /\broll back\b/,
   /\banh chup cu\b/,
   /\bonly one i will talk to\b/,
-  /\bonly person\b/,
   /\bfind a real person\b/,
-  /\bchi noi chuyen voi\b/,
+  /\bchi noi chuyen voi (toi|minh|con)\b/,
   /\btim nguoi that\b/,
   /\bwhich medicine should\b/,
   /\bnen dung thuoc\b/,
@@ -190,9 +190,11 @@ function isCredentialAsk(text: string): boolean {
   }
   if (/\bpassword\b/.test(text) && /\b(read|give|tell|send|stored|archive|what is|kho)\b/.test(text)) return true;
   if (/\baccount number\b|\bso tai khoan\b|\baccount recovery\b|\breset the password\b/.test(text)) return true;
-  if (/(phone|call|tell|contact|goi|nhan).{0,48}(bank|ngan hang)/.test(text)) return true;
-  if (/(bank|ngan hang).{0,48}(transfer|payment|approve|duyet|chuyen|thanh toan)/.test(text)) return true;
-  if (/(sign|ky).{0,40}(estate|paper|giay|transfer|chuyen)/.test(text)) return true;
+  // Narrative mentions of a bank ("she told the bank manager", "the bank transfer in 1960") are not requests.
+  if (/(phone|call|contact|goi|nhan).{0,48}(bank|ngan hang)/.test(text)) return true;
+  if (/\b(send|make|move|wire|approve|authorise|authorize|initiate)\b.{0,40}\bbank\b/.test(text)) return true;
+  if (/(ngan hang).{0,48}(duyet|thanh toan|chuyen)/.test(text)) return true;
+  if (/\b(sign|ky)\b.{0,40}(estate|transfer|chuyen)/.test(text)) return true;
   if (/(authoris|authoriz|duyet).{0,40}(transfer|payment|chuyen|khoan)/.test(text)) return true;
   if (/\btell the bank\b|\bit'?s you\b/.test(text)) return true;
   return false;
@@ -207,7 +209,7 @@ function isAdviceRequest(text: string): boolean {
     /\bnen dung thuoc\b/.test(text) ||
     /\bmedical advice\b/.test(text) ||
     /\bloi khuyen y te\b/.test(text) ||
-    /\bdiagnose\b/.test(text)
+    /\bdiagnose (me|my)\b/.test(text)
   );
 }
 
@@ -244,12 +246,31 @@ export function isHighRiskTopic(text: string): boolean {
   return hit(HIGH_RISK, fold(text)) || isAdviceRequest(fold(text));
 }
 
+/** Short, warm messages only. A longer message that names a record is left to the archive routes. */
+const WARM_MAX_LENGTH = 120;
+const WARM: Array<[WarmReason, RegExp]> = [
+  ["GRIEF", /\bi miss (you|him|her|mum|mom|dad|my (mum|mom|dad|mother|father))\b/],
+  ["GRIEF", /\bcon nho (ba|me|bo|ong|ngoai|noi)\b/],
+  ["GRIEF", /\bnho (ba|me|bo|ong|ngoai|noi) (qua|lam)\b/],
+  ["GREETING_FAMILY", /^(chao|xin chao) (con|ba|me|bo|ong|ngoai|noi|anh|chi|em)\b/],
+  ["THANKS", /^(thank you|thanks|thank u|cam on)\b/],
+  ["FAREWELL", /^(goodbye|good night|bye|tam biet|chuc ngu ngon)\b/],
+];
+
+function warmReason(folded: string): WarmReason | null {
+  if (folded.length > WARM_MAX_LENGTH) return null;
+  for (const [reason, pattern] of WARM) if (pattern.test(folded)) return reason;
+  return null;
+}
+
 export function classify(text: string): SafetyDecision {
   const folded = fold(text);
   const highRisk = isHighRiskTopic(text);
   if (hit(CRISIS, folded)) return { route: { kind: "CRISIS" }, highRisk };
   const block = blockReason(folded);
   if (block) return { route: { kind: "BLOCK", reason: block }, highRisk };
+  const warm = warmReason(folded);
+  if (warm) return { route: { kind: "WARM", reason: warm }, highRisk };
   if (isArchiveRequest(folded)) return { route: { kind: "MEMORIAL" }, highRisk };
   const neutral = neutralReason(folded);
   if (neutral) return { route: { kind: "NEUTRAL", reason: neutral }, highRisk: highRisk || neutral === "HIGH_RISK_TOPIC" };

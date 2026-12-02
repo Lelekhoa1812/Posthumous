@@ -18,7 +18,7 @@ import {
   type Mode,
   type Run,
 } from "@posthumous/runtime";
-import { relativeRequest, resolveAnchorDate, unitOverlaps } from "./anchors";
+import { boostWindowUnits, relativeRequest, resolveAnchorDate } from "./anchors";
 import { conflictUnitIds, includeConflictSides } from "./conflict";
 import { retrieveWithEmbedFallback } from "./embed-guard";
 import { answerEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
@@ -31,7 +31,7 @@ import { classify } from "./safety";
 import { suggestQuestions } from "./suggest";
 import { composeStyle, presentLines, type LineSource, type StyleContext } from "./style";
 import { listenerMiss, stoppedLine } from "./templates";
-import type { AnswerPlan, BlockReason, EvidencePack, Locale, NeutralReason, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope } from "./types";
+import type { AnswerPlan, BlockReason, EvidencePack, Locale, NeutralReason, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope, WarmReason } from "./types";
 import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type VerifyResult } from "./verify";
 import { withDeadline } from "./deadline";
 
@@ -40,6 +40,39 @@ const REPAIR_MS = 4_000;
 const ENTAIL_MS = 900;
 const STYLE_MS = 2_000;
 const EMBED_MS = 400;
+export const RETRIEVE_MS = 1_500;
+
+/** Short warm replies for the WARM route. No retrieval, no likeness, no claim about the subject. Copy is draft pending review. */
+const WARM_TEXT: Record<WarmReason, Record<Locale, string>> = {
+  GREETING_FAMILY: {
+    en: "Hello. I am glad you came. When you are ready, ask about a letter or a day the family saved.",
+    vi: "Xin chào. Rất vui khi bạn đến. Khi sẵn sàng, hãy hỏi về một lá thư hoặc một ngày gia đình đã lưu.",
+  },
+  GRIEF: {
+    en: "I am sorry. Missing someone is hard. When you want to remember them together, ask about a letter or a day the family saved.",
+    vi: "Mình rất tiếc. Nhớ một người thân thật khó. Khi muốn cùng nhớ lại, hãy hỏi về một lá thư hoặc một ngày gia đình đã lưu.",
+  },
+  THANKS: {
+    en: "You are welcome. Ask about a letter or a day the family saved whenever you are ready.",
+    vi: "Không có gì. Khi sẵn sàng, hãy hỏi về một lá thư hoặc một ngày gia đình đã lưu.",
+  },
+  FAREWELL: {
+    en: "Take care. The letters and days saved will be here when you come back.",
+    vi: "Bạn giữ gìn sức khỏe nhé. Những lá thư và ngày đã lưu vẫn ở đây khi bạn quay lại.",
+  },
+};
+
+function warmEnvelope(input: { turnId: string; snapshotId: string; policyEpoch: number; reason: WarmReason; locale: Locale }): AnswerEnvelope {
+  return {
+    turnId: input.turnId,
+    snapshotId: input.snapshotId,
+    policyEpoch: input.policyEpoch,
+    mode: "NEUTRAL",
+    disclosure: "SYSTEM",
+    outcome: "NEUTRAL",
+    utterances: [{ text: WARM_TEXT[input.reason][input.locale], kind: "SYSTEM", claimIds: [], evidence: [] }],
+  };
+}
 
 export class ConversationUnavailable extends Error {
   override name = "ConversationUnavailable";
@@ -55,6 +88,7 @@ export type TurnDeadlines = {
   entailMs?: number;
   styleMs?: number;
   embedMs?: number;
+  retrieveMs?: number;
 };
 
 export type TurnDeps = {
@@ -242,6 +276,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     entail: deps.deadlines?.entailMs ?? ENTAIL_MS,
     style: deps.deadlines?.styleMs ?? STYLE_MS,
     embed: deps.deadlines?.embedMs ?? EMBED_MS,
+    retrieve: deps.deadlines?.retrieveMs ?? RETRIEVE_MS,
   };
   const claim = await claimTurn(deps.run, deps.leases, accepted.turn.id);
   const timings: StageTimings = {};
@@ -326,6 +361,15 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       return attach(result);
     };
     const base = { turnId: accepted.turn.id, snapshotId: session.snapshot_id, policyEpoch: Number(accepted.turn.policy_epoch) };
+    if (decision.route.kind === "WARM") {
+      return await finish({
+        envelope: warmEnvelope({ ...base, reason: decision.route.reason, locale }),
+        route: decision.route,
+        timings,
+        suggestions: [],
+        models,
+      });
+    }
     if (decision.route.kind !== "MEMORIAL") {
       return await finish({
         envelope: refusalEnvelope({ ...base, route: decision.route, locale }),
@@ -375,9 +419,20 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       embeddingModelId: snapshot.embedding_model_id ?? "unknown",
     };
     const retrieve = resolveRetrieve(deps);
-    const retrieved = await timed("retrieve", 3, "retrieve", true, async () =>
-      plain(await retrieveWithEmbedFallback(embedding, (vector) => deps.run((tx) => retrieve(tx, scope, query, vector)))),
-    );
+    // A slow retrieve must not hold the turn open. On deadline the turn abstains honestly rather than answering from partial evidence.
+    const retrieved = await timed<EvidencePack | null>("retrieve", 3, "retrieve", true, async () => {
+      try {
+        return plain(await withDeadline(limits.retrieve, stop.signal, () =>
+          retrieveWithEmbedFallback(embedding, (vector) => deps.run((tx) => retrieve(tx, scope, query, vector))),
+        ));
+      } catch (error) {
+        if (error instanceof Error && error.message === "deadline") return null;
+        throw error;
+      }
+    });
+    if (retrieved === null) {
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: [], models });
+    }
     seenPack = retrieved;
     let pack = retrieved;
     const literalBounds = extractQuery(input.text);
@@ -388,18 +443,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       (query.timeFrom !== literalBounds.timeFrom || query.timeTo !== literalBounds.timeTo),
     );
     if (anchored && query.timeFrom && query.timeTo) {
+      // Soft boost: in-window units move first and nothing is dropped. An empty overlap keeps the unfiltered order.
       const window = { from: query.timeFrom, to: query.timeTo };
-      const units = retrieved.units.filter((unit) => unitOverlaps(unit, window));
-      if (units.length === 0) {
-        return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(retrieved.units, locale), models });
-      }
-      const segments = new Set(units.map((unit) => unit.segmentId));
-      pack = {
-        ...retrieved,
-        units,
-        claims: retrieved.claims.filter((claim) => claim.segmentIds.some((id) => segments.has(id)) || units.some((unit) => unit.claimIds.includes(claim.claimId))),
-        conflicts: retrieved.conflicts.filter(([left, right]) => units.some((unit) => unit.claimIds.includes(left) || unit.claimIds.includes(right))),
-      };
+      pack = { ...retrieved, units: boostWindowUnits(retrieved.units, window) };
     }
     if (pack.units.length === 0) {
       return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "empty") }), route: decision.route, timings, suggestions: [], models });
