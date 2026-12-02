@@ -284,7 +284,14 @@ describe.skipIf(!runIntegration)("talk room on the test branch", () => {
     expect(answer.lines.some((line) => line.sources.some((source) => source.unitId === unitId))).toBe(true);
     const source = answer.lines.flatMap((line) => line.sources).find((item) => item.unitId === unitId);
     expect(source?.excerpt.toLowerCase()).toContain("mangoes");
-    const detail = await services.readTalkSource({ accountId: owner }, opened.sessionId, unitId, "en");
+    if (!source) throw new Error("cited source missing from answer");
+    const detail = await services.readTalkSource(
+      { accountId: owner },
+      opened.sessionId,
+      unitId,
+      { charStart: source.charStart, charEnd: source.charEnd },
+      "en",
+    );
     expect(detail.excerpt.toLowerCase()).toContain("mangoes");
     expect(detail.label.toLowerCase()).toContain("sunday market");
     expect(elapsed).toBeLessThan(55_000);

@@ -1,10 +1,10 @@
 import { TalkTurnRequestSchema } from "@posthumous/contracts";
-import { encodeHeartbeat, encodeSse, TALK_HEARTBEAT_MS, runTalkTurn, talkErrorCode } from "@posthumous/services";
+import { ServiceError, admitTalkTurn, encodeHeartbeat, encodeSse, TALK_HEARTBEAT_MS, runTalkTurn, talkErrorCode } from "@posthumous/services";
 import { Unauthenticated, apiActor, problem } from "@/lib/api";
 
 /**
- * Today's answer plan is about 15s at p95.
- * A repair pass and one slow provider leg still fit inside 60s, so the commit is not cut off.
+ * Turn route budget. The measured answer plan p95 is 1.66 to 2.20 s (BUILD_STATE, plan stage).
+ * Repair, entailment and one slow provider leg still fit inside 60s, so the commit is not cut off.
  */
 export const maxDuration = 60;
 
@@ -25,6 +25,14 @@ export async function POST(request: Request, ctx: RouteContext<"/api/v1/talk/[se
   }
   const parsed = TalkTurnRequestSchema.safeParse(body);
   if (!parsed.success) return problem(400, "invalid_request");
+
+  // Admission runs before the stream opens, so a limited viewer gets a plain 429 and no pipeline work.
+  try {
+    await admitTalkTurn(actor, sessionId);
+  } catch (err) {
+    if (err instanceof ServiceError && err.message === "rate_limited") return problem(429, "rate_limited");
+    // Any other admission failure is reported by the stream below with its stable code.
+  }
 
   const encoder = new TextEncoder();
   let closed = false;

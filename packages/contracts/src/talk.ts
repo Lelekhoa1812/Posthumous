@@ -10,10 +10,13 @@ import { LocaleSchema, UuidSchema } from "./ids";
 export const TalkVoiceSchema = z.enum(["SPEAK", "TEXT_ONLY"]);
 export type TalkVoice = z.infer<typeof TalkVoiceSchema>;
 
+/** A cited span. The excerpt is that span, whitespace collapsed. The offsets index the cited unit's text. */
 export const TalkSourceSchema = z.strictObject({
   unitId: UuidSchema,
   label: z.string().min(1).max(120),
   excerpt: z.string().min(1).max(400),
+  charStart: z.number().int().nonnegative(),
+  charEnd: z.number().int().positive(),
   date: z.string().min(1).max(40).optional(),
 });
 export type TalkSource = z.infer<typeof TalkSourceSchema>;
@@ -34,9 +37,14 @@ export const TalkSuggestionSchema = z.strictObject({
 });
 export type TalkSuggestionView = z.infer<typeof TalkSuggestionSchema>;
 
+/** CRISIS comes from the route classifier, not from the answer text. The room shows static resources for it. */
+export const TalkSafetySchema = z.enum(["NONE", "CRISIS"]);
+export type TalkSafety = z.infer<typeof TalkSafetySchema>;
+
 export const TalkAnswerViewSchema = z.strictObject({
   outcome: ResponseClassSchema,
   disclosure: DisclosureSchema,
+  safety: TalkSafetySchema.default("NONE"),
   lines: z.array(TalkLineSchema).min(1).max(12),
   suggestions: z.array(TalkSuggestionSchema).max(6),
 });
