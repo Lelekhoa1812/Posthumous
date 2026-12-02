@@ -370,7 +370,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
           return plain(await withDeadline(limits.retrieve, stop.signal, () =>
             retrieveWithEmbedFallback(warmVector, (vector) => deps.run((tx) => warmRetrieve(tx, warmScope, warmQuery, vector))),
           ));
-        } catch {
+        } catch (error) {
+          if (error instanceof SessionUnavailable) throw error;
           return null;
         }
       });

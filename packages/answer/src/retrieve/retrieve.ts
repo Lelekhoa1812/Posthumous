@@ -1,3 +1,4 @@
+import { SessionUnavailable } from "@posthumous/runtime";
 import { sql, type Tx } from "@posthumous/db";
 import type { AssertionKind, DatePrecision } from "@posthumous/contracts";
 import {
@@ -243,7 +244,8 @@ async function loadContext(tx: Tx, scope: TurnScope, knobs: Knobs): Promise<Cont
   `.execute(tx);
   const row = result.rows[0];
   if (!row || row.actor !== scope.accountId) throw new Error("actor scope mismatch");
-  if (Number(row.epoch) !== scope.policyEpoch) throw new Error("policy epoch mismatch");
+  // The policy changed since the session opened: the session is stale, so the caller reopens it (talk maps this to session_unavailable).
+  if (Number(row.epoch) !== scope.policyEpoch) throw new SessionUnavailable("policy epoch mismatch");
   if (row.dims == null) throw new Error("embedding model is not active");
   if (Number(row.dims) !== EMBEDDING_HALFVEC_DIMS) throw new Error("retrieval index is halfvec(2048)");
   return row;
