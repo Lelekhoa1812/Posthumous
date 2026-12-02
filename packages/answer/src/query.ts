@@ -67,17 +67,71 @@ function decadeSpan(decade: number): Span | null {
   return { from: `${base}-01-01`, to: `${base + 9}-12-31` };
 }
 
+const DECADE_WORDS: Record<string, number> = {
+  twenties: 20,
+  thirties: 30,
+  forties: 40,
+  fifties: 50,
+  sixties: 60,
+  seventies: 70,
+  eighties: 80,
+  nineties: 90,
+};
+
+/** A four-digit decade start ("1940") or a two-digit decade ("40"). */
+function decadeFromToken(token: string): Span | null {
+  if (/^\d{4}$/.test(token)) {
+    const start = Number(token);
+    if (start % 10 !== 0 || start < 1800 || start > 2090) return null;
+    return { from: `${start}-01-01`, to: `${start + 9}-12-31` };
+  }
+  return decadeSpan(Number(token));
+}
+
 function timeSpans(raw: string): Span[] {
   const text = fold(raw);
   const spans: Span[] = [];
   const preciseYears = new Set<number>();
-  for (const match of text.matchAll(/\b(?:in the\s+)?(\d0)s\b/g)) {
-    const span = decadeSpan(Number(match[1]));
+  // "1940s" needs no determiner. Two-digit forms need "the", an apostrophe, or a Vietnamese decade word:
+  // "in her forties" is an age, not a decade.
+  for (const match of text.matchAll(/\b((?:1[89]|20)\d0)s\b/g)) {
+    const span = decadeFromToken(match[1] ?? "");
     if (span) spans.push(span);
   }
-  for (const match of text.matchAll(/\bthap nien\s+(\d0)\b/g)) {
-    const span = decadeSpan(Number(match[1]));
+  for (const match of text.matchAll(/\b(?:in the|during the|the)\s+(\d0)s\b/g)) {
+    const span = decadeFromToken(match[1] ?? "");
     if (span) spans.push(span);
+  }
+  for (const match of text.matchAll(/(?:^|[^0-9a-z])['’](\d0)s\b/g)) {
+    const span = decadeFromToken(match[1] ?? "");
+    if (span) spans.push(span);
+  }
+  for (const match of text.matchAll(/\b(?:in the|during the|the)\s+(twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)\b/g)) {
+    const span = decadeFromToken(String(DECADE_WORDS[match[1] ?? ""] ?? ""));
+    if (span) spans.push(span);
+  }
+  for (const match of text.matchAll(/\b(?:thap nien|nhung nam)\s+((?:1[89]|20)\d0|\d0)\b/g)) {
+    const span = decadeFromToken(match[1] ?? "");
+    if (span) spans.push(span);
+  }
+  // Vietnamese "năm 40" means the 1940s. "năm 40 tuổi" is an age.
+  for (const match of text.matchAll(/\bnam\s+(\d0)\b(?!\s*tuoi)/g)) {
+    const span = decadeFromToken(match[1] ?? "");
+    if (span) spans.push(span);
+  }
+  // Explicit ranges become one span. Bare years below are unioned with it, so the bounds match either way.
+  const rangePatterns = [
+    /\b(?:from\s+|tu\s+|between\s+)?((?:19|20)\d{2})(?:\s*[-–—]\s*|\s+(?:to|den|toi|through|until|till)\s+)((?:19|20)\d{2})\b/g,
+    /\bbetween\s+((?:19|20)\d{2})\s+and\s+((?:19|20)\d{2})\b/g,
+  ];
+  for (const re of rangePatterns) {
+    for (const match of text.matchAll(re)) {
+      const a = Number(match[1]);
+      const b = Number(match[2]);
+      const from = Math.min(a, b);
+      const to = Math.max(a, b);
+      spans.push({ from: `${from}-01-01`, to: `${to}-12-31` });
+    }
   }
   for (const match of text.matchAll(/\bthang\s+(\d{1,2})\s+nam\s+((?:19|20)\d{2})\b/g)) {
     const month = Number(match[1]);

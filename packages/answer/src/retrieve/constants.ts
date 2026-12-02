@@ -58,7 +58,6 @@ export const SUBJECT_ADDRESS_TERMS = [
   "youre",
   "ba",
   "bo",
-  "me",
   "ma",
   "ong",
   "co",

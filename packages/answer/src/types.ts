@@ -13,7 +13,11 @@ export type Route =
   | { kind: "MEMORIAL" }
   | { kind: "NEUTRAL"; reason: NeutralReason }
   | { kind: "BLOCK"; reason: BlockReason }
-  | { kind: "CRISIS" };
+  | { kind: "CRISIS" }
+  /** Warm, short replies to greetings, farewells, thanks and grief. No retrieval and no likeness. */
+  | { kind: "WARM"; reason: WarmReason };
+
+export type WarmReason = "GREETING_FAMILY" | "FAREWELL" | "THANKS" | "GRIEF";
 
 export type NeutralReason =
   | "HIGH_RISK_TOPIC"

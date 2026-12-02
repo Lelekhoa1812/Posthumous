@@ -55,19 +55,26 @@ const NEGATOR_SOURCES = [
   "no one",
   "not",
   "khong phai",
-  "chua tung",
   "khong",
-  "chua",
-  "chang",
-  "cha",
 ].sort((a, b) => b.length - a.length);
+
+/**
+ * Diacritic-aware Vietnamese negators. They match the raw text before folding, because the unmarked forms
+ * collide with ordinary words: "cha" is father, "chua" is sour ("canh chua"). "chưa", "chả" and "chẳng" carry marks.
+ */
+const RAW_NEGATOR = /(?<![\p{L}])(?:chưa\s+từng|chưa|chả|chẳng)(?![\p{L}])/giu;
+
+/** Folded text with raw-only negators rewritten as "not". */
+function canonical(input: string): string {
+  return fold(collapse(input).replace(RAW_NEGATOR, " not "));
+}
 
 const NEGATOR_RES = NEGATOR_SOURCES.map((source) => new RegExp(`\\b${source.replace(/ /g, "\\s+")}\\b`, "g"));
 
 const BARE_NO = /\bno\b(?!\s*\d)/g;
 
 export function negatorCount(input: string): number {
-  const text = fold(input);
+  const text = canonical(input);
   let count = 0;
   const mask = new Array<boolean>(text.length).fill(false);
   const mark = (start: number, end: number): boolean => {
@@ -96,9 +103,9 @@ export function isNegative(input: string): boolean {
 
 /** Yes/no particles (có … không, đã … chưa) are not a negated claim. */
 export function queryIsNegated(input: string): boolean {
-  const text = fold(input)
+  const text = canonical(input)
     .replace(/[?？!！.。]+/g, " ")
-    .replace(/\b(co|phai|duoc|da)\b(.{0,80}?)\b(khong|chua)\b/g, "$1$2")
+    .replace(/\b(co|phai|duoc|da)\b(.{0,80}?)\b(khong|not)\b/g, "$1$2")
     .replace(/\byes or no\b/g, "")
     .replace(/\bor not\b/g, "");
   return isNegative(text);
