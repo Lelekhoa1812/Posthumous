@@ -627,7 +627,14 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       highRisk: decision.highRisk,
       textClip: grounded.textClip,
     });
-    const suggestions = envelope.outcome === "ABSTAIN" ? suggestQuestions(pack.units, locale) : [];
+    // After an answer, offer what else this pack holds (never the memory just quoted), so the talk can go on.
+    const cited = new Set(envelope.utterances.flatMap((item) => item.evidence.map((ref) => ref.segmentId)));
+    const suggestions =
+      envelope.outcome === "ABSTAIN"
+        ? suggestQuestions(pack.units, locale)
+        : envelope.outcome === "ANSWER" || envelope.outcome === "PARTIAL"
+          ? suggestQuestions(pack.units.filter((unit) => !cited.has(unit.segmentId)), locale, 2)
+          : [];
     return await finish({
       envelope,
       route: decision.route,

@@ -25,7 +25,8 @@ function lineFor(unit: EvidenceUnit, locale: Locale): string | null {
   if (INJECTION.test(fold(unit.text))) return null;
   const title = unit.sourceTitle?.trim();
   if (title) {
-    return locale === "vi" ? `Hỏi về thư của ${title}.` : `Ask about the letter from ${title}.`;
+    // A title names the story, never who wrote it ("Grandma's lemon tree" is not a writer).
+    return locale === "vi" ? `Hỏi về “${title}”.` : `Ask about “${title}”.`;
   }
   const name = nameOf(unit);
   const year = yearOf(unit);
