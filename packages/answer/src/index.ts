@@ -9,6 +9,7 @@ export { composeStyle, templateLine, driftReasons, addressAllowed, signatureAllo
 export { unknownLine, abstainLine, refusalText, catalogTexts, catalogPairs, stoppedLine, listenerMiss, bridgeLine, deixisFrame, languageNote, translationCaption, shownAsWritten, disagreementLine, conflictBridge, conflictAttributedSpeak } from "./templates";
 export { includeConflictSides, visibleConflict, disagreementSpeech, conflictSpeech, conflictUnitIds, asksSingleTruth } from "./conflict";
 export { suggestQuestions } from "./suggest";
+export { RELEVANCE_PROMPT, checkRelevance, applyRelevance, type RelevanceVerdict } from "./relevance";
 export { answerEnvelope, refusalEnvelope, abstainEnvelope, memorialMode } from "./envelope";
 export { runTurn, startConversation, loadApprovedStyle, ConversationUnavailable, packCommitted, readCommitted } from "./turn";
 export type { TurnDeps, TurnInput, TurnListener, RetrieveFn, TurnDeadlines } from "./turn";

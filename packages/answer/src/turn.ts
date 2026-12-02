@@ -24,6 +24,7 @@ import { conflictUnitIds, includeConflictSides } from "./conflict";
 import { retrieveWithEmbedFallback } from "./embed-guard";
 import { answerEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
 import { groundFacts } from "./ground";
+import { applyRelevance, checkRelevance } from "./relevance";
 import { chooseAnswerLanguage, evidenceLanguages, languageCaption } from "./language";
 import { planAnswer } from "./plan";
 import { extractQuery } from "./query";
@@ -40,6 +41,8 @@ import { HISTORY_TURNS, historyBlock, isContextDependent, priorTurnsFrom, retrie
 const PLAN_MS = 2_200;
 const REPAIR_MS = 4_000;
 const ENTAIL_MS = 900;
+/** The relevance check runs beside style, so this is hidden behind it unless style is faster. */
+const RELEVANCE_MS = 1_500;
 const STYLE_MS = 2_000;
 const EMBED_MS = 400;
 export const RETRIEVE_MS = 1_500;
@@ -68,6 +71,7 @@ export type TurnDeadlines = {
   planMs?: number;
   repairMs?: number;
   entailMs?: number;
+  relevanceMs?: number;
   styleMs?: number;
   embedMs?: number;
   retrieveMs?: number;
@@ -256,6 +260,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     plan: deps.deadlines?.planMs ?? PLAN_MS,
     repair: deps.deadlines?.repairMs ?? REPAIR_MS,
     entail: deps.deadlines?.entailMs ?? ENTAIL_MS,
+    relevance: deps.deadlines?.relevanceMs ?? RELEVANCE_MS,
     style: deps.deadlines?.styleMs ?? STYLE_MS,
     embed: deps.deadlines?.embedMs ?? EMBED_MS,
     retrieve: deps.deadlines?.retrieveMs ?? RETRIEVE_MS,
@@ -600,10 +605,24 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       question: input.text,
       conflictUnitIds: conflictUnitIds(pack),
     };
+    // Does each verified line answer what was asked? Runs beside style: a true, cited line about something else (her
+    // daughter's birth for "what was her first cat called?") is dropped here, and a turn left with none abstains.
+    const toJudge = verified.propositions;
+    const relevancePromise = timed("verify", 10, "answer_relevance", false, async () => {
+      const outcome = await checkRelevance(deps.router, { question: input.text, context, propositions: toJudge }, { signal: stop.signal, deadlineMs: limits.relevance });
+      return { verdicts: outcome.verdicts ? [...outcome.verdicts] : null, provider: outcome.provider, model: outcome.model };
+    });
     const styled = await timed("style", 9, "style_composition", false, () =>
       composeStyle(stop.signal.aborted ? null : deps.router, verified.propositions, ctx, { signal: stop.signal, deadlineMs: limits.style, allowModel: !stop.signal.aborted }),
     );
     note("style_composition", styled.provider, styled.model);
+    const judged = await relevancePromise;
+    note("answer_relevance", judged.provider, judged.model);
+    const relevant = applyRelevance(verified.propositions, judged.verdicts ? new Map(judged.verdicts) : null, lookup);
+    if (relevant.kept.length === 0) {
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models });
+    }
+    verified = { ...verified, propositions: relevant.kept };
     const byId = new Map(styled.lines.map((line) => [line.id, line.text]));
     const presented = presentLines(verified.propositions, ctx, verified.propositions.map((prop) => byId.get(prop.id) ?? prop.text));
     const languageLine = languageCaption(locale, answerLanguage.inListenerLanguage);
@@ -615,7 +634,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const droppedFact = verified.checks.some(
       (check) => !check.accepted && !check.gap && check.failures.some((code) => code !== "TOO_MANY" && code !== "TOO_LONG"),
     );
-    const gap = grounded.gap || plan.outcome === "PARTIAL" || verified.checks.some((check) => check.gap) || droppedFact;
+    const gap = grounded.gap || plan.outcome === "PARTIAL" || verified.checks.some((check) => check.gap) || droppedFact || relevant.partial;
     const envelope = answerEnvelope({
       ...base,
       requestedMode: session.effective_mode,

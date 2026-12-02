@@ -85,6 +85,7 @@ export const TASK_ROLES = {
   answer_planning: "answer_plan",
   title: "slm",
   claim_verification: "answer_verify",
+  answer_relevance: "answer_verify",
   style_composition: "answer_style",
 } as const satisfies Record<string, RoleName>;
 
