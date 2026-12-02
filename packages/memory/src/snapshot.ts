@@ -124,8 +124,10 @@ async function loadApproved(tx: Tx, scope: JobScope, subjectId: string): Promise
       assertionKind: row.assertion_kind,
       audienceId: row.audience_id,
       language: segment?.language ?? null,
-      timeFrom: row.time_from ?? segment?.timeFrom ?? null,
-      timeTo: row.time_to ?? segment?.timeTo ?? null,
+      // A claim's time is its event time. The document date says when it was written, not when it happened
+      // (critique M3-11): a 1950 memory written in 1995 is not a 1995 event. Unresolved stays null.
+      timeFrom: row.time_from ?? null,
+      timeTo: row.time_to ?? null,
       version: row.version,
       supportSegmentIds: support,
     });
