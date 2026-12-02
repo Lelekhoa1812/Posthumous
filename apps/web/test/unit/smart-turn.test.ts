@@ -8,6 +8,7 @@ import {
   hertzToMel,
   isTurnComplete,
   lastSeconds,
+  framePower,
   logMelFeatures,
   melFilterBank,
   melToHertz,
@@ -167,5 +168,32 @@ describe("smart-turn: verdict threshold", () => {
 describe("smart-turn: model loading", () => {
   it("rejects outside the browser, so the server never loads the model", async () => {
     await expect(predictComplete(new Float32Array(16_000))).rejects.toThrow(/browser/);
+  });
+});
+
+describe("smart-turn: FFT", () => {
+  it("matches the direct DFT power spectrum on a random frame", () => {
+    const frame = new Float64Array(400);
+    let seed = 7;
+    for (let n = 0; n < 400; n++) {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      frame[n] = seed / 2147483648 - 0.5;
+    }
+    const fast = framePower(frame);
+    for (let k = 0; k <= 200; k++) {
+      let re = 0;
+      let im = 0;
+      for (let n = 0; n < 400; n++) {
+        re += frame[n]! * Math.cos((2 * Math.PI * k * n) / 400);
+        im -= frame[n]! * Math.sin((2 * Math.PI * k * n) / 400);
+      }
+      expect(fast[k]!).toBeCloseTo(re * re + im * im, 8);
+    }
+  });
+
+  it("computes 8 s of features quickly enough for a 400 ms pause", () => {
+    const started = performance.now();
+    logMelFeatures(lastSeconds(new Float32Array(SMART_TURN_SAMPLES).map((_, i) => Math.sin(i / 7))));
+    expect(performance.now() - started).toBeLessThan(400);
   });
 });

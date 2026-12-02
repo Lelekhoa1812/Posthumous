@@ -125,22 +125,89 @@ export function melFilterBank(): Float64Array {
 type Tables = { cos: Float64Array; sin: Float64Array; hann: Float64Array };
 let tableCache: Tables | null = null;
 
-function dftTables(): Tables {
+/** Twiddles for one N_FFT-point transform (cos and sin of 2πj/N) and the periodic Hann window. */
+function fftTables(): Tables {
   if (tableCache) return tableCache;
-  const cos = new Float64Array(N_BINS * N_FFT);
-  const sin = new Float64Array(N_BINS * N_FFT);
-  for (let k = 0; k < N_BINS; k++) {
-    for (let n = 0; n < N_FFT; n++) {
-      const angle = (2 * Math.PI * k * n) / N_FFT;
-      cos[k * N_FFT + n] = Math.cos(angle);
-      sin[k * N_FFT + n] = Math.sin(angle);
-    }
+  const cos = new Float64Array(N_FFT);
+  const sin = new Float64Array(N_FFT);
+  for (let j = 0; j < N_FFT; j++) {
+    cos[j] = Math.cos((2 * Math.PI * j) / N_FFT);
+    sin[j] = Math.sin((2 * Math.PI * j) / N_FFT);
   }
   // Periodic Hann, as scipy and transformers build it.
   const hann = new Float64Array(N_FFT);
   for (let n = 0; n < N_FFT; n++) hann[n] = 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / N_FFT);
   tableCache = { cos, sin, hann };
   return tableCache;
+}
+
+function smallestFactor(n: number): number {
+  for (let p = 2; p * p <= n; p++) if (n % p === 0) return p;
+  return n;
+}
+
+/**
+ * Mixed-radix decimation-in-time FFT of `n` points read from `inRe`/`inIm` at `inOff`, `inOff + stride`, ..., written
+ * contiguously to `outRe`/`outIm` from `outOff`. N_FFT = 400 = 2^4 * 5^2, so this is about 7,200 complex
+ * multiply-adds per frame against 80,400 for the direct DFT. Exact to rounding: the test checks it against the direct
+ * transform.
+ */
+function fftInto(
+  inRe: Float64Array,
+  inIm: Float64Array,
+  inOff: number,
+  stride: number,
+  n: number,
+  outRe: Float64Array,
+  outIm: Float64Array,
+  outOff: number,
+): void {
+  if (n === 1) {
+    outRe[outOff] = inRe[inOff]!;
+    outIm[outOff] = inIm[inOff]!;
+    return;
+  }
+  const p = smallestFactor(n);
+  const m = n / p;
+  for (let q = 0; q < p; q++) fftInto(inRe, inIm, inOff + q * stride, stride * p, m, outRe, outIm, outOff + q * m);
+  const { cos, sin } = fftTables();
+  const step = N_FFT / n; // W_n^j = W_N^(j * step)
+  const tRe = new Float64Array(p);
+  const tIm = new Float64Array(p);
+  for (let k = 0; k < m; k++) {
+    for (let q = 0; q < p; q++) {
+      const idx = (q * k * step) % N_FFT;
+      const c = cos[idx]!;
+      const s = -sin[idx]!;
+      const yRe = outRe[outOff + q * m + k]!;
+      const yIm = outIm[outOff + q * m + k]!;
+      tRe[q] = yRe * c - yIm * s;
+      tIm[q] = yRe * s + yIm * c;
+    }
+    for (let r = 0; r < p; r++) {
+      let re = 0;
+      let im = 0;
+      for (let q = 0; q < p; q++) {
+        const idx = (((q * r) % p) * m * step) % N_FFT; // W_p^(qr) = W_N^((qr mod p) * N / p)
+        const c = cos[idx]!;
+        const s = -sin[idx]!;
+        re += tRe[q]! * c - tIm[q]! * s;
+        im += tRe[q]! * s + tIm[q]! * c;
+      }
+      outRe[outOff + k + m * r] = re;
+      outIm[outOff + k + m * r] = im;
+    }
+  }
+}
+
+/** Power spectrum (bins 0 to N_FFT/2) of one real frame of N_FFT samples. Exported for the equivalence test. */
+export function framePower(frame: Float64Array, power: Float64Array = new Float64Array(N_BINS)): Float64Array {
+  const zeros = new Float64Array(N_FFT);
+  const re = new Float64Array(N_FFT);
+  const im = new Float64Array(N_FFT);
+  fftInto(frame, zeros, 0, 1, N_FFT, re, im, 0);
+  for (let k = 0; k < N_BINS; k++) power[k] = re[k]! * re[k]! + im[k]! * im[k]!;
+  return power;
 }
 
 /**
@@ -162,7 +229,7 @@ export function logMelFeatures(samples: Float32Array): Float32Array {
     if (i >= len) return 2 * (len - 1) - i;
     return i;
   };
-  const { cos, sin, hann } = dftTables();
+  const { hann } = fftTables();
   const filters = melFilterBank();
   const frames = SMART_TURN_FRAMES;
   const bands = SMART_TURN_MELS;
@@ -173,16 +240,7 @@ export function logMelFeatures(samples: Float32Array): Float32Array {
   for (let t = 0; t < frames; t++) {
     const start = t * HOP - pad;
     for (let n = 0; n < N_FFT; n++) frame[n] = hann[n]! * x[reflect(start + n)]!;
-    for (let k = 0; k < N_BINS; k++) {
-      let re = 0;
-      let im = 0;
-      const row = k * N_FFT;
-      for (let n = 0; n < N_FFT; n++) {
-        re += frame[n]! * cos[row + n]!;
-        im -= frame[n]! * sin[row + n]!;
-      }
-      power[k] = re * re + im * im;
-    }
+    framePower(frame, power);
     for (let j = 0; j < bands; j++) {
       let mel = 0;
       for (let k = 0; k < N_BINS; k++) {
