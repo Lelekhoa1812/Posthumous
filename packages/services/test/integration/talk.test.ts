@@ -305,7 +305,8 @@ describe.skipIf(!runIntegration)("talk room on the test branch", () => {
       });
       expect(router.calls).toBe(calls);
       expect(replay.lines.some((line) => line.sources.some((source) => source.excerpt.toLowerCase().includes("mangoes")))).toBe(true);
-      expect(replay.lines.every((line) => line.voice === "TEXT_ONLY")).toBe(true);
+      // B06d: a replay reads the stored speech plan, so its voice flags match the first answer exactly.
+      expect(replay.lines.map((line) => line.voice)).toEqual(answer.lines.map((line) => line.voice));
     }
   }, 120_000);
 

@@ -4,8 +4,16 @@
 -- Written once, right after the turn commits. Null on turns from before this migration (all text-only).
 alter table turns add column speech jsonb;
 
--- A listener reads and writes only their own speech usage, so the per-viewer daily minute cap runs in the request path.
+-- A listener reads only their own speech usage, so the per-viewer daily minute cap runs in the request path.
+-- Inserts stay under 0012 app_insert (own account and an active workspace membership; accepted listeners hold one).
 create policy app_own_select on speech_usage for select to posthumous_app
   using (account_id = app.current_account_id());
-create policy app_own_insert on speech_usage for insert to posthumous_app
-  with check (account_id = app.current_account_id() and workspace_id is not null);
+
+-- Security-relevant: a new read path on the usage ledger.
+do $$
+declare s uuid;
+begin
+  for s in select id from subjects order by id loop
+    perform app.bump_policy_epoch(s, 'migration_0028');
+  end loop;
+end $$;

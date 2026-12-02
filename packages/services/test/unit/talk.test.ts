@@ -334,3 +334,12 @@ describe("talk audio caps", () => {
     expect(inspectTalkAudio(new Uint8Array([1, 2, 3, 4]), "audio/webm")).toMatchObject({ ok: false, code: "audio_duration_unknown" });
   });
 });
+
+describe("talkRetrieveMs", () => {
+  it("keeps the in-region budget on Vercel and allows for off-region round trips elsewhere", async () => {
+    const { talkRetrieveMs } = await import("../../src/talk");
+    expect(talkRetrieveMs({ VERCEL: "1" } as NodeJS.ProcessEnv)).toBe(1_500);
+    expect(talkRetrieveMs({} as NodeJS.ProcessEnv)).toBe(8_000);
+    expect(talkRetrieveMs({ VERCEL: "1", ANSWER_RETRIEVE_MS: "900" } as NodeJS.ProcessEnv)).toBe(900);
+  });
+});
