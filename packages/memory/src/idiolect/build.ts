@@ -7,13 +7,21 @@ import {
   BACKGROUND_PHRASE_FREQ,
   DEFAULT_MIN_PHRASE_COUNT,
   EN_DISCOURSE,
+  EN_FILLER_PHRASES,
   EN_FILLERS,
+  EN_STOP,
   FIDELITY_MIN_SEGMENTS,
   FIDELITY_MIN_WORDS_LOW,
   FIDELITY_MIN_WORDS_MEDIUM,
   FIDELITY_MIN_WORDS_NONE,
+  NON_FILLER_TOKENS,
+  SIGNATURE_PHRASE_MIN_SEGMENTS,
+  SIGNATURE_PHRASE_MIN_USES,
   VI_DISCOURSE,
+  VI_FILLER_SENTENCE_FINAL,
   VI_FILLERS,
+  VI_FUNCTION_HINTS,
+  VI_STOP,
 } from "./constants";
 import { speechMetricsFromSegments } from "./speech";
 import type { BuildStyleProfileOpts, StyleSegment } from "./types";
@@ -79,40 +87,45 @@ function percentile(sorted: number[], p: number): number {
   return sorted[idx] ?? 0;
 }
 
+function sentenceEndIndexes(text: string, lang: "en" | "vi" | "mixed"): Set<number> {
+  const ends = new Set<number>();
+  let offset = 0;
+  for (const sentence of splitSentences(text)) {
+    const count = tokenize(sentence, lang).length;
+    offset += count;
+    if (count > 0) ends.add(offset - 1);
+  }
+  return ends;
+}
+
+/**
+ * Counts listed words and phrases. A phrase in `sentenceFinalOnly` counts only where it ends a sentence.
+ * Each occurrence is counted once.
+ */
 function collectListedFeatures(
   segments: StyleSegment[],
   lists: readonly string[],
-  opts: { discourseFinalOnly?: boolean },
+  opts: { sentenceFinalOnly?: readonly string[] } = {},
 ): Map<string, { count: number; ids: Set<string> }> {
   const map = new Map<string, { count: number; ids: Set<string> }>();
+  const finalOnly = new Set(opts.sentenceFinalOnly ?? []);
+  const multi = lists.filter((p) => p.includes(" "));
+  const single = new Set(lists.filter((p) => !p.includes(" ")));
   for (const seg of segments) {
     const tokens = tokenize(seg.text, seg.language);
-    const sentences = splitSentences(seg.text);
+    const ends = sentenceEndIndexes(seg.text, seg.language);
     for (let i = 0; i < tokens.length; i += 1) {
-      for (const phrase of lists) {
-        if (phrase.includes(" ")) {
-          if (multiWordMatch(tokens, i, phrase)) {
-            addFeature(map, phrase, seg.id);
-            i += phrase.split(/\s+/).length - 1;
-          }
-        } else if (tokens[i] === phrase) {
-          if (opts.discourseFinalOnly && (VI_DISCOURSE as readonly string[]).includes(phrase)) {
-            const sentTok = sentences.some((s) => {
-              const st = tokenize(s, seg.language);
-              return st[st.length - 1] === phrase || st[st.length - 1]?.replace(/[,;]$/, "") === phrase;
-            });
-            if (!sentTok) continue;
-          }
-          addFeature(map, phrase, seg.id);
-        }
+      const phrase = multi.find((p) => multiWordMatch(tokens, i, p));
+      if (phrase) {
+        const end = i + phrase.split(/\s+/).length - 1;
+        if (!finalOnly.has(phrase) || ends.has(end)) addFeature(map, phrase, seg.id);
+        i = end;
+        continue;
       }
-    }
-    for (const sentence of sentences) {
-      const st = tokenize(sentence, seg.language);
-      const last = st[st.length - 1]?.replace(/[,;]$/, "");
-      if (last && lists.includes(last)) {
-        addFeature(map, last, seg.id);
-      }
+      const token = tokens[i]!;
+      if (!single.has(token)) continue;
+      if (finalOnly.has(token) && !ends.has(i)) continue;
+      addFeature(map, token, seg.id);
     }
   }
   return map;
@@ -124,18 +137,13 @@ function collectEnFillers(segments: StyleSegment[]): Map<string, { count: number
     const tokens = tokenize(seg.text, "en");
     for (let i = 0; i < tokens.length; i += 1) {
       const t = tokens[i]!;
-      if (t === "you" && tokens[i + 1] === "know") {
-        addFeature(map, "you know", seg.id);
-        i += 1;
-        continue;
-      }
-      if (t === "i" && tokens[i + 1] === "mean") {
-        addFeature(map, "i mean", seg.id);
-        i += 1;
+      const phrase = EN_FILLER_PHRASES.find((p) => multiWordMatch(tokens, i, p));
+      if (phrase) {
+        addFeature(map, phrase, seg.id);
+        i += phrase.split(" ").length - 1;
         continue;
       }
       if (EN_FILLERS.includes(t as (typeof EN_FILLERS)[number]) || isFillerLikeEn(t, tokens[i - 1], tokens[i + 1])) {
-        if (t === "like" && !isFillerLikeEn(t, tokens[i - 1], tokens[i + 1])) continue;
         addFeature(map, t, seg.id);
       }
     }
@@ -145,8 +153,9 @@ function collectEnFillers(segments: StyleSegment[]): Map<string, { count: number
 
 function collectFillers(segments: StyleSegment[]): StyleFeature[] {
   const en = collectEnFillers(segments);
-  const vi = collectListedFeatures(segments, VI_FILLERS, {});
+  const vi = collectListedFeatures(segments, VI_FILLERS, { sentenceFinalOnly: VI_FILLER_SENTENCE_FINAL });
   for (const [k, v] of vi) {
+    if (NON_FILLER_TOKENS.has(k)) continue;
     const row = en.get(k) ?? { count: 0, ids: new Set<string>() };
     row.count += v.count;
     for (const id of v.ids) row.ids.add(id);
@@ -156,8 +165,8 @@ function collectFillers(segments: StyleSegment[]): StyleFeature[] {
 }
 
 function collectDiscourse(segments: StyleSegment[]): StyleFeature[] {
-  const en = collectListedFeatures(segments, EN_DISCOURSE, {});
-  const vi = collectListedFeatures(segments, VI_DISCOURSE, { discourseFinalOnly: false });
+  const en = collectListedFeatures(segments, EN_DISCOURSE);
+  const vi = collectListedFeatures(segments, VI_DISCOURSE);
   for (const [k, v] of vi) {
     const row = en.get(k) ?? { count: 0, ids: new Set<string>() };
     row.count += v.count;
@@ -167,6 +176,17 @@ function collectDiscourse(segments: StyleSegment[]): StyleFeature[] {
   return toFeatures(en, 20);
 }
 
+/** Words that carry no style alone: stop words, fillers and discourse particles. */
+const FUNCTION_WORDS = new Set<string>([
+  ...EN_STOP,
+  ...VI_STOP,
+  ...VI_FUNCTION_HINTS,
+  ...EN_FILLERS,
+  ...[...EN_FILLER_PHRASES, ...VI_FILLERS, ...VI_DISCOURSE, ...EN_DISCOURSE].flatMap((p) => p.split(" ")),
+  "know",
+  "mean",
+]);
+
 function collectSignaturePhrases(segments: StyleSegment[], minCount: number, originals: string[]): StyleFeature[] {
   const tallies = new Map<string, { count: number; ids: Set<string> }>();
 
@@ -175,6 +195,8 @@ function collectSignaturePhrases(segments: StyleSegment[], minCount: number, ori
     for (let n = 2; n <= 5; n += 1) {
       for (let i = 0; i <= tokens.length - n; i += 1) {
         const slice = tokens.slice(i, i + n);
+        // Pure function-word n-grams ("in the", "you know") are never a signature (ADR 0010 §3).
+        if (slice.every((t) => FUNCTION_WORDS.has(t))) continue;
         if (isStopwordOnly(slice)) continue;
         const phrase = slice.join(" ");
         if (ngramHasLeakage(phrase, originals)) continue;
@@ -186,11 +208,13 @@ function collectSignaturePhrases(segments: StyleSegment[], minCount: number, ori
     }
   }
 
+  // ADR 0010 §3: at least 5 uses across at least 3 approved segments, whatever the caller's minCount.
+  const floor = Math.max(minCount, SIGNATURE_PHRASE_MIN_USES);
   const ranked = [...tallies.entries()]
-    .filter(([, v]) => v.count >= minCount && v.ids.size >= 2)
+    .filter(([, v]) => v.count >= floor && v.ids.size >= SIGNATURE_PHRASE_MIN_SEGMENTS)
     .map(([phrase, v]) => ({ phrase, ...v, score: scorePhrase(phrase, v.count) }))
     .sort((a, b) => b.score - a.score || b.count - a.count || a.phrase.localeCompare(b.phrase))
-  .slice(0, 30);
+    .slice(0, 30);
 
   return ranked.map((r) => ({
     text: r.phrase,

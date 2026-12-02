@@ -44,12 +44,12 @@ function proposition(text: string, quote = text): VerifiedProposition {
 describe("style", () => {
   it("puts an address term on the first sentence only when the scope matches", () => {
     const prop = proposition("I arrived in Melbourne on 14 February 1979.");
-    const open = templateLine(prop, { profile: profile(), listenerScope: null, locale: "en" }, { address: true, filler: false, signature: false });
+    const open = templateLine(prop, { profile: profile(), listenerScope: null, locale: "en", viewerRelation: "sister" }, { address: true, filler: false, signature: false });
     expect(open.startsWith("Bích, ")).toBe(true);
     const scoped = profile({ relationshipScope: "11111111-1111-4111-8111-111111111111" });
-    const blocked = templateLine(prop, { profile: scoped, listenerScope: null, locale: "en" }, { address: true, filler: false, signature: false });
+    const blocked = templateLine(prop, { profile: scoped, listenerScope: null, locale: "en", viewerRelation: "sister" }, { address: true, filler: false, signature: false });
     expect(blocked.startsWith("Bích")).toBe(false);
-    const allowed = templateLine(prop, { profile: scoped, listenerScope: scoped.relationshipScope, locale: "en" }, { address: true, filler: false, signature: false });
+    const allowed = templateLine(prop, { profile: scoped, listenerScope: scoped.relationshipScope, locale: "en", viewerRelation: "sister" }, { address: true, filler: false, signature: false });
     expect(allowed.startsWith("Bích, ")).toBe(true);
   });
 
@@ -61,7 +61,7 @@ describe("style", () => {
     expect(reasons.some((reason) => reason.startsWith("name:"))).toBe(true);
     expect(reasons.some((reason) => reason.startsWith("feeling:"))).toBe(true);
     const second = { ...proposition("I am staying in Footscray."), id: "p2" };
-    const result = await composeStyle(fakeRouter([{ lines: [{ id: "p2", text: "I am proud of you in Sydney." }] }]), [prop, second], { profile: profile(), listenerScope: null, locale: "en" });
+    const result = await composeStyle(fakeRouter([{ lines: [{ id: "p2", text: "I am proud of you in Sydney." }] }]), [prop, second], { profile: profile(), listenerScope: null, locale: "en", viewerRelation: "sister" });
     expect(result.lines[0]?.text.startsWith("Bích,")).toBe(true);
     expect(result.lines[1]?.styled).toBe(false);
     expect(result.lines[1]?.text).toContain("Footscray");
@@ -95,7 +95,7 @@ describe("style", () => {
   it("does not repeat a quote when the vocative lowers its first letter", () => {
     const quote = `The department wrote that the roof is "almost new".`;
     const prop = proposition(quote);
-    const line = templateLine(prop, { profile: profile(), listenerScope: null, locale: "en" }, { address: true, filler: false, signature: false });
+    const line = templateLine(prop, { profile: profile(), listenerScope: null, locale: "en", viewerRelation: "sister" }, { address: true, filler: false, signature: false });
     expect(line).toBe(`Bích, The department wrote that the roof is "almost new".`);
     expect(speakable(line, prop)).toBe(line);
   });

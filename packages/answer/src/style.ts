@@ -9,7 +9,7 @@ import { STYLE_JSON_SCHEMA, STYLE_PROMPT, styleUserText } from "./prompts";
 import { feelingPhrases, fold, isNegative, monthWords, numbersIn, properNames, words } from "./text";
 import { readModelJson } from "./model-json";
 import { withDeadline } from "./deadline";
-import { bareDeixisQuote, listenerVocative, renderQuote, type FrameSource } from "./frames";
+import { KIN_ADDRESS_WORDS, bareDeixisQuote, leadingAddressWord, listenerVocative, renderQuote, termAllowedForListener, type FrameSource } from "./frames";
 import { planVoice, type VoiceInputLine } from "./voice";
 import { quoteCaption } from "./language";
 import { conflictAttributedSpeak } from "./templates";
@@ -128,26 +128,81 @@ export function presentLines(props: VerifiedProposition[], ctx: StyleContext, re
   return { lines, usedSignature };
 }
 
-function styleNotes(profile: StyleProfile | null): string[] {
+/** Profile address terms that fit this listener. Empty without a known relation (P3-1, P3-2). */
+export function validAddressTerms(profile: StyleProfile | null, listenerScope: string | null, viewerRelation: string | null | undefined): string[] {
+  if (!profile || profile.fidelity === "NONE") return [];
+  if (profile.relationshipScope && profile.relationshipScope !== listenerScope) return [];
+  return renderStyleGuide(profile, { relationshipScope: listenerScope }).addressTerms.filter((term) => termAllowedForListener(term, viewerRelation));
+}
+
+function styleNotes(profile: StyleProfile | null, listenerScope: string | null, viewerRelation: string | null | undefined): string[] {
   if (!profile || profile.fidelity === "NONE") return [];
   const notes: string[] = [];
   const length = profile.sentenceLength;
   if (length) notes.push(length.p50Words <= 12 ? "Prefer short spoken lines." : "Prefer medium spoken lines.");
-  for (const term of profile.addressTerms.slice(0, 3)) notes.push(`Address term: ${term.text}`);
+  for (const term of validAddressTerms(profile, listenerScope, viewerRelation).slice(0, 3)) notes.push(`Address term for this listener: ${term}`);
+  const self = profile.selfReference[0]?.text;
+  if (self) notes.push(`Self-reference the person used: ${self}. Do not add another.`);
   for (const filler of profile.fillers.slice(0, 2)) notes.push(`Filler: ${filler.text}`);
   for (const phrase of profile.signaturePhrases.slice(0, 2)) notes.push(`Signature phrase, at most once: ${phrase.text}`);
   return notes;
 }
 
-function allowedStyleTokens(profile: StyleProfile | null): string[] {
+function allowedStyleTokens(profile: StyleProfile | null, listenerScope: string | null, viewerRelation: string | null | undefined): string[] {
   if (!profile) return [];
-  return [...profile.addressTerms, ...profile.fillers, ...profile.signaturePhrases, ...profile.discourseMarkers, ...profile.selfReference].map((item) => item.text);
+  return [
+    ...validAddressTerms(profile, listenerScope, viewerRelation),
+    ...profile.fillers.map((item) => item.text),
+    ...profile.signaturePhrases.map((item) => item.text),
+    ...profile.discourseMarkers.map((item) => item.text),
+    ...profile.selfReference.map((item) => item.text),
+  ];
 }
 
-export function driftReasons(styled: string, prop: VerifiedProposition, profile: StyleProfile | null): string[] {
+/** Vietnamese first-person words the drift check guards. Kin self-references ("mẹ", "ba") are caught by the kin rule. */
+const SELF_WORDS_VI = new Set(["toi", "minh", "tao", "tui"]);
+/** Kin words that are also ordinary English words. They count only in a Vietnamese context. */
+const AMBIGUOUS_ASCII_KIN = new Set(["me", "ban", "co", "di", "ma", "bo", "em", "chi", "anh", "con", "ba", "ong", "chu", "bac", "chau"]);
+const EN_ADDRESS = new Set(["love", "dear", "mate", "darling", "sweetheart"]);
+const VI_DIACRITIC = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/iu;
+
+/** English address words count only where they open a vocative ("Dear, ...", "..., mate."). */
+function englishVocativeWords(text: string): Set<string> {
+  const found = new Set<string>();
+  const re = /(?:^|[.!?]\s+|,\s*)([A-Za-z]+)\s*[,!]/g;
+  for (const match of text.matchAll(re)) {
+    const word = fold(match[1] ?? "");
+    if (EN_ADDRESS.has(word)) found.add(word);
+  }
+  return found;
+}
+
+export function driftReasons(
+  styled: string,
+  prop: VerifiedProposition,
+  profile: StyleProfile | null,
+  options: { viewerRelation?: string | null; listenerScope?: string | null } = {},
+): string[] {
   const reasons: string[] = [];
-  const allowed = [prop.text, ...prop.evidence.map((item) => item.quote), ...allowedStyleTokens(profile)].join("\n");
+  const allowed = [prop.text, ...prop.evidence.map((item) => item.quote), ...allowedStyleTokens(profile, options.listenerScope ?? null, options.viewerRelation)].join("\n");
   const allowedFold = fold(allowed);
+  // Kin and self words are compared token by token, so "con" never passes as part of another word.
+  const ownText = `${prop.text}\n${prop.evidence.map((item) => item.quote).join("\n")}`;
+  const ownTokens = new Set(fold(ownText).split(/[^\p{L}\p{N}]+/u));
+  const validLead = new Set(validAddressTerms(profile, options.listenerScope ?? null, options.viewerRelation).map((term) => leadingAddressWord(term)).filter((w): w is string => w !== null));
+  const profileSelf = new Set((profile?.selfReference ?? []).flatMap((item) => fold(item.text).split(/[^\p{L}\p{N}]+/u)));
+  const viContext = VI_DIACRITIC.test(styled) || VI_DIACRITIC.test(ownText);
+  const enVocatives = englishVocativeWords(styled);
+  for (const token of new Set(fold(styled).split(/[^\p{L}\p{N}]+/u))) {
+    if (!token || ownTokens.has(token) || profileSelf.has(token) || validLead.has(token)) continue;
+    if (EN_ADDRESS.has(token)) {
+      if (enVocatives.has(token)) reasons.push(`address:${token}`);
+      continue;
+    }
+    if (AMBIGUOUS_ASCII_KIN.has(token) && !viContext) continue;
+    if (KIN_ADDRESS_WORDS.has(token)) reasons.push(`address:${token}`);
+    else if (SELF_WORDS_VI.has(token)) reasons.push(`self:${token}`);
+  }
   for (const number of numbersIn(styled)) {
     if (!allowed.includes(number)) reasons.push(`number:${number}`);
   }
@@ -217,7 +272,7 @@ export async function composeStyle(
     const reply = await withDeadline(deadlineMs, options.signal, (signal) => completeTask(router, "style_composition", {
       messages: [
         { role: "system", content: STYLE_PROMPT.text },
-        { role: "user", content: styleUserText(later.map((item) => ({ id: item.id, text: item.text })), styleNotes(ctx.profile)) },
+        { role: "user", content: styleUserText(later.map((item) => ({ id: item.id, text: item.text })), styleNotes(ctx.profile, ctx.listenerScope, ctx.viewerRelation)) },
       ],
       schema: STYLE_JSON_SCHEMA,
       schemaName: "styled_lines",
@@ -233,7 +288,7 @@ export async function composeStyle(
       const prop = verified[i]!;
       const styled = byId.get(prop.id);
       if (!styled) continue;
-      const reasons = driftReasons(styled, prop, ctx.profile);
+      const reasons = driftReasons(styled, prop, ctx.profile, { viewerRelation: ctx.viewerRelation, listenerScope: ctx.listenerScope });
       if (reasons.length > 0 || prop.kind === "CORROBORATED" || prop.evidence.some((item) => bareDeixisQuote(item.quote))) {
         lines[i] = { id: prop.id, text: templates[i]!, styled: false, driftReasons: reasons };
         continue;

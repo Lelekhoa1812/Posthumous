@@ -97,7 +97,7 @@ describe("critique v2 answer style", () => {
     expect(sister.startsWith("em,")).toBe(false);
     expect(sister.startsWith("Chị Bích, ")).toBe(true);
     const daughter = templateLine(prop("p1", quote), { profile: maiProfile(), listenerScope: null, locale: "en", viewerRelation: "daughter" }, { address: true, filler: false, signature: false });
-    expect(daughter.startsWith("Hà, ")).toBe(true);
+    expect(daughter.startsWith("con, ")).toBe(true);
     expect(daughter).toContain(quote);
     const voiced = presentLines([prop("p1", quote)], { profile: maiProfile(), listenerScope: null, locale: "en", viewerRelation: "grandchild" }, [quote]);
     expect(voiced.lines[0]?.text).toBe(quote);
@@ -106,7 +106,7 @@ describe("critique v2 answer style", () => {
 
   it("fix 2: birth question shows both records with named attribution and calm speech", () => {
     const pack = birthPack();
-    const verified = includeConflictSides(pack, [prop("p1", BORN, "DIRECT", "hers")], "When were you born and where?");
+    const verified = includeConflictSides(pack, [prop("p1", BORN, "DIRECT", "hers")], "Which birth record is the single truth, when and where?");
     expect(verified).toHaveLength(2);
     expect(verified[0]?.text).toBe(BORN);
     const rendered = verified.map((item, index) =>

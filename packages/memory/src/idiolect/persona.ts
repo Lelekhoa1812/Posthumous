@@ -1,5 +1,6 @@
 import { sql, withActor, withJob, type JobScope, type Tx } from "@posthumous/db";
 import { buildStyleProfile } from "./build";
+import { segmentLanguageFromSpans } from "./spans";
 import type { StyleProfile } from "../types";
 
 const MODEL_VERSION = "idiolect-v1";
@@ -45,25 +46,27 @@ async function loadStyleSegments(
   }
 
   const rows = await q.execute();
-  const manifest: EvidenceManifestRow[] = rows.map((r) => ({ segmentId: r.id, version: r.version }));
-  const segments = rows
+  // Fail closed: a segment with no supported language tag is left out of the profile, never tagged English.
+  const usable = rows
     .filter((r) => (r.native_text ?? "").trim().length > 0)
-    .map((r) => {
-      const spans = r.language_spans as { lang?: string }[] | null;
-      const langTag = spans?.[0]?.lang ?? "en";
-      const language: "en" | "vi" | "mixed" =
-        langTag === "vi" ? "vi" : langTag === "mixed" ? "mixed" : "en";
-      return {
+    .flatMap((r) => {
+      const language = segmentLanguageFromSpans(r.language_spans);
+      if (!language) return [];
+      return [{
         id: r.id,
         version: r.version,
         text: r.native_text ?? "",
         language,
         startMs: r.start_ms ?? undefined,
         endMs: r.end_ms ?? undefined,
-      };
+      }];
     });
+  const usedIds = new Set(usable.map((s) => s.id));
+  const manifest: EvidenceManifestRow[] = rows
+    .filter((r) => usedIds.has(r.id))
+    .map((r) => ({ segmentId: r.id, version: r.version }));
 
-  return { segments, manifest };
+  return { segments: usable, manifest };
 }
 
 async function resolveConsentVersion(tx: Tx, subjectId: string): Promise<number> {

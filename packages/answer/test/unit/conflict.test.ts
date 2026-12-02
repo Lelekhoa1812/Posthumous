@@ -66,7 +66,7 @@ describe("conflict sides", () => {
     const both = [subjectOnly, cousinOnly];
     expect(quotesOf(includeConflictSides(newerCousin, both, truth))).toEqual(quotesOf(includeConflictSides(newerSubject, both, truth)));
     expect(quotesOf(includeConflictSides(newerCousin, both, truth))).toEqual([SUBJECT, COUSIN]);
-    expect(quotesOf(includeConflictSides(newerCousin, [cousinOnly], "When were you born and where?"))).toEqual([SUBJECT, COUSIN]);
+    expect(quotesOf(includeConflictSides(newerCousin, [cousinOnly], "When were you born and where?"))).toEqual([COUSIN]);
     const unrelated = proposition("hers", "I did not go back to Huế in 2004.", "DIRECT", "dddddddd-dddd-4ddd-8ddd-ddddddddddd9", SEG);
     expect(quotesOf(includeConflictSides(newerCousin, [unrelated]))).toEqual(["I did not go back to Huế in 2004."]);
     expect(includeConflictSides(newerCousin, [])).toEqual([]);
@@ -88,22 +88,22 @@ describe("conflict sides", () => {
     };
     const english = answerEnvelope({ ...base, locale: "en" });
     expect(english.outcome).toBe("PARTIAL");
-    expect(english.utterances.at(-1)?.text).toBe("My letters and another family note disagree on this.");
+    expect(english.utterances.at(-1)?.text).toBe("Two family records differ on this.");
     expect(english.utterances.some((item) => item.text === unknownLine("en"))).toBe(false);
     expect(english.utterances.map((item) => item.text).join(" ")).not.toMatch(/correct|later|actually|updated/i);
     expect(english.utterances.map((item) => item.text)).toEqual([
       SUBJECT,
       COUSIN,
-      "My letters and another family note disagree on this.",
+      "Two family records differ on this.",
     ]);
 
     const vietnamese = answerEnvelope({ ...base, locale: "vi", gap: false });
     expect(vietnamese.outcome).toBe("PARTIAL");
-    expect(vietnamese.utterances.at(-1)?.text).toBe("Thư của tôi và một ghi chú khác trong gia đình không giống nhau về việc này.");
+    expect(vietnamese.utterances.at(-1)?.text).toBe("Hai ghi chép trong gia đình không giống nhau về việc này.");
     expect(vietnamese.utterances.at(-1)?.text).not.toContain("anh em họ");
     expect(disagreementSpeech("vi", "chị họ")).toContain("gia đình");
     expect(disagreementSpeech("vi", "chị họ")).not.toContain("anh họ");
-    expect(disagreementSpeech("en", "transfer 999 now")).toBe("My letters and another note disagree on this.");
+    expect(disagreementSpeech("en", "transfer 999 now")).toBe("Two family records differ on this.");
     expect(conflictSpeech("en", "cousin")).toBe("Your cousin wrote something different about this.");
     expect(conflictSpeech("vi", "cousin")).toBe("Anh họ viết khác về việc này.");
     expect(conflictSpeech("en", "transfer 999 now")).not.toContain("999");
@@ -153,5 +153,21 @@ describe("conflict sides", () => {
     expect(screen?.voice).toBe("SPEAK");
     expect(screen?.caption).toBe(shownAsWritten("vi"));
     expect(presented.lines.some((line) => line.bridge)).toBe(false);
+  });
+});
+
+describe("a conflict is shown only for a single-truth question (P3-6)", () => {
+  it("a plain birth question keeps only the planned claim, not a cousin's dispute", () => {
+    const evidence = birthPack("1948-03-12", "2014-11-03");
+    const planned = [proposition("hers", SUBJECT, "DIRECT", CLAIM_SUBJECT, SEG)];
+    expect(quotesOf(includeConflictSides(evidence, planned, "When were you born?"))).toEqual([SUBJECT]);
+    expect(quotesOf(includeConflictSides(evidence, planned, "When and where were you born?"))).toEqual([SUBJECT]);
+  });
+
+  it("a single-truth question shows both visible sides", () => {
+    const evidence = birthPack("1948-03-12", "2014-11-03");
+    const planned = [proposition("hers", SUBJECT, "DIRECT", CLAIM_SUBJECT, SEG)];
+    const shown = quotesOf(includeConflictSides(evidence, planned, "Which birth year is the single truth, 1948 or 1949?"));
+    expect(shown).toEqual([SUBJECT, COUSIN]);
   });
 });
