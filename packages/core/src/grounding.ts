@@ -63,7 +63,10 @@ function checkRef(
     return;
   }
   const slice = entry.text.slice(ref.charStart, ref.charEnd);
-  if (slice.length === 0 || !texts.some((text) => text.includes(slice))) {
+  // Sources can be hard-wrapped or double-spaced; the utterance shows the same words with single spaces.
+  const flat = (value: string): string => value.replace(/\s+/g, " ").trim();
+  const flatSlice = flat(slice);
+  if (flatSlice.length === 0 || !texts.some((text) => flat(text).includes(flatSlice))) {
     violations.push({
       code: "quote_offset_mismatch",
       path,

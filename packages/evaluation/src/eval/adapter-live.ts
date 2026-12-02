@@ -36,6 +36,7 @@ export function productDeadlines(env: NodeJS.ProcessEnv = process.env): TurnDead
     planMs: 12_000,
     repairMs: 12_000,
     entailMs: 8_000,
+    relevanceMs: 8_000,
     styleMs: 8_000,
     embedMs: 8_000,
   };

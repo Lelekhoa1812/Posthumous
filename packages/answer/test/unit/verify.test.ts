@@ -221,7 +221,7 @@ describe("locateQuote on hard-wrapped transcripts", () => {
 });
 
 describe("display quotes from transcripts", () => {
-  it("drops the speaker label and the hard line breaks but keeps the source offsets", () => {
+  it("drops the speaker label and the hard line breaks; the span starts at the first shown word", () => {
     const text = "HARWOOD: Do you know why?\nBORMAN: Don’t know why.  Nobody ever said anything\nto me about it.";
     const p = pack([unit({ unitId: "grissom", text })]);
     const quote = "BORMAN: Don’t know why.  Nobody ever said anything\nto me about it.";
@@ -229,6 +229,6 @@ describe("display quotes from transcripts", () => {
     expect(result.accepted).toBe(true);
     const evidence = result.evidence![0]!;
     expect(evidence.quote).toBe("Don’t know why. Nobody ever said anything to me about it.");
-    expect(text.slice(evidence.charStart, evidence.charEnd)).toBe(quote);
+    expect(text.slice(evidence.charStart, evidence.charEnd)).toBe("Don’t know why.  Nobody ever said anything\nto me about it.");
   });
 });

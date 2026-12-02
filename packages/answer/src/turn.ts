@@ -607,9 +607,12 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     };
     // Does each verified line answer what was asked? Runs beside style: a true, cited line about something else (her
     // daughter's birth for "what was her first cat called?") is dropped here, and a turn left with none abstains.
+    // Not a ledger step: it is a read-only judgement that is cheap to repeat, and a second ledger write racing the
+    // style step on the same turn row failed the turn.
     const toJudge = verified.propositions;
-    const relevancePromise = timed("verify", 10, "answer_relevance", false, async () => {
-      const outcome = await checkRelevance(deps.router, { question: input.text, context, propositions: toJudge }, { signal: stop.signal, deadlineMs: limits.relevance });
+    const relevanceStart = deps.clock.now();
+    const relevancePromise = checkRelevance(deps.router, { question: input.text, context, propositions: toJudge }, { signal: stop.signal, deadlineMs: limits.relevance }).then((outcome) => {
+      timings.verify = (timings.verify ?? 0) + (deps.clock.now() - relevanceStart);
       return { verdicts: outcome.verdicts ? [...outcome.verdicts] : null, provider: outcome.provider, model: outcome.model };
     });
     const styled = await timed("style", 9, "style_composition", false, () =>

@@ -23,6 +23,12 @@ const SPEAKER_LABEL = /^\p{Lu}[\p{Lu}.'’\- ]{1,40}:\s+/u;
  * The words of a source quote as a listener should see and hear them. Transcripts are hard-wrapped and carry speaker
  * labels; neither is part of what the person said. Words and punctuation are untouched.
  */
+/** Characters of a leading speaker label ("BORMAN: ") in raw source text, or 0 when there is none or nothing would remain. */
+export function speakerLabelLength(raw: string): number {
+  const match = SPEAKER_LABEL.exec(raw);
+  return match && raw.length > match[0].length ? match[0].length : 0;
+}
+
 export function displayQuote(input: string): string {
   const collapsed = collapse(input);
   const stripped = collapsed.replace(SPEAKER_LABEL, "");

@@ -108,3 +108,14 @@ describe("grounding validator", () => {
     expect(validateEnvelope(envelope, [{ segmentId: B, assetId: A, version: 1 }]).ok).toBe(true);
   });
 });
+
+describe("quote slice with source whitespace", () => {
+  it("accepts a hard-wrapped source slice shown with single spaces", () => {
+    const wrapped = "I went to the school  and then\nI came home late.";
+    const text = "I went to the school and then I came home late.";
+    const envelope = answer(text);
+    envelope.utterances[0]!.evidence[0]!.charEnd = wrapped.length;
+    const result = validateEnvelope(envelope, [{ segmentId: B, assetId: A, version: 1, text: wrapped }]);
+    expect(result.ok).toBe(true);
+  });
+});
