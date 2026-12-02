@@ -171,7 +171,7 @@ benchDescribe("music bed and 16 kHz reference", () => {
     });
   });
 
-  it("holds 20 s out of one 90 s 16 kHz file and of the 22 clips", async () => {
+  it("holds out what one 90 s 16 kHz file leaves after the cut (short of the ADR 0011 hold), and the 22 clips", async () => {
     const one90 = sliceWav(joined, 0, 90_000);
     expect(one90.sampleRate).toBe(16_000);
     const one90Metrics = analyseSpeech(one90);
@@ -187,7 +187,9 @@ benchDescribe("music bed and 16 kHz reference", () => {
       },
     ]);
     expect(cut, JSON.stringify(judged)).not.toBeNull();
-    expect(cut!.heldOutMs).toBeGreaterThanOrEqual(HELD_OUT_MIN_MS);
+    // ADR 0011 amendment: 77 s held out. One 90 s file cannot also give a 60 s cut, so the hold is short and the gate stays not_measured.
+    expect(cut!.heldOutMs).toBeGreaterThanOrEqual(20_000);
+    expect(cut!.heldOutMs).toBeLessThan(HELD_OUT_MIN_MS);
     expect(cut!.totalMs).toBeGreaterThanOrEqual(60_000);
     expect(cut!.totalMs).toBeLessThanOrEqual(70_000);
 

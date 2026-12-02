@@ -111,7 +111,7 @@ function framePower(samples: Float32Array, start: number, n: number, k0: number,
  * so a peak that holds in at least 80 % of the quietest half of the frames is a bed, not the voice.
  * Only checked when the level changes across the file. A steady tone on its own is handled as the tone (see analyseSpeech).
  */
-function droneBed(samples: Float32Array, sampleRate: number): boolean {
+export function droneBed(samples: Float32Array, sampleRate: number): boolean {
   const n = 1 << Math.ceil(Math.log2(Math.max(512, Math.round(sampleRate / 8))));
   if (samples.length < n * 4) return false;
   const rows: { start: number; rms: number }[] = [];
@@ -131,6 +131,8 @@ function droneBed(samples: Float32Array, sampleRate: number): boolean {
   const k1 = Math.min(Math.floor(n / 2) - 2, Math.floor(DRONE_BAND_HZ[1] / binHz));
   if (k1 <= k0 + 12) return false;
   const spectra = quiet.map((row) => framePower(samples, row.start, n, k0, k1));
+  const loud = rows.slice(Math.ceil(DRONE_FRAMES / 2));
+  let loudSpectra: Float64Array[] | null = null;
   const need = Math.ceil(quiet.length * 0.8);
   // A drone bin must stand 10× above the mean of the whole band in the quiet frames. Broadband hiss does not reach that.
   const bandMeans = spectra.map((spectrum) => Math.max(spectrum.reduce((a, b) => a + b, 0) / spectrum.length, 1e-18));
@@ -139,9 +141,31 @@ function droneBed(samples: Float32Array, sampleRate: number): boolean {
     spectra.forEach((spectrum, frame) => {
       if ((spectrum[i] ?? 0) >= 10 * (bandMeans[frame] ?? 1)) holds += 1;
     });
-    if (holds >= need) return true;
+    if (holds < need) continue;
+    // A drone keeps its level whether the person speaks loudly or softly. A steady-pitched voice's own F0 bin
+    // swells with loudness (Borman's 100 Hz fundamental held in his quieter frames). Only a level-stable peak is a bed.
+    loudSpectra ??= loud.map((row) => framePower(samples, row.start, n, k0, k1));
+    const quietLevel = median(spectra.map((spectrum) => spectrum[i] ?? 0));
+    const loudLevel = median(loudSpectra.map((spectrum) => spectrum[i] ?? 0));
+    const quietPowers = spectra.map((spectrum) => spectrum[i] ?? 0);
+    const mean = quietPowers.reduce((a, b) => a + b, 0) / quietPowers.length;
+    const sd = Math.sqrt(quietPowers.reduce((a, b) => a + (b - mean) ** 2, 0) / quietPowers.length);
+    // And steady frame to frame: a voice's pitch moves across bins, so its bin power flickers; a bed does not.
+    const steady = mean > 0 && sd / mean <= DRONE_MAX_CV;
+    if (quietLevel > 0 && loudLevel / quietLevel <= DRONE_LEVEL_RATIO && steady) return true;
   }
   return false;
+}
+
+/** Loud-half over quiet-half power at the peak bin. A bed stays near 1; a voice's harmonic grows far above. */
+const DRONE_LEVEL_RATIO = 4;
+/** Coefficient of variation of the peak bin's power across the quiet frames. */
+const DRONE_MAX_CV = 0.35;
+
+function median(xs: readonly number[]): number {
+  const sorted = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? (sorted[mid] ?? 0) : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 }
 
 export interface SampleMetrics {

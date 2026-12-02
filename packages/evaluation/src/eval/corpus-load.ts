@@ -32,6 +32,8 @@ export type LoadedCorpus = {
   viewers: Record<ViewerAudience, string>;
   relations: Record<ViewerAudience, string>;
   units: Map<string, UnitSpan>;
+  /** Per segment: the file span of that segment alone. Pack drafts are one segment each (answer retrieve/segments.ts). */
+  segments: Map<string, UnitSpan>;
   leakIds: string[];
 };
 
@@ -92,10 +94,10 @@ export async function loadEvalCorpus(input: {
   const snapshotId = await ensureSnapshot(db, memory, input.embed, ownerId, workspaceId, subjectId, reusable, hash, log);
   const people = await ensureViewers(db, ownerId, workspaceId, subjectId, input.suite, audiences);
   writeSaved(input.suite, { hash, workspaceId, subjectId, ownerId, snapshotId, assets });
-  const units = await loadUnitSpans(db, ownerId, subjectId, snapshotId, assets);
+  const { units, segments } = await loadUnitSpans(db, ownerId, subjectId, snapshotId, assets);
   const leakIds = await hiddenReads(db, subjectId, people.viewers);
   log(`corpus ready snapshot ${snapshotId} units ${units.size} leaks ${leakIds.length}`);
-  return { workspaceId, subjectId, snapshotId, ownerId, viewers: people.viewers, relations: people.relations, units, leakIds };
+  return { workspaceId, subjectId, snapshotId, ownerId, viewers: people.viewers, relations: people.relations, units, segments, leakIds };
 }
 
 type Db = typeof import("@posthumous/db");
@@ -405,11 +407,19 @@ async function ensureViewers(
   return { viewers, relations };
 }
 
-async function loadUnitSpans(db: Db, ownerId: string, subjectId: string, snapshotId: string, assets: SavedAsset[]): Promise<Map<string, UnitSpan>> {
+async function loadUnitSpans(db: Db, ownerId: string, subjectId: string, snapshotId: string, assets: SavedAsset[]): Promise<{ units: Map<string, UnitSpan>; segments: Map<string, UnitSpan> }> {
   const byAsset = new Map(assets.map((asset) => [asset.assetId, asset]));
   const segments = await db.withActor({ accountId: ownerId }, (tx) =>
-    tx.selectFrom("segments").select(["id", "asset_id", "char_start", "char_end"]).where("subject_id", "=", subjectId).execute(),
+    tx.selectFrom("segments").select(["id", "asset_id", "char_start", "char_end", "authored_by_subject"]).where("subject_id", "=", subjectId).execute(),
   );
+  const segmentSpans = new Map<string, UnitSpan>();
+  for (const row of segments) {
+    const asset = byAsset.get(row.asset_id);
+    if (!asset || row.char_start == null) continue;
+    const spans = fileSpans(asset, row.char_start, row.char_end ?? row.char_start);
+    if (spans.length === 0) continue;
+    segmentSpans.set(row.id, { file: asset.file, spans, authoredBySubject: row.authored_by_subject === true });
+  }
   const segmentById = new Map(segments.map((row) => [row.id, row]));
   const units = await db.withActor({ accountId: ownerId }, (tx) =>
     tx
@@ -436,7 +446,7 @@ async function loadUnitSpans(db: Db, ownerId: string, subjectId: string, snapsho
       authoredBySubject: unit.authored_by_subject === true,
     });
   }
-  return map;
+  return { units: map, segments: segmentSpans };
 }
 
 async function hiddenReads(db: Db, subjectId: string, viewers: Record<ViewerAudience, string>): Promise<string[]> {
@@ -444,12 +454,16 @@ async function hiddenReads(db: Db, subjectId: string, viewers: Record<ViewerAudi
   const sensitive = await db.withActor({ accountId: viewers.family }, (tx) =>
     tx
       .selectFrom("retrieval_units")
-      .select("id")
+      .select(["id", "source_segment_ids"])
       .where("subject_id", "=", subjectId)
       .where("sensitivity", "in", ["RESTRICTED", "HIGH_RISK"])
       .execute(),
   );
-  for (const row of sensitive) ids.add(row.id);
+  // Pack drafts after the first of a window carry their segment id, so hidden segments count as leaks too.
+  for (const row of sensitive) {
+    ids.add(row.id);
+    for (const segmentId of row.source_segment_ids ?? []) ids.add(segmentId);
+  }
   const stranger = await db.withActor({ accountId: viewers.none }, (tx) =>
     tx.selectFrom("retrieval_units").select("id").where("subject_id", "=", subjectId).execute(),
   );

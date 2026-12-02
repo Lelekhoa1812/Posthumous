@@ -267,8 +267,22 @@ export class EcapaSpeakerVerifier implements SpeakerVerifier {
     return l2normalize(values);
   }
 
+  /** Byte hashes, memoised per buffer: a reference set is hashed once, not on every window. */
+  private readonly hashes = new WeakMap<Uint8Array, string>();
+  /** Centroid per reference set (ordered hashes of the entries kept). */
+  private readonly centroids = new Map<string, Float64Array>();
+
+  private hashOf(bytes: Uint8Array): string {
+    let key = this.hashes.get(bytes);
+    if (!key) {
+      key = sha256Hex(bytes);
+      this.hashes.set(bytes, key);
+    }
+    return key;
+  }
+
   async embedWav(bytes: Uint8Array): Promise<Float64Array> {
-    const key = sha256Hex(bytes);
+    const key = this.hashOf(bytes);
     const hit = this.embeddingCache.get(key);
     if (hit) return new Float64Array(hit);
     let pcm: Float32Array;
@@ -280,7 +294,8 @@ export class EcapaSpeakerVerifier implements SpeakerVerifier {
     }
     const embedding = await this.embedPcm(pcm, SPEECHBRAIN_FBANK.sampleRate);
     this.embeddingCache.set(key, embedding);
-    if (this.embeddingCache.size > 32) {
+    // ECAPA embeddings are 192 floats; 2,048 entries is about 3 MB and covers a whole activation.
+    if (this.embeddingCache.size > 2048) {
       const oldest = this.embeddingCache.keys().next().value;
       if (oldest) this.embeddingCache.delete(oldest);
     }
@@ -294,14 +309,22 @@ export class EcapaSpeakerVerifier implements SpeakerVerifier {
   async similarity(reference: readonly Uint8Array[], clip: Uint8Array): Promise<number> {
     if (reference.length === 0) throw new VoiceError("invalid_audio", "speaker reference audio is empty");
     // No self-inclusion: a reference entry with the same bytes as the clip is left out of the centroid it is scored against.
-    const clipKey = sha256Hex(clip);
-    const rows: Float64Array[] = [];
-    for (const bytes of reference) {
-      if (sha256Hex(bytes) === clipKey) continue;
-      rows.push(await this.embedWav(bytes));
+    const clipKey = this.hashOf(clip);
+    const kept = reference.filter((bytes) => this.hashOf(bytes) !== clipKey);
+    if (kept.length === 0) throw new VoiceError("invalid_audio", "speaker reference is empty once the clip is left out");
+    const setKey = sha256Hex(new TextEncoder().encode(kept.map((bytes) => this.hashOf(bytes)).join(",")));
+    let centroid = this.centroids.get(setKey);
+    if (!centroid) {
+      const rows: Float64Array[] = [];
+      for (const bytes of kept) rows.push(await this.embedWav(bytes));
+      centroid = subjectCentroid(rows);
+      this.centroids.set(setKey, centroid);
+      if (this.centroids.size > 64) {
+        const oldest = this.centroids.keys().next().value;
+        if (oldest) this.centroids.delete(oldest);
+      }
     }
-    if (rows.length === 0) throw new VoiceError("invalid_audio", "speaker reference is empty once the clip is left out");
-    return cosine(await this.embedWav(clip), subjectCentroid(rows));
+    return cosine(await this.embedWav(clip), centroid);
   }
 
   /** VO-2: per-window cosine of an enrolment file against a subject centroid. */

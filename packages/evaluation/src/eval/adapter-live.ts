@@ -160,7 +160,8 @@ async function askWithSession(
     },
   );
   const pack = evidence.units.map((unit) => {
-    const span = loaded.units.get(unit.unitId);
+    // Each pack draft is one segment: map it by its own segment span, so recall measures the text the planner saw.
+    const span = loaded.segments.get(unit.segmentId) ?? loaded.units.get(unit.unitId);
     const first = span?.spans[0];
     return {
       unitId: unit.unitId,
