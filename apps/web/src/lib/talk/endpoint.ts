@@ -19,10 +19,14 @@ export const BARGE_IN_MS = 300;
 /** A voiced run shorter than this with fewer than BLIP_FRAMES voiced frames is a blip (cough, "mm"). */
 export const BLIP_MS = 250;
 export const BLIP_FRAMES = 2;
-/** Silence that ends a turn. */
-export const SILENCE_END_MS = 1200;
-/** Silence that ends a turn when the utterance is short or the speaker was hesitating. */
-export const HESITANT_END_MS = 2400;
+/**
+ * Silence that ends a turn. People reminiscing pause mid-thought; 1.5 s keeps most of those inside the turn while a
+ * finished question still feels answered promptly. A learned end-of-turn model (mission C4) should replace the fixed
+ * window.
+ */
+export const SILENCE_END_MS = 1500;
+/** Silence that ends a turn when the utterance is short or the speaker was hesitating ("so... um..."). */
+export const HESITANT_END_MS = 2800;
 /** Speech shorter than this is "short": the speaker may only be answering. */
 export const SHORT_UTTERANCE_MS = 1500;
 /** Hesitant frames after the last voiced frame that count as hesitation. One transition frame does not. */

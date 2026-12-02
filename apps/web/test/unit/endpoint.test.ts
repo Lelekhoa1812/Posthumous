@@ -68,7 +68,7 @@ describe("endpoint: turn start", () => {
 });
 
 describe("endpoint: end of turn", () => {
-  it("does not end on a 1 s silent pause inside a long utterance (default window is 1200 ms)", () => {
+  it("does not end on a 1 s silent pause inside a long utterance (default window is SILENCE_END_MS)", () => {
     const ep = createEndpointer();
     const speech = feed(ep, 0, [[3000, VOICED]]);
     const pause = feed(ep, speech.next, [[1000, SILENT]]);
@@ -76,11 +76,11 @@ describe("endpoint: end of turn", () => {
     expect(ep.current).toBe("trailing-silence");
   });
 
-  it("ends after the default 1200 ms silence on a long utterance", () => {
+  it("ends after the default silence window on a long utterance", () => {
     const ep = createEndpointer();
     const speech = feed(ep, 0, [[3000, VOICED]]);
     const lastVoiced = speech.next - STEP;
-    const silence = feed(ep, speech.next, [[1500, SILENT]]);
+    const silence = feed(ep, speech.next, [[SILENCE_END_MS + 300, SILENT]]);
     const ended = silence.out.filter((o) => o.type === "turnEnded");
     expect(ended).toHaveLength(1);
     const end = ended[0]!;
@@ -97,20 +97,20 @@ describe("endpoint: end of turn", () => {
   it("reports ended on the frame that closes the turn", () => {
     const ep = createEndpointer();
     const speech = feed(ep, 0, [[3000, VOICED]]);
-    const quiet = feed(ep, speech.next, [[1200, SILENT]]);
+    const quiet = feed(ep, speech.next, [[SILENCE_END_MS, SILENT]]);
     expect(quiet.out.filter((o) => o.type === "turnEnded")).toHaveLength(1);
     expect(ep.current).toBe("ended");
   });
 
-  it("stretches a short yes to 2400 ms of silence", () => {
+  it("stretches a short yes to the hesitant window", () => {
     const ep = createEndpointer();
     const speech = feed(ep, 0, [[320, VOICED]]);
     const lastVoiced = speech.next - STEP;
-    // 2000 ms of silence is past the default window but inside the stretched one.
-    const quiet = feed(ep, speech.next, [[2000, SILENT]]);
+    // Silence past the default window but inside the stretched one.
+    const quiet = feed(ep, speech.next, [[SILENCE_END_MS + 500, SILENT]]);
     expect(quiet.out.filter((o) => o.type === "turnEnded")).toEqual([]);
 
-    const tail = feed(ep, quiet.next, [[600, SILENT]]);
+    const tail = feed(ep, quiet.next, [[HESITANT_END_MS - SILENCE_END_MS, SILENT]]);
     const ended = tail.out.find((o) => o.type === "turnEnded");
     expect(ended).toBeDefined();
     if (!ended || ended.type !== "turnEnded") throw new Error("expected turnEnded");
@@ -129,7 +129,7 @@ describe("endpoint: end of turn", () => {
     expect(resumed.out).toEqual([]);
     expect(ep.current).toBe("speaking");
 
-    const done = feed(ep, resumed.next, [[2600, SILENT]]);
+    const done = feed(ep, resumed.next, [[HESITANT_END_MS + 200, SILENT]]);
     const ends = [...done.out].filter((o) => o.type === "turnEnded");
     expect(ends).toHaveLength(1);
     expect(ends[0]).toMatchObject({ type: "turnEnded", startMs: 0, reason: "silence" });
@@ -141,7 +141,7 @@ describe("endpoint: end of turn", () => {
     const lastVoiced = speech.next - STEP;
     const decay = feed(ep, speech.next, [[32, HESITANT]]);
     expect(decay.out).toEqual([]);
-    const quiet = feed(ep, decay.next, [[1400, SILENT]]);
+    const quiet = feed(ep, decay.next, [[SILENCE_END_MS + 200, SILENT]]);
     const ended = quiet.out.find((o) => o.type === "turnEnded");
     expect(ended).toBeDefined();
     if (!ended || ended.type !== "turnEnded") throw new Error("expected turnEnded");

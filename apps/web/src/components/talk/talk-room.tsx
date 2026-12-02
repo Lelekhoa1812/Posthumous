@@ -21,7 +21,8 @@ type Exchange = {
   turnId: string | null;
 };
 
-type ClipResult = { url: string } | { code: string };
+/** One sentence group of a SPEAK line: its audio, how many groups the line has, and the pause to leave after it. */
+type ClipResult = { url: string; segmentCount: number; gapAfterMs: number } | { code: string };
 
 /** localStorage key for the hands-free choice. "1" is on; anything else is off. */
 const HANDS_FREE_KEY = "posthumous.talk.handsFree";
@@ -259,22 +260,27 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     return speaking?.requestId === requestId && speaking.index === index;
   }
 
-  /** One SPEAK line's audio as an object URL, or the stable code that refused it. Failures are not cached, so a retry asks again. */
-  function clipFor(turnId: string, index: number): Promise<ClipResult> {
-    const key = `${turnId}:${index}`;
+  /**
+   * One sentence group of a SPEAK line as an object URL, or the stable code that refused it. The first sentence can
+   * play while the next is still being synthesised. Failures are not cached, so a retry asks again.
+   */
+  function clipFor(turnId: string, index: number, segment: number): Promise<ClipResult> {
+    const key = `${turnId}:${index}:${segment}`;
     const known = clips.current.get(key);
     if (known) return known;
     const pending = (async (): Promise<ClipResult> => {
       try {
-        const response = await fetch(`/api/v1/talk/${sessionId}/turns/${turnId}/lines/${index}/audio`);
+        const response = await fetch(`/api/v1/talk/${sessionId}/turns/${turnId}/lines/${index}/audio?segment=${segment}`);
         if (!response.ok) {
           clips.current.delete(key);
           const body = (await response.json().catch(() => null)) as { error?: string } | null;
           return { code: body?.error ?? "voice_failed" };
         }
+        const segmentCount = Math.max(1, Number(response.headers.get("x-segment-count")) || 1);
+        const gapAfterMs = Math.min(1000, Math.max(0, Number(response.headers.get("x-gap-after-ms")) || 0));
         const url = URL.createObjectURL(await response.blob());
         objectUrls.current.push(url);
-        return { url };
+        return { url, segmentCount, gapAfterMs };
       } catch {
         clips.current.delete(key);
         return { code: "network" };
@@ -284,7 +290,25 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     return pending;
   }
 
-  /** Plays the SPEAK lines of one committed answer in order, prefetching the next line while one plays. Text stays on screen throughout. */
+  /** Waits, unless the run is stopped first. */
+  function pause(ms: number): Promise<void> {
+    if (ms <= 0) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const timer = window.setTimeout(() => {
+        stopWait.current = null;
+        resolve();
+      }, ms);
+      stopWait.current = () => {
+        window.clearTimeout(timer);
+        resolve();
+      };
+    });
+  }
+
+  /**
+   * Plays the SPEAK lines of one committed answer in order, sentence group by sentence group. While one group plays,
+   * the next is fetched, so speech starts after the first sentence is ready, not the whole line. Text stays on screen.
+   */
   async function playAnswer(requestId: string, view: TalkAnswerView) {
     if (!sessionId || !voiceWanted.current || view.safety === "CRISIS") return;
     const speakable: number[] = [];
@@ -297,39 +321,48 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     audioPlayer.current = player;
     for (let position = 0; position < speakable.length; position += 1) {
       const index = speakable[position]!;
-      const next = speakable[position + 1];
-      if (next !== undefined) void clipFor(view.turnId, next);
-      const clip = await clipFor(view.turnId, index);
-      if (run !== voiceRun.current) return;
-      if (!("url" in clip)) {
-        setSpeaking(null);
-        setNote(clip.code === "voice_quota_exceeded" ? copy.voiceQuota : copy.voiceFailed);
-        return;
-      }
-      player.src = clip.url;
-      const ended = new Promise<void>((resolve) => {
-        const done = () => {
-          player.removeEventListener("ended", done);
-          player.removeEventListener("error", done);
-          resolve();
-        };
-        player.addEventListener("ended", done);
-        player.addEventListener("error", done);
-        stopWait.current = done;
-      });
-      setSpeaking({ requestId, index });
-      try {
-        await player.play();
-      } catch {
+      const nextLine = speakable[position + 1];
+      let count = 1;
+      for (let segment = 0; segment < count; segment += 1) {
+        const clip = await clipFor(view.turnId, index, segment);
         if (run !== voiceRun.current) return;
-        stopWait.current?.();
-        stopWait.current = null;
-        setSpeaking(null);
-        setNote(copy.voiceFailed);
-        return;
+        if (!("url" in clip)) {
+          setSpeaking(null);
+          setNote(clip.code === "voice_quota_exceeded" ? copy.voiceQuota : copy.voiceFailed);
+          return;
+        }
+        count = clip.segmentCount;
+        // Fetch what plays next while this group plays.
+        if (segment + 1 < count) void clipFor(view.turnId, index, segment + 1);
+        else if (nextLine !== undefined) void clipFor(view.turnId, nextLine, 0);
+        player.src = clip.url;
+        const ended = new Promise<void>((resolve) => {
+          const done = () => {
+            player.removeEventListener("ended", done);
+            player.removeEventListener("error", done);
+            resolve();
+          };
+          player.addEventListener("ended", done);
+          player.addEventListener("error", done);
+          stopWait.current = done;
+        });
+        setSpeaking({ requestId, index });
+        try {
+          await player.play();
+        } catch {
+          if (run !== voiceRun.current) return;
+          stopWait.current?.();
+          stopWait.current = null;
+          setSpeaking(null);
+          setNote(copy.voiceFailed);
+          return;
+        }
+        await ended;
+        if (run !== voiceRun.current) return;
+        // The pause a single render would have had between these sentences.
+        if (segment + 1 < count) await pause(clip.gapAfterMs);
+        if (run !== voiceRun.current) return;
       }
-      await ended;
-      if (run !== voiceRun.current) return;
     }
     setSpeaking(null);
   }
