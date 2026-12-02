@@ -67,13 +67,14 @@ import {
   parseVoiceRef,
   parseWav,
   renderPlaybackWav,
-  scoreGenuineHeldOutCloud,
   referenceClean,
   replicaLabelPrefix,
   selectCleanCut,
   speechCacheDigest,
-  splitSpeechSentences,
+  spokenText,
+  splitSpeechChunks,
   spokenProbeLanguages,
+  trainingReferenceWavs,
   voiceSettings,
   type CutCandidate,
   type FetchLike,
@@ -94,7 +95,7 @@ import { mapPgError } from "./pg-errors";
 import { activateTermsConsent, activeTermsVersion } from "./terms";
 import type { ServiceActor, ServiceOpts } from "./types";
 import { objectByteCache, readThroughByteCache, type ByteCache } from "./voice-cache";
-import { loadedSpeakerVerifier } from "./voice-speaker";
+import { ensureSpeakerVerifier, loadedSpeakerVerifier } from "./voice-speaker";
 import { PLAYBACK_TOKEN_TTL_MS, checkPlaybackToken, signPlaybackToken } from "./voice-token";
 
 /** 60 s of 24 kHz mono 16-bit is about 2.9 MB; the cap stays under the 4.5 MB function body limit. */
@@ -619,6 +620,9 @@ export async function createVoiceReplica(
 ): Promise<VoiceReplicaDto & { requestId: string }> {
   const validated = CreateVoiceReplicaRequestSchema.parse(input);
   const requestId = randomUUID();
+  // Fail closed: without the speaker model the cut cannot be verified and the likeness cannot be measured. Refuse before any voice exists.
+  const speaker = runtime.speaker ?? (await ensureSpeakerVerifier());
+  if (!speaker) throw new ServiceError("conflict", "speaker_verifier_unavailable");
 
   const prep = await withActor(actor, async (tx) => {
     const { workspaceId } = await requireAbac(
@@ -756,13 +760,15 @@ export async function createVoiceReplica(
   }
 
   const spoken = spokenLanguagesFor(validated.language, prep.locale, prep.samples.map((row) => row.transcript_language));
-  const referenceAudio =
-    cut.heldOutMs >= HELD_OUT_MIN_MS ? cut.heldOut.map((piece) => encodeWav(piece.samples, piece.sampleRate)) : [];
+  // The speaker reference is the training cut the clone was built from. Held-out audio is scored against it and is never part of it.
+  const referenceAudio = trainingReferenceWavs(cut.samples, cut.sampleRate);
+  const heldOutAudio = cut.heldOut.map((piece) => encodeWav(piece.samples, piece.sampleRate));
   let quality: VoiceQuality;
   try {
     quality = await evaluateVoice(deps, cloned.ref, spoken, {
       bandLimited: cut.bandLimited,
       referenceAudio,
+      heldOutAudio,
       heldOutShort: cut.heldOutMs < HELD_OUT_MIN_MS,
       cut: {
         verification: cut.verification,
@@ -799,6 +805,7 @@ async function evaluateVoice(
   input: {
     bandLimited: boolean;
     referenceAudio: readonly Uint8Array[];
+    heldOutAudio: readonly Uint8Array[];
     heldOutShort: boolean;
     cut: VoiceQuality["cut"];
   },
@@ -814,15 +821,15 @@ async function evaluateVoice(
       }),
   };
   const stt = createTranscriber(deps);
-  const measure = !input.heldOutShort && input.referenceAudio.length > 0 && deps.speaker;
-  const genuineHeldOutCloud = measure && deps.speaker ? await scoreGenuineHeldOutCloud(deps.speaker, input.referenceAudio) : [];
+  // A hold shorter than the floor needs cannot be measured. The speaker check then stays not measured, which is never a pass.
+  const speaker = input.heldOutShort ? undefined : deps.speaker;
   const runs = [];
   for (const lang of languages) {
     runs.push(
       await evaluateClone(tts, stt, ref, lang, {
-        speaker: measure ? deps.speaker : undefined,
-        referenceAudio: measure ? input.referenceAudio : undefined,
-        ...(genuineHeldOutCloud.length > 0 ? { genuineHeldOutCloud } : {}),
+        speaker,
+        referenceAudio: input.referenceAudio,
+        heldOutAudio: input.heldOutAudio,
       }),
     );
   }
@@ -832,18 +839,25 @@ async function evaluateVoice(
     const bar = cloneRoundTripThresholds(run.lang).maxTokenErrorRate;
     return run.probes.length > 0 && run.probes.every((probe) => probe.pass && probe.scriptOk) && run.meanTokenErrorRate <= bar;
   });
-  const measured = runs.filter((run) => run.speakerCriterion !== "not_measured" && typeof run.speakerSimilarity === "number");
-  const speakerUnmeasured = !measure || measured.length !== runs.length;
-  const speakerSimilarity = speakerUnmeasured ? null : Math.min(...measured.map((run) => run.speakerSimilarity as number));
-  const speakerCriterion = speakerUnmeasured ? "not_measured" : measured.every((run) => run.speakerCriterion === "pass") ? "pass" : "fail";
+  // Any failed language fails the speaker check. Any unmeasured language leaves it unmeasured. Only all-pass is a pass.
+  const criteria = runs.map((run) => run.speakerCriterion);
+  const speakerCriterion: "pass" | "fail" | "not_measured" =
+    runs.length === 0 || criteria.includes("not_measured")
+      ? "not_measured"
+      : criteria.includes("fail")
+        ? "fail"
+        : "pass";
+  const measuredSimilarities = runs.flatMap((run) => (typeof run.speakerSimilarity === "number" ? [run.speakerSimilarity] : []));
+  const speakerSimilarity = speakerCriterion === "not_measured" || measuredSimilarities.length === 0 ? null : Math.min(...measuredSimilarities);
   const flags = new Set<"similarity_unmeasured" | "band_limited" | "held_out_short">();
-  if (speakerUnmeasured) flags.add("similarity_unmeasured");
+  if (speakerCriterion === "not_measured") flags.add("similarity_unmeasured");
   if (input.heldOutShort) flags.add("held_out_short");
   if (input.bandLimited) flags.add("band_limited");
-  const pass = roundTripPass && speakerCriterion !== "fail";
+  const pass = roundTripPass && speakerCriterion === "pass";
   const speakerReason = runs.find((run) => run.speakerReason)?.speakerReason ?? null;
-  const speakerFloor = runs.find((run) => run.speakerFloor != null)?.speakerFloor ?? null;
-  const speakerWindowCount = genuineHeldOutCloud.length;
+  const floors = runs.flatMap((run) => (run.speakerFloor != null ? [run.speakerFloor] : []));
+  const speakerFloor = floors.length ? Math.max(...floors) : null;
+  const speakerWindowCount = runs.length ? Math.min(...runs.map((run) => run.speakerWindowCount)) : 0;
   return VoiceQualitySchema.parse({
     lang: languages[0] ?? "en",
     pass,
@@ -1003,24 +1017,24 @@ export async function previewVoice(
   const cacheSettings = fish
     ? { ...memorialFishPlayback(1), format: "wav" as const, normalize: false, sampleRate: null }
     : { latency: "normal" as const, format: "mp3" as const, normalize: true, speed: 1, sampleRate: 44100, chunkLength: null };
-  const digest = speechCacheDigest({ model: `${model}|lufs-16`, replicaId: replica.id, text, settings: cacheSettings });
+  const digest = speechCacheDigest({ model: `${model}|lufs-16|spoken-1`, replicaId: replica.id, text, settings: cacheSettings });
   const ext = fish ? "wav" : "mp3";
   const objectKey = voiceSpeechCacheObjectKey(replica.workspace_id, replica.subject_id, digest, ext);
   const cache = runtime.previewCache ?? objectByteCache(4_000_000);
   try {
     const stored = await readThroughByteCache(cache, objectKey, fish ? "audio/wav" : "audio/mpeg", async () => {
       const synth = createSynthesiser(deps);
-      const parts = splitSpeechSentences(text);
+      const speechChunks = splitSpeechChunks(spokenText(text, validated.language));
       const chunks: Uint8Array[] = [];
-      for (const part of parts) {
-        const out = await synth.speak(ref, part, {
+      for (const chunk of speechChunks) {
+        const out = await synth.speak(ref, chunk.text, {
           language: validated.language,
           audience: "memorial",
           ...(fish ? { format: "wav" as const, normalize: false } : {}),
         });
         chunks.push(out.bytes);
       }
-      if (fish) return renderPlaybackWav(chunks).bytes;
+      if (fish) return renderPlaybackWav(chunks, speechChunks.flatMap((chunk) => (chunk.after ? [chunk.after] : []))).bytes;
       return concatBytes(chunks);
     });
     const secret = playbackSecret();

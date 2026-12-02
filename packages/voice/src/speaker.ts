@@ -3,6 +3,7 @@
  * The package does not ship a model. The bench, or a later adapter, supplies one.
  * `similarity` is cosine in that model's space. 1 is the same embedding.
  * `clip` and `reference` are the audio bytes the caller stored (the synthesiser mime for probes).
+ * An implementation must leave `clip` out of the reference centroid when the same bytes appear in `reference`.
  */
 export interface SpeakerVerifier {
   similarity(reference: readonly Uint8Array[], clip: Uint8Array): Promise<number>;
@@ -14,64 +15,35 @@ export interface SpeakerVerifier {
  */
 export const SPEAKER_SIMILARITY_FLOOR = 0.25;
 
-/** Held-out recordings required before the person's floor stays within 0.05. Fewer recordings is `not_measured`. */
-export const GENUINE_FLOOR_MIN_WINDOWS = 14;
-
 /**
- * Every probe must clear the lowest genuine held-out window.
- * `floor` is the lower bound used when `floorSource` is `fixed`, and the bound a genuine minimum must clear.
+ * ADR 0011 amendment 2026-12-02: held-out windows of one probe line's length. Fewer windows of that length is `too_few_windows`.
+ * The ADR gives a stable count of 25 to 71 windows by length without a per-length table. 25 is the lowest documented
+ * count, so one hold of about 77 s (the top of the documented 35–77 s) reaches it for probe lines up to about 3 s.
  */
-export interface SpeakerCriterionPolicy {
-  /** Fold of the per-line cosines. The gate uses the lowest line. */
-  aggregate: "median" | "min";
-  /** `genuine_minimum` uses the lowest held-out window. `fixed` uses `floor`. */
-  floorSource: "fixed" | "genuine_minimum";
-  floor: number;
-  /** When true, the floor also sits above every impostor cosine. */
-  aboveImpostor: boolean;
-}
-
-export const SPEAKER_CRITERION_POLICY: SpeakerCriterionPolicy = {
-  aggregate: "min",
-  floorSource: "genuine_minimum",
-  floor: SPEAKER_SIMILARITY_FLOOR,
-  aboveImpostor: false,
-};
-
-export interface SpeakerCriterionEvidence {
-  perLineScores: readonly number[];
-  /** Cosines of genuine held-out clips against the same centroid. */
-  genuineHeldOutCloud?: readonly number[];
-  /** Cosines of other people against that centroid, when the bench has them. */
-  impostorReference?: readonly number[];
-}
+export const GENUINE_FLOOR_MIN_WINDOWS = 25;
 
 export type SpeakerUnmeasuredReason = "too_few_windows" | "reference_unstable";
 
-export interface SpeakerCriterionDecision {
-  speakerSimilarity: number | "not_measured";
-  speakerCriterion: "pass" | "fail" | "not_measured";
-  floor: number | null;
-  windowCount: number;
-  reason: SpeakerUnmeasuredReason | null;
+/** One probe line: its length in milliseconds and its cosine to the reference centroid. */
+export interface SpeakerLineScore {
+  lengthMs: number;
+  cosine: number;
 }
 
-function median(xs: readonly number[]): number {
-  const sorted = [...xs].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  if (sorted.length % 2 === 1) return sorted[mid] ?? 0;
-  return ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+export interface SpeakerCriterionDecision {
+  /** Lowest probe cosine. `not_measured` when any line cannot be checked. */
+  speakerSimilarity: number | "not_measured";
+  speakerCriterion: "pass" | "fail" | "not_measured";
+  /** Highest genuine floor across the line lengths (the strictest bar). Null when not measured before a floor exists. */
+  floor: number | null;
+  /** Smallest held-out window count across the line lengths. */
+  windowCount: number;
+  reason: SpeakerUnmeasuredReason | null;
 }
 
 function lowest(xs: readonly number[]): number {
   let value = xs[0] ?? 0;
   for (const item of xs) if (item < value) value = item;
-  return value;
-}
-
-function highest(xs: readonly number[]): number {
-  let value = xs[0] ?? 0;
-  for (const item of xs) if (item > value) value = item;
   return value;
 }
 
@@ -83,43 +55,47 @@ function finite(xs: readonly number[] | undefined): number[] {
   return (xs ?? []).filter((n) => Number.isFinite(n));
 }
 
-function unmeasured(
-  windowCount: number,
-  reason: SpeakerUnmeasuredReason | null,
-  floor: number | null,
-): SpeakerCriterionDecision {
+function unmeasured(windowCount: number, reason: SpeakerUnmeasuredReason | null, floor: number | null): SpeakerCriterionDecision {
   return { speakerSimilarity: "not_measured", speakerCriterion: "not_measured", floor, windowCount, reason };
 }
 
 /**
- * Pass or fail for one set of probe cosines.
- * A genuine floor with fewer than `GENUINE_FLOOR_MIN_WINDOWS` is `not_measured`.
- * A genuine minimum below `SPEAKER_SIMILARITY_FLOOR` is `reference_unstable`.
+ * Length-matched likeness rule (ADR 0011 amendments).
+ * For each probe line, the floor is the lowest cosine of held-out windows of that line's own length, scored against the
+ * same reference. A line passes when its cosine is at or above its own floor (rounded to three places, as the bench does).
+ * One line under its floor fails. Too few windows of a length, or a genuine minimum under 0.25, is not measured.
+ * `windowsByLength` holds the held-out window cosines for each length. Each cosine must exclude the window itself from the reference.
  */
 export function decideSpeakerCriterion(
-  evidence: SpeakerCriterionEvidence,
-  policy: SpeakerCriterionPolicy = SPEAKER_CRITERION_POLICY,
+  lines: readonly SpeakerLineScore[],
+  windowsByLength: ReadonlyMap<number, readonly number[]>,
 ): SpeakerCriterionDecision {
-  const scores = finite(evidence.perLineScores);
-  const cloud = finite(evidence.genuineHeldOutCloud);
-  const impostors = finite(evidence.impostorReference);
-  let floor = policy.floor;
-  if (policy.floorSource === "genuine_minimum") {
-    if (cloud.length < GENUINE_FLOOR_MIN_WINDOWS) return unmeasured(cloud.length, "too_few_windows", null);
-    const genuine = lowest(cloud);
-    if (genuine < SPEAKER_SIMILARITY_FLOOR) return unmeasured(cloud.length, "reference_unstable", round3(genuine));
-    floor = genuine;
+  if (lines.length === 0) return unmeasured(0, null, null);
+  const lengths = [...new Set(lines.map((line) => line.lengthMs))];
+  const floors = new Map<number, number>();
+  let windowCount = Number.POSITIVE_INFINITY;
+  for (const length of lengths) {
+    const windows = finite(windowsByLength.get(length));
+    windowCount = Math.min(windowCount, windows.length);
+    if (windows.length < GENUINE_FLOOR_MIN_WINDOWS) return unmeasured(windows.length, "too_few_windows", null);
+    const genuine = lowest(windows);
+    if (genuine < SPEAKER_SIMILARITY_FLOOR) return unmeasured(windows.length, "reference_unstable", round3(genuine));
+    floors.set(length, genuine);
   }
-  if (policy.aboveImpostor && impostors.length > 0) floor = Math.max(floor, highest(impostors));
-  if (scores.length === 0) return unmeasured(cloud.length, null, round3(floor));
-  const folded = policy.aggregate === "min" ? lowest(scores) : median(scores);
-  const speakerSimilarity = round3(folded);
-  const shownFloor = round3(floor);
+  let lowestScore = Number.POSITIVE_INFINITY;
+  let failed = false;
+  for (const line of lines) {
+    if (!Number.isFinite(line.cosine)) return unmeasured(windowCount, null, null);
+    const score = round3(line.cosine);
+    const floor = round3(floors.get(line.lengthMs) ?? Number.POSITIVE_INFINITY);
+    lowestScore = Math.min(lowestScore, score);
+    if (score < floor) failed = true;
+  }
   return {
-    speakerSimilarity,
-    speakerCriterion: speakerSimilarity >= shownFloor ? "pass" : "fail",
-    floor: shownFloor,
-    windowCount: cloud.length,
+    speakerSimilarity: round3(lowestScore),
+    speakerCriterion: failed ? "fail" : "pass",
+    floor: round3(Math.max(...lengths.map((length) => floors.get(length) ?? 0))),
+    windowCount,
     reason: null,
   };
 }

@@ -2,14 +2,18 @@ import { createHash } from "node:crypto";
 import { encodeWav } from "./audio/wav";
 import { SPEAKER_SIMILARITY_FLOOR, type SpeakerVerifier } from "./speaker";
 
-/** Training cut length. The next 20 s of clean audio stays out for the speaker check. */
+/** Training cut length. */
 export const CUT_MIN_MS = 60_000;
 export const CUT_MAX_MS = 120_000;
-export const HELD_OUT_MIN_MS = 20_000;
+/**
+ * Held-out audio for the speaker check (ADR 0011 amendment 2026-12-02). The top of the documented 35–77 s stable hold,
+ * so the length-matched floor has enough windows for probe lines up to about 3 s.
+ */
+export const HELD_OUT_MIN_MS = 77_000;
 export const SPEAKER_WINDOW_MS = 2_000;
 /** A take shorter than one speaker window cannot be checked. */
 export const MIN_SAMPLE_SPEECH_MS = SPEAKER_WINDOW_MS;
-/** Clean speech the cut keeps, plus the speech it holds out. */
+/** Clean speech the cut keeps, plus the speech it holds out. About two and a half minutes in total. */
 export const MIN_CLONE_SPEECH_MS = CUT_MIN_MS + HELD_OUT_MIN_MS;
 
 /**
@@ -53,6 +57,15 @@ export interface HeldOutPiece {
   sampleRate: number;
 }
 
+/**
+ * Which recordings the held-out audio came from, relative to the training cut.
+ * `different_recording`: every held-out span is from a file the cut does not use (preferred).
+ * `mixed`: some from other files, some from a file the cut uses.
+ * `same_recording`: all held-out audio is from files the cut uses, after the cut's own spans.
+ * `none`: no held-out audio.
+ */
+export type HeldOutSource = "different_recording" | "mixed" | "same_recording" | "none";
+
 export interface CleanCut {
   spans: CutSpan[];
   totalMs: number;
@@ -65,6 +78,7 @@ export interface CleanCut {
   bandLimited: boolean;
   heldOut: HeldOutPiece[];
   heldOutMs: number;
+  heldOutSource: HeldOutSource;
 }
 
 function durationMs(samples: Float32Array, sampleRate: number): number {
@@ -163,6 +177,24 @@ function mergeRanges(ranges: readonly Range[]): Range[] {
   return out;
 }
 
+/** Ranges left after removing `used`. Used spans are already merged or may overlap; both are handled. */
+function subtractRanges(ranges: readonly Range[], used: readonly Range[]): Range[] {
+  let out: Range[] = ranges.map((r) => ({ ...r }));
+  for (const u of mergeRanges(used)) {
+    const next: Range[] = [];
+    for (const r of out) {
+      if (u.endMs <= r.startMs || u.startMs >= r.endMs) {
+        next.push(r);
+        continue;
+      }
+      if (u.startMs > r.startMs) next.push({ startMs: r.startMs, endMs: u.startMs });
+      if (u.endMs < r.endMs) next.push({ startMs: u.endMs, endMs: r.endMs });
+    }
+    out = next;
+  }
+  return out.filter((r) => r.endMs - r.startMs >= 1);
+}
+
 function labelRanges(candidate: CutCandidate, speaker: string | null): Range[] {
   const full = durationMs(candidate.samples, candidate.sampleRate);
   const labels = candidate.speakers ?? [];
@@ -199,84 +231,86 @@ interface TakenSpan {
 }
 
 /**
- * Fill 60 s of training audio, reserve the next 20 s of clean passing audio, then train up to 120 s
- * from files that already entered the cut. Later files stay in the reference.
- * Ranges are passing windows or the labelled speaker. A failed window is not in either list.
+ * Fill the training cut first (60 s). Then reserve held-out audio (77 s), preferring clean recordings the cut does not use.
+ * Only when those run out does held-out audio come from the cut's own files, after the cut's spans. Then the cut may
+ * grow to 120 s from its own files' remaining audio. Held-out spans never overlap the cut.
  */
 function allocateCut(
   sorted: readonly CutCandidate[],
   ranges: ReadonlyMap<string, Range[]>,
-): { cut: TakenSpan[]; held: TakenSpan[]; cutMs: number } {
+): { cut: TakenSpan[]; held: TakenSpan[]; cutMs: number; heldMs: number; heldSource: HeldOutSource } {
   const cut: TakenSpan[] = [];
   const held: TakenSpan[] = [];
-  let cutMs = 0;
-  let heldReserve = 0;
+  const used = new Map<string, Range[]>();
   const contributors = new Set<string>();
+  let cutMs = 0;
+  let heldMs = 0;
 
-  const push = (bucket: TakenSpan[], candidate: CutCandidate, startMs: number, endMs: number) => {
-    if (endMs - startMs < 1) return;
+  const free = (candidate: CutCandidate): Range[] => subtractRanges(ranges.get(candidate.id) ?? [], used.get(candidate.id) ?? []);
+  const record = (bucket: TakenSpan[], candidate: CutCandidate, startMs: number, endMs: number) => {
     bucket.push({ candidate, startMs, endMs });
+    used.set(candidate.id, mergeRanges([...(used.get(candidate.id) ?? []), { startMs, endMs }]));
   };
 
+  // Training cut: the first 60 s of passing audio, file by file.
   for (const candidate of sorted) {
-    for (const range of ranges.get(candidate.id) ?? []) {
-      let cursor = range.startMs;
-      while (cursor < range.endMs - 0.5) {
-        const left = range.endMs - cursor;
-        if (left < 1) break;
-        if (cutMs < CUT_MIN_MS - 0.5) {
-          const take = Math.min(left, CUT_MIN_MS - cutMs);
-          if (take < 1) {
-            cutMs = CUT_MIN_MS;
-            continue;
-          }
-          push(cut, candidate, cursor, cursor + take);
-          cutMs += take;
-          cursor += take;
-          contributors.add(candidate.id);
-          continue;
-        }
-        if (heldReserve < HELD_OUT_MIN_MS - 0.5 && candidate.clean) {
-          const take = Math.min(left, HELD_OUT_MIN_MS - heldReserve);
-          if (take < 1) {
-            heldReserve = HELD_OUT_MIN_MS;
-            continue;
-          }
-          push(held, candidate, cursor, cursor + take);
-          heldReserve += take;
-          cursor += take;
-          continue;
-        }
-        if (cutMs < CUT_MAX_MS - 0.5 && contributors.has(candidate.id)) {
-          const take = Math.min(left, CUT_MAX_MS - cutMs);
-          if (take < 1) {
-            cutMs = CUT_MAX_MS;
-            continue;
-          }
-          push(cut, candidate, cursor, cursor + take);
-          cutMs += take;
-          cursor += take;
-          continue;
-        }
-        if (candidate.clean) {
-          push(held, candidate, cursor, range.endMs);
-          heldReserve += range.endMs - cursor;
-        }
-        cursor = range.endMs;
-      }
+    if (cutMs >= CUT_MIN_MS - 0.5) break;
+    for (const range of free(candidate)) {
+      const take = Math.min(range.endMs - range.startMs, CUT_MIN_MS - cutMs);
+      if (take < 1) continue;
+      record(cut, candidate, range.startMs, range.startMs + take);
+      cutMs += take;
+      contributors.add(candidate.id);
+      if (cutMs >= CUT_MIN_MS - 0.5) break;
     }
   }
 
-  return { cut, held, cutMs };
+  const holdFrom = (accept: (candidate: CutCandidate) => boolean) => {
+    for (const candidate of sorted) {
+      if (heldMs >= HELD_OUT_MIN_MS - 0.5) break;
+      if (!candidate.clean || !accept(candidate)) continue;
+      for (const range of free(candidate)) {
+        const take = Math.min(range.endMs - range.startMs, HELD_OUT_MIN_MS - heldMs);
+        if (take < 1) continue;
+        record(held, candidate, range.startMs, range.startMs + take);
+        heldMs += take;
+        if (heldMs >= HELD_OUT_MIN_MS - 0.5) break;
+      }
+    }
+  };
+
+  holdFrom((candidate) => !contributors.has(candidate.id));
+  const fromOtherFiles = heldMs;
+  holdFrom(() => true);
+
+  // Extra training audio up to 120 s, from the cut's own files only.
+  for (const candidate of sorted) {
+    if (cutMs >= CUT_MAX_MS - 0.5) break;
+    if (!contributors.has(candidate.id)) continue;
+    for (const range of free(candidate)) {
+      const take = Math.min(range.endMs - range.startMs, CUT_MAX_MS - cutMs);
+      if (take < 1) continue;
+      record(cut, candidate, range.startMs, range.startMs + take);
+      cutMs += take;
+      if (cutMs >= CUT_MAX_MS - 0.5) break;
+    }
+  }
+
+  let heldSource: HeldOutSource = "none";
+  if (heldMs > 0) {
+    if (fromOtherFiles >= heldMs - 0.5) heldSource = "different_recording";
+    else if (fromOtherFiles <= 0.5) heldSource = "same_recording";
+    else heldSource = "mixed";
+  }
+  return { cut, held, cutMs, heldMs, heldSource };
 }
 
 /**
- * Propose 60–120 s of one speaker.
- * The cut stops at 60 s, the next 20 s of clean passing audio is held out, then the same files may train up to 120 s.
+ * Propose 60–120 s of one speaker, and up to 77 s of held-out audio for the speaker check.
  * Wideband and clean audio come first, then higher SNR.
- * With a verifier, each 2 s window under the same-speaker floor is left out of the cut and out of the reference.
+ * With a verifier, each 2 s window under the same-speaker floor is left out of the cut and out of the held-out audio.
  * Without a verifier, transcript speaker labels are used when they exist, and the cut is unverified.
- * Returns null when one speaker does not yield 60 s.
+ * Returns null when one speaker does not yield 60 s. A short held-out hold is reported in `heldOutMs`.
  */
 export async function selectCleanCut(
   candidates: readonly CutCandidate[],
@@ -341,5 +375,6 @@ export async function selectCleanCut(
     bandLimited: chosen.some((span) => span.candidate.bandLimited),
     heldOut,
     heldOutMs,
+    heldOutSource: heldOutMs > 0 ? allocated.heldSource : "none",
   };
 }

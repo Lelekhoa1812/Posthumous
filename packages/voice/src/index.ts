@@ -16,22 +16,27 @@ export {
 export { keysFor, voiceSettings, type VoiceDeps, type VoiceSettings } from "./config";
 export { createTranscriber, type Transcriber, type TranscribeOptions } from "./stt";
 export { createSynthesiser, MAX_SYNTHESIS_CHARS, type Synthesiser, type SpeakOptions } from "./tts";
-export { normalizeSpeechText, splitSpeechSentences } from "./sentences";
+export { normalizeSpeechText, splitSpeechChunks, splitSpeechSentences, type SpeechBoundary, type SpeechChunk } from "./sentences";
+export { spokenText, type SpeechLanguage } from "./text-normalise";
 export { speechCacheDigest, type SpeechCacheSettings } from "./cache-key";
 export { createCloner, replicaLabelPrefix, type Cloner, type CloneRequest, type CloneResult } from "./clone";
-export { evaluateClone, cloneRoundTripThresholds, type CloneEvaluation, type ProbeScore } from "./quality";
+export { evaluateClone, cloneRoundTripThresholds, DOD_VO4_TOKEN_BAR, type CloneEvaluation, type ProbeScore } from "./quality";
 export {
   decideSpeakerCriterion,
   GENUINE_FLOOR_MIN_WINDOWS,
-  SPEAKER_CRITERION_POLICY,
   SPEAKER_SIMILARITY_FLOOR,
   type SpeakerCriterionDecision,
-  type SpeakerCriterionEvidence,
-  type SpeakerCriterionPolicy,
+  type SpeakerLineScore,
   type SpeakerUnmeasuredReason,
   type SpeakerVerifier,
 } from "./speaker";
-export { heldOutWindowWavs, scoreGenuineHeldOutCloud } from "./speaker-cloud";
+export {
+  REFERENCE_CHUNK_MS,
+  heldOutWindowsOfLength,
+  scoreHeldOutWindows,
+  trainingReferenceWavs,
+  wavDurationMs,
+} from "./speaker-cloud";
 export {
   ECAPA_ONNX_SHA256,
   loadEcapaSpeakerVerifier,
@@ -51,6 +56,7 @@ export {
   selectCleanCut,
   type CleanCut,
   type CutCandidate,
+  type HeldOutSource,
   type CutSpan,
   type HeldOutPiece,
   type SpeakerSpan,
@@ -66,7 +72,8 @@ export {
   type LoudnessReading,
   type NormalisedAudio,
 } from "./loudness";
-export { renderPlaybackWav, SENTENCE_GAP_MS, type PlaybackWav } from "./playback-level";
+export { CLAUSE_GAP_MS, renderPlaybackWav, SENTENCE_GAP_MS, SPLIT_CROSSFADE_MS, type PlaybackWav } from "./playback-level";
+export { setProbeDecodeLogger, speakerWavFromProbe, type ProbeDecodeReason } from "./audio/probe-wav";
 export {
   FISH_FREE_MODEL,
   FISH_PAID_MODEL,

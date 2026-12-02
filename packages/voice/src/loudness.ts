@@ -161,10 +161,32 @@ export interface NormalisedAudio {
   gainDb: number;
 }
 
-function applyGain(samples: Float32Array, gain: number): Float32Array {
-  const out = new Float32Array(samples.length);
-  for (let i = 0; i < samples.length; i += 1) out[i] = (samples[i] ?? 0) * gain;
-  return out;
+export type LoudnessStatus = "on_target" | "off_target";
+
+export interface NormalisedAudio {
+  samples: Float32Array;
+  before: LoudnessReading;
+  after: LoudnessReading;
+  gainDb: number;
+  /**
+   * on_target: integrated loudness within 0.5 LU of −16 and true peak at or under −1 dBTP.
+   * off_target: the result is reported as it is. It is not forced to the target.
+   */
+  status: LoudnessStatus;
+}
+
+/** Look-ahead of the peak limiter. */
+export const LIMITER_LOOKAHEAD_MS = 5;
+/** Time for the limiter gain to recover to unity after a peak. */
+export const LIMITER_RELEASE_MS = 50;
+/** Margin under the −1 dBTP ceiling used while limiting. The 4× check decides the final result. */
+const CEILING_MARGIN_DB = 0.05;
+const LOUDNESS_TOLERANCE_LU = 0.5;
+const MAX_GAIN_STEP_DB = 3;
+
+function clampGain(gainDb: number): number {
+  if (!Number.isFinite(gainDb)) return 0;
+  return Math.max(-60, Math.min(30, gainDb));
 }
 
 function samplePeak(samples: Float32Array): number {
@@ -176,21 +198,63 @@ function samplePeak(samples: Float32Array): number {
   return peak;
 }
 
-function hardLimit(samples: Float32Array, ceiling: number): Float32Array {
-  const cap = Math.max(ceiling, 1e-6);
-  const out = new Float32Array(samples.length);
-  for (let i = 0; i < samples.length; i += 1) {
-    const x = samples[i] ?? 0;
-    const mag = Math.abs(x);
-    out[i] = mag <= cap ? x : x < 0 ? -cap : cap;
+/** For each sample, the largest 4× oversampled magnitude in the segments either side of it. */
+function localTruePeaks(samples: Float32Array): Float32Array {
+  const n = samples.length;
+  const at = (i: number) => samples[Math.max(0, Math.min(n - 1, i))] ?? 0;
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    let peak = Math.abs(at(i));
+    for (const k of [-1, 0]) {
+      for (const t of [0.25, 0.5, 0.75]) {
+        const m = Math.abs(catmull(at(i + k - 1), at(i + k), at(i + k + 1), at(i + k + 2), t));
+        if (m > peak) peak = m;
+      }
+    }
+    out[i] = peak;
   }
   return out;
 }
 
+/**
+ * Look-ahead peak limiter to a true-peak ceiling in dBTP.
+ * Attack: each sample takes the lowest required gain in the next LIMITER_LOOKAHEAD_MS, so the gain is down before a peak.
+ * Release: the gain rises towards unity over LIMITER_RELEASE_MS and never rises past the attack target.
+ * The 4× check in `compressToTarget` verifies the result; inter-sample overshoot at segment edges is caught there.
+ */
+export function limitTruePeaks(samples: Float32Array, sampleRate: number, ceilingDbtp: number): Float32Array {
+  const ceiling = 10 ** (ceilingDbtp / 20);
+  const n = samples.length;
+  const peaks = localTruePeaks(samples);
+  const lookahead = Math.max(1, Math.round((LIMITER_LOOKAHEAD_MS / 1000) * sampleRate));
+  const target = new Float32Array(n).fill(1);
+  for (let j = 0; j < n; j += 1) {
+    const p = peaks[j] ?? 0;
+    if (p <= ceiling) continue;
+    const required = ceiling / p;
+    for (let i = Math.max(0, j - lookahead); i <= j; i += 1) {
+      if (required < (target[i] ?? 1)) target[i] = required;
+    }
+  }
+  const releaseCoef = 1 - Math.exp(-1 / Math.max(1, (LIMITER_RELEASE_MS / 1000) * sampleRate));
+  const out = new Float32Array(n);
+  let gain = 1;
+  for (let i = 0; i < n; i += 1) {
+    const t = target[i] ?? 1;
+    gain = t < gain ? t : gain + (t - gain) * releaseCoef;
+    out[i] = (samples[i] ?? 0) * gain;
+  }
+  return out;
+}
+
+function applyGain(samples: Float32Array, gain: number): Float32Array {
+  const out = new Float32Array(samples.length);
+  for (let i = 0; i < samples.length; i += 1) out[i] = (samples[i] ?? 0) * gain;
+  return out;
+}
+
 function linearGain(samples: Float32Array, before: LoudnessReading): { samples: Float32Array; gainDb: number } {
-  let gainDb = TARGET_LUFS - before.integratedLufs;
-  if (!Number.isFinite(gainDb)) gainDb = 0;
-  gainDb = Math.max(-60, Math.min(30, gainDb));
+  let gainDb = clampGain(TARGET_LUFS - before.integratedLufs);
   const peakAfter = before.truePeakDbtp + gainDb;
   if (Number.isFinite(before.truePeakDbtp) && peakAfter > TARGET_TRUE_PEAK_DBTP) {
     gainDb -= peakAfter - TARGET_TRUE_PEAK_DBTP;
@@ -199,54 +263,54 @@ function linearGain(samples: Float32Array, before: LoudnessReading): { samples: 
 }
 
 /**
- * The peak limit would leave this line under −17 LUFS.
- * Cut the peaks, then apply the loudness gain so the line still lands on −16 LUFS.
+ * The linear gain would leave the line under −17 LUFS at the −1 dBTP ceiling.
+ * Apply gain, limit the peaks, verify with the 4× measure, and raise the gain by the shortfall while it is short.
+ * The result states its status. A line that cannot reach −16 within the ceiling is `off_target`, not forced.
  */
 function compressToTarget(samples: Float32Array, sampleRate: number, before: LoudnessReading): NormalisedAudio {
-  let current = samples;
-  let gainDb = 0;
-  for (let pass = 0; pass < 8; pass += 1) {
-    const reading = pass === 0 ? before : measureLoudness(current, sampleRate);
-    let step = TARGET_LUFS - reading.integratedLufs;
-    if (!Number.isFinite(step)) step = 0;
-    step = Math.max(-60, Math.min(30, step));
-    const projected = reading.truePeakDbtp + step;
-    if (Number.isFinite(reading.truePeakDbtp) && projected > TARGET_TRUE_PEAK_DBTP) {
-      const overrun = projected - TARGET_TRUE_PEAK_DBTP;
-      const peak = samplePeak(current);
-      const next = hardLimit(current, (peak / 10 ** (overrun / 20)) * 0.89);
-      if (samplePeak(next) >= peak * 0.999) break;
-      current = next;
-      continue;
+  const ceilingDbtp = TARGET_TRUE_PEAK_DBTP - CEILING_MARGIN_DB;
+  let gainDb = clampGain(TARGET_LUFS - before.integratedLufs);
+  let last: { samples: Float32Array; after: LoudnessReading; gainDb: number } | null = null;
+  for (let pass = 0; pass < 6; pass += 1) {
+    const gained = applyGain(samples, 10 ** (gainDb / 20));
+    let ceilingNow = ceilingDbtp;
+    let limited = limitTruePeaks(gained, sampleRate, ceilingNow);
+    for (let retry = 0; retry < 3; retry += 1) {
+      const peak = measureLoudness(limited, sampleRate).truePeakDbtp;
+      if (!(peak > TARGET_TRUE_PEAK_DBTP)) break;
+      ceilingNow -= peak - ceilingDbtp + 0.01;
+      limited = limitTruePeaks(gained, sampleRate, ceilingNow);
     }
-    const gained = applyGain(current, 10 ** (step / 20));
-    const after = measureLoudness(gained, sampleRate);
-    gainDb = step;
-    if (after.truePeakDbtp > TARGET_TRUE_PEAK_DBTP + 0.05) {
-      const cut = after.truePeakDbtp - TARGET_TRUE_PEAK_DBTP + 0.2;
-      current = hardLimit(gained, samplePeak(gained) / 10 ** (cut / 20));
-      continue;
+    const after = measureLoudness(limited, sampleRate);
+    last = { samples: limited, after, gainDb };
+    const legal = after.truePeakDbtp <= TARGET_TRUE_PEAK_DBTP;
+    if (legal && Math.abs(after.integratedLufs - TARGET_LUFS) <= LOUDNESS_TOLERANCE_LU) {
+      return { samples: limited, before, after, gainDb, status: "on_target" };
     }
-    return { samples: gained, before, after, gainDb };
+    const shortfall = TARGET_LUFS - after.integratedLufs;
+    if (!Number.isFinite(shortfall) || Math.abs(shortfall) <= LOUDNESS_TOLERANCE_LU) break;
+    gainDb = clampGain(gainDb + Math.max(-MAX_GAIN_STEP_DB, Math.min(MAX_GAIN_STEP_DB, shortfall)));
   }
-  const after = measureLoudness(current, sampleRate);
-  return { samples: current, before, after, gainDb };
+  const final = last ?? { samples, after: before, gainDb: 0 };
+  return { samples: final.samples, before, after: final.after, gainDb: final.gainDb, status: "off_target" };
 }
 
 /**
- * One gain for the whole clip. Integrated loudness lands on −16 LUFS.
- * When the true-peak limit (−1 dBTP) would leave the line under −17 LUFS, the peaks are compressed and the line still hits −16.
- * Silence is left alone.
+ * One gain for the whole clip, aiming at −16 LUFS integrated, with true peaks held at or under −1 dBTP.
+ * When the linear gain would leave the line under −17 LUFS, the peaks are limited and the line is re-checked.
+ * Silence is left alone and reported as on_target at its own level only when it is already at target; otherwise off_target.
  */
 export function normaliseLoudness(samples: Float32Array, sampleRate: number): NormalisedAudio {
   const before = measureLoudness(samples, sampleRate);
   if (before.integratedLufs <= ABSOLUTE_GATE_LUFS) {
-    return { samples, before, after: before, gainDb: 0 };
+    return { samples, before, after: before, gainDb: 0, status: "off_target" };
   }
   const linear = linearGain(samples, before);
   const afterLinear = measureLoudness(linear.samples, sampleRate);
   if (afterLinear.integratedLufs >= -17) {
-    return { samples: linear.samples, before, after: afterLinear, gainDb: linear.gainDb };
+    const onTarget =
+      afterLinear.truePeakDbtp <= TARGET_TRUE_PEAK_DBTP && Math.abs(afterLinear.integratedLufs - TARGET_LUFS) <= LOUDNESS_TOLERANCE_LU;
+    return { samples: linear.samples, before, after: afterLinear, gainDb: linear.gainDb, status: onTarget ? "on_target" : "off_target" };
   }
   return compressToTarget(samples, sampleRate, before);
 }

@@ -116,18 +116,42 @@ function numberChar(chars: readonly string[], index: number): boolean {
   return isDigit(chars[index - 1] ?? "") || isDigit(chars[index + 1] ?? "");
 }
 
-function packSentence(sentence: string, maxChars: number): string[] {
+/** How a chunk ends. `sentence` is a sentence end, `clause` a comma, colon or dash, `split` a forced cut inside a sentence. */
+export type SpeechBoundary = "sentence" | "clause" | "split";
+
+export interface SpeechChunk {
+  text: string;
+  /** The boundary after this chunk. Null for the last chunk. */
+  after: SpeechBoundary | null;
+}
+
+const CLAUSE_MARKS = new Set([",", ";", ":", "—", "–", "，", "；", "：", "、"]);
+/** A clause cut is taken only when the piece it makes is at least this share of the limit, so no fragment is tiny. */
+const MIN_CLAUSE_SHARE = 1 / 3;
+
+function packSentence(sentence: string, maxChars: number): SpeechChunk[] {
   const chars = Array.from(sentence);
-  if (chars.length <= maxChars) return [sentence];
-  const chunks: string[] = [];
+  if (chars.length <= maxChars) return [{ text: sentence, after: "sentence" }];
+  const chunks: SpeechChunk[] = [];
   let offset = 0;
   while (chars.length - offset > maxChars) {
     const limit = offset + maxChars;
     let cut = -1;
+    let after: SpeechBoundary = "split";
     for (let index = limit - 1; index > offset; index -= 1) {
-      if (/\s/u.test(chars[index] ?? "")) {
-        cut = index;
+      const char = chars[index] ?? "";
+      if (CLAUSE_MARKS.has(char) && !numberChar(chars, index) && index + 1 - offset >= maxChars * MIN_CLAUSE_SHARE) {
+        cut = index + 1;
+        after = "clause";
         break;
+      }
+    }
+    if (cut < 0) {
+      for (let index = limit - 1; index > offset; index -= 1) {
+        if (/\s/u.test(chars[index] ?? "")) {
+          cut = index;
+          break;
+        }
       }
     }
     if (cut < 0) {
@@ -137,23 +161,30 @@ function packSentence(sentence: string, maxChars: number): string[] {
       }
     }
     const piece = chars.slice(offset, cut).join("").trim();
-    if (piece) chunks.push(piece);
+    if (piece) chunks.push({ text: piece, after });
     offset = cut;
     while (offset < chars.length && /\s/u.test(chars[offset] ?? "")) offset += 1;
   }
   const tail = chars.slice(offset).join("").trim();
-  if (tail) chunks.push(tail);
+  if (tail) chunks.push({ text: tail, after: "sentence" });
   return chunks;
 }
 
 /**
- * Splits speech text on English and Vietnamese sentence ends.
- * A period inside a number or an abbreviation stays in the chunk.
- * An ellipsis is one mark. A chunk stays near `maxChars` and does not cut a number.
+ * Splits speech text on English and Vietnamese sentence ends, with the boundary kind after each chunk.
+ * A period inside a number or an abbreviation stays in the chunk. An ellipsis is one mark.
+ * A long sentence is cut first at a clause mark (comma, colon, dash), and only then at a space. A cut never splits a number.
  */
-export function splitSpeechSentences(text: string, maxChars = MAX_CHARS): string[] {
+export function splitSpeechChunks(text: string, maxChars = MAX_CHARS): SpeechChunk[] {
   const clean = normalizeSpeechText(text);
   if (!clean) return [];
   const limit = Math.max(40, Math.min(500, Math.floor(maxChars)));
-  return splitOnBoundaries(clean).flatMap((sentence) => packSentence(sentence, limit));
+  const chunks = splitOnBoundaries(clean).flatMap((sentence) => packSentence(sentence, limit));
+  if (chunks.length > 0) chunks[chunks.length - 1] = { text: chunks[chunks.length - 1]!.text, after: null };
+  return chunks;
+}
+
+/** Text of each chunk from `splitSpeechChunks`. */
+export function splitSpeechSentences(text: string, maxChars = MAX_CHARS): string[] {
+  return splitSpeechChunks(text, maxChars).map((chunk) => chunk.text);
 }

@@ -65,12 +65,21 @@ describe("selectCleanCut", () => {
   it("keeps a second clean file as held-out once the cut is long enough", async () => {
     const cut = await selectCleanCut([
       clip("main", 70_000, 16_000, 20),
-      clip("aside", 25_000, 16_000, 18),
+      clip("aside", 90_000, 16_000, 18),
     ]);
     expect(cut).not.toBeNull();
     expect(cut!.spans.every((span) => span.sampleId === "main")).toBe(true);
     expect(cut!.heldOut.some((piece) => piece.sampleId === "aside")).toBe(true);
     expect(cut!.heldOutMs).toBeGreaterThanOrEqual(HELD_OUT_MIN_MS);
+  });
+
+  it("reports a held-out total under the minimum rather than hiding it", async () => {
+    const cut = await selectCleanCut([
+      clip("main", 70_000, 16_000, 20),
+      clip("aside", 25_000, 16_000, 18),
+    ]);
+    expect(cut).not.toBeNull();
+    expect(cut!.heldOutMs).toBeLessThan(HELD_OUT_MIN_MS);
   });
 
   it("drops windows the mock verifier marks as another speaker", async () => {

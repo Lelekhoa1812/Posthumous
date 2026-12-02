@@ -1,5 +1,6 @@
 import { encodeWav, parseWav } from "./audio/wav";
 import { normaliseLoudness, type LoudnessReading } from "./loudness";
+import type { SpeechBoundary } from "./sentences";
 
 function resampleLinear(input: Float32Array, fromRate: number, toRate: number): Float32Array {
   if (fromRate === toRate || input.length === 0) return input;
@@ -33,14 +34,22 @@ export interface PlaybackWav {
   after: LoudnessReading;
 }
 
-/** Silence between joined sentences. A breath is a few hundred milliseconds. */
-export const SENTENCE_GAP_MS = 250;
+/** Silence after a sentence end. A breath is a few hundred milliseconds. */
+export const SENTENCE_GAP_MS = 300;
+/** Silence after a clause mark (comma, colon, dash). */
+export const CLAUSE_GAP_MS = 120;
+/** A forced split inside a sentence has no silence. The two sides are joined by an equal-power crossfade of this length. */
+export const SPLIT_CROSSFADE_MS = 10;
+
+const GAP_MS: Record<SpeechBoundary, number> = { sentence: SENTENCE_GAP_MS, clause: CLAUSE_GAP_MS, split: 0 };
 
 /**
- * Join sentence WAVs in PCM, set one loudness, and encode once.
+ * Join speech WAVs in PCM, set one loudness, and encode once.
+ * `boundaries[i]` is the boundary between part i and part i+1, from `splitSpeechChunks`. A missing boundary is a sentence end.
+ * Sentence ends get a 300 ms gap, clause marks 120 ms, and forced splits no gap but a 10 ms equal-power crossfade.
  * A join in the compressed domain clicks. This join does not.
  */
-export function renderPlaybackWav(parts: readonly Uint8Array[]): PlaybackWav {
+export function renderPlaybackWav(parts: readonly Uint8Array[], boundaries: readonly SpeechBoundary[] = []): PlaybackWav {
   const decoded: { samples: Float32Array; sampleRate: number }[] = [];
   for (const part of parts) {
     const parsed = parseWav(part, { minMs: 50, maxMs: 180_000, minRate: 8_000, maxRate: 96_000 });
@@ -51,23 +60,54 @@ export function renderPlaybackWav(parts: readonly Uint8Array[]): PlaybackWav {
   if (!first) throw new Error("playback wav: empty");
   const sampleRate = first.sampleRate;
   const fade = Math.max(1, Math.round(sampleRate * 0.005));
-  const gap = Math.round((SENTENCE_GAP_MS / 1000) * sampleRate);
   const pieces = decoded.map((part) => {
     const samples = resampleLinear(part.samples, part.sampleRate, sampleRate);
     const copy = new Float32Array(samples);
     fadeEdges(copy, fade);
     return copy;
   });
-  const gaps = Math.max(0, pieces.length - 1);
-  const total = pieces.reduce((sum, part) => sum + part.length, 0) + gap * gaps;
-  const joined = new Float32Array(total);
-  let offset = 0;
+  const crossfade = Math.max(1, Math.round((SPLIT_CROSSFADE_MS / 1000) * sampleRate));
+
+  // Layout: where each piece starts. A split overlaps the previous piece by the crossfade (bounded by both lengths).
+  const starts: number[] = [];
+  const overlaps: number[] = [];
+  let length = 0;
+  for (let index = 0; index < pieces.length; index += 1) {
+    const piece = pieces[index] ?? new Float32Array(0);
+    if (index === 0) {
+      starts.push(0);
+      overlaps.push(0);
+    } else {
+      const kind: SpeechBoundary = boundaries[index - 1] ?? "sentence";
+      const prev = pieces[index - 1] ?? new Float32Array(0);
+      if (kind === "split") {
+        const overlap = Math.min(crossfade, prev.length, piece.length);
+        overlaps.push(overlap);
+        starts.push(length - overlap);
+      } else {
+        overlaps.push(0);
+        starts.push(length + Math.round((GAP_MS[kind] / 1000) * sampleRate));
+      }
+    }
+    length = (starts[index] ?? 0) + piece.length;
+  }
+  const joined = new Float32Array(length);
   for (let index = 0; index < pieces.length; index += 1) {
     const piece = pieces[index];
     if (!piece) continue;
-    if (index > 0) offset += gap;
-    joined.set(piece, offset);
-    offset += piece.length;
+    const start = starts[index] ?? 0;
+    const overlap = overlaps[index] ?? 0;
+    for (let k = 0; k < piece.length; k += 1) {
+      const value = piece[k] ?? 0;
+      if (k < overlap) {
+        // Equal-power crossfade: the outgoing tail fades with cos, the incoming head with sin.
+        const t = (k + 0.5) / overlap;
+        const out = joined[start + k] ?? 0;
+        joined[start + k] = out * Math.cos((Math.PI / 2) * t) + value * Math.sin((Math.PI / 2) * t);
+      } else {
+        joined[start + k] = value;
+      }
+    }
   }
   const level = normaliseLoudness(joined, sampleRate);
   return {
