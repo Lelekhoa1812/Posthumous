@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   BARGE_IN_MS,
+  CANDIDATE_MS,
   HESITANT_END_MS,
+  INCOMPLETE_END_MS,
   MAX_UTTERANCE_MS,
   SILENCE_END_MS,
   createEndpointer,
@@ -72,7 +74,7 @@ describe("endpoint: end of turn", () => {
     const ep = createEndpointer();
     const speech = feed(ep, 0, [[3000, VOICED]]);
     const pause = feed(ep, speech.next, [[1000, SILENT]]);
-    expect(pause.out).toEqual([]);
+    expect(pause.out.filter((o) => o.type === "turnEnded")).toEqual([]);
     expect(ep.current).toBe("trailing-silence");
   });
 
@@ -124,7 +126,7 @@ describe("endpoint: end of turn", () => {
     const first = feed(ep, 0, [[3000, VOICED]]);
     // Two seconds of hesitant frames: longer than the default window, inside the hesitant one.
     const hesitate = feed(ep, first.next, [[2000, HESITANT]]);
-    expect(hesitate.out).toEqual([]);
+    expect(hesitate.out.filter((o) => o.type === "turnEnded")).toEqual([]);
     const resumed = feed(ep, hesitate.next, [[1000, VOICED]]);
     expect(resumed.out).toEqual([]);
     expect(ep.current).toBe("speaking");
@@ -174,7 +176,8 @@ describe("endpoint: end of turn", () => {
   it("starts a new turn after the last one ended", () => {
     const ep = createEndpointer();
     const first = feed(ep, 0, [[2000, VOICED], [1600, SILENT]]);
-    expect(kinds(first.out)).toEqual(["speechStart", "turnEnded"]);
+    // The pause asks for a verdict on the way; no verdict arrives here, so the window ends the turn.
+    expect(kinds(first.out.filter((o) => o.type !== "endCandidate"))).toEqual(["speechStart", "turnEnded"]);
     const second = feed(ep, first.next, [[800, VOICED]]);
     expect(kinds(second.out)).toEqual(["speechStart"]);
     expect(second.out[0]).toMatchObject({ startMs: first.next });
@@ -227,5 +230,166 @@ describe("endpoint: agent speaking and barge-in", () => {
     const ep = createEndpointer();
     const { out } = feed(ep, 0, [[400, VOICED]]);
     expect(kinds(out)).toEqual(["speechStart"]);
+  });
+});
+
+/** The last voiced frame before the silence that starts at `silenceStart`, for the 32 ms test step. */
+function lastVoicedBefore(silenceStart: number) {
+  return silenceStart - STEP;
+}
+
+describe("endpoint: learned end-of-turn verdict", () => {
+  it("asks for a verdict once per pause, once trailing silence reaches CANDIDATE_MS", () => {
+    const ep = createEndpointer();
+    const speech = feed(ep, 0, [[3000, VOICED]]);
+    const lastVoiced = lastVoicedBefore(speech.next);
+    const quiet = feed(ep, speech.next, [[600, SILENT]]);
+    const candidates = quiet.out.filter((o) => o.type === "endCandidate");
+    expect(candidates).toHaveLength(1);
+    const candidate = candidates[0]!;
+    if (candidate.type !== "endCandidate") throw new Error("expected endCandidate");
+    expect(candidate.startMs).toBe(0);
+    expect(candidate.endMs).toBe(lastVoiced);
+    expect(candidate.tMs - lastVoiced).toBeGreaterThanOrEqual(CANDIDATE_MS);
+    expect(candidate.tMs - lastVoiced).toBeLessThan(CANDIDATE_MS + STEP);
+
+    // Silence keeps going inside the same pause: no second candidate.
+    const more = feed(ep, quiet.next, [[300, SILENT]]);
+    expect(more.out.filter((o) => o.type === "endCandidate")).toEqual([]);
+    expect(ep.current).toBe("trailing-silence");
+  });
+
+  it("does not ask during a short breath, before CANDIDATE_MS", () => {
+    const ep = createEndpointer();
+    const speech = feed(ep, 0, [[3000, VOICED]]);
+    const breath = feed(ep, speech.next, [[CANDIDATE_MS - STEP, SILENT]]);
+    expect(breath.out).toEqual([]);
+  });
+
+  it("a complete verdict ends the turn now, with reason model, well before the fixed window", () => {
+    const ep = createEndpointer();
+    const speech = feed(ep, 0, [[3000, VOICED]]);
+    const lastVoiced = lastVoicedBefore(speech.next);
+    const quiet = feed(ep, speech.next, [[600, SILENT]]);
+    const verdictAt = quiet.next - STEP;
+    const out = ep.push({ type: "turnVerdict", tMs: verdictAt, complete: true });
+    expect(out).toHaveLength(1);
+    const end = out[0]!;
+    if (end.type !== "turnEnded") throw new Error("expected turnEnded");
+    expect(end.reason).toBe("model");
+    expect(end.endMs).toBe(lastVoiced);
+    expect(end.speechMs).toBe(lastVoiced);
+    expect(end.tMs).toBe(verdictAt);
+    expect(end.tMs - lastVoiced).toBeLessThan(SILENCE_END_MS);
+    expect(ep.current).toBe("ended");
+  });
+
+  it("an incomplete verdict keeps a reminiscing pause inside the turn past the fixed window", () => {
+    const ep = createEndpointer();
+    const speech = feed(ep, 0, [[3000, VOICED]]);
+    const quiet = feed(ep, speech.next, [[600, SILENT]]);
+    expect(ep.push({ type: "turnVerdict", tMs: quiet.next - STEP, complete: false })).toEqual([]);
+
+    // Three seconds of silence: past SILENCE_END_MS and HESITANT_END_MS, but inside INCOMPLETE_END_MS.
+    const pause = feed(ep, quiet.next, [[3000, SILENT]]);
+    expect(pause.out.filter((o) => o.type === "turnEnded")).toEqual([]);
+    expect(ep.current).toBe("trailing-silence");
+
+    // The speaker carries on: still the same turn, no new speechStart.
+    const resumed = feed(ep, pause.next, [[800, VOICED]]);
+    expect(resumed.out).toEqual([]);
+    expect(ep.current).toBe("speaking");
+  });
+
+  it("an incomplete verdict ends by silence at INCOMPLETE_END_MS, the fallback for that pause", () => {
+    const ep = createEndpointer();
+    const speech = feed(ep, 0, [[3000, VOICED]]);
+    const lastVoiced = lastVoicedBefore(speech.next);
+    const quiet = feed(ep, speech.next, [[600, SILENT]]);
+    ep.push({ type: "turnVerdict", tMs: quiet.next - STEP, complete: false });
+    const long = feed(ep, quiet.next, [[INCOMPLETE_END_MS + 200, SILENT]]);
+    const ended = long.out.filter((o) => o.type === "turnEnded");
+    expect(ended).toHaveLength(1);
+    const end = ended[0]!;
+    if (end.type !== "turnEnded") throw new Error("expected turnEnded");
+    expect(end.reason).toBe("silence");
+    expect(end.tMs - lastVoiced).toBeGreaterThanOrEqual(INCOMPLETE_END_MS);
+    expect(end.tMs - lastVoiced).toBeLessThan(INCOMPLETE_END_MS + STEP);
+  });
+
+  it("the verdict applies to one pause: after speech resumes, the next pause asks again", () => {
+    const ep = createEndpointer();
+    const speech = feed(ep, 0, [[3000, VOICED]]);
+    const quiet = feed(ep, speech.next, [[600, SILENT]]);
+    ep.push({ type: "turnVerdict", tMs: quiet.next - STEP, complete: false });
+    const resumed = feed(ep, quiet.next, [[400, VOICED]]);
+    expect(resumed.out).toEqual([]);
+    const next = feed(ep, resumed.next, [[600, SILENT]]);
+    expect(next.out.filter((o) => o.type === "endCandidate")).toHaveLength(1);
+    const verdict = ep.push({ type: "turnVerdict", tMs: next.next - STEP, complete: true });
+    expect(verdict).toHaveLength(1);
+    expect(verdict[0]).toMatchObject({ type: "turnEnded", reason: "model" });
+  });
+
+  it("a second verdict for the same pause is ignored", () => {
+    const ep = createEndpointer();
+    const speech = feed(ep, 0, [[3000, VOICED]]);
+    const quiet = feed(ep, speech.next, [[600, SILENT]]);
+    ep.push({ type: "turnVerdict", tMs: quiet.next - STEP, complete: false });
+    expect(ep.push({ type: "turnVerdict", tMs: quiet.next - STEP, complete: true })).toEqual([]);
+    expect(ep.current).toBe("trailing-silence");
+  });
+
+  it("with no verdict, the fixed window still ends the turn, reason silence", () => {
+    const ep = createEndpointer();
+    const speech = feed(ep, 0, [[3000, VOICED]]);
+    const lastVoiced = lastVoicedBefore(speech.next);
+    const quiet = feed(ep, speech.next, [[SILENCE_END_MS + 200, SILENT]]);
+    const ended = quiet.out.filter((o) => o.type === "turnEnded");
+    expect(ended).toHaveLength(1);
+    expect(quiet.out.filter((o) => o.type === "endCandidate")).toHaveLength(1);
+    const end = ended[0]!;
+    if (end.type !== "turnEnded") throw new Error("expected turnEnded");
+    expect(end.reason).toBe("silence");
+    expect(end.tMs - lastVoiced).toBeGreaterThanOrEqual(SILENCE_END_MS);
+    expect(end.tMs - lastVoiced).toBeLessThan(SILENCE_END_MS + STEP);
+  });
+
+  it("a late complete verdict after the turn ended is ignored", () => {
+    const ep = createEndpointer();
+    const speech = feed(ep, 0, [[3000, VOICED]]);
+    const quiet = feed(ep, speech.next, [[SILENCE_END_MS + 200, SILENT]]);
+    expect(quiet.out.some((o) => o.type === "turnEnded")).toBe(true);
+    expect(ep.push({ type: "turnVerdict", tMs: quiet.next, complete: true })).toEqual([]);
+    // The feed kept sending silence after the end, so the machine is idle again; the verdict did nothing.
+    expect(ep.current).toBe("idle");
+  });
+
+  it("a verdict while the user is still speaking, or before any pause, is ignored", () => {
+    const ep = createEndpointer();
+    const speech = feed(ep, 0, [[2000, VOICED]]);
+    expect(ep.push({ type: "turnVerdict", tMs: speech.next, complete: true })).toEqual([]);
+    expect(ep.current).toBe("speaking");
+    // The fixed window still applies to the pause that follows.
+    const quiet = feed(ep, speech.next, [[SILENCE_END_MS + 200, SILENT]]);
+    const end = quiet.out.find((o) => o.type === "turnEnded");
+    expect(end).toMatchObject({ reason: "silence" });
+  });
+
+  it("a verdict that arrives after the speaker resumed is ignored", () => {
+    const ep = createEndpointer();
+    const speech = feed(ep, 0, [[3000, VOICED]]);
+    const quiet = feed(ep, speech.next, [[600, SILENT]]);
+    const resumed = feed(ep, quiet.next, [[200, VOICED]]);
+    expect(resumed.out).toEqual([]);
+    expect(ep.push({ type: "turnVerdict", tMs: resumed.next, complete: true })).toEqual([]);
+    expect(ep.current).toBe("speaking");
+  });
+
+  it("an agent-speaking backchannel does not ask for a verdict", () => {
+    const ep = createEndpointer();
+    ep.push({ type: "agentSpeakingStart", tMs: 0 });
+    const { out } = feed(ep, 0, [[200, VOICED], [800, SILENT]]);
+    expect(out.filter((o) => o.type === "endCandidate")).toEqual([]);
   });
 });
