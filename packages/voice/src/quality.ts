@@ -1,5 +1,6 @@
 import { speakerWavFromProbe } from "./audio/probe-wav";
 import { ROUND_TRIP_PROBES, ROUND_TRIP_THRESHOLDS, scoreRoundTrip, type Lang, type RoundTripThresholds } from "./metrics/index";
+import { toneErrorRate as toneErrorRateF0 } from "./metrics/tone-f0";
 import { wavDurationMs, scoreHeldOutWindows } from "./speaker-cloud";
 import { decideSpeakerCriterion, type SpeakerLineScore, type SpeakerUnmeasuredReason, type SpeakerVerifier } from "./speaker";
 import type { Transcriber } from "./stt";
@@ -14,6 +15,8 @@ export interface ProbeScore {
   tokenErrorRate: number;
   charErrorRate: number;
   toneErrorRate: number | null;
+  /** Additional F0 tone measure (tone-f0.ts). Null when not measured (WAV only, or confidence below the floor). Not part of `pass`. */
+  f0ToneErrorRate: number | null;
   scriptOk: boolean;
   pass: boolean;
 }
@@ -33,6 +36,8 @@ export interface CloneEvaluation {
   probes: ProbeScore[];
   meanTokenErrorRate: number;
   meanToneErrorRate: number | null;
+  /** Mean of the additional F0 tone measure over the probes it measured. Null when none was measured. Not part of `pass`. */
+  meanF0ToneErrorRate: number | null;
   speakerSimilarity: number | "not_measured";
   speakerCriterion: "pass" | "fail" | "not_measured";
   speakerFloor: number | null;
@@ -101,6 +106,7 @@ export async function evaluateClone(
       tokenErrorRate: s.tokenErrorRate,
       charErrorRate: s.charErrorRate,
       toneErrorRate: s.toneErrorRate,
+      f0ToneErrorRate: lang === "vi" ? f0ToneMeasure(audio.bytes, audio.mime, text) : null,
       scriptOk: s.scriptOk,
       pass: s.pass,
     });
@@ -108,6 +114,7 @@ export async function evaluateClone(
   const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
   const meanTokenErrorRate = round(mean(probes.map((p) => p.tokenErrorRate)));
   const tones = probes.map((p) => p.toneErrorRate).filter((x): x is number => x !== null);
+  const f0Tones = probes.map((p) => p.f0ToneErrorRate).filter((x): x is number => x !== null);
   const bar = opts.tokenBar ?? thresholds.maxTokenErrorRate;
   const roundTripPass = probes.length > 0 && probes.every((p) => p.scriptOk && p.pass) && meanTokenErrorRate <= bar;
   const speaker = await scoreSpeaker(opts, clips);
@@ -117,6 +124,7 @@ export async function evaluateClone(
     probes,
     meanTokenErrorRate,
     meanToneErrorRate: tones.length ? round(mean(tones)) : null,
+    meanF0ToneErrorRate: f0Tones.length ? round(mean(f0Tones)) : null,
     pass,
     speakerSimilarity: speaker.speakerSimilarity,
     speakerCriterion: speaker.speakerCriterion,
@@ -125,6 +133,16 @@ export async function evaluateClone(
     speakerReason: speaker.speakerReason,
     flags: speaker.flags,
   };
+}
+
+/** Additional F0 tone measure. Not measured for non-WAV audio, bad WAV bytes, or confidence below the floor. */
+function f0ToneMeasure(bytes: Uint8Array, mime: string, text: string): number | null {
+  if (mime !== "audio/wav") return null;
+  try {
+    return toneErrorRateF0(bytes, text).rate;
+  } catch {
+    return null;
+  }
 }
 
 function unmeasuredSpeaker(reason: SpeakerUnmeasuredReason | null = null) {
