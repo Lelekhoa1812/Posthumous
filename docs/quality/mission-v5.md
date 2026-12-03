@@ -42,7 +42,7 @@ The bar: two people talking. The listener never waits, repeats themselves, or no
 | C7 | Conversation history in query | done (b1c0ada); anaphora still misses retrieval → G1 |
 | C8 | Thinking cues from keeper catalogue | open |
 | C9 | Suggestions after answers | done (7d8cbdf) |
-| C10 | Transcript restore on reload | in progress |
+| C10 | Transcript restore on reload | done (41e3f0d): committed turns of the reused session, same view as the answer event, never auto-played; talk integration passes on the test branch; no browser check yet |
 | C11 | Spoken-length control | open → S2 |
 | C12 | Display hygiene for transcripts | done (8e96769, 5248ede) |
 | C13 | Conversation eval harness | partial: scripted metrics (09bb8bd); cassettes and judge → E1, E3 |
@@ -55,7 +55,7 @@ The bar: two people talking. The listener never waits, repeats themselves, or no
 | V3 | Consented Vietnamese speaker recordings | waiting on user |
 | V4 | Forced-alignment tone metric | open |
 | V5 | Studio speaker-choice UI browser check | open |
-| C3.3 | Per-voice Fish model | done; live probe now allowed (free tier) → R4 |
+| C3.3 | Per-voice Fish model | done; memorial default is now `s3-pro-free` and paid models need `FISH_AUDIO_ALLOW_PAID=1` (7374cfd, ADR 0011 amendment 2026-12-03) → R4 |
 
 ## Open items
 
@@ -63,15 +63,15 @@ The bar: two people talking. The listener never waits, repeats themselves, or no
 
 | Id | Item | Done when | Status |
 | --- | --- | --- | --- |
-| T1 | Barge-in needs ≥ 500 ms of voiced speech above an RMS floor while the memorial speaks (ours: 300 ms, no floor) | unit tests; backchannel set does not interrupt | open |
-| T2 | Grace window after playback starts (1–1.5 s) so echo cannot self-interrupt before echo cancellation settles | unit test | open |
+| T1 | Barge-in needs ≥ 500 ms of voiced speech above an RMS floor while the memorial speaks (ours: 300 ms, no floor) | unit tests; backchannel set does not interrupt | done in code (fe59a81, aaec482): 500 ms confirm, duck at 250 ms then restore, -42 dBFS floor, one-frame dip; recorded set pending (E2) |
+| T2 | Grace window after playback starts (1–1.5 s) so echo cannot self-interrupt before echo cancellation settles | unit test | done (fe59a81): 1 s grace, speech inside it counts from its end |
 | T3 | False interruption: pause playback, resume if no words within ~2 s (ours: stop for good) | unit test; recorded set | open |
 | T4 | Record the played position (`audio.currentTime`), mark only unheard sentences, and tell the next turn what was cut | turn request carries heard index; transcript marks cut | open |
 | T5 | Fallback end-of-turn windows (1.5 s / 2.8 s) checked on recorded speech; tighten only if the Smart Turn verdict is reliable | measured false cuts EN and VI | open |
 | T6 | Start playback after a short buffer instead of whole-clip blobs | first audio measured before and after | open |
 | T7 | Speculative retrieval on end-of-turn candidate, cancelled if the user continues | hit rate and saved ms measured; router rules kept | open |
 | T8 | Onset energy gate; noise suppression off for the transcription input (A/B on WER) | WER A/B recorded | open |
-| T9 | Stage timestamps client and server (speech end, endpoint, ASR, accepted, answer, first audio), numbers only, no content | p50/p95 per stage on a dashboard or report | open |
+| T9 | Stage timestamps client and server (speech end, endpoint, ASR, accepted, answer, first audio), numbers only, no content | p50/p95 per stage on a dashboard or report | client half done (a5f3f8a): `window.__talkLatency` per-stage p50/p95; server stage timings and a measured run pending |
 
 ### Realtime pipeline (R)
 
@@ -116,8 +116,8 @@ The bar: two people talking. The listener never waits, repeats themselves, or no
 
 | Id | Item | Done when | Status |
 | --- | --- | --- | --- |
-| X1 | Provenance metadata on every synthesised clip (decision 2026-12-03) | header/manifest on audio responses; test | done (headers and container tags; ADR 0007 provenance amendment; BUILD_STATE X1) |
-| X2 | Heir attestation before voice activation (decision 2026-12-03) | contract, migration, studio step, revocation path, policy_epoch bump; tests | open |
+| X1 | Provenance metadata on every synthesised clip (decision 2026-12-03) | header/manifest on audio responses; test | done (22d4534: headers plus WAV LIST/INFO and ID3 tags). Known gap: a law-firm reading of the final EU transparency code says it needs at least two marking layers and that metadata alone is stripped on re-encoding; recorded as a gap for EU users, owner review |
+| X2 | Heir attestation before voice activation (decision 2026-12-03) | contract, migration, studio step, revocation path, policy_epoch bump; tests | done in code (e36612a): migration 0031 applied to the test branch only; unit tests pass; no integration test for record/revoke yet; no browser check; Vietnamese copy needs a native review; not applied to production |
 | X3 | Deceased-data lifecycle: export, deletion, retention, retirement of a memorial | runbook and endpoints tested | open |
 | X4 | Privacy-preserving observability and SLOs (latency, errors, abstain rate) with no content | dashboard; alert thresholds | open |
 | X5 | Adults-only access and opt-out paths (deadbot design recommendations) | policy and enforcement tested | open |
