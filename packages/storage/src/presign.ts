@@ -74,3 +74,35 @@ export async function presignRangeGet(input: {
   const url = await getSignedUrl(getS3Client(), cmd, { expiresIn });
   return { bucket, key: input.key, url, expiresInSeconds: expiresIn };
 }
+
+export type PresignedAttachmentGet = {
+  bucket: string;
+  key: string;
+  url: string;
+  expiresInSeconds: number;
+};
+
+/**
+ * Presigned GET that the browser saves as a file. The lifetime is fixed by the caller and capped at 15 minutes.
+ * Used for export archives, which are deliberate downloads and are re-checked before each new link is issued.
+ */
+export async function presignAttachmentGet(input: {
+  key: string;
+  filename: string;
+  expiresInSeconds: number;
+  bucket?: string;
+}): Promise<PresignedAttachmentGet> {
+  if (!Number.isInteger(input.expiresInSeconds) || input.expiresInSeconds < 1 || input.expiresInSeconds > 900) {
+    throw new Error("expiresInSeconds must be between 1 and 900");
+  }
+  if (!/^[A-Za-z0-9._-]{1,120}$/.test(input.filename)) throw new Error("filename must be a plain ASCII name");
+  const bucket = input.bucket ?? bucketName();
+  const cmd = new GetObjectCommand({
+    Bucket: bucket,
+    Key: input.key,
+    ResponseContentDisposition: `attachment; filename="${input.filename}"`,
+    ResponseContentType: "application/zip",
+  });
+  const url = await getSignedUrl(getS3Client(), cmd, { expiresIn: input.expiresInSeconds });
+  return { bucket, key: input.key, url, expiresInSeconds: input.expiresInSeconds };
+}

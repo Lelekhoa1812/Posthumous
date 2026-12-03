@@ -83,3 +83,6 @@ export {
 export { speakTalkLine, type TalkLineAudio } from "./talk-voice";
 export { encodeHeartbeat, encodeSse, TALK_HEARTBEAT_MS, TALK_MAX_DURATION_S } from "./talk-sse";
 export type { TalkGate } from "@posthumous/contracts";
+export { decideExportDownload, exportConsentLive, exportStateAt, exportViewFrom, getExport, issueExportDownload, listExports, requestExport, type DownloadDecision, type ExportRowLike } from "./exports";
+export { buildSubjectExportArchive, claimExportForBuild, collectSubjectRows, markExportFailed, type ExportBuildOutcome, type ExportJobInput } from "./export-build";
+export { ExportBuildError, assembleSubjectArchive, planSubjectExport, safeArchiveFilename, writeZip, type ArchiveEntry, type ExportPlan, type ExportSourceRows } from "./export-archive";

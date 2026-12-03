@@ -82,6 +82,14 @@ export function exportObjectKey(exportId: string, segment: string): string {
   return scopedObjectKey(`exports/${exportId}/${segment}`);
 }
 
+/** A subject's export archive. Scoped by workspace and subject so a lifecycle sweep can find one subject's archives. */
+export function subjectExportObjectKey(workspaceId: string, subjectId: string, exportId: string): string {
+  assertUuid(workspaceId, "workspaceId");
+  assertUuid(subjectId, "subjectId");
+  assertUuid(exportId, "exportId");
+  return scopedObjectKey(`ws/${workspaceId}/subjects/${subjectId}/exports/${exportId}.zip`);
+}
+
 export function testPrefixKey(runId: string, ...parts: string[]): string {
   return ["test", runId, ...parts].join("/");
 }
