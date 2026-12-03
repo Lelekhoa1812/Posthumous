@@ -112,3 +112,4 @@ export {
   type ExportJobInput,
 } from "./export-build";
 export { ExportBuildError, assembleSubjectArchive, planSubjectExport, safeArchiveFilename, writeZip, type ArchiveEntry, type ExportPlan, type ExportSourceRows } from "./export-archive";
+export { expireDueExports } from "./export-expiry";

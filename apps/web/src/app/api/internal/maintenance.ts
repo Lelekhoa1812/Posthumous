@@ -29,3 +29,4 @@ export async function sweepLeases(): Promise<{ sessionsExpired: number; turnsFla
     turnsClosed: Number(row?.turns_closed ?? 0),
   };
 }
+

@@ -178,8 +178,36 @@ describe.skipIf(!runIntegration)("subject export hardening (0033, test branch)",
     });
   });
 
+  it("deletes an archive past its lifetime before marking it EXPIRED, and retries a failed delete (0038)", async () => {
+    const built = await services.requestExport({ accountId: self }, subjectId);
+    await markFixtureReady(built.export.id);
+    await db.withOwner((tx) =>
+      tx.updateTable("exports").set({ expires_at: db.sql`now() - interval '1 minute'` }).where("id", "=", built.export.id).execute(),
+    );
+    const key = `fixture/${built.export.id}.zip`;
+
+    // Test-only deleters, named as mocks (AGENTS.md invariant 8).
+    const mockFailingDelete = async (input: { key: string }) => {
+      if (input.key === key) throw new Error("mock storage outage");
+    };
+    await services.expireDueExports(100, { deleteObject: mockFailingDelete });
+    const stillReady = await db.withOwner((tx) => tx.selectFrom("exports").select("state").where("id", "=", built.export.id).executeTakeFirstOrThrow());
+    expect(stillReady.state).toBe("READY");
+
+    const deleted: string[] = [];
+    const mockDelete = async (input: { key: string }) => {
+      deleted.push(input.key);
+    };
+    const result = await services.expireDueExports(100, { deleteObject: mockDelete });
+    expect(deleted).toContain(key);
+    expect(result.expired).toBeGreaterThanOrEqual(1);
+    const expired = await db.withOwner((tx) => tx.selectFrom("exports").select("state").where("id", "=", built.export.id).executeTakeFirstOrThrow());
+    expect(expired.state).toBe("EXPIRED");
+  });
+
   it("stops requests and downloads once the export consent has expired (finding 5)", async () => {
-    const built = await services.getExport({ accountId: self }, subjectId, (await services.listExports({ accountId: self }, subjectId))[0]!.id);
+    const ready = (await services.listExports({ accountId: self }, subjectId)).find((e) => e.state === "READY");
+    const built = await services.getExport({ accountId: self }, subjectId, ready!.id);
     expect(built.state).toBe("READY");
 
     await db.withOwner((tx) =>
