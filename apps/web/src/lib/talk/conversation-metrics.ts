@@ -86,10 +86,10 @@ export const FALSE_CUT_RATE_MAX = 0;
 /** Share of turns whose final silence exceeds the target. Zero, as a defect bound. */
 export const LATE_END_RATE_MAX = 0;
 /**
- * Barge-in reaction: from the first interrupting frame to the bargeIn output. Set at 400 ms because detection alone
- * costs BARGE_IN_MS (300 ms) plus one frame, and the margin covers VAD jitter. The research notes' provisional bar
- * is a local stop under 300 ms including audio stop. Audio stop is outside this module, so that bar is not claimed
- * here.
+ * Barge-in reaction: from the first interrupting frame to the moment the memorial's voice yields, which is the
+ * bargeInDuck output (or bargeIn when no duck came first). Set at 400 ms: the duck costs BARGE_IN_DUCK_MS (250 ms)
+ * plus one frame, and the margin covers VAD jitter. Confirmation (bargeIn, which stops playback) follows at
+ * BARGE_IN_MS. Audio output latency is outside this module, so the 300 ms audible bar is not claimed here.
  */
 export const BARGE_IN_REACTION_MAX_MS = 400;
 /** Share of real interruptions (at least BARGE_IN_MS of speech) that produce a bargeIn. Every one must. */
@@ -154,12 +154,16 @@ export function falseCutCount(run: ScenarioRun): number {
   return turnEnds(run).filter((e) => e.endMs < final).length;
 }
 
-/** Reaction from the first interrupting frame to the bargeIn output. Undefined when the barge-in was missed. */
+/**
+ * Reaction from the first interrupting frame to the voice yielding (duck, else bargeIn). Undefined when the
+ * interruption was never confirmed: a duck that is cleared is a missed barge-in, not a fast one.
+ */
 export function bargeInReactionMs(run: ScenarioRun): number | undefined {
   const onset = run.frames.find((f) => f.truth === "interrupt")?.tMs;
   const barge = run.outputs.find((o) => o.type === "bargeIn");
   if (onset === undefined || barge === undefined) return undefined;
-  return barge.tMs - onset;
+  const duck = run.outputs.find((o) => o.type === "bargeInDuck" && o.tMs <= barge.tMs);
+  return (duck ?? barge).tMs - onset;
 }
 
 /** A backchannel is ignored when it neither interrupts nor starts a turn. */

@@ -29,6 +29,10 @@ export type HandsFreeOptions = {
   onTranscript: (text: string) => void;
   /** The user spoke over the memorial's voice. The caller stops playback and marks the line. */
   onBargeIn: () => void;
+  /** The user may be cutting in: the caller lowers the memorial's voice until onBargeIn or onBargeInCleared. */
+  onBargeInDuck?: () => void;
+  /** The possible interruption was a backchannel or noise: the caller restores the memorial's voice. */
+  onBargeInCleared?: () => void;
   /** A turn was too quiet, or could not be transcribed. */
   onMissed: () => void;
   /** The microphone or the voice detector could not start. The caller turns the mode off. */
@@ -73,6 +77,14 @@ function concatTail(frames: Frame[], maxSamples: number): Float32Array {
     offset += part.length;
   }
   return out;
+}
+
+/** Root mean square of one frame, full scale 1.0. Drives the barge-in loudness floor. */
+function frameRms(samples: Float32Array): number {
+  if (samples.length === 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < samples.length; i += 1) sum += samples[i]! * samples[i]!;
+  return Math.sqrt(sum / samples.length);
 }
 
 /**
@@ -177,6 +189,10 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
         setHearing(true);
       } else if (output.type === "endCandidate") {
         if (recording.current) judgeTurn(recording.current);
+      } else if (output.type === "bargeInDuck") {
+        latest.current.onBargeInDuck?.();
+      } else if (output.type === "bargeInCleared") {
+        latest.current.onBargeInCleared?.();
       } else if (output.type === "bargeIn") {
         latest.current.onBargeIn();
       } else if (output.type === "turnEnded") {
@@ -216,7 +232,9 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
       if (recording.current) recording.current.push(item);
       const machine = endpointer.current;
       if (!machine) return;
-      for (const output of machine.push({ type: "frame", tMs, speechProb: frame.speechProb })) handleOutput(output);
+      for (const output of machine.push({ type: "frame", tMs, speechProb: frame.speechProb, rms: frameRms(frame.samples) })) {
+        handleOutput(output);
+      }
     },
     [handleOutput],
   );

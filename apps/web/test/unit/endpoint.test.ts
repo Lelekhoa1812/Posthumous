@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  BARGE_IN_DUCK_MS,
+  BARGE_IN_GRACE_MS,
   BARGE_IN_MS,
+  BARGE_IN_RMS_FLOOR,
   CANDIDATE_MS,
   HESITANT_END_MS,
   INCOMPLETE_END_MS,
@@ -193,7 +196,7 @@ describe("endpoint: agent speaking and barge-in", () => {
     expect(ep.current).toBe("idle");
   });
 
-  it("emits bargeIn once user speech reaches 300 ms during agent speech, with the agent position", () => {
+  it("ducks at BARGE_IN_DUCK_MS and emits bargeIn once user speech reaches BARGE_IN_MS, with the agent position", () => {
     const ep = createEndpointer();
     ep.push({ type: "agentSpeakingStart", tMs: 0, positionMs: 4000 });
     const quiet = feed(ep, 0, [[1000, SILENT]]);
@@ -207,7 +210,10 @@ describe("endpoint: agent speaking and barge-in", () => {
     expect(barge.tMs).toBeLessThan(speechStart + BARGE_IN_MS + STEP);
     expect(barge.startMs).toBe(speechStart);
     expect(barge.agentPositionMs).toBe(4000 + barge.tMs);
-    expect(kinds(speech.out)).toEqual(["bargeIn", "speechStart"]);
+    expect(kinds(speech.out)).toEqual(["bargeInDuck", "bargeIn", "speechStart"]);
+    const duck = speech.out[0]!;
+    expect(duck.tMs).toBeGreaterThanOrEqual(speechStart + BARGE_IN_DUCK_MS);
+    expect(duck.tMs).toBeLessThan(speechStart + BARGE_IN_DUCK_MS + STEP);
     expect(ep.current).toBe("speaking");
   });
 
@@ -224,6 +230,52 @@ describe("endpoint: agent speaking and barge-in", () => {
     ep.push({ type: "agentSpeakingStop", tMs: 500 });
     const { out } = feed(ep, 500, [[200, VOICED]]);
     expect(kinds(out)).toEqual(["speechStart"]);
+  });
+
+  it("ducks then clears for a backchannel between BARGE_IN_DUCK_MS and BARGE_IN_MS, and never interrupts", () => {
+    const ep = createEndpointer();
+    ep.push({ type: "agentSpeakingStart", tMs: 0 });
+    const { out } = feed(ep, 2000, [[400, VOICED], [1000, SILENT]]);
+    expect(kinds(out)).toEqual(["bargeInDuck", "bargeInCleared"]);
+    expect(ep.current).toBe("idle");
+  });
+
+  it("does not count speech inside the grace window after the agent starts, then counts from its end", () => {
+    const ep = createEndpointer();
+    ep.push({ type: "agentSpeakingStart", tMs: 0 });
+    const echo = feed(ep, 0, [[700, VOICED], [200, SILENT]]);
+    expect(echo.out).toEqual([]);
+    const ep2 = createEndpointer();
+    ep2.push({ type: "agentSpeakingStart", tMs: 0 });
+    const held = feed(ep2, 500, [[1200, VOICED]]);
+    const barge = held.out.find((o) => o.type === "bargeIn");
+    if (!barge || barge.type !== "bargeIn") throw new Error("expected bargeIn");
+    expect(barge.tMs).toBeGreaterThanOrEqual(BARGE_IN_GRACE_MS + BARGE_IN_MS);
+    expect(barge.startMs).toBe(500);
+  });
+
+  it("ignores quiet voiced frames below the loudness floor while the agent speaks", () => {
+    const ep = createEndpointer();
+    ep.push({ type: "agentSpeakingStart", tMs: 0 });
+    const out: EndpointOutput[] = [];
+    for (let t = 2000; t < 3200; t += STEP) out.push(...ep.push({ type: "frame", tMs: t, speechProb: VOICED, rms: BARGE_IN_RMS_FLOOR / 2 }));
+    expect(out).toEqual([]);
+    for (let t = 3200; t < 3800; t += STEP) out.push(...ep.push({ type: "frame", tMs: t, speechProb: VOICED, rms: BARGE_IN_RMS_FLOOR * 4 }));
+    expect(kinds(out)).toEqual(["bargeInDuck", "bargeIn", "speechStart"]);
+  });
+
+  it("tolerates a one-frame VAD dip inside an interruption", () => {
+    const ep = createEndpointer();
+    ep.push({ type: "agentSpeakingStart", tMs: 0 });
+    const { out } = feed(ep, 2000, [[320, VOICED], [32, SILENT], [320, VOICED]]);
+    expect(kinds(out)).toEqual(["bargeInDuck", "bargeIn", "speechStart"]);
+  });
+
+  it("clears a duck when the agent stops speaking", () => {
+    const ep = createEndpointer();
+    ep.push({ type: "agentSpeakingStart", tMs: 0 });
+    feed(ep, 2000, [[320, VOICED]]);
+    expect(kinds(ep.push({ type: "agentSpeakingStop", tMs: 2320 }))).toEqual(["bargeInCleared"]);
   });
 
   it("does not emit bargeIn when the agent is silent", () => {

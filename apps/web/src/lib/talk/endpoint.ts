@@ -14,8 +14,30 @@ export const SPEECH_PROB = 0.6;
 export const HOVER_PROB = 0.3;
 /** Voiced time needed before a user turn starts. */
 export const ONSET_MS = 120;
-/** Voiced time needed to interrupt the memorial's voice. Shorter sounds are backchannels. */
-export const BARGE_IN_MS = 300;
+/**
+ * Voiced time, above the loudness floor and after the grace window, that confirms an interruption of the memorial's
+ * voice. Shorter sounds are backchannels ("mm-hm", "yeah"). LiveKit Agents uses 0.5 s (`min_interruption_duration`).
+ */
+export const BARGE_IN_MS = 500;
+/**
+ * Voiced time that lowers the memorial's voice while the interruption is unconfirmed, so the listener hears it yield at
+ * once. A run that breaks before BARGE_IN_MS restores the volume (bargeInCleared); one that reaches it stops playback.
+ */
+export const BARGE_IN_DUCK_MS = 250;
+/**
+ * After the memorial's voice starts, interruptions are not counted for this long: echo cancellation needs time to
+ * converge and the first syllables otherwise leak back as "user speech". Speech that continues past it still counts,
+ * from the end of the window.
+ */
+export const BARGE_IN_GRACE_MS = 1000;
+/**
+ * Frame loudness (RMS of the 16 kHz frame, full scale 1.0) below which a voiced frame cannot interrupt: about -42 dBFS.
+ * Residual echo after cancellation and distant room speech sit below it; a speaker at the device sits well above.
+ * Applies only while the memorial speaks. Frames without an rms value are not gated.
+ */
+export const BARGE_IN_RMS_FLOOR = 0.008;
+/** Unvoiced frames an interruption run may contain while the memorial speaks (VAD dips mid-word). */
+export const BARGE_IN_GAP_FRAMES = 1;
 /** A voiced run shorter than this with fewer than BLIP_FRAMES voiced frames is a blip (cough, "mm"). */
 export const BLIP_MS = 250;
 export const BLIP_FRAMES = 2;
@@ -46,7 +68,7 @@ export const MAX_UTTERANCE_MS = 60_000;
 export type EndpointState = "idle" | "speaking" | "trailing-silence" | "ended";
 
 export type EndpointEvent =
-  | { type: "frame"; tMs: number; speechProb: number }
+  | { type: "frame"; tMs: number; speechProb: number; rms?: number }
   | { type: "agentSpeakingStart"; tMs: number; positionMs?: number }
   | { type: "agentSpeakingStop"; tMs: number }
   /**
@@ -60,6 +82,10 @@ export type EndpointOutput =
   | { type: "speechStart"; tMs: number; startMs: number }
   /** The user spoke over the memorial's voice. agentPositionMs is where that voice had got to. */
   | { type: "bargeIn"; tMs: number; startMs: number; agentPositionMs: number }
+  /** Possible interruption: lower the memorial's voice now. Followed by bargeIn or bargeInCleared. */
+  | { type: "bargeInDuck"; tMs: number; startMs: number }
+  /** The possible interruption ended before it was confirmed (a backchannel): restore the memorial's voice. */
+  | { type: "bargeInCleared"; tMs: number }
   /**
    * The pause has reached CANDIDATE_MS. The caller may answer with a turnVerdict for this pause. Emitted once per pause.
    * endMs is the last voiced frame before the pause.
@@ -73,7 +99,7 @@ export type EndpointOutput =
 /** "model": the end-of-turn model said the turn was complete. */
 export type TurnEndReason = "silence" | "max_length" | "model";
 
-type Run = { startMs: number; lastMs: number; frames: number };
+type Run = { startMs: number; lastMs: number; frames: number; gaps: number; ducked: boolean };
 
 type Verdict = "complete" | "incomplete" | null;
 
@@ -107,10 +133,14 @@ export class Endpointer {
     }
     if (event.type === "agentSpeakingStop") {
       this.agentSpeaking = false;
+      if (this.run?.ducked) {
+        this.run.ducked = false;
+        return [{ type: "bargeInCleared", tMs: event.tMs }];
+      }
       return [];
     }
     if (event.type === "turnVerdict") return this.verdictFor(event.tMs, event.complete);
-    return this.frame(event.tMs, event.speechProb);
+    return this.frame(event.tMs, event.speechProb, event.rms);
   }
 
   /**
@@ -124,25 +154,44 @@ export class Endpointer {
     return [];
   }
 
-  private frame(tMs: number, prob: number): EndpointOutput[] {
+  private frame(tMs: number, prob: number, rms: number | undefined): EndpointOutput[] {
     const voiced = prob >= SPEECH_PROB;
     const hover = !voiced && prob >= HOVER_PROB;
     if (this.state === "ended") this.state = "idle";
-    return this.state === "idle" ? this.idleFrame(tMs, voiced) : this.turnFrame(tMs, voiced, hover);
+    return this.state === "idle" ? this.idleFrame(tMs, voiced, rms) : this.turnFrame(tMs, voiced, hover);
   }
 
-  private idleFrame(tMs: number, voiced: boolean): EndpointOutput[] {
-    if (!voiced) {
-      // An unconfirmed run that breaks is noise: a cough, "mm", or a door.
+  private idleFrame(tMs: number, voiced: boolean, rms: number | undefined): EndpointOutput[] {
+    // While the memorial speaks, a quiet voiced frame (residual echo, a distant voice) cannot interrupt.
+    const counts = voiced && (!this.agentSpeaking || rms === undefined || rms >= BARGE_IN_RMS_FLOOR);
+    if (!counts) {
+      // A short dip inside an interruption run is tolerated; the VAD drops single frames mid-word.
+      if (this.run && this.agentSpeaking && this.run.gaps < BARGE_IN_GAP_FRAMES) {
+        this.run.gaps += 1;
+        return [];
+      }
+      // An unconfirmed run that breaks is noise or a backchannel: a cough, "mm", a door.
+      const cleared: EndpointOutput[] = this.run?.ducked ? [{ type: "bargeInCleared", tMs }] : [];
       this.run = null;
-      return [];
+      return cleared;
     }
-    if (!this.run) this.run = { startMs: tMs, lastMs: tMs, frames: 0 };
+    if (!this.run) this.run = { startMs: tMs, lastMs: tMs, frames: 0, gaps: 0, ducked: false };
     this.run.lastMs = tMs;
     this.run.frames += 1;
-    // While the memorial is speaking, only a longer sound counts. Shorter sounds are backchannels.
-    const needMs = this.agentSpeaking ? BARGE_IN_MS : ONSET_MS;
-    if (tMs - this.run.startMs < needMs) return [];
+    this.run.gaps = 0;
+    if (this.agentSpeaking) {
+      // Time held after the grace window. Speech that began inside the window counts from its end.
+      const heldMs = tMs - Math.max(this.run.startMs, this.agentStartMs + BARGE_IN_GRACE_MS);
+      if (heldMs < BARGE_IN_MS) {
+        if (!this.run.ducked && heldMs >= BARGE_IN_DUCK_MS) {
+          this.run.ducked = true;
+          return [{ type: "bargeInDuck", tMs, startMs: this.run.startMs }];
+        }
+        return [];
+      }
+    } else if (tMs - this.run.startMs < ONSET_MS) {
+      return [];
+    }
 
     const run = this.run;
     this.run = null;
