@@ -65,7 +65,7 @@ The bar: two people talking. The listener never waits, repeats themselves, or no
 | --- | --- | --- | --- |
 | T1 | Barge-in needs ≥ 500 ms of voiced speech above an RMS floor while the memorial speaks (ours: 300 ms, no floor) | unit tests; backchannel set does not interrupt | done in code (fe59a81, aaec482): 500 ms confirm, duck at 250 ms then restore, -42 dBFS floor, one-frame dip; recorded set pending (E2) |
 | T2 | Grace window after playback starts (1–1.5 s) so echo cannot self-interrupt before echo cancellation settles | unit test | done (fe59a81): 1 s grace, speech inside it counts from its end |
-| T3 | False interruption: pause playback, resume if no words within ~2 s (ours: stop for good) | unit test; recorded set | open |
+| T3 | False interruption: pause playback, resume if no words within ~2 s (ours: stop for good) | unit test; recorded set | code done 47410e4: barge-in pauses; a missed or sound-only transcript ("(coughs)") resumes; words, a typed question or the 6 s cap make it stand. Recorded-set check open (E2) |
 | T4 | Record the played position (`audio.currentTime`), mark only unheard sentences, and tell the next turn what was cut | turn request carries heard index; transcript marks cut | done (bb4dc38): next turn request carries the heard report; history keeps only fully heard lines plus a cut marker; only unheard lines show as interrupted; no browser check |
 | T5 | Fallback end-of-turn windows (1.5 s / 2.8 s) checked on recorded speech; tighten only if the Smart Turn verdict is reliable | measured false cuts EN and VI | open |
 | T6 | Start playback after a short buffer instead of whole-clip blobs | first audio measured before and after | open |
