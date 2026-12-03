@@ -15,6 +15,8 @@ type ClipResult = { url: string; segmentCount: number; gapAfterMs: number } | { 
 
 /** localStorage key for the hands-free choice. "1" is on; anything else is off. */
 const HANDS_FREE_KEY = "posthumous.talk.handsFree";
+/** The memorial's voice while a possible interruption is being confirmed. Audible, clearly yielding. */
+const DUCK_VOLUME = 0.25;
 
 /** The hands-free choice for this page load, read from localStorage once. Storage can be blocked: then it is off. */
 let handsFreeValue: boolean | null = null;
@@ -141,6 +143,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     agentSpeaking: speaking !== null,
     onTranscript: (text) => void ask(text, newId()),
     onBargeIn: () => bargeIn(),
+    // A possible interruption lowers the voice at once, as a person yields; a backchannel brings it back.
+    onBargeInDuck: () => setDucked(true),
+    onBargeInCleared: () => setDucked(false),
     onMissed: () => setNote(copy.missed),
     onFailed: (reason) => {
       // Not saved: a blocked microphone on this visit should not switch the mode off for next time.
@@ -223,10 +228,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     speakingNow.current = speaking;
   }, [speaking]);
 
+  /** Lowers or restores the memorial's voice while a possible interruption is being confirmed. */
+  function setDucked(ducked: boolean) {
+    if (audioPlayer.current) audioPlayer.current.volume = ducked ? DUCK_VOLUME : 1;
+  }
+
   /** Stops playback and cancels the run that drives it. Used for barge-in, goodbye, leaving the page and turning voice off. */
   function stopVoice() {
     voiceRun.current += 1;
     audioPlayer.current?.pause();
+    setDucked(false);
     stopWait.current?.();
     stopWait.current = null;
     setSpeaking(null);
