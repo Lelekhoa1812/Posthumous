@@ -6,6 +6,7 @@ import { Monogram } from "@/components/app/monogram";
 import { TALK_TERMINAL_CODES, talkCopy, type TalkLocale } from "@/lib/i18n/talk";
 import { exchangesFromRestored, type Exchange } from "@/lib/talk/restored-exchanges";
 import { talkLatency } from "@/lib/talk/latency";
+import { HOLD_MAX_MS, isNonSpeechTranscript } from "@/lib/talk/false-barge-in";
 import { heardAtBargeIn, type HeardReport } from "@/lib/talk/heard";
 import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
@@ -148,18 +149,34 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const playback = useRef<Playback | null>(null);
   /** What was heard of the last barge-in answer. Sent once, with the next turn, then cleared. */
   const pendingHeard = useRef<(HeardReport & { turnRequestId: string }) | null>(null);
+  /** A barge-in waiting for its transcript, with the voice paused. */
+  const held = useRef<{ requestId: string; heard: HeardReport; unheard: number[]; timer: number } | null>(null);
   const roomClosed = phase === "goodbye" || phase === "closed";
   const { status: hands, setMuted } = useHandsFree({
     enabled: handsFreeOn && sessionId !== null && !roomClosed,
     sessionId,
     locale,
     agentSpeaking: speaking !== null,
-    onTranscript: (text) => void ask(text, newId()),
+    onTranscript: (text) => {
+      // A paused voice resumes when the "interruption" held no words; a real one stands and is answered.
+      if (held.current && isNonSpeechTranscript(text)) {
+        resumeVoice();
+        return;
+      }
+      confirmBargeIn();
+      void ask(text, newId());
+    },
     onBargeIn: () => bargeIn(),
     // A possible interruption lowers the voice at once, as a person yields; a backchannel brings it back.
     onBargeInDuck: () => setDucked(true),
     onBargeInCleared: () => setDucked(false),
-    onMissed: () => setNote(copy.missed),
+    onMissed: () => {
+      if (held.current) {
+        resumeVoice();
+        return;
+      }
+      setNote(copy.missed);
+    },
     onFailed: (reason) => {
       // Not saved: a blocked microphone on this visit should not switch the mode off for next time.
       setHandsFreePref(false, false);
@@ -244,6 +261,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   /** Stops playback and cancels the run that drives it. Used for barge-in, goodbye, leaving the page and turning voice off. */
   function stopVoice() {
+    if (held.current) {
+      window.clearTimeout(held.current.timer);
+      held.current = null;
+    }
     voiceRun.current += 1;
     playback.current = null;
     audioPlayer.current?.pause();
@@ -267,20 +288,54 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
    * The user spoke over the memorial's voice. Playback stops. What was heard is recorded for the next turn, and the
    * line playing and every line after it are marked as cut. Lines that finished playing are not marked.
    */
+  /**
+   * The user spoke over the memorial's voice. The voice pauses where it is; what was heard is worked out now. The
+   * interruption stands when the transcript has words (confirmBargeIn) or after HOLD_MAX_MS, and the voice resumes
+   * when it had none (resumeVoice), so a cough does not end an answer (mission T3).
+   */
   function bargeIn() {
     const run = playback.current;
     const audio = audioPlayer.current;
     const playing =
       run?.playing && audio ? { index: run.playing.index, segment: run.playing.segment, playedMs: Math.round(audio.currentTime * 1000) } : null;
     const result = run ? heardAtBargeIn({ lines: run.lines, playing, lastFinished: run.lastFinished }) : null;
+    if (!run || !result?.cut || !audio || audio.paused) {
+      stopVoice();
+      return;
+    }
+    audio.pause();
+    if (held.current) window.clearTimeout(held.current.timer);
+    held.current = {
+      requestId: run.requestId,
+      heard: result.heard,
+      unheard: result.unheard,
+      timer: window.setTimeout(confirmBargeIn, HOLD_MAX_MS),
+    };
+  }
+
+  /** The interruption stands: playback ends and the unheard lines are marked. */
+  function confirmBargeIn() {
+    const hold = held.current;
+    if (!hold) return;
+    window.clearTimeout(hold.timer);
+    held.current = null;
     stopVoice();
-    if (!run || !result?.cut) return;
-    pendingHeard.current = { turnRequestId: run.requestId, ...result.heard };
+    pendingHeard.current = { turnRequestId: hold.requestId, ...hold.heard };
     setInterrupted((prev) => {
       const next = { ...prev };
-      for (const index of result.unheard) next[`${run.requestId}:${index}`] = true;
+      for (const index of hold.unheard) next[`${hold.requestId}:${index}`] = true;
       return next;
     });
+  }
+
+  /** It was not an interruption: the voice carries on from where it paused, at full volume. */
+  function resumeVoice() {
+    const hold = held.current;
+    if (!hold) return;
+    window.clearTimeout(hold.timer);
+    held.current = null;
+    setDucked(false);
+    void audioPlayer.current?.play().catch(() => stopVoice());
   }
 
   function isPlaying(requestId: string, index: number): boolean {
@@ -420,6 +475,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     const controller = new AbortController();
     turnAbort.current = controller;
     const seq = ++turnSeq.current;
+    // A typed question while the voice is paused on a barge-in is a real interruption: keep what was heard.
+    if (held.current) confirmBargeIn();
     stopVoice();
     setIssue(null);
     setNote("");
