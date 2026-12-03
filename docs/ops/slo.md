@@ -1,0 +1,36 @@
+# Service levels for the conversation pipeline
+
+Mission v5 item X4. First proposal, for owner review. Every number here comes from stored codes and timings only: no
+question, answer, subject or account leaves the database (AGENTS.md invariant 7).
+
+## How to measure
+
+```bash
+pnpm --filter @posthumous/evaluation latency -- --days 7 --out reports/ops-latency.md
+```
+
+Run it with `.env` loaded. It reads `turns.stage_timings`, `turns.state`, `turns.response_class` and `turns.error_code` over the owner connection (operator script) and prints per-stage p50/p95, outcome counts by state and error code, and the checks below. The checks report; nothing pages anyone yet.
+
+## Objectives
+
+| Objective | Target | Why |
+| --- | --- | --- |
+| Failure rate (FAILED or OUTCOME_UNKNOWN among finished turns) | ≤ 1 % | A grieving user who asks and gets nothing is the worst outcome after a wrong answer |
+| Outcome unknown rate | ≤ 0.1 % | A step that may have run and was not repeated; each one needs a look |
+| Server time across recorded stages, p95 | ≤ 8 s | The turn route budget is 60 s; voice-to-voice targets (1.5 s / 2.5 s, `docs/quality/human-likeness-protocol.md`) need the server well under this, so this is a ceiling, not the goal |
+| Abstain rate | report; alert on a week-on-week change over 15 points | Abstaining is correct when the records are silent, so a level is not a fault; a sudden change is |
+
+Client-side voice timings (speech end to first audio) come from `window.__talkLatency` (T9) and are not stored server-side.
+
+## First reading: test branch, 30 days to 2026-12-03
+
+Not production. Turns written by eval runs and integration tests from a laptop.
+
+- 4,687 turns started: 2,725 committed, 803 cancelled, 152 failed (`stale_epoch`, which tests cause on purpose), 77 outcome unknown, **930 still PROCESSING**.
+- Server p95 29.4 s, dominated by step-ledger round trips from the laptop to the database (`docs/quality/server-latency-test-branch.md`).
+
+## Findings to act on
+
+1. **No sweep for abandoned turns.** 930 rows sit in PROCESSING. On the test branch they come from killed eval runs; in production a function that dies mid-turn would leave the same. A turn stuck in PROCESSING holds its session generation and is never reported. Needed: a scheduled sweep that moves PROCESSING turns older than the route budget (60 s plus margin) to FAILED with `error_code = 'abandoned'`, and counts them here.
+2. **Production numbers are not measured yet.** Running this report against production is read-only and numbers-only, and waits on the owner's go-ahead.
+3. **Alerting** needs a channel the owner chooses (email, chat or a hosted monitor); until then this is a report.
