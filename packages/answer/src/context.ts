@@ -10,8 +10,20 @@ import type { Locale } from "./types";
 
 export type PriorTurn = {
   question: string;
-  /** What the listener was shown: utterance texts of an ANSWER or PARTIAL turn. Empty for other outcomes. */
+  /** What the listener heard or was shown: utterance texts of an ANSWER or PARTIAL turn. Empty for other outcomes. */
   answer: readonly string[];
+  /** The listener spoke over the voice part-way through this answer. The line they stopped on and the rest were not heard. */
+  cut?: true;
+};
+
+/**
+ * What the listener heard of an earlier answer when they spoke over it. Lines are the answer's screen lines by position.
+ * Lines up to lastFullLineIndex were heard in full. A cut line was playing and was not heard in full, and nothing from it on was.
+ */
+export type HeardSpan = {
+  turnRequestId: string;
+  lastFullLineIndex: number | null;
+  cutLineIndex: number | null;
 };
 
 /** How many earlier turns the planner sees. Older turns rarely carry the referent and cost prompt tokens. */
@@ -93,7 +105,8 @@ export function historyBlock(history: readonly PriorTurn[]): string {
   if (recent.length === 0) return "";
   const turns = recent
     .map((turn, index) => {
-      const said = turn.answer.length > 0 ? clip(turn.answer.join(" "), ANSWER_CHARS) : "(no answer from the saved memories)";
+      const heard = turn.answer.length > 0 ? clip(turn.answer.join(" "), ANSWER_CHARS) : turn.cut ? "(nothing from this answer was heard in full)" : "(no answer from the saved memories)";
+      const said = turn.cut ? `${heard}\n[cut off by the listener: the rest of this answer was not heard]` : heard;
       return `${fenceContext(`asked-${index + 1}`, clip(turn.question, 200))}\n${fenceContext(`said-${index + 1}`, said)}`;
     })
     .join("\n");
@@ -105,25 +118,69 @@ export function historyBlock(history: readonly PriorTurn[]): string {
   ].join("\n");
 }
 
-/** Reads earlier committed turns into context. Malformed rows are skipped. */
-export function priorTurnsFrom(rows: readonly { input_text: string | null; output_envelope: unknown }[]): PriorTurn[] {
+export type PriorTurnRow = { request_id?: string | null; input_text: string | null; output_envelope: unknown };
+
+/**
+ * Reads earlier committed turns into context. Malformed rows are skipped. When heard is given, the row whose request
+ * id it names is read as the listener heard it: only the lines before the cut, and the cut flagged. The caller
+ * checks that this row is the immediately previous turn before passing heard.
+ */
+export function priorTurnsFrom(rows: readonly PriorTurnRow[], heard?: HeardSpan | null): PriorTurn[] {
   const out: PriorTurn[] = [];
   for (const row of rows) {
     const question = row.input_text?.trim();
     if (!question) continue;
+    if (heard && row.request_id != null && row.request_id === heard.turnRequestId) {
+      out.push({ question, ...heardAnswer(row.output_envelope, heard) });
+      continue;
+    }
     out.push({ question, answer: shownAnswer(row.output_envelope) });
   }
   return out;
 }
 
-function shownAnswer(raw: unknown): string[] {
-  if (!raw || typeof raw !== "object") return [];
+/** The envelope's envelope record, or null when the outcome was not an answer the listener was shown. */
+function answerEnvelope(raw: unknown): { utterances: unknown[] } | null {
+  if (!raw || typeof raw !== "object") return null;
   const record = raw as Record<string, unknown>;
   const envelope = (record.envelope && typeof record.envelope === "object" ? record.envelope : record) as Record<string, unknown>;
-  if (envelope.outcome !== "ANSWER" && envelope.outcome !== "PARTIAL") return [];
-  const utterances = Array.isArray(envelope.utterances) ? envelope.utterances : [];
-  return utterances
-    .map((item) => (item && typeof item === "object" ? (item as Record<string, unknown>) : null))
-    .filter((item): item is Record<string, unknown> => !!item && (item.kind === "DIRECT" || item.kind === "CORROBORATED") && typeof item.text === "string")
-    .map((item) => String(item.text));
+  if (envelope.outcome !== "ANSWER" && envelope.outcome !== "PARTIAL") return null;
+  return { utterances: Array.isArray(envelope.utterances) ? envelope.utterances : [] };
+}
+
+/** Each utterance as a screen line, in envelope order. Positions match the line indexes the room reports. */
+function screenLines(raw: unknown): { kind: string; text: string }[] | null {
+  const envelope = answerEnvelope(raw);
+  if (!envelope) return null;
+  const lines: { kind: string; text: string }[] = [];
+  for (const item of envelope.utterances) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    lines.push({ kind: typeof record.kind === "string" ? record.kind : "", text: typeof record.text === "string" ? record.text : "" });
+  }
+  return lines;
+}
+
+function isGrounded(kind: string): boolean {
+  return kind === "DIRECT" || kind === "CORROBORATED";
+}
+
+function shownAnswer(raw: unknown): string[] {
+  return (screenLines(raw) ?? []).filter((line) => isGrounded(line.kind) && line.text !== "").map((line) => line.text);
+}
+
+/**
+ * The answer as the listener heard it. Lines through lastFullLineIndex are heard; everything from the cut on is
+ * excluded. A heard index past the end of the answer is clamped, so the listener is never credited with more lines.
+ */
+function heardAnswer(raw: unknown, heard: HeardSpan): Pick<PriorTurn, "answer" | "cut"> {
+  const lines = screenLines(raw);
+  if (!lines) return { answer: [] };
+  const cut = heard.cutLineIndex !== null;
+  const last = Math.min(heard.lastFullLineIndex ?? -1, lines.length - 1);
+  const answer = lines
+    .slice(0, last + 1)
+    .filter((line) => isGrounded(line.kind) && line.text !== "")
+    .map((line) => line.text);
+  return cut ? { answer, cut: true } : { answer };
 }

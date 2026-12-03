@@ -36,7 +36,7 @@ import { listenerMiss, stoppedLine } from "./templates";
 import type { AnswerPlan, BlockReason, EvidencePack, Locale, NeutralReason, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope, WarmReason } from "./types";
 import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type VerifyResult } from "./verify";
 import { withDeadline } from "./deadline";
-import { HISTORY_TURNS, historyBlock, isContextDependent, priorTurnsFrom, retrievalText, type PriorTurn } from "./context";
+import { HISTORY_TURNS, historyBlock, isContextDependent, priorTurnsFrom, retrievalText, type HeardSpan, type PriorTurn } from "./context";
 
 const PLAN_MS = 2_200;
 const REPAIR_MS = 4_000;
@@ -104,6 +104,8 @@ export type TurnInput = {
   keeperLanguages?: readonly Locale[];
   viewerRelation?: string | null;
   viewerScope?: string | null;
+  /** What the listener heard of the previous answer when they spoke over it. Already checked to be that turn. */
+  heard?: HeardSpan;
 };
 
 type StoredTurn = { envelope: AnswerEnvelope; suggestions: Suggestion[] };
@@ -321,7 +323,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       .run((tx) =>
         tx
           .selectFrom("turns")
-          .select(["input_text", "output_envelope"])
+          .select(["request_id", "input_text", "output_envelope"])
           .where("session_id", "=", input.sessionId)
           .where("seq", "<", accepted.turn.seq)
           .where("state", "=", "COMMITTED")
@@ -330,7 +332,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
           .limit(HISTORY_TURNS)
           .execute(),
       )
-      .then((rows) => priorTurnsFrom([...rows].reverse()))
+      .then((rows) => priorTurnsFrom([...rows].reverse(), input.heard))
       .catch(() => []);
     const snapshot = await deps.run((tx) =>
       tx.selectFrom("snapshots").select(["id", "status", "embedding_model_id", "persona_version_id"]).where("id", "=", session.snapshot_id).executeTakeFirst(),
