@@ -27,6 +27,7 @@ const counts = {
   excludedAssets: 0,
   excludedSegments: 0,
   excludedClaims: 0,
+  excludedThirdParty: 0,
 };
 
 const view = {

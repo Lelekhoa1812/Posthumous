@@ -76,7 +76,7 @@ function fixtureRows(): ExportSourceRows {
     ],
     segments: [
       { subjectId: SUBJECT, id: SEG_KEEP, assetId: ASSET_OK, seq: 1, kind: "UTTERANCE", startMs: 0, endMs: 900, page: null, text: "I grew up by the river.", speakerLabel: "S1", attributionState: "CONFIRMED", reviewState: "APPROVED" },
-      { subjectId: SUBJECT, id: SEG_THIRD, assetId: ASSET_OK, seq: 2, kind: "UTTERANCE", startMs: 900, endMs: 1500, page: null, text: "My neighbour said it.", speakerLabel: "S2", attributionState: "THIRD_PARTY", reviewState: "APPROVED" },
+      { subjectId: SUBJECT, id: SEG_THIRD, assetId: ASSET_STORY, seq: 2, kind: "UTTERANCE", startMs: 900, endMs: 1500, page: null, text: "My neighbour said it.", speakerLabel: "S2", attributionState: "THIRD_PARTY", reviewState: "APPROVED" },
       { subjectId: SUBJECT, id: SEG_DISPUTED, assetId: ASSET_DISPUTED, seq: 1, kind: "UTTERANCE", startMs: 0, endMs: 500, page: null, text: "Disputed passage.", speakerLabel: "S1", attributionState: "CONFIRMED", reviewState: "APPROVED" },
       { subjectId: OTHER, id: SEG_OTHER, assetId: ASSET_OTHER, seq: 1, kind: "UTTERANCE", startMs: 0, endMs: 500, page: null, text: OTHER_NAME, speakerLabel: "S1", attributionState: "CONFIRMED", reviewState: "APPROVED" },
     ],
@@ -166,9 +166,33 @@ describe("planSubjectExport", () => {
       voiceConsentRecords: 1,
       heirAttestations: 1,
       excludedAssets: 1,
+      excludedThirdParty: 0,
       excludedSegments: 2,
       excludedClaims: 2,
     });
+  });
+
+  it("leaves out the original of an asset that has a third-party segment, and counts it", () => {
+    const rows = fixtureRows();
+    rows.segments = [...rows.segments, {
+      subjectId: SUBJECT,
+      id: "bbbbbbb5-bbbb-4bbb-8bbb-bbbbbbbbbbb5",
+      assetId: ASSET_OK,
+      seq: 3,
+      kind: "UTTERANCE",
+      startMs: 1500,
+      endMs: 2000,
+      page: null,
+      text: "Another voice on the recording.",
+      speakerLabel: "S3",
+      attributionState: "THIRD_PARTY",
+      reviewState: "APPROVED",
+    }];
+    const plan = planSubjectExport({ rows, scope: FULL_SCOPE });
+    expect(plan.originals).toEqual([]);
+    expect(plan.counts.originals).toBe(0);
+    expect(plan.counts.excludedThirdParty).toBe(1);
+    expect(plan.segments.map((s) => s.id)).toEqual([SEG_KEEP]);
   });
 
   it("drops the originals when the requester narrows the scope, but keeps approved text", () => {
@@ -198,6 +222,15 @@ describe("planSubjectExport", () => {
 });
 
 describe("assembleSubjectArchive", () => {
+  it("writes the same bytes for the same plan and claim time, so a retry cannot change a stored archive", () => {
+    const plan = planSubjectExport({ rows: fixtureRows(), scope: FULL_SCOPE });
+    const originals = new Map([[ASSET_OK, ORIGINAL_BYTES]]);
+    const first = writeZip(assembleSubjectArchive({ plan, originals, generatedAt: NOW }).entries, NOW);
+    const retry = writeZip(assembleSubjectArchive({ plan, originals, generatedAt: NOW }).entries, NOW);
+    expect(retry.equals(first)).toBe(true);
+    expect(createHash("sha256").update(retry).digest("hex")).toBe(createHash("sha256").update(first).digest("hex"));
+  });
+
   it("lists every data file with its checksum and never lists manifest.json itself", () => {
     const plan = planSubjectExport({ rows: fixtureRows(), scope: FULL_SCOPE });
     const originals = new Map([[ASSET_OK, ORIGINAL_BYTES]]);

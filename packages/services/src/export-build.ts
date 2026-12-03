@@ -3,10 +3,19 @@
  * apps/web/workflows/build-export.ts calls these inside its steps. Every database access runs under withJob and is
  * scoped to the export's workspace and subject. Storage reads and writes happen outside any transaction.
  *
- * State path: REQUESTED -> BUILDING -> READY | FAILED. Each transition is conditional on the prior state, so a
- * retried step cannot move an export twice.
+ * State path: REQUESTED -> BUILDING -> READY | FAILED. The claim and every write after it are conditional on the prior
+ * state, so a retried step cannot move an export twice. A READY export is final: a repeated run returns that result
+ * and writes nothing, and the archive's generatedAt comes from the first claim, so a retry would produce the same bytes.
  */
-import { EXPORT_MAX_BYTES, EXPORT_RETENTION_DAYS, ExportScopeSchema, type ExportCounts, type ExportFailureCode } from "@posthumous/contracts";
+import {
+  EXPORT_IN_FLIGHT_STALE_MINUTES,
+  EXPORT_MAX_BYTES,
+  EXPORT_RETENTION_DAYS,
+  ExportCountsSchema,
+  ExportScopeSchema,
+  type ExportCounts,
+  type ExportFailureCode,
+} from "@posthumous/contracts";
 import { sql, withJob, type Tx } from "@posthumous/db";
 import { putObjectBytes, readObjectBytes, subjectExportObjectKey } from "@posthumous/storage";
 import { createHash } from "node:crypto";
@@ -29,22 +38,75 @@ export type ExportJobInput = { workspaceId: string; subjectId: string; exportId:
 
 export type ExportBuildOutcome = { status: "READY"; byteSize: number; sha256: string; counts: ExportCounts } | { status: "FAILED"; failureCode: ExportFailureCode };
 
+/** What the claim decided. CLAIMED means this run builds; the others mean a repeated run must do nothing more. */
+export type ExportClaimOutcome =
+  | { status: "CLAIMED" }
+  | { status: "READY" }
+  | { status: "FAILED"; failureCode: ExportFailureCode }
+  | { status: "SKIPPED" };
+
 /** Lifecycle states in which an archive is not built: the subject is under dispute, deletion or deleted. */
 const CLOSED_LIFECYCLE = new Set(["FROZEN", "DELETION_PENDING", "DELETED"]);
 
-/** Moves REQUESTED to BUILDING. Returns false when the export is already past that point (a repeated step). */
-export async function claimExportForBuild(input: ExportJobInput): Promise<boolean> {
-  const result = await withJob({ workspaceId: input.workspaceId, subjectId: input.subjectId }, (tx) =>
-    tx
-      .updateTable("exports")
-      .set({ state: "BUILDING" })
+/** Reads the subject's policy epoch under a share lock, so a concurrent security change waits for this transaction. */
+async function lockSubjectEpoch(tx: Tx, subjectId: string): Promise<number> {
+  const result = await sql<{ epoch: number | string }>`select app.lock_subject_epoch(${subjectId}::uuid) as epoch`.execute(tx);
+  return Number(result.rows[0]?.epoch);
+}
+
+/**
+ * Claims an export for building. A REQUESTED export is moved to BUILDING under the subject's current epoch. A BUILDING
+ * export (an earlier attempt that did not finish) is claimed again by the same export, and keeps its first start time.
+ *
+ * The claim refuses in three cases, each recorded as FAILED with a code: the request is older than the stale window
+ * (build_timeout), the subject's epoch has moved since the requester asked (export_stale), or the export is already
+ * finished (READY is returned, so a repeated run stops).
+ */
+export async function claimExportForBuild(input: ExportJobInput): Promise<ExportClaimOutcome> {
+  return withJob({ workspaceId: input.workspaceId, subjectId: input.subjectId }, async (tx) => {
+    const epoch = await lockSubjectEpoch(tx, input.subjectId);
+    const row = await tx
+      .selectFrom("exports")
+      .select([
+        "state",
+        "requested_policy_epoch",
+        sql<boolean>`created_at < now() - make_interval(mins => ${EXPORT_IN_FLIGHT_STALE_MINUTES})`.as("stale"),
+      ])
       .where("id", "=", input.exportId)
       .where("workspace_id", "=", input.workspaceId)
       .where("subject_id", "=", input.subjectId)
-      .where("state", "=", "REQUESTED")
-      .executeTakeFirst(),
-  );
-  return Number(result.numUpdatedRows) === 1;
+      .executeTakeFirst();
+    if (!row) return { status: "SKIPPED" } as const;
+    if (row.state === "READY") return { status: "READY" } as const;
+    if (row.state !== "REQUESTED" && row.state !== "BUILDING") return { status: "SKIPPED" } as const;
+
+    const refusal: ExportFailureCode | null = row.stale
+      ? "build_timeout"
+      : row.requested_policy_epoch === null || Number(row.requested_policy_epoch) !== epoch
+        ? "export_stale"
+        : null;
+    if (refusal) {
+      await tx
+        .updateTable("exports")
+        .set({ state: "FAILED", failure_code: refusal, finished_at: sql`now()` })
+        .where("id", "=", input.exportId)
+        .where("workspace_id", "=", input.workspaceId)
+        .where("subject_id", "=", input.subjectId)
+        .where("state", "in", ["REQUESTED", "BUILDING"])
+        .execute();
+      return { status: "FAILED", failureCode: refusal } as const;
+    }
+
+    const claimed = await tx
+      .updateTable("exports")
+      .set({ state: "BUILDING", policy_epoch: epoch, build_started_at: sql`coalesce(build_started_at, now())` })
+      .where("id", "=", input.exportId)
+      .where("workspace_id", "=", input.workspaceId)
+      .where("subject_id", "=", input.subjectId)
+      .where("state", "in", ["REQUESTED", "BUILDING"])
+      .executeTakeFirst();
+    return Number(claimed.numUpdatedRows) === 1 ? ({ status: "CLAIMED" } as const) : ({ status: "SKIPPED" } as const);
+  });
 }
 
 function iso(value: Date | string | null): string | null {
@@ -52,15 +114,29 @@ function iso(value: Date | string | null): string | null {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }
 
+/** What the build reads about its own export row. */
+export type ExportRowState = {
+  state: string;
+  scopeJson: unknown;
+  buildStartedAt: string | null;
+  policyEpoch: number | null;
+  byteSize: number | null;
+  sha256: string | null;
+  failureCode: string | null;
+};
+
 /**
  * Reads everything the archive may hold for one subject. Each query filters on the subject, and the worker policy
  * adds the job's workspace and subject. Rows come back as plain values, not as the database's row objects.
  */
-export async function collectSubjectRows(tx: Tx, input: ExportJobInput): Promise<{
+export async function collectSubjectRows(
+  tx: Tx,
+  input: ExportJobInput,
+): Promise<{
   rows: ExportSourceRows;
-  scopeJson: unknown;
   lifecycle: string;
   consentLive: boolean;
+  exportRow: ExportRowState;
 }> {
   const subject = await tx
     .selectFrom("subjects")
@@ -71,7 +147,7 @@ export async function collectSubjectRows(tx: Tx, input: ExportJobInput): Promise
 
   const exportRow = await tx
     .selectFrom("exports")
-    .select(["scope_manifest"])
+    .select(["state", "scope_manifest", "build_started_at", "policy_epoch", "byte_size", "sha256", "failure_code"])
     .where("id", "=", input.exportId)
     .where("subject_id", "=", input.subjectId)
     .executeTakeFirstOrThrow();
@@ -114,7 +190,20 @@ export async function collectSubjectRows(tx: Tx, input: ExportJobInput): Promise
 
   const claimRows = await tx
     .selectFrom("claims")
-    .select(["id", "subject_id", "statement", "predicate", "assertion_kind", "event_time_precision", "valid_from", "valid_to", "version", "review_state", "created_at"])
+    .select([
+      "id",
+      "subject_id",
+      "statement",
+      "predicate",
+      "assertion_kind",
+      "event_time_precision",
+      // DATE columns are formatted by the database, so the driver never turns them into a JS Date.
+      sql<string | null>`to_char(valid_from, 'YYYY-MM-DD')`.as("valid_from_text"),
+      sql<string | null>`to_char(valid_to, 'YYYY-MM-DD')`.as("valid_to_text"),
+      "version",
+      "review_state",
+      "created_at",
+    ])
     .where("subject_id", "=", input.subjectId)
     .where("workspace_id", "=", input.workspaceId)
     .where("review_state", "=", "APPROVED")
@@ -194,8 +283,8 @@ export async function collectSubjectRows(tx: Tx, input: ExportJobInput): Promise
     predicate: c.predicate,
     assertionKind: c.assertion_kind,
     eventTimePrecision: c.event_time_precision,
-    validFrom: c.valid_from === null ? null : String(c.valid_from),
-    validTo: c.valid_to === null ? null : String(c.valid_to),
+    validFrom: c.valid_from_text,
+    validTo: c.valid_to_text,
     version: c.version,
     reviewState: c.review_state,
     createdAt: iso(c.created_at) as string,
@@ -232,9 +321,17 @@ export async function collectSubjectRows(tx: Tx, input: ExportJobInput): Promise
       consentEvents,
       heirAttestations,
     },
-    scopeJson: exportRow.scope_manifest,
     lifecycle: subject.lifecycle_state,
     consentLive: exportConsentLive(consent, new Date()),
+    exportRow: {
+      state: exportRow.state,
+      scopeJson: exportRow.scope_manifest,
+      buildStartedAt: iso(exportRow.build_started_at),
+      policyEpoch: exportRow.policy_epoch === null ? null : Number(exportRow.policy_epoch),
+      byteSize: exportRow.byte_size === null ? null : Number(exportRow.byte_size),
+      sha256: exportRow.sha256,
+      failureCode: exportRow.failure_code,
+    },
   };
 }
 
@@ -242,17 +339,34 @@ function sha256Hex(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
+/** The archive's counts and scope, as the export row stores them. */
+function storedCounts(scopeJson: unknown): ExportCounts {
+  return ExportCountsSchema.parse((scopeJson as { counts?: unknown } | null)?.counts);
+}
+
 /**
  * Builds the archive for one export and stores it. Returns READY with the object's checksum, or FAILED with a fixed
  * code. It does not throw for build problems: a thrown error would retry a job that cannot succeed.
+ *
+ * Idempotent: an export already READY returns its stored result and stores nothing. generatedAt is the claim's start
+ * time, so an attempt that is retried before READY writes the same bytes. The READY write rechecks the subject's
+ * epoch and refuses (export_stale) if it has moved since the claim.
  */
-export async function buildSubjectExportArchive(input: ExportJobInput, now: Date = new Date()): Promise<ExportBuildOutcome> {
+export async function buildSubjectExportArchive(input: ExportJobInput): Promise<ExportBuildOutcome> {
   try {
     const collected = await withJob({ workspaceId: input.workspaceId, subjectId: input.subjectId }, (tx) => collectSubjectRows(tx, input));
+    const current = collected.exportRow;
+    if (current.state === "READY" && current.byteSize !== null && current.sha256 !== null) {
+      return { status: "READY", byteSize: current.byteSize, sha256: current.sha256, counts: storedCounts(current.scopeJson) };
+    }
+    if (current.state !== "BUILDING" || current.buildStartedAt === null || current.policyEpoch === null) {
+      throw new ExportBuildError("build_failed", "export is not building");
+    }
     if (CLOSED_LIFECYCLE.has(collected.lifecycle)) throw new ExportBuildError("subject_closed", "subject lifecycle is closed");
     if (!collected.consentLive) throw new ExportBuildError("consent_withdrawn", "export consent is not active");
-    const scope = ExportScopeSchema.parse((collected.scopeJson as { scope?: unknown } | null)?.scope ?? {});
 
+    const stored = (current.scopeJson ?? {}) as { scope?: unknown; authority?: unknown };
+    const scope = ExportScopeSchema.parse(stored.scope ?? {});
     const plan: ExportPlan = planSubjectExport({ rows: collected.rows, scope, maxOriginalBytes: EXPORT_MAX_BYTES });
 
     const originals = new Map<string, Uint8Array>();
@@ -266,14 +380,15 @@ export async function buildSubjectExportArchive(input: ExportJobInput, now: Date
       }
     }
 
-    const { entries, manifest } = assembleSubjectArchive({ plan, originals, generatedAt: now.toISOString() });
-    const archive = writeZip(entries, now.toISOString());
+    const generatedAt = current.buildStartedAt;
+    const { entries, manifest } = assembleSubjectArchive({ plan, originals, generatedAt });
+    const archive = writeZip(entries, generatedAt);
     const archiveSha = sha256Hex(archive);
 
     const exportKey = subjectExportObjectKey(input.workspaceId, input.subjectId, input.exportId);
-    let stored: { bucket: string };
+    let storedBucket: { bucket: string };
     try {
-      stored = await putObjectBytes({ key: exportKey, bytes: archive, contentType: "application/zip" });
+      storedBucket = await putObjectBytes({ key: exportKey, bytes: archive, contentType: "application/zip" });
     } catch {
       throw new ExportBuildError("storage_unavailable", "the archive could not be stored");
     }
@@ -282,27 +397,29 @@ export async function buildSubjectExportArchive(input: ExportJobInput, now: Date
     const manifestSha = manifestEntry ? sha256Hex(manifestEntry.data) : null;
     const counts = manifest.counts;
 
-    const ready = await withJob({ workspaceId: input.workspaceId, subjectId: input.subjectId }, (tx) =>
-      tx
+    const ready = await withJob({ workspaceId: input.workspaceId, subjectId: input.subjectId }, async (tx) => {
+      const epoch = await lockSubjectEpoch(tx, input.subjectId);
+      if (epoch !== current.policyEpoch) throw new ExportBuildError("export_stale", "subject changed while the archive was built");
+      return tx
         .updateTable("exports")
         .set({
           state: "READY",
-          bucket: stored.bucket,
+          bucket: storedBucket.bucket,
           object_key: exportKey,
           byte_size: archive.byteLength,
           sha256: archiveSha,
           manifest_sha256: manifestSha,
           expires_at: sql`now() + make_interval(days => ${EXPORT_RETENTION_DAYS})`,
           finished_at: sql`now()`,
-          scope_manifest: { scope, counts },
+          scope_manifest: { scope, authority: typeof stored.authority === "string" ? stored.authority : null, counts },
           failure_code: null,
         })
         .where("id", "=", input.exportId)
         .where("workspace_id", "=", input.workspaceId)
         .where("subject_id", "=", input.subjectId)
         .where("state", "=", "BUILDING")
-        .executeTakeFirst(),
-    );
+        .executeTakeFirst();
+    });
     if (Number(ready.numUpdatedRows) !== 1) throw new ExportBuildError("build_failed", "export was no longer building");
     return { status: "READY", byteSize: archive.byteLength, sha256: archiveSha, counts };
   } catch (err) {

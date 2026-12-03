@@ -518,9 +518,13 @@ export function decide(
       (grant) => grant.action === grantAction && grant.granteeAccountId === actor.accountId && isLive(grant, context.now),
     );
     if (live.length === 0) return decision(false, "grant_required");
-    if (!live.some((grant) => audienceOk(grant, context.audienceIds, resource.audienceId))) {
-      return decision(false, "audience_required");
-    }
+    // A whole-subject export has no audience. Only an EXPORT grant without an audience authorises it; a grant scoped
+    // to an audience covers a slice of the subject, not the archive, so it is refused.
+    const covered =
+      action === "export"
+        ? live.some((grant) => !grant.audienceId)
+        : live.some((grant) => audienceOk(grant, context.audienceIds, resource.audienceId));
+    if (!covered) return decision(false, "audience_required");
   }
 
   if (action === "create_session" && actor.roles.includes("VIEWER") && !actor.roles.includes("SUBJECT") && context.requestedMode === "PREVIEW") {

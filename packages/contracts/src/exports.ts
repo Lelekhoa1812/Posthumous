@@ -26,6 +26,8 @@ export const EXPORT_FAILURE_CODES = [
   "subject_closed",
   "consent_withdrawn",
   "revoked",
+  "export_stale",
+  "build_timeout",
 ] as const;
 export const ExportFailureCodeSchema = z.enum(EXPORT_FAILURE_CODES);
 export type ExportFailureCode = z.infer<typeof ExportFailureCodeSchema>;
@@ -56,6 +58,8 @@ export const ExportCountsSchema = z.strictObject({
   voiceConsentRecords: z.number().int().nonnegative(),
   heirAttestations: z.number().int().nonnegative(),
   excludedAssets: z.number().int().nonnegative(),
+  /** Originals left out because a segment of the asset is attributed to a third party (the original would carry it). */
+  excludedThirdParty: z.number().int().nonnegative(),
   excludedSegments: z.number().int().nonnegative(),
   excludedClaims: z.number().int().nonnegative(),
 });

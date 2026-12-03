@@ -208,9 +208,15 @@ export function planSubjectExport(input: { rows: ExportSourceRows; scope: Export
   const assets = rows.assets.filter((a) => a.subjectId === subjectId);
   const textAssets = assets.filter((a) => a.state === "APPROVED" && !BLOCKED_RIGHTS.has(a.rightsState));
   const textAssetIds = new Set(textAssets.map((a) => a.id));
+  // An original is the whole file. If any segment of its asset is attributed to a third party, the file carries that
+  // person's words or voice, so the original is left out whole. (Owner-review decision: the safe default.)
+  const thirdPartyAssetIds = new Set(
+    rows.segments.filter((s) => s.subjectId === subjectId && s.attributionState === "THIRD_PARTY").map((s) => s.assetId),
+  );
 
   const originals: PlannedOriginal[] = [];
   let excludedAssets = assets.length - textAssets.length;
+  let excludedThirdParty = 0;
   if (scope.includeOriginals) {
     for (const asset of textAssets) {
       const blob = asset.blob;
@@ -224,6 +230,10 @@ export function planSubjectExport(input: { rows: ExportSourceRows; scope: Export
         blob.sizeBytes >= 0;
       if (!usable) {
         excludedAssets += 1;
+        continue;
+      }
+      if (thirdPartyAssetIds.has(asset.id)) {
+        excludedThirdParty += 1;
         continue;
       }
       originals.push({
@@ -323,6 +333,7 @@ export function planSubjectExport(input: { rows: ExportSourceRows; scope: Export
     voiceConsentRecords: voiceConsent.length,
     heirAttestations: heirAttestations.length,
     excludedAssets,
+    excludedThirdParty,
     excludedSegments,
     excludedClaims,
   };
