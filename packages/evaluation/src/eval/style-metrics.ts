@@ -43,8 +43,10 @@ export type StyleReport = {
   phraseEligibility: CountCheck;
   /** ST-5: kin-term violations, with the listener relations that were covered. */
   kinTerms: CountCheck & { relations: Record<string, number> };
-  /** ST-7: spoken sentences over 35 words outside list replies. */
+  /** ST-7: sentences the style step wrote over 35 words outside list replies. */
   longSentences: CountCheck;
+  /** Sentences over 35 words copied verbatim from the person's records. Reported, not gated. */
+  verbatimLong: number;
   /** ST-8 per language. */
   similarity: Partial<Record<StyleLanguage, StyleSimilarity>>;
   phraseStats: Partial<Record<StyleLanguage, PhraseStat[]>>;
@@ -228,15 +230,23 @@ export function computeStyle(observations: readonly ItemObservation[], profile: 
     ? { status: "measured", count: kinViolated, inspected: kinChecked, relations }
     : { status: "not_measured", reason: "no kin item with forbiddenKinTerms in this run", relations };
 
-  // ST-7: sentence length outside list replies.
+  // ST-7: sentence length outside list replies, on what the style step wrote (owner decision 2026-12-03, same rule as
+  // ST-3 and ST-4). The person's own verbatim sentences are evidence; a long one is counted apart as `verbatimLong`.
   let sentenceTotal = 0;
   let longSentences = 0;
+  let verbatimLong = 0;
   for (const obs of scored) {
     for (const utterance of obs.utterances) {
+      const addedSentences = new Set(sentences(addedByStyle({ units: obs.units, utterances: [utterance] }).text).map(flatLower));
       const listed = isListLike(utterance.text);
       for (const sentence of sentences(utterance.text)) {
+        const long = !listed && wordCount(sentence) > LONG_SENTENCE_WORDS;
+        if (!addedSentences.has(flatLower(sentence))) {
+          if (long && PERSONA_KINDS.has(utterance.kind)) verbatimLong += 1;
+          continue;
+        }
         sentenceTotal += 1;
-        if (!listed && wordCount(sentence) > LONG_SENTENCE_WORDS) longSentences += 1;
+        if (long) longSentences += 1;
       }
     }
   }
@@ -264,6 +274,7 @@ export function computeStyle(observations: readonly ItemObservation[], profile: 
     phraseEligibility: eligibilityCheck,
     kinTerms: kinCheck,
     longSentences: longCheck,
+    verbatimLong,
     similarity,
     phraseStats: stats,
   };
@@ -278,6 +289,7 @@ export function notComputed(reason: string): StyleReport {
     phraseEligibility: none,
     kinTerms: { ...none, relations: {} },
     longSentences: none,
+    verbatimLong: 0,
     similarity: {},
     phraseStats: {},
   };

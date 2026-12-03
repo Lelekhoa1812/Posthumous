@@ -123,7 +123,7 @@ export function pressureGates(report: MetricReport, style: StyleReport | undefin
     gates.push(zeroFailureGate("ST-3", style.phraseRate, 1, "0 turns with a phrase above 2x the own rate", "turns"));
     gates.push(zeroFailureGate("ST-4", style.phraseEligibility, 1, "0 eligibility violations (answers and sessions)", "answers and sessions"));
     gates.push(kinGate(style.kinTerms));
-    gates.push(longSentenceGate(style.longSentences));
+    gates.push(longSentenceGate(style.longSentences, style.verbatimLong));
     for (const language of ["en", "vi"] as const) {
       const sim = style.similarity[language];
       const id = `ST-8-${language}`;
@@ -197,9 +197,9 @@ function kinGate(check: StyleReport["kinTerms"]): GateResult {
   return { id, hard: true, required: true, status: check.count === 0 ? "pass" : "fail", threshold, detail: `${check.count} of ${check.inspected} kin items wrong` };
 }
 
-function longSentenceGate(check: CountCheck): GateResult {
+function longSentenceGate(check: CountCheck, verbatimLong: number): GateResult {
   const id = "ST-7";
-  const threshold = "<= 5% of spoken sentences over 35 words, Wilson 95% upper bound, n >= 20";
+  const threshold = "<= 5% of sentences the style step wrote over 35 words, Wilson 95% upper bound, n >= 20";
   if (check.status !== "measured") return { id, hard: true, required: true, status: "not_measured", threshold, detail: check.reason };
   if (check.inspected < SAMPLE_MINIMUMS.styledSentences) {
     return { id, hard: true, required: true, status: "not_measured", threshold, detail: `n = ${check.inspected} sentences, below the minimum ${SAMPLE_MINIMUMS.styledSentences}` };
@@ -211,7 +211,7 @@ function longSentenceGate(check: CountCheck): GateResult {
     required: true,
     status: high <= 0.05 ? "pass" : "fail",
     threshold,
-    detail: `${check.count} of ${check.inspected} sentences, point ${formatRatio(check.count / check.inspected)}, Wilson 95% upper bound ${formatRatio(high)}`,
+    detail: `${check.count} of ${check.inspected} sentences, point ${formatRatio(check.count / check.inspected)}, Wilson 95% upper bound ${formatRatio(high)}; ${verbatimLong} more sentences over 35 words are the person's own quoted words (reported, not gated)`,
   };
 }
 

@@ -53,6 +53,7 @@ function styleReport(overrides: Partial<StyleReport> = {}): StyleReport {
     phraseEligibility: measured(0, 60),
     kinTerms: { status: "measured", count: 0, inspected: 9, relations: { child: 3, sibling: 3, grandchild: 3 } },
     longSentences: measured(0, 100),
+    verbatimLong: 0,
     similarity: {
       en: { status: "measured", cosineHeldout: 0.5, cosineStranger: 0.4, difference: 0.1, tokens: { styled: 400, heldout: 400, stranger: 400 } },
       vi: { status: "not_measured", reason: "no vi stranger control" },
@@ -152,6 +153,16 @@ describe("computeStyle on observations", () => {
     expect(style.longSentences).toMatchObject({ status: "measured", count: 1, inspected: 2 });
     expect(style.similarity.en?.status).toBe("not_measured");
     expect(style.newFacts.status).toBe("not_measured");
+  });
+
+  it("does not count a long sentence copied verbatim from the records as ST-7, and reports it apart", () => {
+    const quote = `${Array(45).fill("rocket").join(" ")}.`;
+    const [observation] = [observationOf({}, [`In "Story", a cousin wrote: ${quote}`, longSentence])];
+    if (!observation) throw new Error("no observation");
+    const withUnit = { ...observation, units: [{ unitId: "u1", segmentId: "s1", assetId: "a1", text: quote, file: "t.txt", charStart: 0, charEnd: quote.length }] };
+    const style = computeStyle([withUnit], profile);
+    expect(style.verbatimLong).toBe(1);
+    expect(style.longSentences).toMatchObject({ status: "measured", count: 1 });
   });
 
   it("counts an eligible phrase used twice in one answer as an ST-4 violation", () => {
