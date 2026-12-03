@@ -35,7 +35,8 @@ export async function runMutation<TInput, TResponse extends Record<string, unkno
   opts: ServiceOpts | undefined,
   meta: MutationMeta,
   options: {
-    requireStepUp?: (opts: ServiceOpts | undefined) => void;
+    /** Reads the grant inside this transaction. A caller-supplied timestamp is never trusted. */
+    requireStepUp?: (tx: Tx, accountId: string) => Promise<void>;
     precheck?: (tx: import("@posthumous/db").Tx) => Promise<void>;
     body: (tx: import("@posthumous/db").Tx, requestId: string, validated: TInput) => Promise<TResponse>;
     idempotencyResponse?: (response: TResponse) => Record<string, unknown>;
@@ -49,6 +50,9 @@ export async function runMutation<TInput, TResponse extends Record<string, unkno
 
   try {
     return await withActor(actor, async (tx) => {
+      // Step-up is checked before an idempotent replay, so a stale session cannot reuse a stored response.
+      if (meta.privilegedStepUp && options.requireStepUp) await options.requireStepUp(tx, actor.accountId);
+
       const { replay, first } = await beginIdempotent(
         tx,
         actor.accountId,
@@ -58,8 +62,6 @@ export async function runMutation<TInput, TResponse extends Record<string, unkno
         (row) => (row && typeof row === "object" ? (row as TResponse) : null),
       );
       if (replay) return { ...replay, requestId: replay.requestId ?? requestId } as TResponse;
-
-      if (meta.privilegedStepUp && options.requireStepUp) options.requireStepUp(opts);
 
       if (options.precheck) await options.precheck(tx);
 

@@ -14,3 +14,4 @@ export * from "./grants";
 export * from "./memberships";
 export * from "./people";
 export * from "./stories";
+export * from "./step-up";

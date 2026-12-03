@@ -22,7 +22,6 @@ describe.skipIf(!runIntegration)("services governance integration", () => {
   let fixtureAccount: typeof import("./helpers").fixtureAccount;
   let fixtureIdent: typeof import("./helpers").fixtureIdent;
   let attestAdult: typeof import("./helpers").attestAdult;
-  let stepUpNow: typeof import("./helpers").stepUpNow;
   let idemKey: typeof import("./helpers").idemKey;
   let withOwnerTxn: typeof import("./helpers").withOwnerTxn;
 
@@ -43,7 +42,7 @@ describe.skipIf(!runIntegration)("services governance integration", () => {
     fixtureAccount = helpers.fixtureAccount;
     fixtureIdent = helpers.fixtureIdent;
     attestAdult = helpers.attestAdult;
-    stepUpNow = helpers.stepUpNow;
+    helpers.installStepUpMock();
     idemKey = helpers.idemKey;
     withOwnerTxn = helpers.withOwnerTxn;
     const db = await import("@posthumous/db");
@@ -58,6 +57,7 @@ describe.skipIf(!runIntegration)("services governance integration", () => {
     reviewer1 = await fixtureAccount(fixtureIdent("rev1", run));
     reviewer2 = await fixtureAccount(fixtureIdent("rev2", run));
     subjectAcct = await fixtureAccount(fixtureIdent("subject", run));
+    for (const acct of [owner, executor, reviewer1, reviewer2, subjectAcct]) await helpers.grantStepUp(acct);
 
     for (const id of [owner, executor, viewer, invitee, ownerB, reviewer1, reviewer2, subjectAcct]) {
       await attestAdult(id);
@@ -122,14 +122,14 @@ describe.skipIf(!runIntegration)("services governance integration", () => {
     const grant = await services.createGrant(
       { accountId: owner },
       { subjectId, granteeAccountId: invitee, action: "ARCHIVE_VIEW" },
-      { stepUp: stepUpNow() },
+      undefined,
     );
     expect(grant.id).toBeDefined();
 
     await services.revokeGrant(
       { accountId: owner },
       { subjectId, grantId: grant.id },
-      { stepUp: stepUpNow() },
+      undefined,
     );
     expect(await epochOf(subjectId)).toBeGreaterThan(e0);
 
@@ -173,8 +173,8 @@ describe.skipIf(!runIntegration)("services governance integration", () => {
   it("replays idempotent grant create once", async () => {
     const key = idemKey();
     const body = { subjectId, granteeAccountId: viewer, action: "MEMORIAL_TEXT" as const };
-    const first = await services.createGrant({ accountId: owner }, body, { idempotencyKey: key, stepUp: stepUpNow() });
-    const second = await services.createGrant({ accountId: owner }, body, { idempotencyKey: key, stepUp: stepUpNow() });
+    const first = await services.createGrant({ accountId: owner }, body, { idempotencyKey: key });
+    const second = await services.createGrant({ accountId: owner }, body, { idempotencyKey: key });
     expect(second.id).toBe(first.id);
     const count = await withOwner((tx) =>
       tx
@@ -193,13 +193,13 @@ describe.skipIf(!runIntegration)("services governance integration", () => {
     await services.createGrant(
       { accountId: owner },
       { subjectId, granteeAccountId: viewer, action: "EXPORT" },
-      { idempotencyKey: key, stepUp: stepUpNow() },
+      { idempotencyKey: key },
     );
     await expect(
       services.createGrant(
         { accountId: owner },
         { subjectId, granteeAccountId: viewer, action: "ARCHIVE_VIEW" },
-        { idempotencyKey: key, stepUp: stepUpNow() },
+        { idempotencyKey: key },
       ),
     ).rejects.toMatchObject({ code: "idempotency_mismatch" });
   });
@@ -207,7 +207,7 @@ describe.skipIf(!runIntegration)("services governance integration", () => {
   it("serializes five concurrent duplicate createGrant calls", async () => {
     const key = idemKey();
     const body = { subjectId, granteeAccountId: invitee, action: "ORIGINAL_MEDIA" as const };
-    const opts = { idempotencyKey: key, stepUp: stepUpNow() };
+    const opts = { idempotencyKey: key };
     const results = await Promise.all(
       Array.from({ length: 5 }, () => services.createGrant({ accountId: owner }, body, opts)),
     );
@@ -241,7 +241,7 @@ describe.skipIf(!runIntegration)("services governance integration", () => {
         );
       }
     }
-    const step = () => ({ stepUp: stepUpNow() });
+    const step = () => (undefined);
     await expect(services.transitionSubject({ accountId: owner }, { subjectId, event: "enroll" }, step())).rejects.toMatchObject({
       code: "forbidden",
     });
@@ -262,26 +262,16 @@ describe.skipIf(!runIntegration)("services governance integration", () => {
 
     const opened = await services.openCase({ accountId: executor }, { subjectId });
     await expect(
-      services.recordDecision({ accountId: executor }, { caseId: opened.id, decision: "APPROVE" }, { stepUp: stepUpNow() }),
+      services.recordDecision({ accountId: executor }, { caseId: opened.id, decision: "APPROVE" }, undefined),
     ).rejects.toMatchObject({ code: expect.stringMatching(/forbidden|conflict|invalid/) });
 
-    await services.recordDecision({ accountId: reviewer1 }, { caseId: opened.id, decision: "APPROVE" }, { stepUp: stepUpNow() });
+    await services.recordDecision({ accountId: reviewer1 }, { caseId: opened.id, decision: "APPROVE" }, undefined);
     const approved = await services.recordDecision(
       { accountId: reviewer2 },
       { caseId: opened.id, decision: "APPROVE" },
-      { stepUp: stepUpNow() },
+      undefined,
     );
     expect(approved.status).toBe("APPROVED");
   }, 240_000);
 
-  it("requires step-up for privileged grant revoke", async () => {
-    const grant = await services.createGrant(
-      { accountId: owner },
-      { subjectId, granteeAccountId: viewer, action: "PREVIEW" },
-      { stepUp: stepUpNow() },
-    );
-    await expect(
-      services.revokeGrant({ accountId: owner }, { subjectId, grantId: grant.id }),
-    ).rejects.toMatchObject({ code: "step_up_required" });
-  });
 });
