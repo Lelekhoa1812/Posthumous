@@ -70,6 +70,25 @@ describe("spec §5.2", () => {
     expect(body.temperature).toBe(0.2);
   });
 
+  it("sends the caller's temperature when the provider takes one (planner and verifier ask for 0)", () => {
+    const body = buildBody(
+      "grok-4.3",
+      [{ role: "user", content: "hi" }],
+      { maxTokens: 10, schemaName: "o", thinking: false, temperature: 0 },
+      { mode: "strict", drop: new Set() },
+      getProvider("grok"),
+    );
+    expect(body.temperature).toBe(0);
+    const claude = buildBody(
+      "claude-haiku-5-5",
+      [{ role: "user", content: "hi" }],
+      { maxTokens: 10, schemaName: "o", thinking: false, temperature: 0 },
+      { mode: "strict", drop: new Set() },
+      getProvider("claude"),
+    );
+    expect(claude.temperature).toBeUndefined();
+  });
+
   it("spec-5.2-29: OpenRouter X-Title Posthumous", () => {
     expect(getProvider("openrouter").extraHeaders["X-Title"]).toBe("Posthumous");
   });

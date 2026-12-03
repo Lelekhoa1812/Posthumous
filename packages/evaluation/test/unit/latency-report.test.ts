@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { percentile, renderSummary, summariseStages } from "../../src/latency-report";
+import { checkSlos, percentile, renderOutcomes, renderSummary, summariseOutcomes, summariseStages } from "../../src/latency-report";
 
 describe("server stage latency report", () => {
   it("uses nearest-rank percentiles", () => {
@@ -35,5 +35,25 @@ describe("server stage latency report", () => {
     const text = renderSummary(summariseStages([{ timings: { plan: 1234.4 }, responseClass: "ANSWER" }]), "test");
     expect(text).toContain("| plan | 1 | 1234 | 1234 | 1234 |");
     expect(text).toContain("Committed turns: 1 (ANSWER 1)");
+  });
+
+  it("checks service levels from outcomes and latency, codes only", () => {
+    const latency = summariseStages([
+      { timings: { plan: 1000 }, responseClass: "ANSWER" },
+      { timings: { plan: 9000 }, responseClass: "ABSTAIN" },
+    ]);
+    const outcomes = summariseOutcomes([
+      { state: "COMMITTED", errorCode: null },
+      { state: "COMMITTED", errorCode: null },
+      { state: "FAILED", errorCode: "provider_timeout" },
+      { state: "CANCELLED", errorCode: null },
+    ]);
+    const checks = checkSlos(latency, outcomes);
+    expect(checks.find((c) => c.name === "failure rate")).toMatchObject({ value: 1 / 3, ok: false });
+    expect(checks.find((c) => c.name === "server p95 ms")).toMatchObject({ value: 9000, ok: false });
+    expect(checks.find((c) => c.name === "abstain rate")).toMatchObject({ value: 0.5, ok: null });
+    const text = renderOutcomes(outcomes, checks);
+    expect(text).toContain("Error codes: provider_timeout 1.");
+    expect(text).toContain("| failure rate | 0.3333 | ≤ 0.01 | NO |");
   });
 });

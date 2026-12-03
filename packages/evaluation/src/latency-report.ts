@@ -1,5 +1,5 @@
 /**
- * Server stage latency report (mission T9, server half). Reads the stage timings every committed turn already stores
+ * Server stage latency and outcome report (mission T9 server half, X4). Reads the stage timings every committed turn already stores
  * (`turns.stage_timings`, milliseconds per stage) and prints p50/p95 per stage. Numbers only: no question, answer,
  * subject or account leaves the database. Operator script, so it uses the owner connection (AGENTS.md invariant 1).
  *
@@ -60,6 +60,71 @@ export function summariseStages(rows: StageRow[]): LatencySummary {
   return { turns: rows.length, stages, total: stat("total", totals), byClass };
 }
 
+export type OutcomeRow = { state: string; errorCode: string | null };
+export type OutcomeSummary = { turns: number; byState: Record<string, number>; byError: Record<string, number> };
+
+/** Turn outcomes by state and stable error code. Codes only; no text. */
+export function summariseOutcomes(rows: OutcomeRow[]): OutcomeSummary {
+  const byState: Record<string, number> = {};
+  const byError: Record<string, number> = {};
+  for (const row of rows) {
+    byState[row.state] = (byState[row.state] ?? 0) + 1;
+    if (row.errorCode) byError[row.errorCode] = (byError[row.errorCode] ?? 0) + 1;
+  }
+  return { turns: rows.length, byState, byError };
+}
+
+/**
+ * Service level objectives for the turn pipeline (mission X4). Targets are the first proposal, for owner review in
+ * docs/ops/slo.md; the check reports, it does not page anyone.
+ */
+export const SLOS = {
+  /** FAILED or OUTCOME_UNKNOWN among finished turns. */
+  failureRate: 0.01,
+  /** OUTCOME_UNKNOWN alone: a step may have run and was not repeated. */
+  unknownRate: 0.001,
+  /** Server time across recorded stages, p95, milliseconds. */
+  serverP95Ms: 8000,
+} as const;
+
+export type SloCheck = { name: string; value: number | null; target: string; ok: boolean | null };
+
+export function checkSlos(latency: LatencySummary, outcomes: OutcomeSummary): SloCheck[] {
+  const finished = ["COMMITTED", "FAILED", "OUTCOME_UNKNOWN"].reduce((n, k) => n + (outcomes.byState[k] ?? 0), 0);
+  const rate = (n: number) => (finished > 0 ? n / finished : null);
+  const failure = rate((outcomes.byState.FAILED ?? 0) + (outcomes.byState.OUTCOME_UNKNOWN ?? 0));
+  const unknown = rate(outcomes.byState.OUTCOME_UNKNOWN ?? 0);
+  const p95 = latency.total?.p95 ?? null;
+  const committed = latency.turns;
+  const abstain = committed > 0 ? (latency.byClass.ABSTAIN ?? 0) / committed : null;
+  const within = (value: number | null, max: number) => (value === null ? null : value <= max);
+  return [
+    { name: "failure rate", value: failure, target: `≤ ${SLOS.failureRate}`, ok: within(failure, SLOS.failureRate) },
+    { name: "outcome unknown rate", value: unknown, target: `≤ ${SLOS.unknownRate}`, ok: within(unknown, SLOS.unknownRate) },
+    { name: "server p95 ms", value: p95, target: `≤ ${SLOS.serverP95Ms}`, ok: within(p95, SLOS.serverP95Ms) },
+    { name: "abstain rate", value: abstain, target: "report; alert on a week-on-week change over 15 points", ok: null },
+  ];
+}
+
+export function renderOutcomes(outcomes: OutcomeSummary, checks: SloCheck[]): string {
+  const list = (r: Record<string, number>) =>
+    Object.entries(r)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, n]) => `${k} ${n}`)
+      .join(", ") || "none";
+  const fmt = (v: number | null) => (v === null ? "n/a" : v < 1 ? v.toFixed(4) : String(Math.round(v)));
+  return [
+    "## Outcomes and service levels",
+    "",
+    `Turns started: ${outcomes.turns}. States: ${list(outcomes.byState)}. Error codes: ${list(outcomes.byError)}.`,
+    "",
+    "| Objective | Value | Target | Met |",
+    "| --- | --- | --- | --- |",
+    ...checks.map((c) => `| ${c.name} | ${fmt(c.value)} | ${c.target} | ${c.ok === null ? "report" : c.ok ? "yes" : "NO"} |`),
+    "",
+  ].join("\n");
+}
+
 export function renderSummary(summary: LatencySummary, label: string): string {
   const line = (s: StageStat) => `| ${s.stage} | ${s.n} | ${Math.round(s.p50)} | ${Math.round(s.p95)} | ${Math.round(s.max)} |`;
   const classes = Object.entries(summary.byClass)
@@ -99,7 +164,15 @@ async function main(argv: string[]): Promise<void> {
     const summary = summariseStages(
       rows.map((r) => ({ timings: (r.stage_timings ?? {}) as Record<string, unknown>, responseClass: r.response_class })),
     );
-    const text = renderSummary(summary, `last ${days} days`);
+    const outcomeRows = await withOwner((tx) =>
+      tx
+        .selectFrom("turns")
+        .select(["state", "error_code"])
+        .where("created_at", ">=", sql<Date>`now() - make_interval(days => ${days})`)
+        .execute(),
+    );
+    const outcomes = summariseOutcomes(outcomeRows.map((r) => ({ state: r.state, errorCode: r.error_code })));
+    const text = `${renderSummary(summary, `last ${days} days`)}\n${renderOutcomes(outcomes, checkSlos(summary, outcomes))}`;
     const out = arg("--out");
     if (out) writeFileSync(resolve(out), text);
     process.stdout.write(text);
