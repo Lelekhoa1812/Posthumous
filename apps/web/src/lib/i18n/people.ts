@@ -28,6 +28,10 @@ export type PeopleMessages = {
   confirmStopTitle: string;
   confirmStopBody: string;
   confirmRemoveTitle: string;
+  leaveAction: string;
+  confirmLeaveTitle: string;
+  confirmLeaveBody: string;
+  leaveFailed: string;
   confirmRemoveBody: string;
   confirmAdultLabel: string;
   acceptDisclosureTitle: string;
@@ -83,6 +87,10 @@ const EN: PeopleMessages = {
   confirmStopTitle: "Stop talk for this person?",
   confirmStopBody: "They can still read stories you have shared. They cannot speak in the memorial room.",
   confirmRemoveTitle: "Remove this person from the memorial?",
+  leaveAction: "Leave this memorial",
+  confirmLeaveTitle: "Leave this memorial?",
+  confirmLeaveBody: "You will no longer see its stories or talk with it, and any conversation open now ends. The keeper can invite you again if you change your mind.",
+  leaveFailed: "That did not work. Please try again.",
   confirmRemoveBody: "They will lose access to stories and the memorial room. You can invite them again later.",
   confirmAdultLabel: "I am 18 or older",
   acceptDisclosureTitle: "Before you join",
@@ -140,6 +148,10 @@ const VI: PeopleMessages = {
   confirmStopTitle: "Dừng nói chuyện cho người này?",
   confirmStopBody: "Họ vẫn đọc được kỷ niệm bạn đã chia sẻ. Họ không nói trong phòng kỷ niệm.",
   confirmRemoveTitle: "Gỡ người này khỏi kỷ niệm?",
+  leaveAction: "Rời kỷ niệm này",
+  confirmLeaveTitle: "Rời kỷ niệm này?",
+  confirmLeaveBody: "Bạn sẽ không còn xem các câu chuyện hay trò chuyện ở đây, và cuộc trò chuyện đang mở sẽ kết thúc. Người giữ kỷ niệm có thể mời bạn lại nếu bạn đổi ý.",
+  leaveFailed: "Chưa thực hiện được. Vui lòng thử lại.",
   confirmRemoveBody: "Họ mất quyền xem kỷ niệm và phòng kỷ niệm. Bạn có thể mời lại sau.",
   confirmAdultLabel: "Tôi từ 18 tuổi trở lên",
   acceptDisclosureTitle: "Trước khi bạn tham gia",

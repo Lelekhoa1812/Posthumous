@@ -242,6 +242,28 @@ describe.skipIf(!runIntegration)("invitation definer functions", () => {
     await expect(services.recordListenerDisclosure({ accountId: listener }, { subjectId, confirmAdult: true, disclosureVersion: "listener-ai-disclosure-2026-12" })).resolves.toMatchObject({ subjectId });
   });
 
+  it("a listener can leave on their own; their seat and grants end and the keeper cannot be removed this way", async () => {
+    const listener = await helpers.fixtureAccount(helpers.fixtureIdent("d-leaver", run));
+    const inv = await invite(true);
+    await services.acceptFamilyInvitation({ accountId: listener }, { token: inv.token!, confirmAdult: true, disclosureVersion: "listener-ai-disclosure-2026-12" });
+    const epochBefore = await withOwner((tx) => tx.selectFrom("subjects").select("policy_epoch").where("id", "=", subjectId).executeTakeFirstOrThrow());
+
+    const left = await services.leaveMemorial({ accountId: listener }, { subjectId });
+    expect(left.seatsLeft).toBeGreaterThanOrEqual(1);
+
+    const [seats, grants, epochAfter] = await withOwner(async (tx) => [
+      await tx.selectFrom("memberships").select("status").where("subject_id", "=", subjectId).where("account_id", "=", listener).execute(),
+      await tx.selectFrom("grants").select("id").where("subject_id", "=", subjectId).where("grantee_account_id", "=", listener).where("revoked_at", "is", null).execute(),
+      await tx.selectFrom("subjects").select("policy_epoch").where("id", "=", subjectId).executeTakeFirstOrThrow(),
+    ] as const);
+    expect(seats.every((m) => m.status === "REVOKED")).toBe(true);
+    expect(grants).toEqual([]);
+    expect(Number(epochAfter.policy_epoch)).toBeGreaterThan(Number(epochBefore.policy_epoch));
+
+    await expect(services.leaveMemorial({ accountId: listener }, { subjectId })).rejects.toMatchObject({ message: "subject_not_found" });
+    await expect(services.leaveMemorial({ accountId: owner }, { subjectId })).rejects.toMatchObject({ message: "steward_cannot_leave" });
+  });
+
   it("a non-member cannot record a disclosure, even by calling the function directly", async () => {
     const outsider = await helpers.fixtureAccount(helpers.fixtureIdent("d-outsider", run));
     const { sql, withActor } = await import("@posthumous/db");

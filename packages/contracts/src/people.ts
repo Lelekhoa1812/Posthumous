@@ -80,6 +80,12 @@ export const StopTalkRequestSchema = z.strictObject({
 });
 export type StopTalkRequest = z.infer<typeof StopTalkRequestSchema>;
 
+/** The caller leaves a memorial they were invited to (mission X5). Stewards cannot leave this way. */
+export const LeaveMemorialRequestSchema = z.strictObject({ subjectId: UuidSchema });
+export type LeaveMemorialRequest = z.infer<typeof LeaveMemorialRequestSchema>;
+export const LeaveMemorialResponseSchema = z.strictObject({ subjectId: UuidSchema, seatsLeft: z.number().int().nonnegative(), requestId: z.string() });
+export type LeaveMemorialResponse = z.infer<typeof LeaveMemorialResponseSchema>;
+
 export const RemoveFromMemorialRequestSchema = z.strictObject({
   subjectId: UuidSchema,
   membershipId: UuidSchema,

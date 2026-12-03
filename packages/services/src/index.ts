@@ -20,6 +20,7 @@ export { recordConsentEvent, getConsentState } from "./consent";
 export { revokeMembership, listMembers } from "./memberships";
 export {
   getListenerGate,
+  leaveMemorial,
   listAudiences,
   listPeople,
   recordListenerDisclosure,

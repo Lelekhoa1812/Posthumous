@@ -3,6 +3,7 @@ import { peopleMessages } from "@/lib/i18n/people";
 import { readLocaleCookie, LOCALE_COOKIE } from "@/lib/i18n/locale";
 import { cookies } from "next/headers";
 import { OpenMemorialButton } from "@/components/app/open-memorial-button";
+import { LeaveMemorial } from "@/components/people/leave-memorial";
 import { Monogram } from "@/components/app/monogram";
 import { serverCopy } from "@/lib/i18n/server";
 import { ensureListenerDisclosure } from "@/components/people/listener-disclosure-gate";
@@ -104,7 +105,9 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
             </li>
           ))}
         </ol>
-      ) : null}
+      ) : (
+        <LeaveMemorial subjectId={subjectId} copy={peopleCopy} />
+      )}
     </div>
   );
 }

@@ -3,6 +3,10 @@ import {
   AudienceListResponseSchema,
   AudienceSummarySchema,
   LISTENER_DISCLOSURE_VERSION,
+  LeaveMemorialRequestSchema,
+  LeaveMemorialResponseSchema,
+  type LeaveMemorialRequest,
+  type LeaveMemorialResponse,
   ListenerGateRequestSchema,
   ListenerGateResponseSchema,
   PeopleListRequestSchema,
@@ -259,6 +263,32 @@ export async function removeFromMemorial(
       return { membershipId: membership.id, policyEpoch: Number(epoch.policy_epoch), requestId };
     },
     idempotencyResponse: (r) => ({ membershipId: r.membershipId, policyEpoch: r.policyEpoch, requestId: r.requestId }),
+  });
+}
+
+/**
+ * The caller leaves a memorial they were invited to: their seats, grants and audience places for this subject are
+ * revoked in one transaction by `app.leave_memorial` (0034), whose triggers bump policy_epoch and end their talk
+ * sessions. A steward (OWNER, SUBJECT, EXECUTOR) gets `steward_cannot_leave`.
+ */
+export async function leaveMemorial(actor: ServiceActor, input: LeaveMemorialRequest, opts?: ServiceOpts): Promise<LeaveMemorialResponse> {
+  const validated = LeaveMemorialRequestSchema.parse(input);
+  return runMutation(actor, validated, LeaveMemorialRequestSchema, opts, {
+    route: "people.leave",
+    auditAction: "people.leave",
+    targetType: "subject",
+    targetId: validated.subjectId,
+  }, {
+    body: async (tx, requestId, v) => {
+      const result = await sql<{ seats: number }>`select app.leave_memorial(${v.subjectId}) as seats`.execute(tx).catch((err: unknown) => {
+        const code = (err as { code?: string }).code;
+        if (code === "22023") throw new ServiceError("conflict", "steward_cannot_leave");
+        if (code === "42501") throw new ServiceError("not_found", "subject_not_found");
+        throw err;
+      });
+      return LeaveMemorialResponseSchema.parse({ subjectId: v.subjectId, seatsLeft: Number(result.rows[0]?.seats ?? 0), requestId });
+    },
+    idempotencyResponse: (r) => r,
   });
 }
 
