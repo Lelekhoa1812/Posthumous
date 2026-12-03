@@ -13,6 +13,7 @@ import { KIN_ADDRESS_WORDS, bareDeixisQuote, leadingAddressWord, listenerVocativ
 import { planVoice, type VoiceInputLine } from "./voice";
 import { quoteCaption } from "./language";
 import { conflictAttributedSpeak } from "./templates";
+import { capFillers } from "./filler-cap";
 
 export type LineSource = FrameSource;
 
@@ -143,7 +144,7 @@ function styleNotes(profile: StyleProfile | null, listenerScope: string | null, 
   for (const term of validAddressTerms(profile, listenerScope, viewerRelation).slice(0, 3)) notes.push(`Address term for this listener: ${term}`);
   const self = profile.selfReference[0]?.text;
   if (self) notes.push(`Self-reference the person used: ${self}. Do not add another.`);
-  for (const filler of profile.fillers.slice(0, 2)) notes.push(`Filler: ${filler.text}`);
+  for (const filler of profile.fillers.slice(0, 2)) notes.push(`Optional filler, rare: ${filler.text}`);
   for (const phrase of profile.signaturePhrases.slice(0, 2)) notes.push(`Signature phrase, at most once: ${phrase.text}`);
   return notes;
 }
@@ -245,7 +246,7 @@ export async function composeStyle(
   router: Router | null,
   verified: VerifiedProposition[],
   ctx: StyleContext,
-  options: { signal?: AbortSignal; deadlineMs?: number; allowModel?: boolean } = {},
+  options: { signal?: AbortSignal; deadlineMs?: number; allowModel?: boolean; turnId?: string } = {},
 ): Promise<{ lines: StyledLine[]; provider: string | null; model: string | null }> {
   const templates = verified.map((prop, index) => {
     const line = templateLine(prop, ctx, {
@@ -295,7 +296,14 @@ export async function composeStyle(
       }
       lines[i] = { id: prop.id, text: speakable(styled, prop), styled: true, driftReasons: [] };
     }
-    return { lines, provider: reply.provider, model: reply.model };
+    const capped = capFillers({
+      lines,
+      props: verified,
+      templates,
+      profile: ctx.profile,
+      turnId: options.turnId ?? verified.map((prop) => `${prop.id}:${prop.text}`).join("|"),
+    });
+    return { lines: capped, provider: reply.provider, model: reply.model };
   } catch {
     return { lines, provider: null, model: null };
   }

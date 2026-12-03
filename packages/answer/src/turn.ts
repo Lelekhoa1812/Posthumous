@@ -618,7 +618,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       return { verdicts: outcome.verdicts ? [...outcome.verdicts] : null, provider: outcome.provider, model: outcome.model };
     });
     const styled = await timed("style", 9, "style_composition", false, () =>
-      composeStyle(stop.signal.aborted ? null : deps.router, verified.propositions, ctx, { signal: stop.signal, deadlineMs: limits.style, allowModel: !stop.signal.aborted }),
+      composeStyle(stop.signal.aborted ? null : deps.router, verified.propositions, ctx, { signal: stop.signal, deadlineMs: limits.style, allowModel: !stop.signal.aborted, turnId: base.turnId }),
     );
     note("style_composition", styled.provider, styled.model);
     const judged = await relevancePromise;
