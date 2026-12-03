@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { chooseFishModel, medianMs, resolveFishModel, type FishModelCandidate } from "../../src/fish-model";
-import { FISH_PAID_MODEL, assertMemorialFishModel } from "../../src/providers/fish";
+import { FISH_DEFAULT_MEMORIAL_MODEL, FISH_FREE_MEMORIAL_MODEL, assertMemorialFishModel, fishLatencyFor, memorialFishModels } from "../../src/providers/fish";
+
+const PAID = { FISH_AUDIO_ALLOW_PAID: "1" };
 
 const pass = (model: string, medianTotalMs: number | null): FishModelCandidate => ({
   model,
@@ -27,21 +29,24 @@ describe("chooseFishModel", () => {
     expect(chooseFishModel([s2BadRoundTrip, pass("s3-pro", 686)])).toBe("s3-pro");
   });
 
-  it("falls back to s2.1-pro when neither model was measured", () => {
-    expect(chooseFishModel([])).toBe(FISH_PAID_MODEL);
-    expect(chooseFishModel([pass("s2.1-pro", null), pass("s3-pro", null)])).toBe(FISH_PAID_MODEL);
+  it("falls back to the free default when no model was measured", () => {
+    expect(FISH_DEFAULT_MEMORIAL_MODEL).toBe("s3-pro-free");
+    expect(chooseFishModel([])).toBe(FISH_DEFAULT_MEMORIAL_MODEL);
+    expect(chooseFishModel([pass("s2.1-pro", null), pass("s3-pro", null)])).toBe(FISH_DEFAULT_MEMORIAL_MODEL);
     const unmeasured: FishModelCandidate = { model: "s3-pro", medianTotalMs: null, likenessPass: false, roundTripPass: false };
-    expect(chooseFishModel([unmeasured])).toBe(FISH_PAID_MODEL);
+    expect(chooseFishModel([unmeasured])).toBe(FISH_DEFAULT_MEMORIAL_MODEL);
   });
 
-  it("breaks an exact speed tie in favour of the paid default", () => {
-    expect(chooseFishModel([pass("s3-pro", 700), pass("s2.1-pro", 700)])).toBe("s2.1-pro");
-    expect(chooseFishModel([pass("s2.1-pro", 700), pass("s3-pro", 700)])).toBe("s2.1-pro");
+  it("breaks an exact speed tie in favour of the default", () => {
+    expect(chooseFishModel([pass("s3-pro", 700), pass("s3-pro-free", 700)])).toBe("s3-pro-free");
+    expect(chooseFishModel([pass("s3-pro-free", 700), pass("s2.1-pro", 700)])).toBe("s3-pro-free");
   });
 
-  it("ignores candidates for models that are not memorial models", () => {
+  it("ignores candidates for models that are not memorial models, or not allowed", () => {
     expect(chooseFishModel([pass("s2.1-pro-free", 10), pass("s3-pro", 686)])).toBe("s3-pro");
-    expect(chooseFishModel([pass("s2.1-pro-free", 10)])).toBe(FISH_PAID_MODEL);
+    expect(chooseFishModel([pass("s2.1-pro-free", 10)])).toBe(FISH_DEFAULT_MEMORIAL_MODEL);
+    expect(chooseFishModel([pass("s3-pro", 300), pass("s3-pro-free", 900)], memorialFishModels({}))).toBe("s3-pro-free");
+    expect(chooseFishModel([pass("s3-pro", 300), pass("s3-pro-free", 900)], memorialFishModels(PAID))).toBe("s3-pro");
   });
 
   it("uses s2.1-pro for a single eligible s2.1-pro candidate", () => {
@@ -50,10 +55,12 @@ describe("chooseFishModel", () => {
 });
 
 describe("resolveFishModel and medianMs", () => {
-  it("falls back to the paid default for a replica with no recorded model", () => {
-    expect(resolveFishModel(null)).toBe(FISH_PAID_MODEL);
-    expect(resolveFishModel(undefined)).toBe(FISH_PAID_MODEL);
-    expect(resolveFishModel("s3-pro")).toBe("s3-pro");
+  it("falls back to the free default for a replica with no recorded model, or a paid one while paid use is off", () => {
+    expect(resolveFishModel(null)).toBe(FISH_DEFAULT_MEMORIAL_MODEL);
+    expect(resolveFishModel(undefined)).toBe(FISH_DEFAULT_MEMORIAL_MODEL);
+    expect(resolveFishModel("s3-pro")).toBe(FISH_DEFAULT_MEMORIAL_MODEL);
+    expect(resolveFishModel("s3-pro", true)).toBe("s3-pro");
+    expect(resolveFishModel("s3-pro-free")).toBe("s3-pro-free");
   });
 
   it("takes the median of measured times and ignores non-finite values", () => {
@@ -65,10 +72,18 @@ describe("resolveFishModel and medianMs", () => {
 });
 
 describe("memorial model enforcement", () => {
-  it("admits s2.1-pro and s3-pro, and refuses the free bench model", () => {
-    expect(() => assertMemorialFishModel("s2.1-pro")).not.toThrow();
-    expect(() => assertMemorialFishModel(" s3-pro ")).not.toThrow();
-    expect(() => assertMemorialFishModel("s2.1-pro-free")).toThrow();
-    expect(() => assertMemorialFishModel("s9-pro")).toThrow();
+  it("admits the free model always and the paid models only when paid use is on; refuses the old free bench model", () => {
+    expect(() => assertMemorialFishModel(FISH_FREE_MEMORIAL_MODEL, {})).not.toThrow();
+    expect(() => assertMemorialFishModel("s2.1-pro", {})).toThrow(/paid fish models are off/);
+    expect(() => assertMemorialFishModel(" s3-pro ", {})).toThrow();
+    expect(() => assertMemorialFishModel("s2.1-pro", PAID)).not.toThrow();
+    expect(() => assertMemorialFishModel(" s3-pro ", PAID)).not.toThrow();
+    expect(() => assertMemorialFishModel("s2.1-pro-free", PAID)).toThrow();
+    expect(() => assertMemorialFishModel("s9-pro", PAID)).toThrow();
+  });
+
+  it("asks the free model for balanced latency, since low is not available on it", () => {
+    expect(fishLatencyFor("s3-pro-free")).toBe("balanced");
+    expect(fishLatencyFor("s3-pro")).toBe("low");
   });
 });

@@ -102,3 +102,12 @@ The product owner decided this on 2026-12-02.
 - A removed listener keeps the stories they were shown. Talk ends at once.
 - Preview needs one-off set-up work for each store.
 - Activation takes longer. A wrong tone or a wrong speaker cannot reach the family.
+
+## Amendment 2026-12-03: free Fish model by default
+
+Fish's pricing docs (checked 2026-12-03) list `s2.1-pro` and `s3-pro` at $15 per million UTF-8 bytes. The `s2.1-pro-free` window ended (its blog's last stated date was 30 November 2026). The only $0 model is `s3-pro-free`, under fair-use limits and without `latency: "low"`. The project runs on free tiers, so (user decision 2026-12-03):
+
+- Memorial speech defaults to `s3-pro-free` and asks it for `latency: "balanced"`, the lowest it accepts.
+- Paid models (`s2.1-pro`, `s3-pro`) are refused unless `FISH_AUDIO_ALLOW_PAID=1`. With paid use off, the activation probe tests only `s3-pro-free`, and a replica that recorded a paid model speaks with `s3-pro-free`.
+- With paid use on, the per-voice rule of the 2026-12-02 amendment applies across all three models, and a tie goes to `s3-pro-free`.
+- Open: likeness and Vietnamese tone on `s3-pro-free` have not been benched; the earlier A/B covered `s2.1-pro` and `s3-pro`. The `s1` model retires on 31 December 2026 and is not used here.

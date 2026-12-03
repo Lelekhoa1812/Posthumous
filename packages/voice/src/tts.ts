@@ -16,7 +16,7 @@ export interface SpeakOptions {
   previousText?: string;
   pronunciationDictionaries?: readonly { id: string; versionId: string }[];
   /**
-   * `memorial` speaks to the family: paid Fish model, memorial key pool, latency `low`, streamed body.
+   * `memorial` speaks to the family: a memorial Fish model (free `s3-pro-free` unless paid use is on), memorial key pool, the lowest latency that model accepts, streamed body.
    * Omit this for the bench. The bench may still select `s2.1-pro-free`.
    */
   audience?: "memorial" | "bench";
@@ -48,8 +48,8 @@ export function createSynthesiser(deps: VoiceDeps): Synthesiser {
       const memorial = opts.audience === "memorial";
       const speed = opts.speed === undefined ? undefined : Math.max(0.7, Math.min(1.3, opts.speed));
       if (memorial && ref.provider === "fish_audio") {
-        assertMemorialFishModel(opts.model ?? settings.fishTtsModel);
         const env = deps.env ?? process.env;
+        assertMemorialFishModel(opts.model ?? settings.fishTtsModel, env);
         if (!isMemorialSlot(key.slot, env.FISH_AUDIO_MEMORIAL_KEY_INDEXES)) {
           throw new VoiceError("not_configured", "this fish key is bench-only");
         }
@@ -61,7 +61,7 @@ export function createSynthesiser(deps: VoiceDeps): Synthesiser {
       if (ref.provider === "minimax" && opts.format && opts.format !== "mp3" && opts.format !== "wav") {
         throw new VoiceError("invalid_request", "minimax returns mp3 or wav only");
       }
-      const playback = memorial && ref.provider === "fish_audio" ? memorialFishPlayback(speed ?? 1) : null;
+      const playback = memorial && ref.provider === "fish_audio" ? memorialFishPlayback(speed ?? 1, opts.model ?? settings.fishTtsModel) : null;
       const minimaxBase = ref.provider === "minimax" ? minimaxBaseUrl(deps.env ?? process.env) : undefined;
       return runPinned(deps, key, {
         scope: "tts",

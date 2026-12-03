@@ -27,13 +27,22 @@ function scriptedFishProbeTestDouble(scripts: Record<string, Script>) {
   return { run, calls };
 }
 
-const input = { replicaId: "replica-1", ref: REF, languages: ["en", "vi"] as const, reference: REFERENCE };
+/** Paid models are probed only when the operator opts in (FISH_AUDIO_ALLOW_PAID=1). Most cases below compare them. */
+const input = { replicaId: "replica-1", ref: REF, languages: ["en", "vi"] as const, reference: REFERENCE, env: { FISH_AUDIO_ALLOW_PAID: "1" } };
+const freeOnly = { replicaId: "replica-1", ref: REF, languages: ["en", "vi"] as const, reference: REFERENCE, env: {} };
 
 describe("selectFishModelWithProbes (test double, no paid calls)", () => {
-  it("probes both models once each, in order, with the same reference and lines", async () => {
+  it("probes only the free model while paid use is off, and keeps it when it passes", async () => {
+    const double = scriptedFishProbeTestDouble({ "s3-pro-free": { medianTotalMs: 1200, likenessPass: true, roundTripPass: true } });
+    const out = await selectFishModelWithProbes(freeOnly, double.run);
+    expect(double.calls.map((c) => c.model)).toEqual(["s3-pro-free"]);
+    expect(out.model).toBe("s3-pro-free");
+  });
+
+  it("probes every memorial model once each, in order, with the same reference and lines, when paid use is on", async () => {
     const double = scriptedFishProbeTestDouble({});
     await selectFishModelWithProbes(input, double.run);
-    expect(double.calls.map((c) => c.model)).toEqual(["s2.1-pro", "s3-pro"]);
+    expect(double.calls.map((c) => c.model)).toEqual(["s3-pro-free", "s2.1-pro", "s3-pro"]);
     for (const call of double.calls) {
       expect(call.replicaId).toBe("replica-1");
       expect(call.ref).toBe(REF);
@@ -49,7 +58,7 @@ describe("selectFishModelWithProbes (test double, no paid calls)", () => {
     });
     const out = await selectFishModelWithProbes(input, double.run);
     expect(out.model).toBe("s3-pro");
-    expect(out.candidates.map((c) => c.model)).toEqual(["s2.1-pro", "s3-pro"]);
+    expect(out.candidates.map((c) => c.model)).toEqual(["s3-pro-free", "s2.1-pro", "s3-pro"]);
   });
 
   it("falls back to s2.1-pro when s3-pro fails likeness, however fast it is", async () => {
@@ -60,9 +69,9 @@ describe("selectFishModelWithProbes (test double, no paid calls)", () => {
     expect((await selectFishModelWithProbes(input, double.run)).model).toBe("s2.1-pro");
   });
 
-  it("falls back to s2.1-pro when neither model was measured", async () => {
+  it("falls back to the free default when no model was measured", async () => {
     const double = scriptedFishProbeTestDouble({});
-    expect((await selectFishModelWithProbes(input, double.run)).model).toBe("s2.1-pro");
+    expect((await selectFishModelWithProbes(input, double.run)).model).toBe("s3-pro-free");
   });
 
   it("treats a probe that throws as unmeasured, so s3-pro is not chosen on its failure", async () => {
@@ -72,7 +81,7 @@ describe("selectFishModelWithProbes (test double, no paid calls)", () => {
     });
     const out = await selectFishModelWithProbes(input, double.run);
     expect(out.model).toBe("s2.1-pro");
-    expect(out.candidates[1]).toEqual({ model: "s3-pro", medianTotalMs: null, likenessPass: false, roundTripPass: false });
+    expect(out.candidates[2]).toEqual({ model: "s3-pro", medianTotalMs: null, likenessPass: false, roundTripPass: false });
   });
 
   it("never chooses s3-pro when it failed the round trip, even if faster and likeness-clean", async () => {

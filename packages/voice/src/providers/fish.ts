@@ -5,38 +5,65 @@ import { readJson, speechCall, type FetchLike } from "../http";
 import type { SpeechKey } from "../keys";
 import type { AudioInput, SynthesisOutput, Transcript } from "../types";
 
-/** Paid model. The `model` header selects it. Omitting the header also bills this model. */
+/** Paid model ($15 per million UTF-8 bytes, Fish pricing docs checked 2026-12-03). Omitting the header also bills it. */
 export const FISH_PAID_MODEL = "s2.1-pro";
-/** Bench only. Memorial playback refuses this id. */
+/** Bench only. Its free window ended (Fish blog: through 30 Nov 2026). Memorial playback refuses this id. */
 export const FISH_FREE_MODEL = "s2.1-pro-free";
 /**
- * Models memorial playback may use. `s2.1-pro` is the default. `s3-pro` is admitted per voice only when the activation
- * probe shows it is faster and still clears the likeness rule (ADR 0011 amendment 2026-12-02, fish-model.ts).
+ * The $0 model under fair-use limits (Fish pricing docs, checked 2026-12-03). The memorial default while the project
+ * runs on the free tier (user decision 2026-12-03). `latency: "low"` is not available on it.
  */
-export const FISH_MEMORIAL_MODELS = [FISH_PAID_MODEL, "s3-pro"] as const;
+export const FISH_FREE_MEMORIAL_MODEL = "s3-pro-free";
+/** Paid models memorial playback may use when `FISH_AUDIO_ALLOW_PAID=1`. */
+export const FISH_PAID_MEMORIAL_MODELS = [FISH_PAID_MODEL, "s3-pro"] as const;
+/**
+ * Models memorial playback may use. The free model is the default; the paid ones are admitted only when paid use is
+ * allowed, and then per voice by the activation probe (ADR 0011 amendments 2026-12-02 and 2026-12-03, fish-model.ts).
+ */
+export const FISH_MEMORIAL_MODELS = [FISH_FREE_MEMORIAL_MODEL, ...FISH_PAID_MEMORIAL_MODELS] as const;
 export type FishMemorialModel = (typeof FISH_MEMORIAL_MODELS)[number];
+export const FISH_DEFAULT_MEMORIAL_MODEL: FishMemorialModel = FISH_FREE_MEMORIAL_MODEL;
 
 export function isFishMemorialModel(model: string): model is FishMemorialModel {
   return (FISH_MEMORIAL_MODELS as readonly string[]).includes(model);
 }
+
+/** Paid Fish models are refused unless the operator opts in. The project runs on the free tier. */
+export function fishPaidAllowed(env: Record<string, string | undefined> = process.env): boolean {
+  return env.FISH_AUDIO_ALLOW_PAID?.trim() === "1";
+}
+
+/** The memorial models this deployment may speak with, default first. */
+export function memorialFishModels(env: Record<string, string | undefined> = process.env): readonly FishMemorialModel[] {
+  return fishPaidAllowed(env) ? FISH_MEMORIAL_MODELS : [FISH_FREE_MEMORIAL_MODEL];
+}
+
 /**
- * Lowest latency in the TTS schema (`low` | `balanced` | `normal`).
- * https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech
+ * Lowest latency each model accepts (`low` | `balanced` | `normal`). `low` is not available on the free model.
+ * https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits
  */
+export function fishLatencyFor(model: string): "low" | "balanced" {
+  return model.trim() === FISH_FREE_MEMORIAL_MODEL ? "balanced" : "low";
+}
+/** Lowest latency on the paid models. */
 export const MEMORIAL_FISH_LATENCY = "low" as const;
 /** Documented minimum. Smaller chunks start audio sooner. Range is 100–300. */
 export const MEMORIAL_FISH_CHUNK_LENGTH = 100;
 
-export function assertMemorialFishModel(model: string): void {
-  if (!isFishMemorialModel(model.trim())) {
-    throw new VoiceError("invalid_request", "memorial playback requires the paid fish model");
+export function assertMemorialFishModel(model: string, env: Record<string, string | undefined> = process.env): void {
+  const id = model.trim();
+  if (!isFishMemorialModel(id)) {
+    throw new VoiceError("invalid_request", "memorial playback requires a memorial fish model");
+  }
+  if (id !== FISH_FREE_MEMORIAL_MODEL && !fishPaidAllowed(env)) {
+    throw new VoiceError("invalid_request", "paid fish models are off; set FISH_AUDIO_ALLOW_PAID=1 to use them");
   }
 }
 
 /** Settings memorial Fish playback sends, and the same values that enter the cache digest. */
-export function memorialFishPlayback(speed = 1): SpeechCacheSettings {
+export function memorialFishPlayback(speed = 1, model: string = FISH_DEFAULT_MEMORIAL_MODEL): SpeechCacheSettings {
   return {
-    latency: MEMORIAL_FISH_LATENCY,
+    latency: fishLatencyFor(model),
     format: "mp3",
     normalize: true,
     speed,

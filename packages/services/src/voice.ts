@@ -59,8 +59,8 @@ import {
   createSynthesiser,
   createTranscriber,
   encodeWav,
-  FISH_MEMORIAL_MODELS,
-  FISH_PAID_MODEL,
+  fishPaidAllowed,
+  memorialFishModels,
   chooseFishModel,
   evaluateClone,
   formatVoiceRef,
@@ -1104,11 +1104,12 @@ export type FishModelProbeRunner = (input: FishModelProbeInput) => Promise<FishM
  * Probes run one at a time. A probe that throws is recorded as unmeasured for that model, so it can never be chosen.
  */
 export async function selectFishModelWithProbes(
-  input: { replicaId: string; ref: VoiceRef; languages: readonly ("en" | "vi")[]; reference: FishProbeReference },
+  input: { replicaId: string; ref: VoiceRef; languages: readonly ("en" | "vi")[]; reference: FishProbeReference; env?: Record<string, string | undefined> },
   probe: FishModelProbeRunner,
 ): Promise<{ model: FishMemorialModel; candidates: FishModelCandidate[] }> {
   const candidates: FishModelCandidate[] = [];
-  for (const model of FISH_MEMORIAL_MODELS) {
+  const allowed = memorialFishModels(input.env ?? process.env);
+  for (const model of allowed) {
     try {
       const measured = await probe({ ...input, model });
       candidates.push({ ...measured, model });
@@ -1116,7 +1117,7 @@ export async function selectFishModelWithProbes(
       candidates.push({ model, medianTotalMs: null, likenessPass: false, roundTripPass: false });
     }
   }
-  return { model: chooseFishModel(candidates), candidates };
+  return { model: chooseFishModel(candidates, allowed), candidates };
 }
 
 /** The production probe: the same round-trip and likeness gate the replica was built with, run for one Fish model. */
@@ -1288,11 +1289,11 @@ export async function previewVoice(
   const text = voicePreviewText(validated.language, validated.previewId);
   const deps = voiceDeps(actor, replica.workspace_id);
   const settings = voiceSettings(deps.env ?? process.env);
-  const fishModel = resolveFishModel(replica.fish_model);
+  const fishModel = resolveFishModel(replica.fish_model, fishPaidAllowed(deps.env ?? process.env));
   const model = ref.provider === "fish_audio" ? fishModel : settings.elevenTtsModel;
   const fish = ref.provider === "fish_audio";
   const cacheSettings = fish
-    ? { ...memorialFishPlayback(1), format: "wav" as const, normalize: false, sampleRate: null }
+    ? { ...memorialFishPlayback(1, fishModel), format: "wav" as const, normalize: false, sampleRate: null }
     : { latency: "normal" as const, format: "mp3" as const, normalize: true, speed: 1, sampleRate: 44100, chunkLength: null };
   const digest = speechCacheDigest({ model: `${model}|lufs-16|spoken-1`, replicaId: replica.id, text, settings: cacheSettings });
   const ext = fish ? "wav" : "mp3";
@@ -1357,14 +1358,14 @@ export async function speakMemorialSpoken(
     spoken: string;
     language: "en" | "vi";
     segment?: number;
-    /** The replica's recorded Fish model; null means the paid default. */
+    /** The replica's recorded Fish model; null means the default (the free model unless paid use is on). */
     fishModel?: string | null;
   },
 ): Promise<{ bytes: Uint8Array; mime: "audio/wav"; headers: Record<string, string>; durationMs: number; cacheHit: boolean; segmentCount: number; gapAfterMs: number }> {
   if (process.env.NODE_ENV === "production" && runtime.synthesiser) throw new Error("mock adapters are rejected");
   if (input.ref.provider !== "fish_audio") throw new ServiceError("conflict", "voice_unavailable");
-  const fishModel = resolveFishModel(input.fishModel);
-  const cacheSettings = { ...memorialFishPlayback(1), format: "wav" as const, normalize: false, sampleRate: null };
+  const fishModel = resolveFishModel(input.fishModel, fishPaidAllowed(voiceDeps(actor, input.workspaceId).env ?? process.env));
+  const cacheSettings = { ...memorialFishPlayback(1, fishModel), format: "wav" as const, normalize: false, sampleRate: null };
   const allChunks = splitSpeechChunks(input.spoken);
   // A segment is one or more whole sentences, playable on its own; without one the whole line is rendered.
   const segments = speechSegments(allChunks);

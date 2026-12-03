@@ -1,6 +1,6 @@
 import type { FetchLike } from "./http";
 import { loadSpeechKeys, slotFilter, type SpeechKey, type SpeechProvider } from "./keys";
-import { FISH_PAID_MODEL } from "./providers/fish";
+import { FISH_DEFAULT_MEMORIAL_MODEL } from "./providers/fish";
 import type { PoolDeps } from "./pool";
 
 export interface VoiceDeps extends PoolDeps {
@@ -20,7 +20,7 @@ export interface VoiceSettings {
 
 export function voiceSettings(env: Record<string, string | undefined> = process.env): VoiceSettings {
   return {
-    fishTtsModel: env.FISH_AUDIO_TTS_MODEL?.trim() || FISH_PAID_MODEL,
+    fishTtsModel: env.FISH_AUDIO_TTS_MODEL?.trim() || FISH_DEFAULT_MEMORIAL_MODEL,
     elevenTtsModel: env.ELEVENLABS_TTS_MODEL?.trim() || "eleven_v3",
     sttMaxInflight: 2,
     fishMaxInflight: 5,

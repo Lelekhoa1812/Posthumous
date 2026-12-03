@@ -80,9 +80,15 @@ export {
 export { CLAUSE_GAP_MS, renderPlaybackWav, SENTENCE_GAP_MS, speechSegments, SPLIT_CROSSFADE_MS, type PlaybackWav, type SpeechSegment } from "./playback-level";
 export { setProbeDecodeLogger, speakerWavFromProbe, type ProbeDecodeReason } from "./audio/probe-wav";
 export {
+  FISH_DEFAULT_MEMORIAL_MODEL,
+  FISH_FREE_MEMORIAL_MODEL,
   FISH_FREE_MODEL,
   FISH_MEMORIAL_MODELS,
+  FISH_PAID_MEMORIAL_MODELS,
   FISH_PAID_MODEL,
+  fishLatencyFor,
+  fishPaidAllowed,
+  memorialFishModels,
   MEMORIAL_FISH_CHUNK_LENGTH,
   MEMORIAL_FISH_LATENCY,
   assertMemorialFishModel,

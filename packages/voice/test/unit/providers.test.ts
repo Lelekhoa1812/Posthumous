@@ -3,7 +3,7 @@ import {
   MemoryKeyStateStore,
   VoiceError,
   classify,
-  FISH_PAID_MODEL,
+  FISH_DEFAULT_MEMORIAL_MODEL,
   createCloner,
   createSynthesiser,
   createTranscriber,
@@ -29,8 +29,8 @@ function deps(route: Parameters<typeof mockFetch>[0], env: Record<string, string
 }
 
 describe("keys", () => {
-  it("keeps the paid model as the default and treats a blank memorial list as no keys", () => {
-    expect(voiceSettings({}).fishTtsModel).toBe(FISH_PAID_MODEL);
+  it("keeps the free memorial model as the default and treats a blank memorial list as no keys", () => {
+    expect(voiceSettings({}).fishTtsModel).toBe(FISH_DEFAULT_MEMORIAL_MODEL);
     expect(voiceSettings({ FISH_AUDIO_TTS_MODEL: "s2.1-pro-free" }).fishTtsModel).toBe("s2.1-pro-free");
     expect([...memorialSlots(undefined)]).toEqual([]);
     expect([...memorialSlots("2, 4,9,0,10,x")].sort()).toEqual([2, 4, 9]);
@@ -238,12 +238,12 @@ describe("cloner", () => {
 });
 
 describe("synthesiser", () => {
-  it("speaks through the owning account with the paid model header", async () => {
+  it("speaks through the owning account with the default model header", async () => {
     const { d, calls, usage } = deps(() => audio());
     const fp = loadSpeechKeys("fish_audio", TEST_ENV)[1]?.fp ?? "";
     const out = await createSynthesiser(d).speak({ provider: "fish_audio", keyFp: fp, voiceId: "v1" }, "  Chào con  ", { speed: 2 });
     expect(out.mime).toBe("audio/mpeg");
-    expect(calls[0]?.headers.model).toBe(FISH_PAID_MODEL);
+    expect(calls[0]?.headers.model).toBe(FISH_DEFAULT_MEMORIAL_MODEL);
     expect(keyOf(calls[0]?.headers ?? {})).toBe(TEST_ENV.FISH_AUDIO_API_KEY_2);
     const body = JSON.parse(String(calls[0]?.body)) as Record<string, unknown>;
     expect(body).toMatchObject({ text: "Chào con", reference_id: "v1", latency: "normal", prosody: { speed: 1.3, volume: 0 } });
@@ -265,16 +265,24 @@ describe("synthesiser", () => {
     const allowed = deps(() => audio(), { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "2" });
     await createSynthesiser(allowed.d).speak(voice, "Hello.", { audience: "memorial" });
     const body = JSON.parse(String(allowed.calls[0]?.body)) as Record<string, unknown>;
-    expect(allowed.calls[0]?.headers.model).toBe(FISH_PAID_MODEL);
-    expect(body).toMatchObject({ latency: "low", chunk_length: 100, normalize: true, format: "mp3" });
+    expect(allowed.calls[0]?.headers.model).toBe(FISH_DEFAULT_MEMORIAL_MODEL);
+    // The free model has no low latency mode.
+    expect(body).toMatchObject({ latency: "balanced", chunk_length: 100, normalize: true, format: "mp3" });
   });
 
-  it("speaks memorial audio with the per-voice model it is given, and refuses the free model per call", async () => {
+  it("speaks memorial audio with the per-voice model it is given, refuses paid models unless allowed, and refuses the old free model", async () => {
     const fp = loadSpeechKeys("fish_audio", TEST_ENV)[1]?.fp ?? "";
     const voice = { provider: "fish_audio" as const, keyFp: fp, voiceId: "v1" };
-    const chosen = deps(() => audio(), { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "2" });
+    const chosen = deps(() => audio(), { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "2", FISH_AUDIO_ALLOW_PAID: "1" });
     await createSynthesiser(chosen.d).speak(voice, "Hello.", { audience: "memorial", model: "s3-pro" });
     expect(chosen.calls[0]?.headers.model).toBe("s3-pro");
+    expect(JSON.parse(String(chosen.calls[0]?.body))).toMatchObject({ latency: "low" });
+
+    const paidOff = deps(() => audio(), { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "2" });
+    await expect(createSynthesiser(paidOff.d).speak(voice, "Hello.", { audience: "memorial", model: "s3-pro" })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    expect(paidOff.calls).toHaveLength(0);
 
     const free = deps(() => audio(), { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "2" });
     await expect(createSynthesiser(free.d).speak(voice, "Hello.", { audience: "memorial", model: "s2.1-pro-free" })).rejects.toMatchObject({
