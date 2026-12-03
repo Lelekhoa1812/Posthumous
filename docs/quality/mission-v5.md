@@ -21,13 +21,13 @@ The bar: two people talking. The listener never waits, repeats themselves, or no
 | Voice-to-voice first audio p50 / p95 | not measured | ≤ 1.2 s / ≤ 2.0 s | T9 stage-timestamp harness, real audio, in-region |
 | End-of-turn false cut-off | scripted only | ≤ 3 % EN and VI | recorded pause sets (E2) |
 | Barge-in stop | scripted only | ≤ 300 ms, false barge-in ≤ 5 % on backchannels | recorded barge-in set (E2) |
-| Borman coverage | 48/62 (c36, 0.774) | ≥ 0.80 | `pnpm eval --suite borman --mode product` |
+| Borman coverage | 49/62 (c38, 0.790) | ≥ 0.80 | `pnpm eval --suite borman --mode product` |
 | Citation precision | Borman 59/68 (0.868, c36), fictional 34/47 (c37) | ≥ 0.98 | eval (post gold audit) |
 | Unsupported propositions | Borman 9/68 (0.132, c36), fictional 11/45 (c37) | < 0.01 | eval |
 | Borman recall at 10 | 57/62 (0.919, c36) | ≥ 0.90 | eval |
 | Fictional recall at 10 | 23/26 | ≥ 0.90 | eval |
-| ST-3 / ST-4 | Borman c36 with the fixed metric: ST-3 13/105 turns, ST-4 3/210. ST-3 is real: the style step adds "well" in 61 turns and "you know" in 56 against the person's own ≈ 0.7 per 100 words (prompt allows one filler per line); filler cap merged (feb714a). Fictional c37 (with cap): ST-3 0/41, ST-4 0/82, ST-7 0/224 all pass; every fictional answer is 4 to 20 words. Borman c38 rerun pending | 0 | eval |
-| ST-7 long spoken sentences | Borman 9/142 (c36) | ≤ 5 % upper bound | eval |
+| ST-3 / ST-4 | Borman c36 with the fixed metric: ST-3 13/105 turns, ST-4 3/210. ST-3 is real: the style step adds "well" in 61 turns and "you know" in 56 against the person's own ≈ 0.7 per 100 words (prompt allows one filler per line); filler cap merged (feb714a). Fictional c37 (with cap): ST-3 0/41, ST-4 0/82, ST-7 0/224 all pass; every fictional answer is 4 to 20 words. Borman c38 with the cap: ST-3 0/53, ST-4 0/106, so no gate redefinition needed | 0 | eval |
+| ST-7 long spoken sentences | Borman 10/140 (c38, fails) | ≤ 5 % upper bound | eval |
 | Human preference vs real voice text | not measured | ≥ 0.70, n ≈ 195 judgements | E4 |
 
 ## Carried from v4 (status corrected 2026-12-03)
