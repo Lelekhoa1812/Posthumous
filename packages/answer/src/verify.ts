@@ -59,10 +59,72 @@ function tokensMissing(proposition: string, allowed: string): string[] {
   return missing;
 }
 
+type MatchForm = { key: string; starts: number[]; ends: number[] };
+
+const DASHES = /[—–‒―−-]/u;
+const SINGLE_QUOTES = /[’‘ʼ]/u;
+const DOUBLE_QUOTES = /[“”„]/u;
+
 /**
- * Finds a model quote in a unit. An exact match wins. Otherwise whitespace may differ, because transcripts are
- * hard-wrapped and the model reads a line break as a space. Words stay exact. The returned text is the source's own
- * span, so what we cite is always verbatim from the unit.
+ * A comparison form of a text. Only typography differs between a model's copy and a transcript: whitespace runs,
+ * curly or straight quotes, em or en dashes (with or without spaces around them), and the ellipsis character.
+ * Letters, digits and punctuation stay as written. Each character of the form maps back to its span in the source,
+ * so a match always returns the source's own characters.
+ */
+function matchForm(input: string): MatchForm {
+  let key = "";
+  const starts: number[] = [];
+  const ends: number[] = [];
+  const push = (ch: string, start: number, end: number) => {
+    key += ch;
+    starts.push(start);
+    ends.push(end);
+  };
+  const dropTrailingSpace = () => {
+    if (key.endsWith(" ")) {
+      key = key.slice(0, -1);
+      starts.pop();
+      ends.pop();
+    }
+  };
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    if (/\s/u.test(ch)) {
+      let end = i + 1;
+      while (end < input.length && /\s/u.test(input[end]!)) end += 1;
+      // A space after a dash and at the start of the text is not part of the match.
+      if (key.length > 0 && !key.endsWith(" ") && !key.endsWith("-")) push(" ", i, end);
+      i = end - 1;
+    } else if (DASHES.test(ch)) {
+      dropTrailingSpace();
+      if (!key.endsWith("-")) push("-", i, i + 1);
+    } else if (SINGLE_QUOTES.test(ch)) {
+      push("'", i, i + 1);
+    } else if (DOUBLE_QUOTES.test(ch)) {
+      push('"', i, i + 1);
+    } else if (ch === "…") {
+      push(".", i, i + 1);
+      push(".", i, i + 1);
+      push(".", i, i + 1);
+    } else {
+      push(ch, i, i + 1);
+    }
+  }
+  dropTrailingSpace();
+  return { key, starts, ends };
+}
+
+/** True when two texts read the same once typography is set aside. Speaker labels are ignored. */
+export function sameWords(a: string, b: string): boolean {
+  const left = matchForm(displayQuote(a)).key;
+  return left.length > 0 && left === matchForm(displayQuote(b)).key;
+}
+
+/**
+ * Finds a model quote in a unit. An exact match wins. Otherwise typography and whitespace may differ, because
+ * transcripts are hard-wrapped and carry curly quotes and em-dashes that a copy often writes as straight quotes or
+ * hyphens. Words and their order stay exact. The returned text is the source's own span, so what we cite is always
+ * verbatim from the unit.
  */
 export function locateQuote(text: string, quote: string): { start: number; text: string } | null {
   const exact = text.indexOf(quote);
@@ -71,9 +133,14 @@ export function locateQuote(text: string, quote: string): { start: number; text:
   if (!trimmed) return null;
   const at = text.indexOf(trimmed);
   if (at >= 0) return { start: at, text: trimmed };
-  const words = trimmed.split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const match = new RegExp(words.join("\\s+"), "u").exec(text);
-  return match ? { start: match.index, text: match[0] } : null;
+  const needle = matchForm(trimmed).key;
+  if (!needle) return null;
+  const source = matchForm(text);
+  const hit = source.key.indexOf(needle);
+  if (hit < 0) return null;
+  const start = source.starts[hit]!;
+  const end = source.ends[hit + needle.length - 1]!;
+  return { start, text: text.slice(start, end) };
 }
 
 function firstPerson(text: string): boolean {
@@ -105,7 +172,7 @@ function negationFlip(proposition: string, spans: SupportSpan[], pack: EvidenceP
 export function checkProposition(input: unknown, pack: EvidencePack, options: VerifyOptions = {}): PropositionCheck & { evidence?: VerifiedProposition["evidence"]; proposition?: Proposition & { translated?: boolean } } {
   const parsed = PropositionSchema.safeParse(input);
   if (!parsed.success) return fail("?", "SCHEMA");
-  const prop = parsed.data;
+  let prop = parsed.data;
   if (prop.kind === "UNKNOWN") return { id: prop.id, accepted: false, failures: [], needsEntailment: false, gap: true };
 
   if (prop.support.length === 0) return fail(prop.id, "EMPTY_SUPPORT");
@@ -122,6 +189,9 @@ export function checkProposition(input: unknown, pack: EvidencePack, options: Ve
     const lead = speakerLabelLength(found.text);
     spans.push({ unit, quote: displayQuote(found.text), charStart: found.start + lead, charEnd: found.start + found.text.length });
   }
+  // A copy that differs from the source only in typography is the source's own sentence. Use the source's text, so
+  // the proposition is an exact quote and needs no paraphrase check.
+  if (spans.length === 1 && sameWords(prop.text, spans[0]!.quote)) prop = { ...prop, text: spans[0]!.quote };
 
   if (spans.some((span) => options.styleUnitIds?.has(span.unit.unitId) || options.styleUnitIds?.has(span.unit.segmentId))) {
     return fail(prop.id, "STYLE_NOT_EVIDENCE");

@@ -169,8 +169,11 @@ export function plannerUserText(question: string, pack: EvidencePack, failures: 
     .map((claim) => `claimId=${claim.claimId} polarity=${claim.polarity} sensitivity=${claim.sensitivity} assertionKind=${claim.assertionKind}\n${fenceData(claim.claimId, claim.statement)}`)
     .join("\n");
   const conflicts = pack.conflicts.length ? pack.conflicts.map(([a, b]) => `${a} contradicts ${b}`).join("\n") : "none";
+  const classHint = failures.some((failure) => failure.failures.some((code) => code.startsWith("CLASS_SOURCE_MISMATCH")))
+    ? " If the code is CLASS_SOURCE_MISMATCH, kind DIRECT is allowed only for a unit with authoredBySubject true and assertionKind SUBJECT_DIRECT. For any other unit, set kind to CORROBORATED."
+    : "";
   const repair = failures.length
-    ? `\n\nThe previous plan failed these checks. Copy one exact sentence, or drop the sentence. If the code is UNSUPPORTED_TOKEN, delete those words. The proposition text must equal the quote.\n${failures.map((failure) => `${failure.id}: ${failure.failures.join(",")}`).join("\n")}`
+    ? `\n\nThe previous plan failed these checks. Copy one exact sentence, or drop the sentence. If the code is UNSUPPORTED_TOKEN, delete those words. The proposition text must equal the quote.${classHint}\n${failures.map((failure) => `${failure.id}: ${failure.failures.join(",")}`).join("\n")}`
     : "";
   const earlier = context ? `${context}\n\n` : "";
   return `${earlier}Question:\n${fenceData("question", question)}\n\nUnits:\n${units}\n\nClaims:\n${claims || "none"}\n\nConflicts:\n${conflicts}${repair}`;
