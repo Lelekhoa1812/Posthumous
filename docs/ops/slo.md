@@ -31,6 +31,6 @@ Not production. Turns written by eval runs and integration tests from a laptop.
 
 ## Findings to act on
 
-1. **No sweep for abandoned turns.** 930 rows sit in PROCESSING. On the test branch they come from killed eval runs; in production a function that dies mid-turn would leave the same. A turn stuck in PROCESSING holds its session generation and is never reported. Needed: a scheduled sweep that moves PROCESSING turns older than the route budget (60 s plus margin) to FAILED with `error_code = 'abandoned'`, and counts them here.
-2. **Production numbers are not measured yet.** Running this report against production is read-only and numbers-only, and waits on the owner's go-ahead.
+1. **No sweep for abandoned turns** (fixed 2026-12-03 by migration 0036: the lease sweep closes turns still PROCESSING 20 minutes after they started as FAILED `abandoned`). 930 rows sit in PROCESSING. On the test branch they come from killed eval runs; in production a function that dies mid-turn would leave the same. A turn stuck in PROCESSING holds its session generation and is never reported. Needed: a scheduled sweep that moves PROCESSING turns older than the route budget (60 s plus margin) to FAILED with `error_code = 'abandoned'`, and counts them here.
+2. **Production has no traffic to measure yet.** The report ran read-only against production on 2026-12-03 (owner approved): 0 turns in the last 30 days. Server latency in production needs a browser run of the talk room against the deployed app, or real use.
 3. **Alerting** needs a channel the owner chooses (email, chat or a hosted monitor); until then this is a report.
