@@ -1,0 +1,130 @@
+# Mission v5: enterprise-grade conversation, voice and memory
+
+Started 2026-12-03. Supersedes `mission-v4.md` (kept for history). This file holds every open item, its done check and its status. `BUILD_STATE.md` records verified tasks. Research behind this list: `reports/Memorial agent enterprise gap closure.md` and its notes folder, plus `reports/Natural voice conversation agents.md`.
+
+The bar: two people talking. The listener never waits, repeats themselves, or notices the machine, and every factual line is still cited (invariant 4), every synthetic line is labelled AI (ADR 0007), and unknown history stays unknown. "Done" means measured, not believed.
+
+## Decisions
+
+| Date | Decision | Choice |
+| --- | --- | --- |
+| 2026-12-02 | Architecture | Streaming cascade; hands-free open mic with semantic end-of-turn; catalogue thinking cues in the cloned voice; blinded gold audit |
+| 2026-12-02 | Fish model | Chosen per voice at activation (ADR 0011 amendment) |
+| 2026-12-03 | Synthetic speech marking | Provenance metadata only (no in-audio watermark for now). Visible AI label stays |
+| 2026-12-03 | Deceased voice consent | Heir attestation at voice activation: keeper attests they are or act for the legal heir or estate, names the relationship, accepts revocation by other heirs; policy_epoch bump |
+| 2026-12-03 | Live provider tests | Allowed within free tier only; stop before paid overage; record spend |
+
+## Targets
+
+| Measure | Today | Target | How measured |
+| --- | --- | --- | --- |
+| Voice-to-voice first audio p50 / p95 | not measured | ≤ 1.2 s / ≤ 2.0 s | T9 stage-timestamp harness, real audio, in-region |
+| End-of-turn false cut-off | scripted only | ≤ 3 % EN and VI | recorded pause sets (E2) |
+| Barge-in stop | scripted only | ≤ 300 ms, false barge-in ≤ 5 % on backchannels | recorded barge-in set (E2) |
+| Borman coverage | 48/62 (c35) | ≥ 0.80 | `pnpm eval --suite borman --mode product` |
+| Citation precision | Borman 59/72, fictional 31/44 | ≥ 0.98 | eval (post gold audit) |
+| Unsupported propositions | Borman 13/72, fictional 11/42 | < 0.01 | eval |
+| Fictional recall at 10 | 23/26 | ≥ 0.90 | eval |
+| ST-3 / ST-4 | failing (metric fixed 68f4b5e, rerun pending) | 0 | eval |
+| ST-7 long spoken sentences | Borman 10/147 | ≤ 5 % upper bound | eval |
+| Human preference vs real voice text | not measured | ≥ 0.70, n ≈ 195 judgements | E4 |
+
+## Carried from v4 (status corrected 2026-12-03)
+
+| Id | Item | Status |
+| --- | --- | --- |
+| C1 | SSE `line` events per verified line | open (smaller gain than expected: style and relevance run over all lines; see R3) |
+| C2 | Per-sentence talk audio | done over HTTP (aa021df, 2e97892); streaming TTS is R2 |
+| C3 | Hands-free listening with VAD | done (7f71835); real-audio pause set pending (E2) |
+| C4 | Smart Turn v3 semantic end-of-turn | done (dad5e00, 8328ccb); per-language accuracy unmeasured |
+| C5 | Streaming ASR (Scribe realtime) | open → R1 |
+| C6 | Barge-in | partial: playback stops; played position not recorded → T3, T4 |
+| C7 | Conversation history in query | done (b1c0ada); anaphora still misses retrieval → G1 |
+| C8 | Thinking cues from keeper catalogue | open |
+| C9 | Suggestions after answers | done (7d8cbdf) |
+| C10 | Transcript restore on reload | in progress |
+| C11 | Spoken-length control | open → S2 |
+| C12 | Display hygiene for transcripts | done (8e96769, 5248ede) |
+| C13 | Conversation eval harness | partial: scripted metrics (09bb8bd); cassettes and judge → E1, E3 |
+| C14 | Stale latency comments | done (1aa7b31) |
+| A1–A4 | Verifier whitespace, judge spans, gold audit, relevance check | done (d8ffd2c, 8e96769, 68cb1ee, fd1571b→527b00c) |
+| A5 | Borman misses (fighter, explorer retrieval; catch-up planner) | open → G1, G3 |
+| A6 | Vietnamese pressure set run | open |
+| A7 | Planner latency in production region | open |
+| V1, V2 | Likeness probe rule; Fish A/B bench | done |
+| V3 | Consented Vietnamese speaker recordings | waiting on user |
+| V4 | Forced-alignment tone metric | open |
+| V5 | Studio speaker-choice UI browser check | open |
+| C3.3 | Per-voice Fish model | done; live probe now allowed (free tier) → R4 |
+
+## Open items
+
+### Turn-taking client (T) — from the source study of LiveKit Agents, Pipecat, Kyutai Unmute and the OpenAI realtime SDK
+
+| Id | Item | Done when | Status |
+| --- | --- | --- | --- |
+| T1 | Barge-in needs ≥ 500 ms of voiced speech above an RMS floor while the memorial speaks (ours: 300 ms, no floor) | unit tests; backchannel set does not interrupt | open |
+| T2 | Grace window after playback starts (1–1.5 s) so echo cannot self-interrupt before echo cancellation settles | unit test | open |
+| T3 | False interruption: pause playback, resume if no words within ~2 s (ours: stop for good) | unit test; recorded set | open |
+| T4 | Record the played position (`audio.currentTime`), mark only unheard sentences, and tell the next turn what was cut | turn request carries heard index; transcript marks cut | open |
+| T5 | Fallback end-of-turn windows (1.5 s / 2.8 s) checked on recorded speech; tighten only if the Smart Turn verdict is reliable | measured false cuts EN and VI | open |
+| T6 | Start playback after a short buffer instead of whole-clip blobs | first audio measured before and after | open |
+| T7 | Speculative retrieval on end-of-turn candidate, cancelled if the user continues | hit rate and saved ms measured; router rules kept | open |
+| T8 | Onset energy gate; noise suppression off for the transcription input (A/B on WER) | WER A/B recorded | open |
+| T9 | Stage timestamps client and server (speech end, endpoint, ASR, accepted, answer, first audio), numbers only, no content | p50/p95 per stage on a dashboard or report | open |
+
+### Realtime pipeline (R)
+
+| Id | Item | Done when | Status |
+| --- | --- | --- | --- |
+| R1 | Scribe realtime streaming ASR with VAD commit; partials on screen | WER parity with batch on test set; ASR latency removed from the critical path | open |
+| R2 | Fish live TTS over WebSocket (`chunk_length`, `min_chunk_length`, latency mode) | time to first audio measured against HTTP | open |
+| R3 | Release the first verified line as soon as it is styled and relevant (C1) | first-line latency measured; envelope still sealed | open |
+| R4 | Live per-voice Fish probe at activation (free tier) | probe numbers recorded per voice | open |
+
+### Grounding (G)
+
+| Id | Item | Done when | Status |
+| --- | --- | --- | --- |
+| G1 | Multi-rewrite retrieval: rewritten query from history plus the raw turn, fused | borman-fighter and borman-explorer retrieve gold; no recall loss elsewhere | open |
+| G2 | Contextual chunk headers (who, when, which record) in the lexical and embedded text | recall measured before and after | open |
+| G3 | Paraphrase questions: planner answers when a sentence answers in other words (borman-catch-up) | paraphrase slice measured | open |
+| G4 | Planner nondeterminism: agreement across samples or a deterministic quote ranker | flip rate on 3 repeated runs < 5 % | open |
+| G5 | Risk-coverage curve for abstention | curve in the eval report | open |
+| G6 | Citation precision to 0.98: trace each remaining imprecise citation | per-item causes logged | open |
+
+### Speaking like the person (S)
+
+| Id | Item | Done when | Status |
+| --- | --- | --- | --- |
+| S1 | ST-3/ST-4 measure only phrases the style step adds | done (68f4b5e); rerun pending | rerun |
+| S2 | Spoken length: long verbatim quotes are not altered; choose shorter answering sentences or split speech into breath groups without changing words | ST-7 passes on Borman | open |
+| S3 | Vietnamese address terms come from the records, never guessed | ST-5 kin items measured | open |
+| S4 | ST-8 stylometry needs ≥ 300 held-out words per language | fixtures extended; ST-8 measured | open |
+
+### Evaluation (E)
+
+| Id | Item | Done when | Status |
+| --- | --- | --- | --- |
+| E1 | Recorded-audio cassettes for the talk endpoint (pauses, interruptions, backchannels, noise) | `pnpm eval --suite conversation` runs offline in CI | open |
+| E2 | Vietnamese and English pause and barge-in sets from real recordings | false cut-off and barge-in numbers recorded | open |
+| E3 | LLM-judge naturalness rubric pinned in repo, agreement with a human sample reported | agreement ≥ 0.8 on ≥ 50 items | open |
+| E4 | Blind pairwise preference protocol (≈195 judgements for 60 % vs chance) | protocol doc and first run | open |
+| E5 | Full-Duplex-Bench-style interruption and backchannel scenarios | respond and resume rates reported | open |
+
+### Enterprise readiness (X)
+
+| Id | Item | Done when | Status |
+| --- | --- | --- | --- |
+| X1 | Provenance metadata on every synthesised clip (decision 2026-12-03) | header/manifest on audio responses; test | open |
+| X2 | Heir attestation before voice activation (decision 2026-12-03) | contract, migration, studio step, revocation path, policy_epoch bump; tests | open |
+| X3 | Deceased-data lifecycle: export, deletion, retention, retirement of a memorial | runbook and endpoints tested | open |
+| X4 | Privacy-preserving observability and SLOs (latency, errors, abstain rate) with no content | dashboard; alert thresholds | open |
+| X5 | Adults-only access and opt-out paths (deadbot design recommendations) | policy and enforcement tested | open |
+| X6 | Legal texts checked against primary sources (EU AI Act Art. 50, VN AI Law 134/2025, VN PDPL 91/2025, US deceased replica laws) | checklist with citations, owner review | open |
+
+### Governance
+
+| Id | Item | Status |
+| --- | --- | --- |
+| G-1 | Eval scoring changes 1–8 in `pressure-suite.md` flagged for owner review | flag |

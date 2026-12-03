@@ -1,5 +1,7 @@
 # Mission v4: elite conversation, voice and memory
 
+> Superseded on 2026-12-03 by `mission-v5.md`, which carries every open item with corrected status.
+
 Started 2026-12-02. This file holds every open item for the mission. Each item has an owner area, a done check and a status. `BUILD_STATE.md` records verified tasks; this file records what is still open and why.
 
 The bar: two people talking. The listener should not wait, repeat themselves, or notice the machine. Every factual line is still cited (invariant 4), the voice is still labelled AI (ADR 0007), and unknown history stays unknown.
