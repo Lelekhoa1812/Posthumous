@@ -173,6 +173,7 @@ export function createRouter(deps: RouterDeps): Router {
           const bodyOpts: BodyOpts = {
             thinking: opts.thinking ?? false,
             maxTokens: opts.maxTokens ?? 16384,
+            ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
             schema: opts.schema ?? null,
             schemaName: opts.schemaName ?? "output",
             tools: null,

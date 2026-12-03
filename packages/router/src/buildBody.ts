@@ -15,6 +15,8 @@ export interface BodyOpts {
   /** When set, sent as reasoning_effort. Role plans leave this unset. */
   reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
   maxTokens: number;
+  /** The caller's sampling temperature. Sent only to providers that take one; 0.2 when the caller sets none. */
+  temperature?: number;
   schema?: Record<string, unknown> | null;
   schemaName: string;
   tools?: Record<string, unknown>[] | null;
@@ -37,7 +39,7 @@ export function buildBody(
     stream: true,
     stream_options: { include_usage: true },
   };
-  if (provider.sendTemperature) body.temperature = 0.2;
+  if (provider.sendTemperature) body.temperature = opts.temperature ?? 0.2;
   if (provider.nimExtras && opts.thinking === false) {
     body.chat_template_kwargs = { enable_thinking: false };
   }

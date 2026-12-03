@@ -89,7 +89,7 @@ The bar: two people talking. The listener never waits, repeats themselves, or no
 | G1 | Multi-rewrite retrieval: rewritten query from history plus the raw turn, fused | borman-fighter and borman-explorer retrieve gold; no recall loss elsewhere | open |
 | G2 | Contextual chunk headers (who, when, which record) in the lexical and embedded text | recall measured before and after | open |
 | G3 | Paraphrase questions: planner answers when a sentence answers in other words (borman-catch-up) | paraphrase slice measured | open |
-| G4 | Planner nondeterminism: agreement across samples or a deterministic quote ranker | flip rate on 3 repeated runs < 5 % | open |
+| G4 | Planner nondeterminism: agreement across samples or a deterministic quote ranker | flip rate on 3 repeated runs < 5 % | two causes found 2026-12-03. (1) Fixed: the router dropped the caller's temperature, so planner, verifier, relevance and style calls that ask for 0 ran at 0.2 on Gemini and NIM. (2) Open: `answer_plan` hedges after 1 s between Gemini and NIM legs, so the answering model itself varies by latency; the trace records which model answered, so flips can be split by model. Flip-rate run pending |
 | G5 | Risk-coverage curve for abstention | curve in the eval report | open |
 | G6 | Citation precision to 0.98: trace each remaining imprecise citation | per-item causes logged | open |
 
