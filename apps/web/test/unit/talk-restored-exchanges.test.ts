@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import type { TalkRestoredTurn } from "@posthumous/contracts";
+import { exchangesFromRestored } from "../../src/lib/talk/restored-exchanges";
+
+const REQUEST_A = "018f6b2e-7b6a-7000-8000-0000000000a1";
+const REQUEST_B = "018f6b2e-7b6a-7000-8000-0000000000b1";
+const TURN_A = "018f6b2e-7b6a-7000-8000-0000000000a2";
+const TURN_B = "018f6b2e-7b6a-7000-8000-0000000000b2";
+const UNIT = "018f6b2e-7b6a-7000-8000-0000000000c1";
+
+function restored(requestId: string, turnId: string, asked: string, text: string, voice: "SPEAK" | "TEXT_ONLY"): TalkRestoredTurn {
+  return {
+    requestId,
+    asked,
+    view: {
+      turnId,
+      outcome: "ANSWER",
+      disclosure: "AI_REPRESENTATION",
+      safety: "NONE",
+      lines: [{ text, language: "en", voice, kind: "DIRECT", sources: [] }],
+      suggestions: [{ text: "Tell me more.", unitId: UNIT }],
+    },
+  };
+}
+
+describe("restored talk exchanges", () => {
+  it("returns an empty room when nothing was committed", () => {
+    expect(exchangesFromRestored([])).toEqual([]);
+  });
+
+  it("keeps the order given, with each question and its committed lines", () => {
+    const exchanges = exchangesFromRestored([
+      restored(REQUEST_A, TURN_A, "What did they sell?", "Mangoes on Sunday.", "TEXT_ONLY"),
+      restored(REQUEST_B, TURN_B, "Where was the market?", "By the river.", "TEXT_ONLY"),
+    ]);
+    expect(exchanges.map((item) => item.asked)).toEqual(["What did they sell?", "Where was the market?"]);
+    expect(exchanges[0]).toMatchObject({
+      requestId: REQUEST_A,
+      status: "answered",
+      code: null,
+      turnId: TURN_A,
+      safety: "NONE",
+      suggestions: [{ text: "Tell me more.", unitId: UNIT }],
+    });
+    expect(exchanges[0]!.lines[0]).toMatchObject({ text: "Mangoes on Sunday." });
+  });
+
+  it("restores spoken lines as answered text without a playing state", () => {
+    const [exchange] = exchangesFromRestored([restored(REQUEST_A, TURN_A, "Hello?", "Hello there.", "SPEAK")]);
+    expect(exchange!.status).toBe("answered");
+    expect(exchange!.lines[0]!.voice).toBe("SPEAK");
+  });
+
+  it("does not mutate the input turns", () => {
+    const turns = [restored(REQUEST_A, TURN_A, "Hello?", "Hello there.", "TEXT_ONLY")];
+    const before = JSON.stringify(turns);
+    exchangesFromRestored(turns);
+    expect(JSON.stringify(turns)).toBe(before);
+  });
+});

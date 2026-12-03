@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TalkAnswerViewSchema, TalkLineAudioRequestSchema, TalkOpenResponseSchema } from "../../src/index";
+import { TALK_RESTORE_LIMIT, TalkAnswerViewSchema, TalkLineAudioRequestSchema, TalkOpenResponseSchema } from "../../src/index";
 
 const SESSION = "018f6b2e-7b6a-7000-8000-000000000001";
 const TURN = "018f6b2e-7b6a-7000-8000-000000000002";
@@ -54,6 +54,33 @@ describe("talk open response", () => {
 
   it("rejects a non-boolean voiceAvailable", () => {
     expect(TalkOpenResponseSchema.safeParse({ ...open, voiceAvailable: "yes" }).success).toBe(false);
+  });
+
+  it("defaults to no restored turns, so a new session needs none", () => {
+    const parsed = TalkOpenResponseSchema.parse({ ...open, voiceAvailable: false });
+    expect(parsed.turns).toEqual([]);
+  });
+
+  it("carries restored turns with the question and the same view the answer event carries", () => {
+    const restored = { requestId: TURN, asked: "What did they sell at the market?", view };
+    const parsed = TalkOpenResponseSchema.safeParse({ ...open, voiceAvailable: true, turns: [restored] });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("rejects a restored turn without its question", () => {
+    const { asked: _omit, ...withoutAsked } = { requestId: TURN, asked: "q", view };
+    expect(TalkOpenResponseSchema.safeParse({ ...open, voiceAvailable: true, turns: [withoutAsked] }).success).toBe(false);
+  });
+
+  it("rejects more restored turns than the restore limit", () => {
+    const restored = { requestId: TURN, asked: "q", view };
+    const turns = Array.from({ length: TALK_RESTORE_LIMIT + 1 }, () => restored);
+    expect(TalkOpenResponseSchema.safeParse({ ...open, voiceAvailable: true, turns }).success).toBe(false);
+  });
+
+  it("rejects an unknown key on a restored turn", () => {
+    const restored = { requestId: TURN, asked: "q", view, audioUrl: "https://example.test/a.wav" };
+    expect(TalkOpenResponseSchema.safeParse({ ...open, voiceAvailable: true, turns: [restored] }).success).toBe(false);
   });
 });
 

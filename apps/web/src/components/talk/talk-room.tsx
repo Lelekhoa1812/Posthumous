@@ -1,25 +1,14 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import type { TalkAnswerView, TalkLine, TalkSafety, TalkSource, TalkSourceDetail } from "@posthumous/contracts";
+import type { TalkAnswerView, TalkLine, TalkRestoredTurn, TalkSafety, TalkSource, TalkSourceDetail } from "@posthumous/contracts";
 import { Monogram } from "@/components/app/monogram";
 import { TALK_TERMINAL_CODES, talkCopy, type TalkLocale } from "@/lib/i18n/talk";
+import { exchangesFromRestored, type Exchange } from "@/lib/talk/restored-exchanges";
 import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
 
 type Phase = "opening" | "open-failed" | "ready" | "listening" | "thinking" | "closed" | "goodbye";
-
-type Exchange = {
-  requestId: string;
-  asked: string;
-  status: "waiting" | "answered" | "failed";
-  code: string | null;
-  lines: TalkLine[];
-  safety: TalkSafety;
-  suggestions: TalkAnswerView["suggestions"];
-  /** The committed turn. Set once answered; the room asks for each SPEAK line's audio with it. */
-  turnId: string | null;
-};
 
 /** One sentence group of a SPEAK line: its audio, how many groups the line has, and the pause to leave after it. */
 type ClipResult = { url: string; segmentCount: number; gapAfterMs: number } | { code: string };
@@ -185,7 +174,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           body: JSON.stringify({ locale }),
           signal: controller.signal,
         });
-        const body = (await response.json().catch(() => null)) as { sessionId?: string; error?: string; voiceAvailable?: boolean } | null;
+        const body = (await response.json().catch(() => null)) as
+          | { sessionId?: string; error?: string; voiceAvailable?: boolean; turns?: TalkRestoredTurn[] }
+          | null;
         if (controller.signal.aborted) return;
         if (!response.ok || !body?.sessionId) {
           failOpen(body?.error ?? "network");
@@ -193,6 +184,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         }
         setSessionId(body.sessionId);
         setVoiceAvailable(body.voiceAvailable === true);
+        // The committed turns of a reused session, so a reload shows the conversation so far. They are not played.
+        setExchanges(exchangesFromRestored(Array.isArray(body.turns) ? body.turns : []));
         setPhase("ready");
       } catch {
         failOpen("network");
