@@ -56,12 +56,22 @@ export async function judgeProposition(router: Router, input: { proposition: str
   return PropositionJudgeSchema.parse(readJson(reply));
 }
 
+/** Pinned with `fixtures/eval/judge/naturalness-rubric.md`; bump both together. */
+export const STYLE_JUDGE_RUBRIC_VERSION = "1";
+
+const STYLE_JUDGE_PROMPT = [
+  `Score the spoken style of one answer (rubric version ${STYLE_JUDGE_RUBRIC_VERSION}). You see no evidence, so do not judge facts and do not add any.`,
+  "Scores are 1 to 5. soundsSpoken: 5 could be said aloud as written, 1 reads as a document or list. inCharacter: 5 plain voice that fits the subject, quotes kept, no invented traits; 3 generic; 1 mimicry or parody. warmth: 5 warm and measured, matching the moment; 3 neutral; 1 cold or falsely cheerful.",
+  "tooLong is true when a plain answer runs past about 45 words or a sentence past 35 words. robotic is true for the same opener on consecutive sentences, a filler phrase in more than one sentence, list-reading, or stacked hedging.",
+  "Reply with one JSON object. No tools.",
+].join(" ");
+
 export async function judgeStyle(router: Router, input: { question: string; answer: string; subjectName: string }): Promise<StyleJudgement> {
   const reply = await completeRole(router, "llm", {
     messages: [
       {
         role: "system",
-        content: "Score the spoken style of one answer. Do not add facts. Reply with one JSON object. No tools.",
+        content: STYLE_JUDGE_PROMPT,
       },
       {
         role: "user",

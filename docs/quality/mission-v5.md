@@ -109,7 +109,7 @@ The bar: two people talking. The listener never waits, repeats themselves, or no
 | --- | --- | --- | --- |
 | E1 | Recorded-audio cassettes for the talk endpoint (pauses, interruptions, backchannels, noise) | `pnpm eval --suite conversation` runs offline in CI | open |
 | E2 | Vietnamese and English pause and barge-in sets from real recordings | false cut-off and barge-in numbers recorded | open |
-| E3 | LLM-judge naturalness rubric pinned in repo, agreement with a human sample reported | agreement ≥ 0.8 on ≥ 50 items | open |
+| E3 | LLM-judge naturalness rubric pinned in repo, agreement with a human sample reported | agreement ≥ 0.8 on ≥ 50 items | rubric pinned (version 1, `fixtures/eval/judge/naturalness-rubric.md`, wired into `judgeStyle`; a unit test ties file and constant). Agreement with a human sample not measured: needs human labels (≥ 200 pairs per language for a gate) |
 | E4 | Blind pairwise preference protocol (≈195 judgements for 60 % vs chance) | protocol doc and first run | open |
 | E5 | Full-Duplex-Bench-style interruption and backchannel scenarios | respond and resume rates reported | open |
 
