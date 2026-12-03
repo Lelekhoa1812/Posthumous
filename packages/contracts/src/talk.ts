@@ -57,12 +57,29 @@ export const TalkOpenRequestSchema = z.strictObject({
 });
 export type TalkOpenRequest = z.infer<typeof TalkOpenRequestSchema>;
 
+/** How many committed turns a reopened room restores. The newest turns are kept. */
+export const TALK_RESTORE_LIMIT = 50;
+
+/**
+ * One committed turn of an open session, restored when the room reopens after a reload.
+ * The view is the same one the answer SSE event carries. The asked text and request id come from the stored turn,
+ * since the view itself does not carry the question.
+ */
+export const TalkRestoredTurnSchema = z.strictObject({
+  requestId: UuidSchema,
+  asked: z.string().min(1).max(500),
+  view: TalkAnswerViewSchema,
+});
+export type TalkRestoredTurn = z.infer<typeof TalkRestoredTurnSchema>;
+
 export const TalkOpenResponseSchema = z.strictObject({
   sessionId: UuidSchema,
   locale: LocaleSchema,
   displayName: z.string().min(1).max(200),
   /** True when this listener may hear the memorial's voice: ABAC allows it and the subject has one active Fish voice. */
   voiceAvailable: z.boolean(),
+  /** Committed turns of a reused session, oldest first. Restored lines never play audio. A new session has none. */
+  turns: z.array(TalkRestoredTurnSchema).max(TALK_RESTORE_LIMIT).default([]),
 });
 export type TalkOpenResponse = z.infer<typeof TalkOpenResponseSchema>;
 

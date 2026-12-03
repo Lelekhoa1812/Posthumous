@@ -1,16 +1,20 @@
 import {
   ConversationUnavailable,
+  classify,
   loadApprovedStyle,
+  readCommitted,
   retrieve,
   runTurn,
   startConversation,
   type OutputLine,
 } from "@posthumous/answer";
 import {
+  TALK_RESTORE_LIMIT,
   TalkAnswerViewSchema,
   TalkGateSchema,
   TalkOpenRequestSchema,
   TalkOpenResponseSchema,
+  TalkRestoredTurnSchema,
   TalkSourceDetailSchema,
   TalkTranscriptSchema,
   TalkTurnRequestSchema,
@@ -19,6 +23,7 @@ import {
   type TalkAnswerView,
   type TalkGate,
   type TalkOpenResponse,
+  type TalkRestoredTurn,
   type TalkSourceDetail,
   type TalkTranscript,
 } from "@posthumous/contracts";
@@ -282,7 +287,9 @@ export async function openTalk(actor: ServiceActor, subjectId: string, input: un
   );
   const existing = subject?.active_snapshot_id ? await reusableSession(actor, gate.subjectId, subject.active_snapshot_id) : null;
   if (existing) {
-    return TalkOpenResponseSchema.parse({ sessionId: existing, locale: validated.locale, displayName: gate.displayName, voiceAvailable });
+    // A failed restore leaves the room empty, as before. The session itself is unaffected.
+    const turns = await restoreTalkTurns(actor, existing).catch(() => []);
+    return TalkOpenResponseSchema.parse({ sessionId: existing, locale: validated.locale, displayName: gate.displayName, voiceAvailable, turns });
   }
   try {
     const opened = await startConversation(
@@ -294,11 +301,96 @@ export async function openTalk(actor: ServiceActor, subjectId: string, input: un
       locale: validated.locale,
       displayName: gate.displayName,
       voiceAvailable,
+      turns: [],
     });
   } catch (err) {
     if (err instanceof ConversationUnavailable) throw new ServiceError("forbidden", "talk_unavailable");
     throw err;
   }
+}
+
+/**
+ * The committed turns of an open session, oldest first, capped at TALK_RESTORE_LIMIT (the newest are kept).
+ * Read as the session's own viewer under withActor (RLS). Returns no turns unless the session is still ACTIVE and
+ * unexpired, on the subject's live snapshot, under the subject's current policy epoch, and the listener's gate is open.
+ * Each view is built the way runTalkTurn builds it, so a restored room matches the room the answer streamed.
+ */
+export async function restoreTalkTurns(actor: ServiceActor, sessionId: string): Promise<TalkRestoredTurn[]> {
+  const id = UuidSchema.parse(sessionId);
+  const session = await withActor(actor, (tx) =>
+    tx
+      .selectFrom("sessions")
+      .select(["id", "subject_id", "snapshot_id", "workspace_id", "state", "expires_at", "policy_epoch"])
+      .where("id", "=", id)
+      .where("viewer_id", "=", actor.accountId)
+      .executeTakeFirst(),
+  );
+  if (!session?.snapshot_id || session.state !== "ACTIVE" || new Date(session.expires_at).getTime() <= Date.now()) return [];
+  const subject = await withActor(actor, (tx) =>
+    tx.selectFrom("subjects").select(["active_snapshot_id", "policy_epoch"]).where("id", "=", session.subject_id).executeTakeFirst(),
+  );
+  if (!subject || subject.active_snapshot_id !== session.snapshot_id) return [];
+  if (Number(subject.policy_epoch) !== Number(session.policy_epoch)) return [];
+  const gate = await getTalkGate(actor, { subjectId: session.subject_id });
+  if (gate.state !== "open") return [];
+
+  const rows = await withActor(actor, (tx) =>
+    tx
+      .selectFrom("turns")
+      .select(["id", "request_id", "input_text", "output_envelope", "speech", "seq"])
+      .where("session_id", "=", session.id)
+      .where("state", "=", "COMMITTED")
+      .where("policy_epoch", "=", session.policy_epoch)
+      .orderBy("seq", "desc")
+      .limit(TALK_RESTORE_LIMIT)
+      .execute(),
+  );
+  const committed = rows
+    .flatMap((row) => {
+      const stored = readCommitted(row.output_envelope);
+      return stored && row.input_text ? [{ row, stored }] : [];
+    })
+    .reverse();
+  if (committed.length === 0) return [];
+
+  const sessionRow: SessionRow = {
+    id: session.id,
+    subject_id: session.subject_id,
+    snapshot_id: session.snapshot_id,
+    workspace_id: session.workspace_id,
+  };
+  return withActor(actor, async (tx) => {
+    const out: TalkRestoredTurn[] = [];
+    for (const { row, stored } of committed) {
+      const plan = parseStoredSpeech(row.speech);
+      const locale = plan?.locale ?? "en";
+      const refs = stored.envelope.utterances.flatMap((item) => item.evidence);
+      const evidence = await evidenceIn(tx, sessionRow, uniqueRefs(refs), locale);
+      const visible = await visibleIn(
+        tx,
+        sessionRow,
+        stored.suggestions.map((item) => item.unitId),
+      );
+      const safety = classify(row.input_text ?? "").route.kind === "CRISIS" ? "CRISIS" : "NONE";
+      let view: TalkAnswerView;
+      try {
+        view = toTalkView({
+          envelope: stored.envelope,
+          speech: plan?.lines ?? [],
+          evidence,
+          suggestions: stored.suggestions,
+          visibleUnitIds: [...visible],
+          locale,
+          safety,
+        });
+      } catch {
+        continue;
+      }
+      const parsed = TalkRestoredTurnSchema.safeParse({ requestId: row.request_id, asked: row.input_text, view });
+      if (parsed.success) out.push(parsed.data);
+    }
+    return out;
+  });
 }
 
 async function stopInFlight(actor: ServiceActor, sessionId: string, turnId: string | null): Promise<"cancelled" | "cancelling" | "not_processing"> {
@@ -495,40 +587,50 @@ async function resolveEvidence(tx: Tx, session: SessionRow, ref: CitationRef, lo
   };
 }
 
-async function loadEvidence(actor: ServiceActor, session: SessionRow, refs: CitationRef[], locale: "en" | "vi"): Promise<TalkEvidence[]> {
+/** Citations with a valid segment id, one per segment and span. */
+function uniqueRefs(refs: CitationRef[]): CitationRef[] {
   const seen = new Set<string>();
-  const unique = refs.filter((ref) => {
+  return refs.filter((ref) => {
     if (!UuidSchema.safeParse(ref.segmentId).success) return false;
     const key = storyCitationKey(ref);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+}
+
+async function evidenceIn(tx: Tx, session: SessionRow, unique: CitationRef[], locale: "en" | "vi"): Promise<TalkEvidence[]> {
+  const out: TalkEvidence[] = [];
+  for (const ref of unique) {
+    const item = await resolveEvidence(tx, session, ref, locale);
+    if (item) out.push(item);
+  }
+  return out;
+}
+
+async function loadEvidence(actor: ServiceActor, session: SessionRow, refs: CitationRef[], locale: "en" | "vi"): Promise<TalkEvidence[]> {
+  const unique = uniqueRefs(refs);
   if (unique.length === 0) return [];
-  return withActor(actor, async (tx) => {
-    const out: TalkEvidence[] = [];
-    for (const ref of unique) {
-      const item = await resolveEvidence(tx, session, ref, locale);
-      if (item) out.push(item);
-    }
-    return out;
-  });
+  return withActor(actor, (tx) => evidenceIn(tx, session, unique, locale));
+}
+
+async function visibleIn(tx: Tx, session: SessionRow, unitIds: string[]): Promise<Set<string>> {
+  const ids = unitIds.filter((id) => UuidSchema.safeParse(id).success);
+  if (ids.length === 0) return new Set();
+  const rows = await tx
+    .selectFrom("retrieval_units")
+    .select("id")
+    .where("snapshot_id", "=", session.snapshot_id)
+    .where("subject_id", "=", session.subject_id)
+    .where("state", "=", "ACTIVE")
+    .where("id", "in", ids)
+    .execute();
+  return new Set(rows.map((row) => row.id));
 }
 
 async function visibleUnits(actor: ServiceActor, session: SessionRow, unitIds: string[]): Promise<Set<string>> {
-  const ids = unitIds.filter((id) => UuidSchema.safeParse(id).success);
-  if (ids.length === 0) return new Set();
-  const rows = await withActor(actor, (tx) =>
-    tx
-      .selectFrom("retrieval_units")
-      .select("id")
-      .where("snapshot_id", "=", session.snapshot_id)
-      .where("subject_id", "=", session.subject_id)
-      .where("state", "=", "ACTIVE")
-      .where("id", "in", ids)
-      .execute(),
-  );
-  return new Set(rows.map((row) => row.id));
+  if (unitIds.every((id) => !UuidSchema.safeParse(id).success)) return new Set();
+  return withActor(actor, (tx) => visibleIn(tx, session, unitIds));
 }
 
 /**
