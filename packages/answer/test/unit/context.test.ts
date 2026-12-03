@@ -90,3 +90,83 @@ describe("history for the planner", () => {
     expect(plannerUserText("Hi", pack([]), [], "")).toMatch(/^Question:/);
   });
 });
+
+describe("history after a barge-in (the listener heard part of the answer)", () => {
+  const REQUEST = "00000000-0000-4000-8000-0000000000a1";
+  const OTHER = "00000000-0000-4000-8000-0000000000a2";
+  const row = {
+    request_id: REQUEST,
+    input_text: "Tell me about the market.",
+    output_envelope: {
+      envelope: {
+        outcome: "ANSWER",
+        utterances: [
+          { kind: "DIRECT", text: "Line one was heard." },
+          { kind: "SYSTEM", text: "AI voice" },
+          { kind: "CORROBORATED", text: "Line three was heard." },
+          { kind: "DIRECT", text: "Line four was cut off." },
+          { kind: "DIRECT", text: "Line five was never played." },
+        ],
+      },
+    },
+  };
+
+  it("keeps only the lines heard in full and flags the cut, never lines after the cut", () => {
+    const [turn] = priorTurnsFrom([row], { turnRequestId: REQUEST, lastFullLineIndex: 2, cutLineIndex: 3 });
+    expect(turn).toEqual({ question: "Tell me about the market.", answer: ["Line one was heard.", "Line three was heard."], cut: true });
+    expect(JSON.stringify(turn)).not.toContain("Line four");
+    expect(JSON.stringify(turn)).not.toContain("Line five");
+  });
+
+  it("drops lines after the cut even when they are heard-looking text", () => {
+    const [turn] = priorTurnsFrom([row], { turnRequestId: REQUEST, lastFullLineIndex: 0, cutLineIndex: 1 });
+    expect(turn).toEqual({ question: "Tell me about the market.", answer: ["Line one was heard."], cut: true });
+  });
+
+  it("gives an empty answer with the cut flag when the cut is the first line", () => {
+    const [turn] = priorTurnsFrom([row], { turnRequestId: REQUEST, lastFullLineIndex: null, cutLineIndex: 0 });
+    expect(turn).toEqual({ question: "Tell me about the market.", answer: [], cut: true });
+  });
+
+  it("excludes lines after the last heard line when there is no cut line", () => {
+    const [turn] = priorTurnsFrom([row], { turnRequestId: REQUEST, lastFullLineIndex: 2, cutLineIndex: null });
+    expect(turn).toEqual({ question: "Tell me about the market.", answer: ["Line one was heard.", "Line three was heard."] });
+  });
+
+  it("clamps a heard index past the end of the answer and still flags the cut", () => {
+    const [turn] = priorTurnsFrom([row], { turnRequestId: REQUEST, lastFullLineIndex: 9, cutLineIndex: 10 });
+    expect(turn).toEqual({
+      question: "Tell me about the market.",
+      answer: ["Line one was heard.", "Line three was heard.", "Line four was cut off.", "Line five was never played."],
+      cut: true,
+    });
+  });
+
+  it("leaves other rows as the listener was shown them", () => {
+    const other = { ...row, request_id: OTHER, input_text: "Who was he?" };
+    const turns = priorTurnsFrom([other, row], { turnRequestId: REQUEST, lastFullLineIndex: 0, cutLineIndex: 1 });
+    expect(turns[0]).toEqual({ question: "Who was he?", answer: ["Line one was heard.", "Line three was heard.", "Line four was cut off.", "Line five was never played."] });
+    expect(turns[1]).toEqual({ question: "Tell me about the market.", answer: ["Line one was heard."], cut: true });
+  });
+
+  it("reads rows as before when no heard report is given", () => {
+    const [turn] = priorTurnsFrom([row]);
+    expect(turn).toEqual({
+      question: "Tell me about the market.",
+      answer: ["Line one was heard.", "Line three was heard.", "Line four was cut off.", "Line five was never played."],
+    });
+  });
+
+  it("tells the planner the answer was cut, without the cut text", () => {
+    const block = historyBlock([{ question: "Tell me about the market.", answer: ["Line one was heard."], cut: true }]);
+    expect(block).toContain("Line one was heard.");
+    expect(block).toContain("[cut off by the listener: the rest of this answer was not heard]");
+    expect(block).not.toContain("Line four");
+  });
+
+  it("says nothing was heard in full when the cut came on the first line", () => {
+    const block = historyBlock([{ question: "Tell me about the market.", answer: [], cut: true }]);
+    expect(block).toContain("(nothing from this answer was heard in full)");
+    expect(block).toContain("[cut off by the listener");
+  });
+});

@@ -13,6 +13,7 @@ export { RELEVANCE_PROMPT, checkRelevance, applyRelevance, type RelevanceVerdict
 export { answerEnvelope, refusalEnvelope, abstainEnvelope, memorialMode } from "./envelope";
 export { runTurn, startConversation, loadApprovedStyle, ConversationUnavailable, packCommitted, readCommitted } from "./turn";
 export type { TurnDeps, TurnInput, TurnListener, RetrieveFn, TurnDeadlines } from "./turn";
+export type { HeardSpan } from "./context";
 export { chooseAnswerLanguage, textLanguage, isTranslatedProposition, quoteCaption } from "./language";
 export { planVoice, highRiskSpeech, questionReachesSpeak, exceedsSpokenCap } from "./voice";
 export { renderQuote, hasDeixis, kinLabel, formatSourceDate, termConflicts } from "./frames";

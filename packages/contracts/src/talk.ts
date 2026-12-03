@@ -83,10 +83,27 @@ export const TalkOpenResponseSchema = z.strictObject({
 });
 export type TalkOpenResponse = z.infer<typeof TalkOpenResponseSchema>;
 
+/**
+ * What the listener heard of the previous answer when they spoke over the memorial's voice (barge-in).
+ * Lines are the answer's screen lines by position. The lines up to lastFullLineIndex were heard; the line at
+ * cutLineIndex was playing and is cut, and the lines from it on were not heard. Sent once, on the next turn.
+ */
+export const TalkHeardSchema = z
+  .strictObject({
+    turnRequestId: UuidSchema,
+    lastFullLineIndex: z.number().int().nonnegative().max(11).nullable(),
+    cutLineIndex: z.number().int().nonnegative().max(11).nullable(),
+  })
+  .refine((heard) => heard.lastFullLineIndex === null || heard.cutLineIndex === null || heard.lastFullLineIndex < heard.cutLineIndex, {
+    message: "heard_line_order",
+  });
+export type TalkHeard = z.infer<typeof TalkHeardSchema>;
+
 export const TalkTurnRequestSchema = z.strictObject({
   requestId: UuidSchema,
   text: z.string().trim().min(1).max(500),
   locale: LocaleSchema,
+  heard: TalkHeardSchema.optional(),
 });
 export type TalkTurnRequest = z.infer<typeof TalkTurnRequestSchema>;
 

@@ -6,6 +6,7 @@ import { Monogram } from "@/components/app/monogram";
 import { TALK_TERMINAL_CODES, talkCopy, type TalkLocale } from "@/lib/i18n/talk";
 import { exchangesFromRestored, type Exchange } from "@/lib/talk/restored-exchanges";
 import { talkLatency } from "@/lib/talk/latency";
+import { heardAtBargeIn, type HeardReport } from "@/lib/talk/heard";
 import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
 
@@ -53,6 +54,14 @@ function setHandsFreePref(value: boolean, persist: boolean) {
   }
   handsFreeListeners.forEach((listener) => listener());
 }
+
+/** One answer's playback as the room knows it: which group is on the speaker, and the last line that played to its end. */
+type Playback = {
+  requestId: string;
+  lines: TalkAnswerView["lines"];
+  playing: { index: number; segment: number } | null;
+  lastFinished: number | null;
+};
 
 type Props = {
   subjectId: string;
@@ -131,11 +140,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const [sheetNote, setSheetNote] = useState("");
   const [voiceAvailable, setVoiceAvailable] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
-  const [speaking, setSpeaking] = useState<{ requestId: string; index: number } | null>(null);
+  const [speaking, setSpeaking] = useState<{ requestId: string; index: number; segment: number } | null>(null);
   const handsFreeOn = useSyncExternalStore(subscribeHandsFree, readHandsFree, () => false);
-  /** Reply lines the user spoke over, keyed by request and line index. The text stays on screen. */
+  /** Reply lines the user spoke over or never reached, keyed by request and line index. The text stays on screen. */
   const [interrupted, setInterrupted] = useState<Record<string, true>>({});
-  const speakingNow = useRef<{ requestId: string; index: number } | null>(null);
+  /** The playback in progress. Read at barge-in, before playback stops. Cleared when stopped. */
+  const playback = useRef<Playback | null>(null);
+  /** What was heard of the last barge-in answer. Sent once, with the next turn, then cleared. */
+  const pendingHeard = useRef<(HeardReport & { turnRequestId: string }) | null>(null);
   const roomClosed = phase === "goodbye" || phase === "closed";
   const { status: hands, setMuted } = useHandsFree({
     enabled: handsFreeOn && sessionId !== null && !roomClosed,
@@ -225,10 +237,6 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (phase === "goodbye") backRef.current?.focus();
   }, [phase]);
 
-  useEffect(() => {
-    speakingNow.current = speaking;
-  }, [speaking]);
-
   /** Lowers or restores the memorial's voice while a possible interruption is being confirmed. */
   function setDucked(ducked: boolean) {
     if (audioPlayer.current) audioPlayer.current.volume = ducked ? DUCK_VOLUME : 1;
@@ -237,6 +245,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   /** Stops playback and cancels the run that drives it. Used for barge-in, goodbye, leaving the page and turning voice off. */
   function stopVoice() {
     voiceRun.current += 1;
+    playback.current = null;
     audioPlayer.current?.pause();
     setDucked(false);
     stopWait.current?.();
@@ -254,11 +263,24 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     setNote("");
   }
 
-  /** The user spoke over the memorial's voice. Playback stops, and the line that was playing is marked. */
+  /**
+   * The user spoke over the memorial's voice. Playback stops. What was heard is recorded for the next turn, and the
+   * line playing and every line after it are marked as cut. Lines that finished playing are not marked.
+   */
   function bargeIn() {
-    const current = speakingNow.current;
+    const run = playback.current;
+    const audio = audioPlayer.current;
+    const playing =
+      run?.playing && audio ? { index: run.playing.index, segment: run.playing.segment, playedMs: Math.round(audio.currentTime * 1000) } : null;
+    const result = run ? heardAtBargeIn({ lines: run.lines, playing, lastFinished: run.lastFinished }) : null;
     stopVoice();
-    if (current) setInterrupted((prev) => ({ ...prev, [`${current.requestId}:${current.index}`]: true }));
+    if (!run || !result?.cut) return;
+    pendingHeard.current = { turnRequestId: run.requestId, ...result.heard };
+    setInterrupted((prev) => {
+      const next = { ...prev };
+      for (const index of result.unheard) next[`${run.requestId}:${index}`] = true;
+      return next;
+    });
   }
 
   function isPlaying(requestId: string, index: number): boolean {
@@ -324,6 +346,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     const run = ++voiceRun.current;
     const player = audioPlayer.current ?? new Audio();
     audioPlayer.current = player;
+    const state: Playback = { requestId, lines: view.lines, playing: null, lastFinished: null };
+    playback.current = state;
     for (let position = 0; position < speakable.length; position += 1) {
       const index = speakable[position]!;
       const nextLine = speakable[position + 1];
@@ -351,7 +375,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           player.addEventListener("error", done);
           stopWait.current = done;
         });
-        setSpeaking({ requestId, index });
+        setSpeaking({ requestId, index, segment });
+        state.playing = { index, segment };
         try {
           await player.play();
           talkLatency().mark(requestId, "firstAudio");
@@ -365,11 +390,15 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         }
         await ended;
         if (run !== voiceRun.current) return;
+        // This group played to its end. The line is finished only after its last group.
+        state.playing = null;
+        if (segment + 1 >= count) state.lastFinished = index;
         // The pause a single render would have had between these sentences.
         if (segment + 1 < count) await pause(clip.gapAfterMs);
         if (run !== voiceRun.current) return;
       }
     }
+    if (playback.current === state) playback.current = null;
     setSpeaking(null);
   }
 
@@ -404,12 +433,21 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     let accepted = false;
     let code: string | null = null;
     let view: TalkAnswerView | null = null;
+    // What the listener heard of the last answer they spoke over. Sent with this turn, then cleared once accepted.
+    const heard = pendingHeard.current;
     talkLatency().sent(requestId);
     try {
       const response = await fetch(`/api/v1/talk/${sessionId}/turns`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ requestId, text: question, locale }),
+        body: JSON.stringify({
+          requestId,
+          text: question,
+          locale,
+          ...(heard
+            ? { heard: { turnRequestId: heard.turnRequestId, lastFullLineIndex: heard.lastFullLineIndex, cutLineIndex: heard.cutLineIndex } }
+            : {}),
+        }),
         signal: controller.signal,
       });
       if (!response.ok || !response.body) {
@@ -431,6 +469,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               talkLatency().mark(requestId, "accepted");
               setDraft((current) => (current.trim() === question ? "" : current));
               if (unsent.current?.requestId === requestId) unsent.current = null;
+              if (heard && pendingHeard.current === heard) pendingHeard.current = null;
             } else if (item.event === "answer") {
               talkLatency().mark(requestId, "answer");
               view = JSON.parse(item.data) as TalkAnswerView;
@@ -496,6 +535,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   function restart() {
+    pendingHeard.current = null;
     setSessionId(null);
     setAttempt((value) => value + 1);
   }

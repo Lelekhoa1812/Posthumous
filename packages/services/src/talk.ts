@@ -6,6 +6,7 @@ import {
   retrieve,
   runTurn,
   startConversation,
+  type HeardSpan,
   type OutputLine,
 } from "@posthumous/answer";
 import {
@@ -679,6 +680,31 @@ async function readStoredSpeech(actor: ServiceActor, sessionId: string, turnId: 
   return parseStoredSpeech(row?.speech);
 }
 
+/**
+ * The barge-in report, if it names this session's latest other turn and that turn is committed. Anything else is
+ * ignored, so a report can only ever describe the answer the listener was just given.
+ */
+async function heardForPreviousTurn(
+  actor: ServiceActor,
+  sessionId: string,
+  requestId: string,
+  heard: { turnRequestId: string; lastFullLineIndex: number | null; cutLineIndex: number | null } | undefined,
+): Promise<HeardSpan | undefined> {
+  if (!heard) return undefined;
+  const latest = await withActor(actor, (tx) =>
+    tx
+      .selectFrom("turns")
+      .select(["request_id", "state"])
+      .where("session_id", "=", sessionId)
+      .where("request_id", "!=", requestId)
+      .orderBy("seq", "desc")
+      .limit(1)
+      .executeTakeFirst(),
+  );
+  if (!latest || latest.request_id !== heard.turnRequestId || latest.state !== "COMMITTED") return undefined;
+  return { turnRequestId: heard.turnRequestId, lastFullLineIndex: heard.lastFullLineIndex, cutLineIndex: heard.cutLineIndex };
+}
+
 export async function runTalkTurn(
   actor: ServiceActor,
   sessionId: string,
@@ -703,6 +729,7 @@ export async function runTalkTurn(
   opts?.signal?.addEventListener("abort", onAbort);
   try {
     if (opts?.signal?.aborted) throw new ServiceError("conflict", "turn_cancelled");
+    const heard = await heardForPreviousTurn(actor, session.id, validated.requestId, validated.heard);
     const result = await runTurn(
       {
         router: talkRouter(),
@@ -723,6 +750,7 @@ export async function runTalkTurn(
         subjectLocale,
         viewerRelation: viewer.relation,
         viewerScope: viewer.scope,
+        ...(heard ? { heard } : {}),
         listener: (event) => {
           if (event.type === "processing") turnId = event.turnId;
         },
