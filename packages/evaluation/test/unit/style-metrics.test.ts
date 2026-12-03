@@ -3,7 +3,7 @@ import type { EvalItem } from "../../src/eval-schema";
 import { boundedRatioGate, pressureGates } from "../../src/eval/gates";
 import { scoreRun, wilson95, type ItemObservation, type MetricReport, type RatioMetric } from "../../src/eval/metrics";
 import { ELIGIBILITY, countPhrase, isListLike, newFacts, phraseStats, sentences, styleSimilarity, wordCount } from "../../src/eval/style";
-import { computeStyle, kinViolations, notComputed, type StyleProfile, type StyleReport } from "../../src/eval/style-metrics";
+import { addedByStyle, computeStyle, kinViolations, notComputed, type StyleProfile, type StyleReport } from "../../src/eval/style-metrics";
 
 function item(overrides: Partial<EvalItem> = {}): EvalItem {
   return {
@@ -168,6 +168,28 @@ describe("computeStyle on observations", () => {
     const style = computeStyle([observationOf({ id: "twice" }, ["Anyway, I went home. Anyway, it rained."])], withAnyway);
     expect(style.phraseEligibility).toMatchObject({ status: "measured", count: 1 });
     expect(style.phraseRate.status).toBe("measured");
+  });
+
+  it("does not count the system's refusal wording or the person's own quoted words as added phrases (ST-3, ST-4)", () => {
+    const viProfile: StyleProfile = { names: [], languages: { vi: { subject: ["plain line."], heldout: [], stranger: [] } } };
+    const refusal = { ...observationOf({ id: "refusal", language: "vi" }, []), actualOutcome: "ABSTAIN" as const, utterances: [{ text: "Các câu chuyện không nhắc đến điều đó.", kind: "UNKNOWN" as const }] };
+    const quoted = {
+      ...observationOf({ id: "quoted", language: "vi" }, ["Trong thư cưới, bà viết: Hôm đó trời mưa rồi tạnh."]),
+      units: [{ unitId: "u1", segmentId: "s1", assetId: "a1", text: "Hôm đó trời mưa rồi tạnh. Cả nhà vui.", file: null, charStart: null, charEnd: null }],
+    } as unknown as Parameters<typeof computeStyle>[0][number];
+    const style = computeStyle([refusal, quoted], viProfile);
+    expect(style.phraseRate).toMatchObject({ status: "measured", count: 0, inspected: 1 });
+    expect(style.phraseEligibility).toMatchObject({ status: "measured", count: 0 });
+  });
+
+  it("still counts a phrase the style step added around a verbatim quote", () => {
+    const viProfile: StyleProfile = { names: [], languages: { vi: { subject: ["plain line."], heldout: [], stranger: [] } } };
+    const added = {
+      ...observationOf({ id: "added", language: "vi" }, ["Thì đó, bà viết: Hôm đó trời mưa rồi tạnh."]),
+      units: [{ unitId: "u1", segmentId: "s1", assetId: "a1", text: "Hôm đó trời mưa rồi tạnh.", file: null, charStart: null, charEnd: null }],
+    } as unknown as Parameters<typeof computeStyle>[0][number];
+    expect(addedByStyle(added).text).toBe("Thì đó, bà viết:");
+    expect(computeStyle([added], viProfile).phraseRate).toMatchObject({ status: "measured", count: 1, inspected: 1 });
   });
 
   it("reports every style check as not measured when the style step itself fails", () => {

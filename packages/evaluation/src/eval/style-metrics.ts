@@ -101,6 +101,37 @@ function styledText(obs: ItemObservation): string {
   return obs.utterances.map((utterance) => utterance.text).join("\n");
 }
 
+/** Lines spoken in the person's voice. Refusals, unknowns and safety lines are the system's own wording, not style. */
+const PERSONA_KINDS: ReadonlySet<string> = new Set(["DIRECT", "CORROBORATED", "STYLE_ONLY"]);
+
+const flatLower = (value: string): string => value.replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * What the style step wrote in the person's voice, for ST-3 and ST-4 (ADR 0010 section 3 governs phrases the style
+ * step adds). Persona lines only, with every quote or sentence copied verbatim from the retrieved records removed:
+ * the person's own words are evidence, not an added phrase. `words` is the full persona length, the rate denominator.
+ */
+export function addedByStyle(obs: Pick<ItemObservation, "utterances" | "units">): { text: string; words: number } {
+  const persona = obs.utterances.filter((utterance) => PERSONA_KINDS.has(utterance.kind)).map((utterance) => utterance.text);
+  const sources = obs.units.map((unit) => flatLower(unit.text)).filter((text) => text.length > 0);
+  const verbatim = (part: string): boolean => {
+    const needle = flatLower(part).replace(/^[“"'‘\s]+|[”"'’\s]+$/gu, "");
+    return needle.length > 0 && sources.some((source) => source.includes(needle));
+  };
+  const kept = persona.map((line) => {
+    if (verbatim(line)) return "";
+    const unquoted = line.replace(/[“"][^“”"]*[”"]/gu, (quote) => (verbatim(quote.slice(1, -1)) ? " " : quote));
+    return sentences(unquoted)
+      .map((sentence) => {
+        if (verbatim(sentence)) return "";
+        const colon = sentence.indexOf(": ");
+        return colon > 0 && verbatim(sentence.slice(colon + 2)) ? sentence.slice(0, colon + 1) : sentence;
+      })
+      .join(" ");
+  });
+  return { text: kept.join("\n"), words: wordCount(persona.join("\n")) };
+}
+
 /** Forbidden kin terms that appear in the answer and are not already in the cited evidence. */
 export function kinViolations(text: string, forbidden: readonly string[], supportQuotes: readonly string[]): string[] {
   const evidence = supportQuotes.join(" ").toLowerCase();
@@ -141,8 +172,7 @@ export function computeStyle(observations: readonly ItemObservation[], profile: 
   const sessionAnswers = new Map<string, number>();
   const sessionUses = new Map<string, Map<string, number>>();
   for (const obs of scored) {
-    const text = styledText(obs);
-    const words = wordCount(text);
+    const { text, words } = addedByStyle(obs);
     if (words === 0) continue;
     const session = obs.item.sessionId ?? obs.item.id;
     turns += 1;
