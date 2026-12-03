@@ -232,6 +232,16 @@ describe.skipIf(!runIntegration)("invitation definer functions", () => {
     expect(grants.filter((g) => g.action === "MEMORIAL_TEXT")).toHaveLength(1);
   });
 
+  it("records the adult confirmation from the accept form, so a new listener is not refused everything", async () => {
+    // No attestAdult() here: this is a listener whose only adult confirmation is the invitation form.
+    const listener = await helpers.fixtureAccount(helpers.fixtureIdent("d-new-listener", run));
+    const inv = await invite(true);
+    await services.acceptFamilyInvitation({ accountId: listener }, { token: inv.token!, confirmAdult: true, disclosureVersion: "listener-ai-disclosure-2026-12" });
+    const account = await withOwner((tx) => tx.selectFrom("accounts").select("adult_attested_at").where("id", "=", listener).executeTakeFirstOrThrow());
+    expect(account.adult_attested_at).not.toBeNull();
+    await expect(services.recordListenerDisclosure({ accountId: listener }, { subjectId, confirmAdult: true, disclosureVersion: "listener-ai-disclosure-2026-12" })).resolves.toMatchObject({ subjectId });
+  });
+
   it("a non-member cannot record a disclosure, even by calling the function directly", async () => {
     const outsider = await helpers.fixtureAccount(helpers.fixtureIdent("d-outsider", run));
     const { sql, withActor } = await import("@posthumous/db");

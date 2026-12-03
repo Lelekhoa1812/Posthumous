@@ -121,7 +121,7 @@ The bar: two people talking. The listener never waits, repeats themselves, or no
 | X3 | Deceased-data lifecycle: export, deletion, retention, retirement of a memorial (BUILD_STATE B08, spec F08) | runbook and endpoints tested | export in progress (worktree; migration 0032 needs approval before production); erasure DAG open |
 | X4 | Privacy-preserving observability and SLOs (latency, errors, abstain rate) with no content (BUILD_STATE B09) | dashboard; alert thresholds | open |
 | X7 | Email one-time-code step-up for privileged actions (BUILD_STATE B01.4) | step-up on voice activation, export, erasure; tests | open |
-| X5 | Adults-only access and opt-out paths (deadbot design recommendations) | policy and enforcement tested | open |
+| X5 | Adults-only access and opt-out paths (deadbot design recommendations) | policy and enforcement tested | adults-only fixed: ABAC already refused any human without an adult attestation, but only memorial creation recorded one, so an invited listener was refused everything after ticking "I am an adult" (tests had hidden it by attesting directly). Invitation acceptance and the listener disclosure now record it; integration test without the shortcut. Opt-out paths open |
 | X6 | Legal texts checked against primary sources (EU AI Act Art. 50, VN AI Law 134/2025, VN PDPL 91/2025, US deceased replica laws) | checklist with citations, owner review | open |
 
 ### Governance

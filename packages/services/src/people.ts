@@ -1,3 +1,4 @@
+import { recordAdultAttestation } from "./adult";
 import {
   AudienceListResponseSchema,
   AudienceSummarySchema,
@@ -321,6 +322,7 @@ export async function recordListenerDisclosure(
     },
     body: async (tx, requestId, v) => {
       const subject = await tx.selectFrom("subjects").select(["workspace_id"]).where("id", "=", v.subjectId).executeTakeFirstOrThrow();
+      await recordAdultAttestation(tx, actor.accountId);
       await sql`select app.record_listener_disclosure(${v.subjectId}, ${v.disclosureVersion})`.execute(tx);
       return { subjectId: v.subjectId, disclosureVersion: v.disclosureVersion, requestId };
     },

@@ -1,3 +1,4 @@
+import { recordAdultAttestation } from "./adult";
 import { createHash, randomBytes } from "node:crypto";
 import {
   AcceptFamilyInvitationRequestSchema,
@@ -300,8 +301,11 @@ export async function acceptFamilyInvitation(
     targetType: "invitation",
     skipSuccessAudit: true,
   }, {
-    body: async (tx, requestId, validated) =>
-      acceptTokenBody(tx, actor, validated.token, requestId, { version: validated.disclosureVersion }),
+    body: async (tx, requestId, validated) => {
+      // The listener confirmed they are an adult on this form; ABAC refuses every action until that is recorded.
+      await recordAdultAttestation(tx, actor.accountId);
+      return acceptTokenBody(tx, actor, validated.token, requestId, { version: validated.disclosureVersion });
+    },
     idempotencyResponse: (r) => ({
       invitationId: r.invitationId,
       workspaceId: r.workspaceId,

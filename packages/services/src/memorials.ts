@@ -1,3 +1,4 @@
+import { recordAdultAttestation } from "./adult";
 import {
   CreateMemorialRequestSchema,
   GetSubjectRequestSchema,
@@ -146,11 +147,7 @@ export async function createMemorial(
     targetType: "subject",
   }, {
     body: async (tx, requestId, validated) => {
-      await tx
-        .updateTable("accounts")
-        .set({ adult_attested_at: sql<Date>`coalesce(adult_attested_at, now())` })
-        .where("id", "=", actor.accountId)
-        .execute();
+      await recordAdultAttestation(tx, actor.accountId);
       const ws = await sql<{ id: string }>`select app.create_workspace(${validated.displayName}) as id`.execute(tx);
       const workspaceId = ws.rows[0]?.id;
       if (!workspaceId) throw new Error("create_workspace_failed");
