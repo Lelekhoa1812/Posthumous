@@ -21,9 +21,9 @@ The bar: two people talking. The listener should not wait, repeat themselves, or
 | End-of-turn false cut-off | not measured (push-to-talk) | ≤ 3 % of turns on the pause set | scripted pause set, EN and VI |
 | Barge-in stop latency | not measured | ≤ 300 ms | scripted barge-in set |
 | Follow-up resolution ("what about him?") | 0 (query uses current text only) | ≥ 90 % on the coreference set | eval `coreference_kin` plus new multi-turn set |
-| Borman coverage | 45/62 (c33) | ≥ 0.80 | `pnpm eval --suite borman` |
-| Citation precision | Borman 47/70, fictional 33/57 | ≥ 0.98 after gold audit | eval |
-| Unsupported propositions | Borman 23/70, fictional 22/55 | < 0.01 | eval |
+| Borman coverage | 48/62 (c35; c34 was 32/62) | ≥ 0.80 | `pnpm eval --suite borman` |
+| Citation precision | Borman 59/72, fictional 31/44 (c34/c35, after the gold audit; earlier counts are not comparable) | ≥ 0.98 after gold audit | eval |
+| Unsupported propositions | Borman 13/72, fictional 11/42 | < 0.01 | eval |
 
 ## Open items
 
