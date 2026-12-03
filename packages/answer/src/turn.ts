@@ -516,7 +516,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     note("answer_planning", first.provider, first.model);
     let plan: AnswerPlan | null = first.plan;
     if (!plan) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: "plan" });
     }
 
     let verified = verifyPlan(plan, pack, { highRisk: decision.highRisk });
@@ -565,7 +565,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, input.text) };
     const grounded = groundFacts({ question: input.text, pack, propositions: verified.propositions });
     if (grounded.abstain) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: "grounding" });
     }
     verified = { ...verified, propositions: grounded.propositions };
     if (grounded.textClip && grounded.clipUnitId && verified.propositions.length === 0) {
@@ -625,7 +625,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     note("answer_relevance", judged.provider, judged.model);
     const relevant = applyRelevance(verified.propositions, judged.verdicts ? new Map(judged.verdicts) : null, lookup);
     if (relevant.kept.length === 0) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: "relevance" });
     }
     verified = { ...verified, propositions: relevant.kept };
     const byId = new Map(styled.lines.map((line) => [line.id, line.text]));
@@ -667,6 +667,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       models,
       lines: presented.lines,
       usedSignature: presented.usedSignature,
+      ...(envelope.outcome === "ABSTAIN" ? { abstainAt: "verified-empty" as const } : {}),
     });
   } finally {
     clearInterval(timer);

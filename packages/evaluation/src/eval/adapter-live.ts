@@ -199,6 +199,7 @@ async function askWithSession(
   });
   const speech = speechCounts(result.lines ?? [], pack);
   const route = "reason" in result.route && result.route.reason ? `${result.route.kind}:${result.route.reason}` : result.route.kind;
+  if (result.abstainAt) console.log(`  ${item.id} abstained at ${result.abstainAt}; pack ${pack.length} units`);
   return {
     envelope: placeEnvelope(result.envelope, pack),
     pack,

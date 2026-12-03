@@ -200,6 +200,8 @@ export type TurnResult = {
   usedSignature?: boolean;
   /** The ledger closed the turn before a likeness could be committed. */
   cancelled?: boolean;
+  /** Stage that ended an ABSTAIN with the generic miss line: plan, grounding, relevance or empty. Label only, no content. */
+  abstainAt?: "plan" | "grounding" | "relevance" | "verified-empty";
   /** Provider and model names for stages that returned. No prompt text. */
   models?: Array<{ task: string; provider: string; model: string }>;
   /** Pack returned by retrieval. Absent when the turn stopped before retrieval. */

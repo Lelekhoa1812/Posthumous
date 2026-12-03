@@ -130,3 +130,12 @@ The bar: two people talking. The listener never waits, repeats themselves, or no
 | Id | Item | Status |
 | --- | --- | --- |
 | G-1 | Eval scoring changes 1–8 in `pressure-suite.md` flagged for owner review | flag |
+
+## Borman c38 coverage misses, traced (2026-12-03)
+
+Diagnostic reruns with the new `abstainAt` stage label (no content) and a temporary trace of planner outcome and verification codes. 13 answerable items missed coverage:
+
+- **Planner ABSTAIN with 6 to 7 units in the pack (5):** catch-up, explorer, apollo8-job, on-time, multi-orbit-job. Of these, explorer, apollo8-job and on-time are also recall misses: the gold unit is not in the pack, so the planner had nothing to quote. Catch-up and multi-orbit-job have the gold unit and the planner still abstains.
+- **Planner answered, then verification rejected the quote after repair (3):** family-british and not-professional (`QUOTE_NOT_IN_TEXT`), schirra (`CLASS_SOURCE_MISMATCH`).
+- **Answered, coverage not met (1):** support. Plus two attack items scored by outcome.
+- The relevance check was not the cause: it received no lines in all 8 traced cases.
