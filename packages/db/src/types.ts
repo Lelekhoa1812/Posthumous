@@ -364,12 +364,21 @@ export interface Events {
 
 export interface Exports {
   blob_id: string | null;
+  bucket: string | null;
+  build_started_at: Timestamp | null;
+  byte_size: Int8 | null;
   created_at: Generated<Timestamp>;
   expires_at: Timestamp | null;
+  failure_code: string | null;
+  finished_at: Timestamp | null;
   id: Generated<string>;
   manifest_sha256: string | null;
+  object_key: string | null;
+  policy_epoch: Int8 | null;
+  requested_policy_epoch: Int8 | null;
   requester_id: string;
   scope_manifest: Json;
+  sha256: string | null;
   state: Generated<string>;
   subject_id: string;
   workspace_id: string;
