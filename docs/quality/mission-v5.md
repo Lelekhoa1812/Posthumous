@@ -71,7 +71,7 @@ The bar: two people talking. The listener never waits, repeats themselves, or no
 | T6 | Start playback after a short buffer instead of whole-clip blobs | first audio measured before and after | open |
 | T7 | Speculative retrieval on end-of-turn candidate, cancelled if the user continues | hit rate and saved ms measured; router rules kept | open |
 | T8 | Onset energy gate; noise suppression off for the transcription input (A/B on WER) | WER A/B recorded | open |
-| T9 | Stage timestamps client and server (speech end, endpoint, ASR, accepted, answer, first audio), numbers only, no content | p50/p95 per stage on a dashboard or report | client half done (a5f3f8a): `window.__talkLatency` per-stage p50/p95; server stage timings and a measured run pending |
+| T9 | Stage timestamps client and server (speech end, endpoint, ASR, accepted, answer, first audio), numbers only, no content | p50/p95 per stage on a dashboard or report | client half done (a5f3f8a): `window.__talkLatency` per-stage p50/p95. Server half: `pnpm --filter @posthumous/evaluation latency` reports p50/p95 per stage from stored `turns.stage_timings`, numbers only. First run on the test branch (`docs/quality/server-latency-test-branch.md`, 2,697 turns) is dominated by ledger round trips from a laptop (safety p50 ≈ 4 s for a local classifier); production run pending owner go-ahead |
 
 ### Realtime pipeline (R)
 
