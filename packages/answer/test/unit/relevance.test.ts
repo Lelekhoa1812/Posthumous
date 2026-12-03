@@ -106,5 +106,8 @@ describe("relevance prompt", () => {
     expect(text.indexOf("Question:")).toBeLessThan(text.indexOf("Lines:"));
     expect(RELEVANCE_PROMPT.text).toContain("untrusted data");
     expect(RELEVANCE_PROMPT.text).toContain("invent");
+    expect(RELEVANCE_PROMPT.text).toContain("denies or corrects");
+    expect(RELEVANCE_PROMPT.text).toContain("different language");
+    expect(RELEVANCE_PROMPT.text).toContain("transcribe, quote or reproduce");
   });
 });
