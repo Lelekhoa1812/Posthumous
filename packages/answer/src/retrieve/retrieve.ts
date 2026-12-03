@@ -16,6 +16,7 @@ import { fold } from "../text";
 import {
   applyDiversity,
   collapseClaimsIntoWindows,
+  reserveChannelLeaders,
   compareScore,
   estimateTokens,
   insertContradictionSiblings,
@@ -727,7 +728,7 @@ export async function retrieve(
     return emptyPack(scope.snapshotId);
   }
 
-  const collapsed = collapseClaimsIntoWindows(rescoreUnits(fused.units, query));
+  const collapsed = reserveChannelLeaders(collapseClaimsIntoWindows(rescoreUnits(fused.units, query)));
   const pool = [...hydration.units.values()].flatMap((row) => {
     const unit = toFusion(row);
     return unit ? [unit] : [];

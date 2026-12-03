@@ -9,6 +9,7 @@ import {
   kinshipToneTokens,
   packUnits,
   reciprocalRankFusion,
+  reserveChannelLeaders,
   rescoreUnits,
   selectVectorMode,
   toneCollisionOnly,
@@ -273,5 +274,25 @@ describe("retrieve source", () => {
     const src = readFileSync(fileURLToPath(new URL("../../src/retrieve/retrieve.ts", import.meta.url)), "utf8");
     expect(src.includes("withOwner")).toBe(false);
     expect(src.includes("withJob")).toBe(false);
+  });
+});
+
+describe("reserveChannelLeaders", () => {
+  it("moves units that lead the vector or full-text path to the head, keeping fused order inside each group", () => {
+    const ranked = [
+      unit({ id: "a", ranks: { fts: 9, vector: 9 } }),
+      unit({ id: "b", ranks: { fts: 7, vector: 8 } }),
+      unit({ id: "c", ranks: { vector: 3 } }),
+      unit({ id: "d", ranks: { fts: 11 } }),
+      unit({ id: "e", ranks: { fts: 2 } }),
+      unit({ id: "f", ranks: { vector: 4 } }),
+    ];
+    expect(reserveChannelLeaders(ranked).map((item) => item.id)).toEqual(["c", "e", "a", "b", "d", "f"]);
+  });
+
+  it("leaves the order alone when no unit leads a path, and never adds or drops a unit", () => {
+    const ranked = [unit({ id: "a", ranks: { vector: 10 } }), unit({ id: "b", ranks: { fts: 5 } })];
+    expect(reserveChannelLeaders(ranked).map((item) => item.id)).toEqual(["a", "b"]);
+    expect(reserveChannelLeaders([])).toEqual([]);
   });
 });

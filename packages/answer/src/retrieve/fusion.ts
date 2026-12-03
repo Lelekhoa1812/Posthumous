@@ -33,6 +33,9 @@ const VI_LETTER = /[ăâêôơưđáàảãạấầẩẫậắằẳẵặéè
 
 const PATHS: PathName[] = ["fts", "trigram", "vector"];
 
+/** Units leading a path that keep a place at the head of the pack order (see reserveChannelLeaders). */
+export const CHANNEL_LEADERS = { vector: 3, fts: 2 } as const;
+
 /**
  * Trace label. The function counts embedded packable units and applies the same cutoff.
  * A row the viewer cannot read can put the function one side of the cutoff and this label on the other.
@@ -271,6 +274,25 @@ export function collapseClaimsIntoWindows(units: FusionUnit[]): FusionUnit[] {
     dropped.add(unit.id);
   }
   return clones.filter((unit) => !dropped.has(unit.id)).sort(compareScore);
+}
+
+/**
+ * Rank fusion rewards a unit that is moderately placed on several paths over one that is first on a single path. On
+ * transcripts the vector path often finds the right window at rank 1 to 6 while the lexical path misses it (the
+ * question says "finally flew", the record says "launched"), and fusion then pushes it past the token budget.
+ * Units that lead a path keep a place at the head of the list: vector rank <= `vector` or full-text rank <= `fts`.
+ * The promoted units keep their fused order, then the rest follow in theirs. Nothing is added or removed.
+ */
+export function reserveChannelLeaders<T extends { ranks: PathRanks }>(units: T[], leaders: { vector: number; fts: number } = CHANNEL_LEADERS): T[] {
+  const lead: T[] = [];
+  const rest: T[] = [];
+  for (const unit of units) {
+    const vector = unit.ranks.vector;
+    const fts = unit.ranks.fts;
+    if ((vector != null && vector <= leaders.vector) || (fts != null && fts <= leaders.fts)) lead.push(unit);
+    else rest.push(unit);
+  }
+  return [...lead, ...rest];
 }
 
 /** Keep at most `cap` units per asset. Input order is rank order. Units over the cap are skipped. */
