@@ -1,25 +1,133 @@
-import { loadLimits } from "@posthumous/contracts";
+import { randomUUID } from "node:crypto";
+import {
+  StepUpRequestResponseSchema,
+  StepUpVerifyResponseSchema,
+  VerifyStepUpRequestSchema,
+  loadLimits,
+  type StepUpRequestResponse,
+  type StepUpVerifyResponse,
+} from "@posthumous/contracts";
+import { sql, withActor, type Tx } from "@posthumous/db";
 import { ServiceError } from "./errors";
-import type { ServiceOpts } from "./types";
+import type { ServiceActor } from "./types";
 
-export function assertStepUpFresh(opts: ServiceOpts | undefined): void {
-  const windowMs = loadLimits().limits.step_up_window_minutes * 60_000;
-  const verifiedAt = opts?.stepUp?.verifiedAt;
-  if (!verifiedAt) throw new ServiceError("step_up_required", "step_up_required");
-  const age = Date.now() - Date.parse(verifiedAt);
-  if (Number.isNaN(age) || age < 0 || age > windowMs) {
-    throw new ServiceError("step_up_required", "step_up_required");
-  }
+/**
+ * Email one-time-code step-up (B01.4 / X7).
+ *
+ * Neon Auth generates, emails and checks the six-digit code. This module owns the rules around it: rate limits,
+ * attempt counting and the grant that privileged services check inside their own transaction. The database holds
+ * challenge state and grants; the code itself never reaches this database or any log.
+ */
+
+export const STEP_UP_CODE_LENGTH = 6;
+/** Mirrors `app.begin_step_up_attempt` and `app.open_step_up_challenge` in migration 0037. */
+export const STEP_UP_MAX_ATTEMPTS = 5;
+export const STEP_UP_CODES_PER_WINDOW = 3;
+export const STEP_UP_CODE_TTL_MINUTES = 10;
+export const STEP_UP_REQUEST_WINDOW_MINUTES = 15;
+
+/** Adapter over the email-code provider. Production wires Neon Auth; tests install a mock. */
+export interface StepUpSender {
+  /** Sends a new code to the account's own email. Issuing a code replaces the previous one. */
+  sendCode(email: string): Promise<void>;
+  /** True when the code matches the newest code sent to this email and it is still valid. */
+  checkCode(email: string, code: string): Promise<boolean>;
 }
 
-export function isStepUpFresh(opts: ServiceOpts | undefined, now = Date.now()): boolean {
-  try {
-    const windowMs = loadLimits().limits.step_up_window_minutes * 60_000;
-    const verifiedAt = opts?.stepUp?.verifiedAt;
-    if (!verifiedAt) return false;
-    const age = now - Date.parse(verifiedAt);
-    return !Number.isNaN(age) && age >= 0 && age <= windowMs;
-  } catch {
-    return false;
+let sender: StepUpSender | undefined;
+
+export function setStepUpSender(next: StepUpSender): void {
+  sender = next;
+}
+
+/** Test-only: refuses to run outside the Vitest process, so production code cannot install a mock. */
+export function setStepUpTestSender(mock: StepUpSender): void {
+  if (!process.env.VITEST) throw new Error("test step-up sender is only available under Vitest");
+  sender = mock;
+}
+
+function requireSender(): StepUpSender {
+  if (!sender) throw new Error("step-up sender is not configured");
+  return sender;
+}
+
+export function isStepUpCodeShape(code: string): boolean {
+  return new RegExp(`^\\d{${STEP_UP_CODE_LENGTH}}$`).test(code);
+}
+
+export function stepUpAttemptsLeft(attemptsUsed: number): number {
+  return Math.max(0, STEP_UP_MAX_ATTEMPTS - attemptsUsed);
+}
+
+/**
+ * Called inside a privileged service's transaction. Reads the newest unexpired grant for this account from the
+ * database; no caller-supplied timestamp is trusted.
+ */
+export async function assertStepUpFresh(tx: Tx, accountId: string): Promise<void> {
+  const grant = await tx
+    .selectFrom("step_up_grants")
+    .select("expires_at")
+    .where("account_id", "=", accountId)
+    .where("expires_at", ">", sql<Date>`now()`)
+    .orderBy("verified_at", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  if (!grant) throw new ServiceError("step_up_required", "step_up_required");
+}
+
+export async function requestStepUp(actor: ServiceActor): Promise<StepUpRequestResponse> {
+  const { email, expiresAt } = await withActor(actor, async (tx) => {
+    const opened = await sql<{ open_step_up_challenge: Date | null }>`
+      select app.open_step_up_challenge() as open_step_up_challenge
+    `.execute(tx);
+    const expires = opened.rows[0]?.open_step_up_challenge ?? null;
+    if (!expires) throw new ServiceError("rate_limited", "step_up_rate_limited");
+    const account = await tx.selectFrom("accounts").select("email").where("id", "=", actor.accountId).executeTakeFirst();
+    if (!account?.email) throw new ServiceError("invalid", "step_up_no_email");
+    return { email: account.email, expiresAt: new Date(expires) };
+  });
+  await requireSender().sendCode(email);
+  return StepUpRequestResponseSchema.parse({
+    expiresAt: expiresAt.toISOString(),
+    codeLength: STEP_UP_CODE_LENGTH,
+    requestId: randomUUID(),
+  });
+}
+
+export async function verifyStepUp(actor: ServiceActor, input: unknown): Promise<StepUpVerifyResponse> {
+  const { code } = VerifyStepUpRequestSchema.parse(input);
+
+  // The attempt is committed before the code is checked, so a burst of parallel guesses cannot overrun the limit.
+  const open = await withActor(actor, async (tx) => {
+    const reserved = await sql<{
+      r_challenge_id: string | null;
+      r_email: string | null;
+      r_attempts: number;
+      r_locked: boolean;
+    }>`select * from app.begin_step_up_attempt()`.execute(tx);
+    return reserved.rows[0] ?? null;
+  });
+  if (!open?.r_challenge_id) throw new ServiceError("step_up_required", "step_up_required");
+  if (open.r_locked) throw new ServiceError("rate_limited", "step_up_locked");
+  if (!open.r_email) throw new ServiceError("invalid", "step_up_no_email");
+
+  const valid = await requireSender().checkCode(open.r_email, code);
+  if (!valid) {
+    throw new ServiceError("invalid", "step_up_code_invalid", [`attempts_left:${stepUpAttemptsLeft(open.r_attempts)}`]);
   }
+
+  const windowMinutes = loadLimits().limits.step_up_window_minutes;
+  let verifiedUntil: Date;
+  try {
+    verifiedUntil = await withActor(actor, async (tx) => {
+      const completed = await sql<{ complete_step_up: Date }>`
+        select app.complete_step_up(${open.r_challenge_id}::uuid, ${windowMinutes}::int) as complete_step_up
+      `.execute(tx);
+      return new Date(completed.rows[0]!.complete_step_up);
+    });
+  } catch {
+    // Superseded by a newer code or expired while checking: the caller must ask for a new code.
+    throw new ServiceError("step_up_required", "step_up_required");
+  }
+  return StepUpVerifyResponseSchema.parse({ verifiedUntil: verifiedUntil.toISOString(), requestId: randomUUID() });
 }

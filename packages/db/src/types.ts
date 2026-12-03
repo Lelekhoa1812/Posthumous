@@ -727,6 +727,23 @@ export interface SpeechUsage {
   workspace_id: string | null;
 }
 
+export interface StepUpChallenges {
+  account_id: string;
+  attempts: Generated<number>;
+  consumed_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: Generated<string>;
+}
+
+export interface StepUpGrants {
+  account_id: string;
+  challenge_id: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  verified_at: Generated<Timestamp>;
+}
+
 export interface Subjects {
   active_snapshot_id: string | null;
   birth_precision: Generated<string>;
@@ -920,6 +937,8 @@ export interface DB {
   snapshots: Snapshots;
   speaker_clusters: SpeakerClusters;
   speech_usage: SpeechUsage;
+  step_up_challenges: StepUpChallenges;
+  step_up_grants: StepUpGrants;
   subjects: Subjects;
   turn_steps: TurnSteps;
   turns: Turns;

@@ -15,3 +15,4 @@ export * from "./memberships";
 export * from "./people";
 export * from "./stories";
 export * from "./exports";
+export * from "./step-up";

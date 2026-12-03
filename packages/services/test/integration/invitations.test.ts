@@ -19,7 +19,6 @@ describe.skipIf(!runIntegration)("family invitations", () => {
   let fixtureAccount: typeof import("./helpers").fixtureAccount;
   let fixtureIdent: typeof import("./helpers").fixtureIdent;
   let attestAdult: typeof import("./helpers").attestAdult;
-  let stepUpNow: typeof import("./helpers").stepUpNow;
 
   let owner: string;
   let stranger: string;
@@ -32,7 +31,7 @@ describe.skipIf(!runIntegration)("family invitations", () => {
     fixtureAccount = helpers.fixtureAccount;
     fixtureIdent = helpers.fixtureIdent;
     attestAdult = helpers.attestAdult;
-    stepUpNow = helpers.stepUpNow;
+    helpers.installStepUpMock();
     const db = await import("@posthumous/db");
     closeDb = db.closeDb;
     withOwner = db.withOwner;
@@ -40,6 +39,7 @@ describe.skipIf(!runIntegration)("family invitations", () => {
 
     owner = await fixtureAccount(fixtureIdent("p-owner", run));
     stranger = await fixtureAccount(fixtureIdent("p-stranger", run));
+    await helpers.grantStepUp(owner);
     await attestAdult(owner);
     await attestAdult(stranger);
 
@@ -128,7 +128,7 @@ describe.skipIf(!runIntegration)("family invitations", () => {
     await services.stopTalk(
       { accountId: owner },
       { subjectId, membershipId: membership!.id },
-      { stepUp: stepUpNow() },
+      undefined,
     );
     expect(await epochOf()).toBeGreaterThan(e0);
 

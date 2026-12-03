@@ -4,7 +4,8 @@ export type ServiceErrorCode =
   | "conflict"
   | "not_found"
   | "idempotency_mismatch"
-  | "step_up_required";
+  | "step_up_required"
+  | "rate_limited";
 
 export class ServiceError extends Error {
   readonly code: ServiceErrorCode;

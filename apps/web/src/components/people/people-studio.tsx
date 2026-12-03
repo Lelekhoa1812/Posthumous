@@ -5,6 +5,7 @@ import type { PeopleListResponse } from "@posthumous/contracts";
 import type { PeopleMessages } from "@/lib/i18n/people";
 import { api } from "@/lib/client-api";
 import { Button } from "@/components/ui/button";
+import { StepUpDialog } from "@/components/step-up/step-up-dialog";
 import pageStyles from "@/components/app/page.module.css";
 import styles from "./people.module.css";
 
@@ -26,6 +27,7 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<{ kind: "stop" | "remove"; id: string; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [stepUpOpen, setStepUpOpen] = useState(false);
 
   const reload = useCallback(async () => {
     const res = await api<PeopleListResponse>(`/memorials/${subjectId}/people`);
@@ -80,8 +82,13 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
       confirm.kind === "stop"
         ? `/memorials/${subjectId}/people/stop-talk`
         : `/memorials/${subjectId}/people/remove`;
-    await api(path, { json: { membershipId: confirm.id } });
+    const res = await api(path, { json: { membershipId: confirm.id } });
     setBusy(false);
+    if (!res.ok && res.code === "step_up_required") {
+      // Removing or stopping a person is privileged: confirm it is the account holder, then retry this action.
+      setStepUpOpen(true);
+      return;
+    }
     setConfirm(null);
     await reload();
   }
@@ -211,7 +218,20 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
         </div>
       </section>
 
-      {confirm ? (
+      {stepUpOpen ? (
+        <StepUpDialog
+          onCancel={() => {
+            setStepUpOpen(false);
+            setConfirm(null);
+          }}
+          onVerified={() => {
+            setStepUpOpen(false);
+            void runConfirm();
+          }}
+        />
+      ) : null}
+
+      {confirm && !stepUpOpen ? (
         <MotionDialog
           title={confirm.kind === "stop" ? copy.confirmStopTitle : copy.confirmRemoveTitle}
           body={confirm.kind === "stop" ? copy.confirmStopBody : copy.confirmRemoveBody}

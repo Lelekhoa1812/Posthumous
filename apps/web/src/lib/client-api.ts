@@ -1,4 +1,4 @@
-export type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; code: string };
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; code: string; reasons?: string[] };
 
 /** Same-origin JSON call to /api/v1. Mutations carry a fresh Idempotency-Key so a double click cannot repeat them. */
 export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<ApiResult<T>> {
@@ -22,6 +22,9 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   }
   const type = res.headers.get("content-type") ?? "";
   const body = type.includes("application/json") ? await res.json().catch(() => null) : null;
-  if (!res.ok) return { ok: false, status: res.status, code: (body as { error?: string } | null)?.error ?? "error" };
+  if (!res.ok) {
+    const failure = body as { error?: string; reasons?: string[] } | null;
+    return { ok: false, status: res.status, code: failure?.error ?? "error", reasons: failure?.reasons };
+  }
   return { ok: true, data: body as T };
 }

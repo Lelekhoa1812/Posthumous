@@ -19,7 +19,6 @@ describe.skipIf(!runIntegration)("people removal", () => {
   let fixtureAccount: typeof import("./helpers").fixtureAccount;
   let fixtureIdent: typeof import("./helpers").fixtureIdent;
   let attestAdult: typeof import("./helpers").attestAdult;
-  let stepUpNow: typeof import("./helpers").stepUpNow;
 
   let owner: string;
   let guest: string;
@@ -32,13 +31,14 @@ describe.skipIf(!runIntegration)("people removal", () => {
     fixtureAccount = helpers.fixtureAccount;
     fixtureIdent = helpers.fixtureIdent;
     attestAdult = helpers.attestAdult;
-    stepUpNow = helpers.stepUpNow;
+    helpers.installStepUpMock();
     const db = await import("@posthumous/db");
     closeDb = db.closeDb;
     withOwner = db.withOwner;
     services = await import("../../src/index");
     owner = await fixtureAccount(fixtureIdent("rm-owner", run));
     guest = await fixtureAccount(fixtureIdent("rm-guest", run));
+    await helpers.grantStepUp(owner);
     await attestAdult(owner);
     await attestAdult(guest);
     const ws = await services.createWorkspace({ accountId: owner }, { name: `Remove ${run}` });
@@ -70,7 +70,7 @@ describe.skipIf(!runIntegration)("people removal", () => {
   });
 
   it("removes a listener and revokes membership", async () => {
-    await services.removeFromMemorial({ accountId: owner }, { subjectId, membershipId }, { stepUp: stepUpNow() });
+    await services.removeFromMemorial({ accountId: owner }, { subjectId, membershipId }, undefined);
     const row = await withOwner((tx) =>
       tx.selectFrom("memberships").select("status").where("id", "=", membershipId).executeTakeFirstOrThrow(),
     );

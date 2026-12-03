@@ -3,7 +3,15 @@ export type { ServiceErrorCode } from "./errors";
 export type { ServiceActor, ServiceOpts } from "./types";
 export { hashRequest, canonicalJson } from "./hash";
 export { mapPgError } from "./pg-errors";
-export { assertStepUpFresh, isStepUpFresh } from "./step-up";
+export {
+  assertStepUpFresh,
+  requestStepUp,
+  setStepUpSender,
+  setStepUpTestSender,
+  stepUpAttemptsLeft,
+  verifyStepUp,
+  type StepUpSender,
+} from "./step-up";
 
 export { createWorkspace, listMyWorkspaces } from "./workspaces";
 export { createSubject, getSubject, transitionSubject } from "./subjects";

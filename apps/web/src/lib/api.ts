@@ -12,6 +12,7 @@ const STATUS: Record<string, number> = {
   conflict: 409,
   idempotency_mismatch: 422,
   step_up_required: 401,
+  rate_limited: 429,
 };
 
 const NO_STORE = { "cache-control": "no-store" };
