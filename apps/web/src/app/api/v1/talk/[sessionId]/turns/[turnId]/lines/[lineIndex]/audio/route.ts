@@ -26,6 +26,7 @@ export async function GET(
           "content-type": audio.mime,
           "cache-control": "private, no-store",
           "x-ai-voice": "1",
+          ...audio.headers,
           "x-segment-count": String(audio.segmentCount),
           "x-gap-after-ms": String(audio.gapAfterMs),
         },

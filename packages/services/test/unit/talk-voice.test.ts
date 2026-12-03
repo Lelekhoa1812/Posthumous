@@ -243,6 +243,12 @@ describe("speakTalkLine: audio", () => {
     expect(out.mime).toBe("audio/wav");
     expect(out.aiLabel).toBe(true);
     expect(out.durationMs).toBeGreaterThan(0);
+    // Provenance: headers say AI-generated, and the WAV container carries the same disclosure in LIST/INFO.
+    expect(out.headers["x-ai-generated"]).toBe("true");
+    expect(out.headers["x-ai-disclosure"]).toBe("AI_REPRESENTATION");
+    expect(out.headers["x-ai-generator"]).toMatch(/^posthumous-tts\/fish_audio\//);
+    expect(Buffer.from(out.bytes).includes(Buffer.from("AI_REPRESENTATION"))).toBe(true);
+    expect(Buffer.from(out.bytes).includes(Buffer.from("posthumous-tts/fish_audio/"))).toBe(true);
   });
 
   it("reuses the cached audio for the same line", async () => {
