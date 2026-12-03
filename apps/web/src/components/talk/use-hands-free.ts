@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { TalkLocale } from "@/lib/i18n/talk";
 import { createEndpointer, type Endpointer, type EndpointOutput } from "@/lib/talk/endpoint";
 
+import { talkLatency } from "@/lib/talk/latency";
 import { encodeWavBlob } from "@/lib/talk/wav";
 import { VAD_SAMPLE_RATE, createVoiceDetector, type VoiceDetector, type VoiceFrame } from "@/lib/talk/voice-detector";
 import { SMART_TURN_SAMPLES, isTurnComplete, loadSmartTurn, predictComplete } from "@/lib/talk/smart-turn";
@@ -147,6 +148,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
             text = null;
           }
           if (gen !== generation.current) return;
+          if (text) talkLatency().transcribed();
           if (text) onTranscript(text);
           else onMissed();
         })
@@ -196,6 +198,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
       } else if (output.type === "bargeIn") {
         latest.current.onBargeIn();
       } else if (output.type === "turnEnded") {
+        talkLatency().speechEnded(output.tMs - output.endMs);
         const frames = (recording.current ?? []).filter((frame) => frame.tMs <= output.endMs + TAIL_MS);
         recording.current = null;
         setHearing(false);

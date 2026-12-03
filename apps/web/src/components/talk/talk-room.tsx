@@ -5,6 +5,7 @@ import type { TalkAnswerView, TalkLine, TalkRestoredTurn, TalkSafety, TalkSource
 import { Monogram } from "@/components/app/monogram";
 import { TALK_TERMINAL_CODES, talkCopy, type TalkLocale } from "@/lib/i18n/talk";
 import { exchangesFromRestored, type Exchange } from "@/lib/talk/restored-exchanges";
+import { talkLatency } from "@/lib/talk/latency";
 import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
 
@@ -353,6 +354,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         setSpeaking({ requestId, index });
         try {
           await player.play();
+          talkLatency().mark(requestId, "firstAudio");
         } catch {
           if (run !== voiceRun.current) return;
           stopWait.current?.();
@@ -402,6 +404,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     let accepted = false;
     let code: string | null = null;
     let view: TalkAnswerView | null = null;
+    talkLatency().sent(requestId);
     try {
       const response = await fetch(`/api/v1/talk/${sessionId}/turns`, {
         method: "POST",
@@ -425,9 +428,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           for (const item of parsed.events) {
             if (item.event === "accepted") {
               accepted = true;
+              talkLatency().mark(requestId, "accepted");
               setDraft((current) => (current.trim() === question ? "" : current));
               if (unsent.current?.requestId === requestId) unsent.current = null;
             } else if (item.event === "answer") {
+              talkLatency().mark(requestId, "answer");
               view = JSON.parse(item.data) as TalkAnswerView;
             } else if (item.event === "error") {
               code = (JSON.parse(item.data) as { code?: string }).code ?? "turn_failed";
