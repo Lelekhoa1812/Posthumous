@@ -119,5 +119,18 @@ export {
   type SynthesisOutput,
   type VoiceRef,
 } from "./types";
+export {
+  AI_DISCLOSURE,
+  IPTC_TRAINED_ALGORITHMIC_MEDIA,
+  aiProvenanceHeaders,
+  contentCredentialsJson,
+  generatorTag,
+  mp3WithAiProvenance,
+  tagSynthesisedAudio,
+  wavWithAiProvenance,
+  type SynthesisGenerator,
+  type SynthesisProvenanceInput,
+  type SynthesisedAudio,
+} from "./provenance";
 export * from "./audio/index";
 export * from "./metrics/index";

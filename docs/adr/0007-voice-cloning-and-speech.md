@@ -53,3 +53,26 @@ Owner decisions (AskQuestion): `fish_terms: use_silent`, `fish_stt: en_fallback`
 4. **Strict clone quality gate.** Samples are validated on the server (16-bit PCM WAV, at least 16 kHz, level, clipping, SNR, speech share), and a rejected sample is never stored. At least 30 s of accepted speech is required (90 s recommended). After cloning, three fixed probes per language are spoken in the new voice and transcribed with Scribe. The voice is approved only when every probe is in the right script, all but one probe pass, and the mean token error rate is at most 0.10. A failed voice is deleted at the provider and the replica records why. The cloner must then listen to the previews and activate the voice.
 5. **Voice-first playback for listeners.** Memorial answers auto-play in the cloned voice, with captions and the "AI voice" label always shown.
 6. **The owner provisions the voice for a deceased person** under ADR 0008. `synthetic_voice` and `posthumous_replica_exception` are now on.
+
+## Provenance metadata (2026-12-03)
+
+Owner decision (2026-12-03): every synthesised (cloned-voice) audio response carries machine-readable provenance that it is AI-generated. **Metadata only; there is no in-audio watermark.** This adds to rule 5 (the visible "AI voice" label) and does not replace it.
+
+Emitted by `tagSynthesisedAudio` in `packages/voice/src/provenance.ts`, applied in `packages/services` (`previewVoice`, `speakMemorialSpoken`) so that every route serving synthetic audio gets the same values:
+
+| Surface | Value |
+|---|---|
+| Response headers | `x-ai-generated: true`, `x-ai-disclosure: AI_REPRESENTATION`, `x-ai-generator: posthumous-tts/<provider>/<model>`, `x-ai-generated-at: <ISO time>` |
+| Response header | `content-credentials: {"digitalSourceType":"http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia","generator":"posthumous-tts/<provider>/<model>","disclosure":"AI_REPRESENTATION"}` (IPTC-style) |
+| WAV container | `LIST/INFO` chunk after `fmt ` with `ICMT` (disclosure comment) and `ISFT` (generator tag). The RIFF size is rewritten; the `data` chunk is untouched |
+| MP3 container | ID3v2.4 tag at the start with `TXXX:AI_GENERATED` = `AI_REPRESENTATION` and `TSSE` = generator tag. A leading ID3 tag already present is replaced |
+
+Routes covered: talk line audio (`/api/v1/talk/.../lines/[lineIndex]/audio`, WAV) and voice preview (`/api/v1/voice/replicas/[replicaId]/preview`, WAV from Fish or MP3 from ElevenLabs). The preview's former `x-ai-generated: voice` header is now `true`; nothing in the repository read the old value.
+
+Rules:
+
+1. **Only synthesis is labelled.** The keeper's original recordings are not: `speaker-clip` (the keeper's own take) and the cut playback (`getVoiceCutPlayback`, which returns a short-lived URL to the original recording) carry no provenance headers. Route tests assert this.
+2. **No identifiers.** The values hold only the provider and model name. No subject name, spoken text, prompt, replica id, account id or key fingerprint (AGENTS.md invariant 7).
+3. **Not exposed to browsers.** The app sets no CORS headers on these routes, so `access-control-expose-headers` is not added. Add it only if CORS is added.
+4. **Fail closed.** `tagSynthesisedAudio` throws for any container it cannot tag, so synthetic audio cannot leave unlabelled.
+5. **Not a watermark.** The metadata is removed by re-encoding or by stripping tags, and is not evidence on its own. The visible label and the consent record remain the primary controls.

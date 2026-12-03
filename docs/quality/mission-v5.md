@@ -116,7 +116,7 @@ The bar: two people talking. The listener never waits, repeats themselves, or no
 
 | Id | Item | Done when | Status |
 | --- | --- | --- | --- |
-| X1 | Provenance metadata on every synthesised clip (decision 2026-12-03) | header/manifest on audio responses; test | open |
+| X1 | Provenance metadata on every synthesised clip (decision 2026-12-03) | header/manifest on audio responses; test | done (headers and container tags; ADR 0007 provenance amendment; BUILD_STATE X1) |
 | X2 | Heir attestation before voice activation (decision 2026-12-03) | contract, migration, studio step, revocation path, policy_epoch bump; tests | open |
 | X3 | Deceased-data lifecycle: export, deletion, retention, retirement of a memorial | runbook and endpoints tested | open |
 | X4 | Privacy-preserving observability and SLOs (latency, errors, abstain rate) with no content | dashboard; alert thresholds | open |

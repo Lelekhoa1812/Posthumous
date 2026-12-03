@@ -15,10 +15,11 @@ export async function GET(request: Request, ctx: RouteContext<"/api/v1/voice/rep
   if ((TONE_PREVIEW_IDS as readonly string[]).includes(line.data) && lang !== "vi") return problem(400, "invalid_line");
   return handle(request, async (actor) => {
     const out = await previewVoice(actor, { replicaId, previewId: line.data, language: lang });
+    // Provenance headers (x-ai-generated, x-ai-generator, content-credentials, ...) come from the service, which tags the bytes too.
     const headers: Record<string, string> = {
       "content-type": out.mime,
       "cache-control": "private, no-store",
-      "x-ai-generated": "voice",
+      ...out.headers,
     };
     if (out.playbackToken) headers["x-playback-token"] = out.playbackToken;
     return new NextResponse(Buffer.from(out.bytes), { headers });

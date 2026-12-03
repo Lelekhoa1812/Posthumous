@@ -13,7 +13,16 @@ import type { ServiceActor } from "./types";
 /** Speech rate used for the quota estimate. The person's own rate is not stored yet, so every line uses this one. */
 export const ESTIMATE_WORDS_PER_MINUTE = 150;
 
-export type TalkLineAudio = { bytes: Uint8Array; mime: "audio/wav"; aiLabel: true; durationMs: number; segmentCount: number; gapAfterMs: number };
+export type TalkLineAudio = {
+  bytes: Uint8Array;
+  mime: "audio/wav";
+  aiLabel: true;
+  /** Provenance headers for this clip (ADR 0007, provenance amendment). The bytes already carry the same disclosure. */
+  headers: Record<string, string>;
+  durationMs: number;
+  segmentCount: number;
+  gapAfterMs: number;
+};
 
 /** Text of one segment, for the quota estimate. An unknown segment estimates as empty; synthesis then refuses it. */
 function segmentText(spoken: string, segment: number): string {
@@ -154,5 +163,13 @@ export async function speakTalkLine(actor: ServiceActor, input: unknown): Promis
       .execute(),
   ).catch(rethrow);
 
-  return { bytes: audio.bytes, mime: audio.mime, aiLabel: true, durationMs, segmentCount: audio.segmentCount, gapAfterMs: audio.gapAfterMs };
+  return {
+    bytes: audio.bytes,
+    mime: audio.mime,
+    aiLabel: true,
+    headers: audio.headers,
+    durationMs,
+    segmentCount: audio.segmentCount,
+    gapAfterMs: audio.gapAfterMs,
+  };
 }

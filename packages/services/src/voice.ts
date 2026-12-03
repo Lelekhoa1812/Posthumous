@@ -84,6 +84,7 @@ import {
   speechSegments,
   splitSpeechChunks,
   spokenProbeLanguages,
+  tagSynthesisedAudio,
   trainingReferenceWavs,
   voiceSettings,
   type CutCandidate,
@@ -1272,7 +1273,7 @@ export async function deleteVoice(actor: ServiceActor, input: ReplicaRefRequest)
 export async function previewVoice(
   actor: ServiceActor,
   input: PreviewVoiceRequest,
-): Promise<{ bytes: Uint8Array; mime: string; aiLabel: true; playbackToken?: string; requestId: string }> {
+): Promise<{ bytes: Uint8Array; mime: string; aiLabel: true; headers: Record<string, string>; playbackToken?: string; requestId: string }> {
   const validated = PreviewVoiceRequestSchema.parse(input);
   const replica = await withActor(actor, async (tx) => {
     const r = await loadReplica(tx, validated.replicaId);
@@ -1326,10 +1327,14 @@ export async function previewVoice(
           secret,
         )
       : undefined;
+    // Synthetic audio leaves only with its provenance: the disclosure is written into the container and into headers (ADR 0007).
+    const mime = fish ? "audio/wav" : "audio/mpeg";
+    const tagged = tagSynthesisedAudio({ bytes: stored.bytes, mime, generator: { provider: ref.provider, model }, generatedAt: new Date() });
     return {
-      bytes: stored.bytes,
-      mime: fish ? "audio/wav" : "audio/mpeg",
+      bytes: tagged.bytes,
+      mime,
       aiLabel: true,
+      headers: tagged.headers,
       ...(playbackToken ? { playbackToken } : {}),
       requestId: randomUUID(),
     };
@@ -1355,7 +1360,7 @@ export async function speakMemorialSpoken(
     /** The replica's recorded Fish model; null means the paid default. */
     fishModel?: string | null;
   },
-): Promise<{ bytes: Uint8Array; mime: "audio/wav"; durationMs: number; cacheHit: boolean; segmentCount: number; gapAfterMs: number }> {
+): Promise<{ bytes: Uint8Array; mime: "audio/wav"; headers: Record<string, string>; durationMs: number; cacheHit: boolean; segmentCount: number; gapAfterMs: number }> {
   if (process.env.NODE_ENV === "production" && runtime.synthesiser) throw new Error("mock adapters are rejected");
   if (input.ref.provider !== "fish_audio") throw new ServiceError("conflict", "voice_unavailable");
   const fishModel = resolveFishModel(input.fishModel);
@@ -1393,9 +1398,16 @@ export async function speakMemorialSpoken(
       return renderPlaybackWav(chunks, inner).bytes;
     });
     const parsed = parseWav(stored.bytes);
-    return {
+    const tagged = tagSynthesisedAudio({
       bytes: stored.bytes,
       mime: "audio/wav",
+      generator: { provider: "fish_audio", model: fishModel },
+      generatedAt: new Date(),
+    });
+    return {
+      bytes: tagged.bytes,
+      mime: "audio/wav",
+      headers: tagged.headers,
       durationMs: parsed.ok ? parsed.wav.durationMs : 0,
       cacheHit: stored.hit,
       segmentCount: segments.length,
