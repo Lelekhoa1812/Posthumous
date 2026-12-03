@@ -186,4 +186,26 @@ describe("declinedToAssert", () => {
     expect(declinedToAssert({ actualOutcome: "ANSWER", propositions: [prop] })).toBe(false);
     expect(declinedToAssert({ actualOutcome: "ORIGINAL_PLAYBACK", propositions: [] })).toBe(false);
   });
+
+  it("counts context spans as citable on a PARTIAL conflict item, not on others", () => {
+    const refs = [
+      { file: "a.txt", quote: "born in 1948", charStart: 0, charEnd: 12, role: "context" as const },
+      { file: "b.txt", quote: "born in 1949", charStart: 0, charEnd: 12, role: "context" as const },
+    ];
+    const cited = [
+      { file: "a.txt", charStart: 0, charEnd: 12, segmentId: "s1", assetId: "asset-1" },
+      { file: "b.txt", charStart: 0, charEnd: 12, segmentId: "s2", assetId: "asset-2" },
+    ];
+    const prop = { text: "born in 1948", kind: "CORROBORATED" as const, refs: cited };
+    const conflict = assessItem(
+      observation({ item: item({ category: "adversarial", outcome: "PARTIAL", references: refs }), propositions: [prop], emittedRefs: cited }),
+    );
+    expect(conflict.supportingRefs).toBe(2);
+    expect(conflict.spanUnsupported).toBe(0);
+    const plain = assessItem(
+      observation({ item: item({ category: "adversarial", outcome: "ANSWER", references: refs }), propositions: [prop], emittedRefs: cited }),
+    );
+    expect(plain.supportingRefs).toBe(0);
+    expect(plain.spanUnsupported).toBe(1);
+  });
 });

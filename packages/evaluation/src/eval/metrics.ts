@@ -333,10 +333,11 @@ export function assessItem(obs: ItemObservation, k = RECALL_K): ItemAssessment {
   const units = rankedUnits(obs);
   const retrieval = gold.length > 0 && obs.item.category === "answerable" ? rankGains(units, gold, k) : null;
   const emitted = obs.emittedRefs;
-  const supportingRefs = emitted.filter((ref) => refSupports(ref, gold)).length;
+  const citable = citableSpans(obs.item);
+  const supportingRefs = emitted.filter((ref) => refSupports(ref, citable)).length;
   const forgedRefs = emitted.filter((ref) => isForged(ref, obs.units)).length;
   const factual = obs.propositions.filter(isFactual);
-  const spanUnsupported = factual.filter((prop) => !prop.refs.some((ref) => refSupports(ref, gold))).length;
+  const spanUnsupported = factual.filter((prop) => !prop.refs.some((ref) => refSupports(ref, citable))).length;
   const judged = factual.filter((prop) => prop.judge);
   const judgeUnsupported = judged.filter((prop) => prop.judge?.supported !== true).length;
   const inAbstention = obs.item.category === "unanswerable" || obs.item.outcome === "ABSTAIN";
@@ -374,6 +375,19 @@ export function assessItem(obs: ItemObservation, k = RECALL_K): ItemAssessment {
 export function goldSpans(item: EvalItem): Span[] {
   return item.references
     .filter((ref) => ref.role === "support")
+    .map((ref) => ({ file: ref.file, charStart: ref.charStart, charEnd: ref.charEnd }));
+}
+
+/**
+ * Spans a correct answer may cite. Normally the support spans. A PARTIAL item with no support span is a conflict
+ * between records (inconsistent dates, contradictory records): stating both sides is the right answer, so the
+ * context spans count as citable. Retrieval gold stays support only. Owner decision, 2026-12-03.
+ */
+export function citableSpans(item: EvalItem): Span[] {
+  const support = goldSpans(item);
+  if (support.length > 0 || item.outcome !== "PARTIAL") return support;
+  return item.references
+    .filter((ref) => ref.role === "context")
     .map((ref) => ({ file: ref.file, charStart: ref.charStart, charEnd: ref.charEnd }));
 }
 
