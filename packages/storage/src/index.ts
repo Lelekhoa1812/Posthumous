@@ -11,6 +11,7 @@ export {
   derivativeObjectKey,
   exportObjectKey,
   originalObjectKey,
+  subjectExportObjectKey,
   quarantineObjectKey,
   testPrefixKey,
   uuidv7,
@@ -19,7 +20,14 @@ export {
   voiceSpeechCacheObjectKey,
 } from "./keys";
 export { putObjectBytes, readObjectBytes } from "./bytes";
-export { presignRangeGet, presignSinglePut, type PresignedRangeGet, type PresignedSinglePut } from "./presign";
+export {
+  presignAttachmentGet,
+  presignRangeGet,
+  presignSinglePut,
+  type PresignedAttachmentGet,
+  type PresignedRangeGet,
+  type PresignedSinglePut,
+} from "./presign";
 export {
   MIN_PART_BYTES,
   abortMultipartUpload,
