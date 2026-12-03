@@ -364,6 +364,9 @@ function writeTrace(outDir: string, observations: readonly ItemObservation[], ro
         covered: row?.covered ?? null,
         supportingRefs: row?.supportingRefs ?? null,
         spanUnsupported: row?.spanUnsupported ?? null,
+        // Eval fixtures only (fictional and public-record subjects); trace.jsonl stays in the gitignored results folder.
+        utterances: obs.utterances.map((utterance) => ({ kind: utterance.kind, text: utterance.text })),
+        timings: obs.timings,
       });
     });
   writeFileSync(join(outDir, "trace.jsonl"), `${lines.join("\n")}\n`);
