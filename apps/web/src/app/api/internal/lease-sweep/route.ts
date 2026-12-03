@@ -11,7 +11,7 @@ export async function POST(request: Request) {
   }
   try {
     const result = await sweepLeases();
-    console.info("lease-sweep", result.sessionsExpired, result.turnsFlagged);
+    console.info("lease-sweep", result.sessionsExpired, result.turnsFlagged, result.turnsClosed);
     return Response.json(result, { headers: { "cache-control": "no-store" } });
   } catch {
     console.info("lease-sweep", "failed");

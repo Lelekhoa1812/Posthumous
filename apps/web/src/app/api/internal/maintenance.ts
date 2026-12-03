@@ -16,15 +16,16 @@ export async function drainOutbox(): Promise<{ published: number; held: number }
   return { published: Number(row?.published ?? 0), held: Number(row?.held ?? 0) };
 }
 
-export async function sweepLeases(): Promise<{ sessionsExpired: number; turnsFlagged: number }> {
+export async function sweepLeases(): Promise<{ sessionsExpired: number; turnsFlagged: number; turnsClosed: number }> {
   const row = await withJob({ workspaceId: MAINTENANCE_WORKSPACE_ID }, async (tx) => {
-    const result = await sql<{ sessions_expired: number; turns_flagged: number }>`
-      select sessions_expired, turns_flagged from app.sweep_runtime_leases()
+    const result = await sql<{ sessions_expired: number; turns_flagged: number; turns_closed: number }>`
+      select sessions_expired, turns_flagged, turns_closed from app.sweep_runtime_leases()
     `.execute(tx);
     return result.rows[0];
   });
   return {
     sessionsExpired: Number(row?.sessions_expired ?? 0),
     turnsFlagged: Number(row?.turns_flagged ?? 0),
+    turnsClosed: Number(row?.turns_closed ?? 0),
   };
 }
