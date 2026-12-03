@@ -420,6 +420,18 @@
   cursor: pointer;
 }
 
+.heirCheck {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ph-space-2);
+  font-size: var(--ph-text-sm);
+  cursor: pointer;
+}
+
+.heirCheck input {
+  margin-top: 0.2em;
+}
+
 .speakerHint {
   margin: 0;
   color: var(--ph-muted);

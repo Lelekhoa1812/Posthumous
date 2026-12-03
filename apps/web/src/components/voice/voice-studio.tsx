@@ -1,10 +1,13 @@
 "use client";
 
 import {
+  HEIR_ATTESTATION_VERSION,
+  HEIR_RELATIONSHIPS,
   TONE_PREVIEW_IDS,
   VOICE_PREVIEW_IDS,
   VOICE_TERMS_VERSION,
   activationGaps,
+  type HeirRelationship,
   type VoiceLanguage,
   type VoiceOverview,
   type VoicePreviewId,
@@ -140,6 +143,7 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
     );
   }
 
+  const heirMissing = overview.deceasedAttested && overview.heirAttestations.length === 0;
   const building = overview.replicas.some((r) => r.state === "PROVISIONING" || r.state === "VALIDATING");
   const hasMaterial = overview.acceptedSpeechMs > 0 || overview.samples.length > 0;
   const enoughToBuild = overview.acceptedSpeechMs >= overview.minCloneSpeechMs;
@@ -194,13 +198,16 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
         />
       ) : null}
 
+      {overview.deceasedAttested && heirMissing ? <HeirStep t={t} subjectId={subjectId} onError={say} onDone={refresh} /> : null}
+      {overview.deceasedAttested && !heirMissing ? <p className={styles.notice}>{t.heirOnFile}</p> : null}
+
       {overview.replicas.length > 0 ? (
         <section className={styles.section} aria-labelledby="versions-title">
           <h2 id="versions-title" className={styles.panelTitle}>
             {t.versionsTitle}
           </h2>
           {overview.replicas.map((r) => (
-            <ReplicaCard key={r.id} t={t} locale={locale} replica={r} onChanged={refresh} onError={say} />
+            <ReplicaCard key={r.id} t={t} locale={locale} replica={r} heirMissing={heirMissing} onChanged={refresh} onError={say} />
           ))}
         </section>
       ) : null}
@@ -501,16 +508,75 @@ const PREVIEW_LABEL: Record<VoicePreviewId, keyof NavMessages> = {
 
 const TONE_IDS = new Set<string>(TONE_PREVIEW_IDS);
 
+const HEIR_LABEL: Record<HeirRelationship, keyof NavMessages> = {
+  spouse_or_partner: "heirRelSpouse",
+  child: "heirRelChild",
+  parent: "heirRelParent",
+  sibling: "heirRelSibling",
+  grandchild: "heirRelGrandchild",
+  executor_or_administrator: "heirRelExecutor",
+  other_heir_with_authority: "heirRelOther",
+};
+
+/** The keeper confirms they are, or act for, the legal heir or estate before a deceased person's voice can be activated. */
+function HeirStep({ t, subjectId, onError, onDone }: { t: NavMessages; subjectId: string; onError: (code: string) => void; onDone: () => Promise<void> }) {
+  const [relationship, setRelationship] = useState<HeirRelationship | "">("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  async function submit() {
+    if (relationship === "" || !confirmed) return;
+    setSaving(true);
+    const res = await api(`/memorials/${subjectId}/voice/heir`, {
+      json: { relationship, statementVersion: HEIR_ATTESTATION_VERSION, confirmed: true },
+    });
+    setSaving(false);
+    if (!res.ok) return onError(res.code);
+    await onDone();
+  }
+
+  return (
+    <section className={styles.panel} aria-labelledby="heir-title">
+      <h2 id="heir-title" className={styles.panelTitle}>
+        {t.heirTitle}
+      </h2>
+      <p className={styles.muted}>{t.heirBody}</p>
+      <label className={styles.field}>
+        <span>{t.heirRelationLabel}</span>
+        <select value={relationship} onChange={(e) => setRelationship(e.target.value as HeirRelationship | "")} disabled={saving}>
+          <option value="">—</option>
+          {HEIR_RELATIONSHIPS.map((r) => (
+            <option key={r} value={r}>
+              {t[HEIR_LABEL[r]]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={styles.heirCheck}>
+        <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} disabled={saving} />
+        <span>{t.heirConfirm}</span>
+      </label>
+      <div>
+        <Button onClick={submit} disabled={saving || relationship === "" || !confirmed}>
+          {t.heirSubmit}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 function ReplicaCard({
   t,
   locale,
   replica,
+  heirMissing,
   onChanged,
   onError,
 }: {
   t: NavMessages;
   locale: "en-AU" | "vi-VN";
   replica: VoiceReplicaDto;
+  heirMissing: boolean;
   onChanged: () => Promise<void>;
   onError: (code: string) => void;
 }) {
@@ -580,7 +646,14 @@ function ReplicaCard({
 
       <footer className={styles.replicaActions}>
         {replica.state === "APPROVED" || replica.state === "SUSPENDED" ? (
-          <ActivateControl t={t} locale={locale} replica={replica} pending={pending} onActivate={() => act(`/voice/replicas/${replica.id}/activate`, "POST")} />
+          <ActivateControl
+            t={t}
+            locale={locale}
+            replica={replica}
+            heirMissing={heirMissing}
+            pending={pending}
+            onActivate={() => act(`/voice/replicas/${replica.id}/activate`, "POST")}
+          />
         ) : null}
         {replica.state === "ACTIVE" ? (
           <Button variant="ghost" onClick={() => act(`/voice/replicas/${replica.id}/suspend`, "POST")} disabled={pending}>
@@ -714,17 +787,20 @@ function ActivateControl({
   t,
   locale,
   replica,
+  heirMissing,
   pending,
   onActivate,
 }: {
   t: NavMessages;
   locale: "en-AU" | "vi-VN";
   replica: VoiceReplicaDto;
+  heirMissing: boolean;
   pending: boolean;
   onActivate: () => void;
 }) {
   const gaps = gapsFor(replica);
-  const blocked = gaps.length > 0;
+  const blocked = gaps.length > 0 || heirMissing;
+  const reason = heirMissing ? "heir_attestation_required" : (gaps[0] ?? "activation_blocked");
   return (
     <div className={styles.activateBlock}>
       <Button onClick={onActivate} disabled={pending || blocked}>
@@ -732,7 +808,7 @@ function ActivateControl({
       </Button>
       {blocked ? (
         <p className={styles.notice}>
-          {t.gateNeed} {reasonText(locale, gaps[0] ?? "activation_blocked")}
+          {t.gateNeed} {reasonText(locale, reason)}
         </p>
       ) : null}
     </div>

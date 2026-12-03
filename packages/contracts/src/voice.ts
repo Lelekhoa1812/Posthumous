@@ -236,6 +236,52 @@ export const VoiceReplicaSchema = z.strictObject({
 });
 export type VoiceReplicaDto = z.infer<typeof VoiceReplicaSchema>;
 
+/** The heir statement the keeper confirms. Bump the version when the wording changes (ADR 0007 amendment, mission X2). */
+export const HEIR_ATTESTATION_VERSION = "heir-attestation-2026-12";
+
+export const HEIR_RELATIONSHIPS = [
+  "spouse_or_partner",
+  "child",
+  "parent",
+  "sibling",
+  "grandchild",
+  "executor_or_administrator",
+  "other_heir_with_authority",
+] as const;
+export const HeirRelationshipSchema = z.enum(HEIR_RELATIONSHIPS);
+export type HeirRelationship = z.infer<typeof HeirRelationshipSchema>;
+
+/** Fixed reasons only. Another heir or the estate withdraws a voice with one of these; there is no free text. */
+export const HEIR_REVOKE_REASONS = ["other_heir_objects", "not_legal_heir", "estate_disputed", "recorded_in_error"] as const;
+export const HeirRevokeReasonSchema = z.enum(HEIR_REVOKE_REASONS);
+export type HeirRevokeReason = z.infer<typeof HeirRevokeReasonSchema>;
+
+export const RecordHeirAttestationRequestSchema = z.strictObject({
+  subjectId: UuidSchema,
+  relationship: HeirRelationshipSchema,
+  statementVersion: z.literal(HEIR_ATTESTATION_VERSION),
+  /** The keeper ticked the statement. A request without the tick is refused. */
+  confirmed: z.literal(true),
+});
+export type RecordHeirAttestationRequest = z.infer<typeof RecordHeirAttestationRequestSchema>;
+
+export const RevokeHeirAttestationRequestSchema = z.strictObject({
+  subjectId: UuidSchema,
+  reason: HeirRevokeReasonSchema,
+});
+export type RevokeHeirAttestationRequest = z.infer<typeof RevokeHeirAttestationRequestSchema>;
+
+/** A current (not withdrawn) heir attestation, as the studio shows it. */
+export const HeirAttestationSchema = z.strictObject({
+  id: UuidSchema,
+  relationship: HeirRelationshipSchema,
+  statementVersion: z.string(),
+  attestedAt: z.string(),
+  /** True when the signed-in keeper made this attestation. */
+  attestedByYou: z.boolean(),
+});
+export type HeirAttestationDto = z.infer<typeof HeirAttestationSchema>;
+
 export const VoiceOverviewSchema = z.strictObject({
   subjectId: UuidSchema,
   subjectState: z.string(),
@@ -243,6 +289,8 @@ export const VoiceOverviewSchema = z.strictObject({
   voiceTermsAccepted: z.boolean(),
   posthumousTermsAccepted: z.boolean(),
   canManage: z.boolean(),
+  /** Current heir attestations. Empty means a deceased person's voice cannot be activated yet. */
+  heirAttestations: z.array(HeirAttestationSchema),
   replicas: z.array(VoiceReplicaSchema),
   samples: z.array(VoiceSampleSchema),
   acceptedSpeechMs: z.number().int().nonnegative(),
