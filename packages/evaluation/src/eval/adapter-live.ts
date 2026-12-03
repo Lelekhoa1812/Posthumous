@@ -181,7 +181,10 @@ async function askWithSession(
       viewerRelation: loaded.relations[item.viewerAudience] ?? null,
     },
   );
-  const pack = evidence.units.map((unit) => {
+  // Cite-check and recall against the pack the turn itself retrieved. A second retrieval here can differ (index order,
+  // rerank timing), and a ref to a unit absent from it was scored as forged although the turn cited a real unit.
+  const seen = result.evidence ?? evidence;
+  const pack = seen.units.map((unit) => {
     // Each pack draft is one segment: map it by its own segment span, so recall measures the text the planner saw.
     const span = loaded.segments.get(unit.segmentId) ?? loaded.units.get(unit.unitId);
     const first = span?.spans[0];
