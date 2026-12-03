@@ -6,7 +6,9 @@ import {
   POSTHUMOUS_TERMS_VERSION,
   PreviewEndedRequestSchema,
   PreviewVoiceRequestSchema,
+  RecordHeirAttestationRequestSchema,
   ReplicaRefRequestSchema,
+  RevokeHeirAttestationRequestSchema,
   SampleRefRequestSchema,
   SetSubjectSpeakerRequestSchema,
   SubjectVoiceRequestSchema,
@@ -20,10 +22,13 @@ import {
   type AddVoiceSampleRequest,
   type ConfirmVoiceTermsRequest,
   type CreateVoiceReplicaRequest,
+  type HeirAttestationDto,
   type PreviewEndedRequest,
   type PreviewVoiceRequest,
+  type RecordHeirAttestationRequest,
   type ReplicaRefRequest,
   type ReplicaState,
+  type RevokeHeirAttestationRequest,
   type SampleRefRequest,
   type SetSubjectSpeakerRequest,
   type SubjectVoiceRequest,
@@ -108,6 +113,7 @@ import { mapPgError } from "./pg-errors";
 import { activateTermsConsent, activeTermsVersion } from "./terms";
 import type { ServiceActor, ServiceOpts } from "./types";
 import { objectByteCache, readThroughByteCache, type ByteCache } from "./voice-cache";
+import { decideHeirRevoke, listCurrentHeirAttestations, requireCurrentHeirAttestation } from "./voice-heir";
 import { ensureSpeakerVerifier, loadedSpeakerVerifier } from "./voice-speaker";
 import { PLAYBACK_TOKEN_TTL_MS, checkPlaybackToken, signPlaybackToken } from "./voice-token";
 
@@ -429,6 +435,7 @@ export async function getVoiceOverview(actor: ServiceActor, input: SubjectVoiceR
     const voiceTerms = await activeTermsVersion(tx, validated.subjectId, "voice_replica");
     const posthumousTerms = await activeTermsVersion(tx, validated.subjectId, "posthumous_text");
     const canManage = decide(bundle.actor, "manage_consent", bundle.resource, bundle.context).allow;
+    const heirAttestations = await listCurrentHeirAttestations(tx, validated.subjectId, actor.accountId);
     return VoiceOverviewSchema.parse({
       subjectId: validated.subjectId,
       subjectState: subject.lifecycle_state,
@@ -436,6 +443,7 @@ export async function getVoiceOverview(actor: ServiceActor, input: SubjectVoiceR
       voiceTermsAccepted: voiceTerms === VOICE_TERMS_VERSION,
       posthumousTermsAccepted: posthumousTerms === POSTHUMOUS_TERMS_VERSION,
       canManage,
+      heirAttestations,
       replicas: replicas.map(toReplicaDto),
       samples: samples.map(toSampleDto),
       acceptedSpeechMs,
@@ -479,6 +487,131 @@ export async function confirmVoiceTerms(
         basis: subject.deceased_attested_at != null ? "owner_for_deceased" : "subject",
       });
       return { subjectId: validated.subjectId, version, requestId, workspaceId: subject.workspace_id };
+    },
+  });
+}
+
+// ---------- heir attestation (ADR 0007 amendment, mission X2) ----------
+
+/**
+ * The keeper attests they are, or act for, the legal heir or estate, and names their relationship. Only the keeper
+ * seats (owner, subject) may record it, and only for a deceased person. Recording bumps the policy epoch.
+ */
+export async function recordHeirAttestation(
+  actor: ServiceActor,
+  input: RecordHeirAttestationRequest,
+  opts?: ServiceOpts,
+): Promise<{ attestation: HeirAttestationDto; requestId: string }> {
+  return runMutation(actor, input, RecordHeirAttestationRequestSchema, opts, {
+    route: "voice.heir_attest",
+    auditAction: "voice.heir_attested",
+    targetType: "subject",
+    targetId: input.subjectId,
+  }, {
+    precheck: async (tx) => {
+      await requireAbac(tx, actor.accountId, input.subjectId, "provision_replica", abacAudit(actor, "voice.heir_attested", "subject", input.subjectId));
+    },
+    body: async (tx, requestId, validated) => {
+      const subject = await tx
+        .selectFrom("subjects")
+        .select(["workspace_id", "deceased_attested_at"])
+        .where("id", "=", validated.subjectId)
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      if (subject.deceased_attested_at == null) throw new ServiceError("conflict", "subject_not_deceased");
+      const existing = await tx
+        .selectFrom("voice_heir_attestations")
+        .select("id")
+        .where("subject_id", "=", validated.subjectId)
+        .where("attested_by", "=", actor.accountId)
+        .where("revoked_at", "is", null)
+        .executeTakeFirst();
+      if (existing) throw new ServiceError("conflict", "heir_attestation_exists");
+      const row = await tx
+        .insertInto("voice_heir_attestations")
+        .values({
+          workspace_id: subject.workspace_id,
+          subject_id: validated.subjectId,
+          attested_by: actor.accountId,
+          relationship: validated.relationship,
+          statement_version: validated.statementVersion,
+        })
+        .returning(["id", "relationship", "statement_version", "attested_at"])
+        .executeTakeFirstOrThrow();
+      await sql`select app.bump_policy_epoch(${validated.subjectId}::uuid, ${"voice.heir_attested"})`.execute(tx);
+      return {
+        attestation: {
+          id: row.id,
+          relationship: row.relationship as HeirAttestationDto["relationship"],
+          statementVersion: row.statement_version,
+          attestedAt: new Date(row.attested_at).toISOString(),
+          attestedByYou: true,
+        },
+        requestId,
+        workspaceId: subject.workspace_id,
+      };
+    },
+  });
+}
+
+/**
+ * Another heir or the estate withdraws the voice. Every current attestation for the person ends, every ACTIVE voice is
+ * suspended so it stops playing, and the policy epoch bumps in the same transaction. The caller must hold a keeper or
+ * heir seat and must not be one of the people who attested (decideHeirRevoke). Withdrawn attestations are kept as evidence.
+ */
+export async function revokeHeirAttestation(
+  actor: ServiceActor,
+  input: RevokeHeirAttestationRequest,
+  opts?: ServiceOpts,
+): Promise<{ subjectId: string; withdrawnCount: number; suspendedReplicaIds: string[]; requestId: string }> {
+  return runMutation(actor, input, RevokeHeirAttestationRequestSchema, opts, {
+    route: "voice.heir_revoke",
+    auditAction: "voice.heir_revoked",
+    targetType: "subject",
+    targetId: input.subjectId,
+  }, {
+    body: async (tx, requestId, validated) => {
+      const bundle = await buildAbacBundle(tx, actor.accountId, validated.subjectId);
+      if (!bundle) throw new ServiceError("not_found", "subject_not_found");
+      const subject = await tx.selectFrom("subjects").select("workspace_id").where("id", "=", validated.subjectId).forUpdate().executeTakeFirstOrThrow();
+      const current = await tx
+        .selectFrom("voice_heir_attestations")
+        .select(["id", "attested_by"])
+        .where("subject_id", "=", validated.subjectId)
+        .where("revoked_at", "is", null)
+        .forUpdate()
+        .execute();
+      const decision = decideHeirRevoke({
+        accountId: actor.accountId,
+        roles: bundle.actor.roles,
+        current: current.map((row) => ({ attestedBy: row.attested_by })),
+      });
+      if (!decision.allow) throw new ServiceError(decision.code, decision.reason);
+
+      await tx
+        .updateTable("voice_heir_attestations")
+        .set({ revoked_at: new Date(), revoked_by: actor.accountId, revoke_reason: validated.reason })
+        .where("subject_id", "=", validated.subjectId)
+        .where("revoked_at", "is", null)
+        .execute();
+
+      const active = await tx
+        .selectFrom("replicas")
+        .select(["id", "state"])
+        .where("subject_id", "=", validated.subjectId)
+        .where("modality", "=", "VOICE")
+        .where("state", "=", "ACTIVE")
+        .forUpdate()
+        .execute();
+      for (const replica of active) await moveReplica(tx, replica.id, "ACTIVE", "suspend", {});
+      await sql`select app.bump_policy_epoch(${validated.subjectId}::uuid, ${"voice.heir_revoked"})`.execute(tx);
+      return {
+        subjectId: validated.subjectId,
+        withdrawnCount: current.length,
+        suspendedReplicaIds: active.map((replica) => replica.id),
+        requestId,
+        workspaceId: subject.workspace_id,
+      };
     },
   });
 }
@@ -1183,6 +1316,8 @@ async function chooseActivationFishModel(actor: ServiceActor, input: ReplicaRefR
   if (!quality.success || !quality.data.cut || !ref || ref.provider !== "fish_audio") return null;
   const languages = quality.data.spokenLanguages ?? [];
   if (languages.length === 0) return null;
+  // Refuse before any paid probe when a deceased person's voice has no heir attestation (ADR 0007 amendment, mission X2).
+  await withActor(actor, (tx) => requireCurrentHeirAttestation(tx, replica.subject_id)).catch(rethrowService);
   if (process.env.NODE_ENV === "production" && runtime.fishModelProbe) throw new Error("mock adapters are rejected");
   const reference = await loadActivationReference(actor, replica.subject_id, quality.data.cut.sha256);
   if (!reference) return null;
@@ -1206,6 +1341,7 @@ export async function activateVoice(actor: ServiceActor, input: ReplicaRefReques
       await requireAbac(tx, actor.accountId, replica.subject_id, "provision_replica", abacAudit(actor, "voice.replica_activate", "replica", replica.id));
       const gaps = activationGaps(activationInput(replica.quality));
       if (gaps.length > 0) throw new ServiceError("conflict", "activation_blocked", gaps);
+      await requireCurrentHeirAttestation(tx, replica.subject_id);
       const others = await tx
         .selectFrom("replicas")
         .select("id")

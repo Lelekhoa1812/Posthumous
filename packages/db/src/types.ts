@@ -801,6 +801,19 @@ export interface Uploads {
   workspace_id: string;
 }
 
+export interface VoiceHeirAttestations {
+  attested_at: Generated<Timestamp>;
+  attested_by: string;
+  id: Generated<string>;
+  relationship: string;
+  revoke_reason: string | null;
+  revoked_at: Timestamp | null;
+  revoked_by: string | null;
+  statement_version: string;
+  subject_id: string;
+  workspace_id: string;
+}
+
 export interface VoiceSamples {
   bytes: Int8;
   created_at: Generated<Timestamp>;
@@ -903,6 +916,7 @@ export interface DB {
   turns: Turns;
   unit_embeddings: UnitEmbeddings;
   uploads: Uploads;
+  voice_heir_attestations: VoiceHeirAttestations;
   voice_samples: VoiceSamples;
   workflow_jobs: WorkflowJobs;
   workspaces: Workspaces;
