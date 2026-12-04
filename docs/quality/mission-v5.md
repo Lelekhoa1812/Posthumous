@@ -151,3 +151,14 @@ A planner rule (prompt v7) said a line that only repeats the premise of a questi
 When the planner returned ABSTAIN with no propositions and a non-empty pack, one more planner call read the pack again with an extra instruction (step index 10 in the turn ledger). Full Borman run c53 against the clean c48 baseline (same retrieval): covered items 47/62 against 50/62. Four items gained (`not-professional`, `lorenzo`, `schirra`, `multi-christmas`) and seven lost (`wife-children`, `pat-white`, `color`, `watch-launch`, `multi-sputnik-nasa`, `multi-orbit-job`, `multi-eastern-end`), which is inside the run-to-run planner noise of about five items. Abstention held (26/27) but `babes` flipped from ANSWER to ABSTAIN and `multi-child-home` from ABSTAIN to PARTIAL. Abstain turns cost one more planner call, so p95 latency rose from 37.6 s to 39.9 s. No measurable coverage gain for added latency, so the second look is reverted. The fictional run c54 aborted on a database connect timeout before the first item and was not repeated.
 
 What stays: the `planner-abstain` value of `abstainAt`, which separates "planner abstained with no lines" from "relevance check dropped every line" in traces (29 of 107 Borman turns in c53). Remaining coverage misses are planner variance plus retrieval limits; the next lever is the gold-audit of the items whose cited spans fall outside the gold, not more planner passes.
+
+## Planner latency probe (2026-12-04, from Australia)
+
+Twelve sequential Gemini 3.5 Flash-Lite planner calls (the real planner prompt and schema, `reasoningEffort` minimal), on a synthetic Borman pack:
+
+| Pack | Median | Range | Retried (attempts above 1) |
+| --- | --- | --- | --- |
+| 8 units, about 2,400 tokens | 1.6 s | 1.4 to 2.3 s | 2 of 12, no stall |
+| 11 units, about 3,400 tokens | 4.2 s | 3.7 to 8.0 s, plus three calls of 65 to 66 s | 5 of 12 |
+
+Time to first token grew from about 1.2 s to about 3.7 s for 1.4 times the input, and three calls of the second run hung until the router's own timeout after a retry. Production gives the plan 2.2 s (`PLAN_MS`), the eval allows 12 s. So in production the Gemini leg rarely lands inside the deadline on a full pack, the Nemotron hedge leg usually supplies the plan, and the measured planner quality of the eval (mostly Gemini) is not the planner users get. This is a measurement from a different region, not a production number. Next steps, in order: (1) T9, a first-audio and plan-stage timing run against production, numbers only, with the owner's approval; (2) if Gemini cannot fit 2.2 s on a full pack, either trim the planner's pack to fewer or shorter units (a recall and coverage trade to measure) or raise the plan deadline and pay the latency, and decide with the numbers; (3) run the eval's quality comparison with the plan deadline at 2.2 s and the production hedge, so the reported coverage is the shipped system's.
