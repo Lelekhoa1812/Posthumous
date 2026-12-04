@@ -129,6 +129,14 @@ export const TalkLineAudioRequestSchema = z.strictObject({
 });
 export type TalkLineAudioRequest = z.infer<typeof TalkLineAudioRequestSchema>;
 
+/** A thinking cue: a position in the fixed catalogue for one language. The server holds the words; the client names neither. */
+export const TalkCueRequestSchema = z.strictObject({
+  sessionId: UuidSchema,
+  locale: z.enum(["en", "vi"]),
+  cueIndex: z.number().int().nonnegative().max(7),
+});
+export type TalkCueRequest = z.infer<typeof TalkCueRequestSchema>;
+
 export const TalkGateSchema = z.strictObject({
   state: z.enum(["open", "closed", "unpublished"]),
   subjectId: UuidSchema,

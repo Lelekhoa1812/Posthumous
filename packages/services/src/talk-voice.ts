@@ -1,4 +1,5 @@
-import { TalkLineAudioRequestSchema, loadLimits } from "@posthumous/contracts";
+import { thinkingCue } from "@posthumous/answer";
+import { TalkCueRequestSchema, TalkLineAudioRequestSchema, loadLimits } from "@posthumous/contracts";
 import { withActor, type Tx } from "@posthumous/db";
 import { speechSegments, splitSpeechChunks, spokenText } from "@posthumous/voice";
 import { requireAbac } from "./abac-context";
@@ -172,4 +173,73 @@ export async function speakTalkLine(actor: ServiceActor, input: unknown): Promis
     segmentCount: audio.segmentCount,
     gapAfterMs: audio.gapAfterMs,
   };
+}
+
+/**
+ * Audio for one thinking cue (mission C8, user decision 2026-12-02 and 2026-12-04).
+ * The words come from the fixed catalogue by position, never from the request. The same gates as a line apply: talk open,
+ * memorial_voice ABAC, exactly one active Fish voice, and the viewer's daily allowance. The clip is cached per voice, so only
+ * the first play of each cue per voice reaches the provider. Always labelled AI.
+ * Refusal codes: talk_closed, talk_unpublished, voice_not_permitted, voice_unavailable, voice_quota_exceeded.
+ */
+export async function speakTalkCue(actor: ServiceActor, input: unknown): Promise<TalkLineAudio> {
+  const request = TalkCueRequestSchema.parse(input);
+  const session = await loadSession(actor, request.sessionId);
+  const gate = await getTalkGate(actor, { subjectId: session.subject_id });
+  if (gate.state === "unpublished") throw new ServiceError("forbidden", "talk_unpublished");
+  if (gate.state !== "open") throw new ServiceError("forbidden", "talk_closed");
+
+  const spoken = spokenText(thinkingCue(request.locale, request.cueIndex), request.locale);
+  if (!spoken) throw new ServiceError("forbidden", "line_not_speakable");
+  const estimate = estimateSeconds(spoken);
+  const now = new Date();
+  const allowanceSeconds = loadLimits().limits.synthetic_voice_minutes_per_viewer_day * 60;
+
+  const voice = await withActor(actor, async (tx) => {
+    try {
+      await requireAbac(tx, actor.accountId, session.subject_id, "memorial_voice", {
+        action: "talk.cue_audio",
+        targetType: "session",
+        targetId: request.sessionId,
+      });
+    } catch (err) {
+      if (err instanceof ServiceError && err.code === "forbidden") throw new ServiceError("forbidden", "voice_not_permitted");
+      throw err;
+    }
+    const active = await activeFishVoice(tx, session.subject_id);
+    if (!active) throw new ServiceError("conflict", "voice_unavailable");
+    const used = await audioSecondsToday(tx, actor.accountId, now);
+    if (used + estimate > allowanceSeconds) throw new ServiceError("conflict", "voice_quota_exceeded");
+    return active;
+  }).catch(rethrow);
+
+  const audio = await speakMemorialSpoken(actor, {
+    workspaceId: voice.workspaceId,
+    subjectId: session.subject_id,
+    replicaId: voice.replicaId,
+    ref: voice.ref,
+    fishModel: voice.fishModel,
+    spoken,
+    language: request.locale,
+  });
+
+  const durationMs = audio.durationMs > 0 ? audio.durationMs : estimate * 1000;
+  await withActor(actor, (tx) =>
+    tx
+      .insertInto("speech_usage")
+      .values({
+        workspace_id: voice.workspaceId,
+        account_id: actor.accountId,
+        provider: voice.ref.provider,
+        key_fp: voice.ref.keyFp,
+        feature: "tts",
+        units: String(Math.ceil(durationMs / 1000)),
+        unit_kind: "audio_seconds",
+        status: "OK",
+        request_id: null,
+      })
+      .execute(),
+  ).catch(rethrow);
+
+  return { bytes: audio.bytes, mime: audio.mime, aiLabel: true, headers: audio.headers, durationMs, segmentCount: audio.segmentCount, gapAfterMs: audio.gapAfterMs };
 }

@@ -41,7 +41,7 @@ The bar: two people talking. The listener never waits, repeats themselves, or no
 | C5 | Streaming ASR (Scribe realtime) | open → R1 |
 | C6 | Barge-in | partial: playback stops; played position not recorded → T3, T4 |
 | C7 | Conversation history in query | done (b1c0ada); anaphora still misses retrieval → G1 |
-| C8 | Thinking cues from keeper catalogue | open |
+| C8 | Thinking cues from keeper catalogue | code done 2026-12-04, not yet verified in a browser: two fixed cues per language in the answer catalogue (third person, no first-person words), `GET /api/v1/talk/:sessionId/cue?locale&cue` (same gates, quota and AI label as a line; words chosen by the server from the position), `use-thinking-cue.ts` plays one after 700 ms without answer audio, finishes before the answer plays, and stops when the listener speaks, the turn fails or is cancelled |
 | C9 | Suggestions after answers | done (7d8cbdf) |
 | C10 | Transcript restore on reload | done (41e3f0d): committed turns of the reused session, same view as the answer event, never auto-played; talk integration passes on the test branch; no browser check yet |
 | C11 | Spoken-length control | open → S2 |

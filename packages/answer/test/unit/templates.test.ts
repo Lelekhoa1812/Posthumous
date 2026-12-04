@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { abstainLine, catalogPairs, catalogTexts, listenerMiss, unknownLine } from "../../src/templates";
+import { abstainLine, catalogPairs, catalogTexts, listenerMiss, thinkingCue, thinkingCueCount, unknownLine } from "../../src/templates";
 import { suggestQuestions } from "../../src/suggest";
 import { fenceData, ENTAILMENT_PROMPT, PLANNER_PROMPT, STYLE_PROMPT } from "../../src/prompts";
 import { unit } from "./pack";
@@ -95,5 +95,21 @@ describe("templates and prompts", () => {
     expect(body).toContain("‹‹EVIDENCE");
     expect(body).not.toContain("<<");
     expect(fenced.startsWith("<<EVIDENCE u1>>")).toBe(true);
+  });
+
+  it("keeps thinking cues short, neutral and in the catalogue", () => {
+    const all = catalogTexts();
+    for (const locale of ["en", "vi"] as const) {
+      expect(thinkingCueCount(locale)).toBeGreaterThanOrEqual(2);
+      for (let index = 0; index < thinkingCueCount(locale); index += 1) {
+        const line = thinkingCue(locale, index);
+        expect(all).toContain(line);
+        expect(line.split(/\s+/).length).toBeLessThanOrEqual(5);
+        expect(line).not.toMatch(/\d/);
+        expect(line.toLowerCase()).not.toMatch(/\bi\b|\bme\b|\bmy\b|\btôi\b|\bem\b/);
+      }
+      expect(thinkingCue(locale, thinkingCueCount(locale))).toBe(thinkingCue(locale, 0));
+      expect(thinkingCue(locale, -1)).toBe(thinkingCue(locale, thinkingCueCount(locale) - 1));
+    }
   });
 });

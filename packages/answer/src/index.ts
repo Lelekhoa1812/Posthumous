@@ -6,7 +6,7 @@ export { PLANNER_PROMPT, ENTAILMENT_PROMPT, STYLE_PROMPT, fenceData } from "./pr
 export { planAnswer, coercePlan } from "./plan";
 export { checkProposition, verifyPlan, applyEntailment, entailParaphrases, failureCodes } from "./verify";
 export { composeStyle, templateLine, driftReasons, addressAllowed, signatureAllowed, presentLines } from "./style";
-export { unknownLine, abstainLine, refusalText, catalogTexts, catalogPairs, stoppedLine, listenerMiss, bridgeLine, deixisFrame, languageNote, translationCaption, shownAsWritten, disagreementLine, conflictBridge, conflictAttributedSpeak } from "./templates";
+export { unknownLine, abstainLine, refusalText, catalogTexts, catalogPairs, stoppedLine, listenerMiss, bridgeLine, deixisFrame, languageNote, translationCaption, shownAsWritten, disagreementLine, conflictBridge, conflictAttributedSpeak, thinkingCue, thinkingCueCount } from "./templates";
 export { includeConflictSides, visibleConflict, disagreementSpeech, conflictSpeech, conflictUnitIds, asksSingleTruth } from "./conflict";
 export { suggestQuestions } from "./suggest";
 export { RELEVANCE_PROMPT, checkRelevance, applyRelevance, type RelevanceVerdict } from "./relevance";

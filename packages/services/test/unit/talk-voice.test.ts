@@ -80,7 +80,7 @@ vi.mock("../../src/talk", async (importOriginal) => {
 });
 
 const { configureVoiceRuntimeForTests } = await import("../../src/voice");
-const { speakTalkLine, estimateSeconds } = await import("../../src/talk-voice");
+const { speakTalkLine, speakTalkCue, estimateSeconds } = await import("../../src/talk-voice");
 
 const utterance = (text: string, kind: "DIRECT" | "UNKNOWN" = "DIRECT") => ({ text, kind, claimIds: [], evidence: [] });
 
@@ -316,5 +316,43 @@ describe("speakTalkLine: per-sentence segments", () => {
     const out = await speakTalkLine(actor, request);
     expect(out.segmentCount).toBe(2);
     expect(out.gapAfterMs).toBe(0);
+  });
+});
+
+describe("speakTalkCue: catalogue words only", () => {
+  const cue = { sessionId: SESSION, locale: "en", cueIndex: 0 };
+
+  it("speaks a fixed catalogue cue, labelled AI, and counts the seconds", async () => {
+    const audio = await speakTalkCue(actor, cue);
+    expect(audio.aiLabel).toBe(true);
+    expect(audio.mime).toBe("audio/wav");
+    expect(synthCalls).toHaveLength(1);
+    expect(synthCalls[0]!.text).toMatch(/one moment/i);
+    expect(abac.actions).toContain("memorial_voice");
+    expect(fake.inserted.some((row) => row.table === "speech_usage")).toBe(true);
+  });
+
+  it("wraps an unknown position to a catalogue line and never takes words from the request", async () => {
+    await speakTalkCue(actor, { ...cue, cueIndex: 7 });
+    expect(synthCalls[0]!.text).toMatch(/just a moment/i);
+    await expect(speakTalkCue(actor, { ...cue, text: "anything" })).rejects.toThrow();
+  });
+
+  it("speaks the Vietnamese catalogue line for a Vietnamese room", async () => {
+    await speakTalkCue(actor, { ...cue, locale: "vi" });
+    expect(synthCalls[0]!.language).toBe("vi");
+    expect(synthCalls[0]!.text).toContain("chờ một chút");
+  });
+
+  it("is refused by the same gates as a line", async () => {
+    gate.state = "closed";
+    await expect(speakTalkCue(actor, cue)).rejects.toMatchObject({ message: "talk_closed" });
+    gate.state = "open";
+    abac.deny = "no_voice";
+    await expect(speakTalkCue(actor, cue)).rejects.toMatchObject({ message: "voice_not_permitted" });
+    abac.deny = null;
+    fake.rows.replicas = [];
+    await expect(speakTalkCue(actor, cue)).rejects.toMatchObject({ message: "voice_unavailable" });
+    expect(synthCalls).toHaveLength(0);
   });
 });

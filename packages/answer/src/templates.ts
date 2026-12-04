@@ -258,11 +258,33 @@ export function catalogTexts(): string[] {
     for (const neutral of Object.values(NEUTRAL)) lines.push(neutral[locale]);
     for (const bridge of Object.values(BRIDGE)) lines.push(bridge[locale]);
     for (const frame of Object.values(FRAME)) lines.push(frame[locale]);
+    lines.push(...THINKING_CUES[locale]);
     for (const kin of locale === "vi" ? KIN_VI : KIN_EN) {
       lines.push(disagreementLine(locale, kin), conflictBridge(locale, kin));
     }
   }
   return lines;
+}
+
+/**
+ * Thinking cues (mission C8). Short, neutral and factual about nothing. Third person and no first-person words, like every other fixed
+ * line (P3-7): the voice is a rendering of the person, so it never says "I" about thinking.
+ * Played in the memorial voice only when no answer audio has started after a short wait, always AI-labelled. Part of the fixed
+ * catalogue, so the speech check treats them like every other fixed line and no free text can reach the voice through them.
+ */
+const THINKING_CUES: Record<Locale, readonly string[]> = {
+  en: ["Mm, one moment.", "Hmm, just a moment."],
+  vi: ["Ừm, chờ một chút.", "Ừ, một chút nhé."],
+};
+
+export function thinkingCueCount(locale: Locale): number {
+  return THINKING_CUES[locale].length;
+}
+
+/** The cue at this position, wrapping round, so the server never speaks a position a caller invents. */
+export function thinkingCue(locale: Locale, index: number): string {
+  const list = THINKING_CUES[locale];
+  return list[((index % list.length) + list.length) % list.length]!;
 }
 
 /** Every fixed sentence the product can say, in both languages. */
@@ -286,5 +308,6 @@ export function catalogPairs(): Array<{ key: string; en: string; vi: string }> {
   for (const [key, line] of Object.entries(NEUTRAL)) pairs.push({ key: `neutral-${key}`, en: line.en, vi: line.vi });
   for (const [key, line] of Object.entries(BRIDGE)) pairs.push({ key: `bridge-${key}`, en: line.en, vi: line.vi });
   for (const [key, line] of Object.entries(FRAME)) pairs.push({ key: `frame-${key}`, en: line.en, vi: line.vi });
+  for (let index = 0; index < THINKING_CUES.en.length; index++) pairs.push({ key: `thinking-${index}`, en: thinkingCue("en", index), vi: thinkingCue("vi", index) });
   return pairs;
 }

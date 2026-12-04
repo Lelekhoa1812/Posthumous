@@ -10,6 +10,7 @@ import { HOLD_MAX_MS, isNonSpeechTranscript } from "@/lib/talk/false-barge-in";
 import { heardAtBargeIn, type HeardReport } from "@/lib/talk/heard";
 import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
+import { useThinkingCue } from "./use-thinking-cue";
 
 type Phase = "opening" | "open-failed" | "ready" | "listening" | "thinking" | "closed" | "goodbye";
 
@@ -152,6 +153,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   /** A barge-in waiting for its transcript, with the voice paused. */
   const held = useRef<{ requestId: string; heard: HeardReport; unheard: number[]; timer: number } | null>(null);
   const roomClosed = phase === "goodbye" || phase === "closed";
+  /** Short spoken cue when no answer audio has started after a wait. Catalogue words only, AI-labelled (mission C8). */
+  const cue = useThinkingCue({ sessionId, locale, wanted: () => voiceWanted.current });
   const { status: hands, setMuted } = useHandsFree({
     enabled: handsFreeOn && sessionId !== null && !roomClosed,
     sessionId,
@@ -261,6 +264,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   /** Stops playback and cancels the run that drives it. Used for barge-in, goodbye, leaving the page and turning voice off. */
   function stopVoice() {
+    cue.stop();
     if (held.current) {
       window.clearTimeout(held.current.timer);
       held.current = null;
@@ -462,6 +466,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     turnAbort.current = null;
     turnSeq.current += 1;
     controller?.abort();
+    cue.stop();
     setExchanges((prev) => prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)));
     if (sessionId) await fetch(`/api/v1/talk/${sessionId}/cancel`, { method: "POST" }).catch(() => undefined);
     setIssue("turn_cancelled");
@@ -481,6 +486,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     setIssue(null);
     setNote("");
     setPhase("thinking");
+    cue.begin();
     setExchanges((prev) => {
       const next: Exchange = { requestId, asked: question, status: "waiting", code: null, lines: [], safety: "NONE", suggestions: [], turnId: null };
       return prev.some((item) => item.requestId === requestId)
@@ -555,10 +561,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         ),
       );
       setPhase("ready");
-      void playAnswer(requestId, answered);
+      // A cue already speaking finishes first; one not yet started is dropped. If the listener spoke over it, the run number
+      // has moved on and the answer stays as text.
+      const run = voiceRun.current;
+      void cue.settle().then(() => {
+        if (run === voiceRun.current) void playAnswer(requestId, answered);
+      });
       return;
     }
 
+    cue.stop();
     const failed = code ?? "turn_failed";
     setExchanges((prev) => prev.map((item) => (item.requestId === requestId ? { ...item, status: "failed", code: failed } : item)));
     if (failed === "request_conflict" && unsent.current?.requestId === requestId) unsent.current = null;
@@ -716,6 +728,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const lastFailed = [...exchanges].reverse().find((item) => item.status === "failed");
   const canRetry = Boolean(issue) && lastFailed != null && !["session_unavailable", "rate_limited", "turn_cancelled", "request_conflict"].includes(issue ?? "");
 
+  // The listener started speaking: a cue still playing would talk over them.
+  const hearing = hands.hearing;
+  useEffect(() => {
+    if (hearing) cue.stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hearing]);
   const handsState: "off" | "starting" | "listening" | "hearing" | "thinking" =
     !handsFreeOn || roomClosed ? "off" : !hands.active ? "starting" : hands.hearing ? "hearing" : hands.transcribing ? "thinking" : "listening";
   const handsLine =
