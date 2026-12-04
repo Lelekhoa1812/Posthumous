@@ -37,7 +37,7 @@ function positiveMs(raw: string | undefined, fallback: number): number {
 }
 
 export function productDeadlines(env: NodeJS.ProcessEnv = process.env): TurnDeadlines {
-  if (env.EVAL_OFF_REGION === "0") return {};
+  if (env.EVAL_OFF_REGION === "0") return env.EVAL_PLAN_MS ? { planMs: positiveMs(env.EVAL_PLAN_MS, 2_200) } : {};
   const raw = Number(env.EVAL_RETRIEVE_MS ?? 8_000);
   return {
     retrieveMs: Number.isFinite(raw) && raw > 0 ? raw : 8_000,
