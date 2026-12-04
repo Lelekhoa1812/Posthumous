@@ -55,7 +55,7 @@ export async function planAnswer(
   input: { question: string; pack: EvidencePack; failures?: PlanFailure[]; context?: string },
   options: { signal?: AbortSignal; deadlineMs?: number } = {},
 ): Promise<PlanAttempt> {
-  const deadlineMs = options.deadlineMs ?? 2_200;
+  const deadlineMs = options.deadlineMs ?? 5_000;
   try {
     const reply = await withDeadline(deadlineMs, options.signal, (signal) => completeTask(router, "answer_planning", {
       messages: [

@@ -38,7 +38,8 @@ import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type Veri
 import { withDeadline } from "./deadline";
 import { HISTORY_TURNS, historyBlock, isContextDependent, priorTurnsFrom, retrievalText, type HeardSpan, type PriorTurn } from "./context";
 
-const PLAN_MS = 2_200;
+/** Owner decision 2026-12-04. From a US region the planner takes 2 to 5 s on a full pack; 2.2 s timed out a third of Borman turns (docs/quality/mission-v5.md). */
+const PLAN_MS = 5_000;
 const REPAIR_MS = 4_000;
 const ENTAIL_MS = 900;
 /** The relevance check runs beside style, so this is hidden behind it unless style is faster. */
