@@ -602,6 +602,9 @@ function packEvidence(scope: TurnScope, packed: Draft[], hydration: Hydration): 
         break;
       }
     }
+    // Authorship decides the class of the segment (owner decision, 2026-12-04). A claim that merely documents a line the
+    // subject said does not make their own words third-party text. An inferred claim keeps its class.
+    if (unit.authoredBySubject && assertionKind !== "INFERRED") assertionKind = "SUBJECT_DIRECT";
     return {
       unitId: unit.id,
       unitKind: unit.unitKind,
