@@ -194,3 +194,12 @@ Reading: (1) at the shipped 2.2 s the planner times out on about a third of turn
 
 - Dead keys: a key refused with 401/403 is now ignored for 10 min, then 30 min, then 1 h per repeat refusal (strikes forgotten after 48 h; a replaced key has a new fingerprint and starts clean). Keys stay in `.env`; nothing needs removing. Gemini keys 2 and 5 are in this state until replaced.
 - Planner capacity (owner choice 2026-12-04): `answer_plan` gains an unhedged third leg (OpenRouter free models) tried only when both hedge legs fail. Spoken attribution now names the teller only; the document title stays on screen (owner rule: never speak citations). Style profile loads in parallel with retrieval. Not yet re-measured from the US sandbox.
+
+### US-region Borman c67 and c68 (2026-12-04, plan deadline 5 s, OpenRouter third leg)
+
+| Run | Recall | Citation precision | Unsupported | Abstention | Coverage | Plan abstentions |
+|---|---|---|---|---|---|---|
+| c67 (before the deadline fix) | 0.936 | 0.846 (33/39) | 6/39 | 1.000 | 0.419 | 43 |
+| c68 (held hedge reply wins at the deadline) | 0.952 | 0.817 (49/60) | 11/60 | 0.926 (25/27) | 0.726 | 6 |
+
+Finding: `withDeadline` rejected in the same tick it aborted, so the reply the router held for the deadline was always discarded (c67). Fixed with a 150 ms grace. Coverage 0.42 to 0.73; 32 of 91 plans now come from the NIM hedge leg and both abstention misses (borman-unknown-sleep, borman-unknown-menu) are NIM plans. Gemini keys 1, 3, 4, 6 and NIM keys 1 to 6 are the only working ones. The sandbox was removed.
