@@ -270,7 +270,9 @@ export function renderQuote(input: { quote: string; locale: Locale; source: Fram
   const source = input.source;
   if (source && !source.authoredBySubject) {
     const text = attributeLine(input.locale, source.relation, source.title, input.quote);
-    return { text, speakCandidate: text };
+    // Speech names who wrote it, never the document title: a title read aloud is a citation, and it stays on the screen.
+    const speakCandidate = source.title ? attributeLine(input.locale, source.relation, null, input.quote) : text;
+    return { text, speakCandidate };
   }
   if (bareDeixisQuote(input.quote)) {
     const date = formatSourceDate(source?.timeFrom ?? null, source?.sourceDateText ?? null, input.locale);

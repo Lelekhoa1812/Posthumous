@@ -109,3 +109,16 @@ describe("deixis, vocative, and attribution", () => {
     expect(presented.lines.some((item) => item.bridge)).toBe(false);
   });
 });
+
+describe("spoken attribution never reads out a document title", () => {
+  const teller = { relation: "cousin", title: "Grandma's lemon tree", sourceDateText: null, timeFrom: null, sourceKind: "letter" as const, authoredBySubject: false };
+  it("keeps the title on screen and names only the teller in speech", () => {
+    const en = renderQuote({ quote: "She planted it in 1971.", locale: "en", vocative: null, source: teller });
+    expect(en.text).toContain("Grandma's lemon tree");
+    expect(en.speakCandidate).not.toContain("Grandma's lemon tree");
+    expect(en.speakCandidate).toContain("A cousin wrote");
+    const vi = renderQuote({ quote: "Bà trồng năm 1971.", locale: "vi", vocative: null, source: teller });
+    expect(vi.speakCandidate).not.toContain("lemon tree");
+    expect(vi.speakCandidate).toContain("người cousin viết");
+  });
+});
