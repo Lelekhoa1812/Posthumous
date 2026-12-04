@@ -9,13 +9,14 @@ import { fileURLToPath } from "node:url";
 import { catalogTexts, extractQuery, highRiskSpeech, loadApprovedStyle, retrieve, runTurn, startConversation, type TurnDeadlines } from "@posthumous/answer";
 import type { Router } from "@posthumous/router";
 import { MemoryStateStore, createRouter, scrubKeys } from "@posthumous/router";
-import { LeaseStore, type Run } from "@posthumous/runtime";
+import type { Run } from "@posthumous/runtime";
 import type { EvalItem } from "../eval-schema";
 import type { AskResult, ExistenceProbe, PipelineAdapter, SuiteName } from "./adapter";
 import { createCassetteFetch } from "../cassette";
 import { loadEvalCorpus, type LoadedCorpus } from "./corpus-load";
 import { hiddenCanary } from "./corpus-plan";
 import { bindTestBranch } from "./env";
+import { evalLeases } from "./memory-lease";
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const DIAGNOSTIC: TurnDeadlines = { planMs: 120_000, repairMs: 180_000, entailMs: 90_000, styleMs: 120_000, embedMs: 60_000, retrieveMs: 60_000 };
@@ -172,7 +173,7 @@ async function askWithSession(
       embedQuery,
       retrieve,
       run,
-      leases: LeaseStore.fromEnv(`eval-${suite}`),
+      leases: evalLeases(`eval-${suite}`),
       clock: { now: () => Date.now() },
       loadStyle: loadApprovedStyle,
       deadlines: mode === "diagnostic" ? DIAGNOSTIC : productDeadlines(),
@@ -360,7 +361,7 @@ async function askProbe(
       embedQuery: async () => null,
       retrieve,
       run: ((fn) => db.withActor({ accountId: viewer }, fn)) as Run,
-      leases: LeaseStore.fromEnv("eval-probe"),
+      leases: evalLeases("eval-probe"),
       clock: { now: () => Date.now() },
       loadStyle: loadApprovedStyle,
       deadlines: mode === "diagnostic" ? DIAGNOSTIC : productDeadlines(),
