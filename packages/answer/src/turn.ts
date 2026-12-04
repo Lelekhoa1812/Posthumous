@@ -626,7 +626,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     note("style_composition", styled.provider, styled.model);
     const judged = await relevancePromise;
     note("answer_relevance", judged.provider, judged.model);
-    const relevant = applyRelevance(verified.propositions, judged.verdicts ? new Map(judged.verdicts) : null, lookup);
+    // The weaker hedge model's plans are fail-closed: if the relevance judge gave no verdict, the turn abstains instead of
+    // falling back to topic words (both measured abstention misses on the US Borman run were hedge plans).
+    const relevant = applyRelevance(verified.propositions, judged.verdicts ? new Map(judged.verdicts) : null, lookup, { failClosed: first.provider !== null && first.provider !== "gemini" });
     if (relevant.kept.length === 0) {
       return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: toJudge.length === 0 ? "planner-abstain" : "relevance" });
     }

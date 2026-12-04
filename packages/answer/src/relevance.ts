@@ -144,7 +144,10 @@ export function applyRelevance(
   propositions: readonly VerifiedProposition[],
   verdicts: Map<string, RelevanceVerdict> | null,
   topicText: string,
+  options: { failClosed?: boolean } = {},
 ): { kept: VerifiedProposition[]; dropped: number; partial: boolean } {
+  // A plan from the weaker hedge model is not trusted on topic words alone: with no verdict, nothing is kept.
+  if (!verdicts && options.failClosed) return { kept: [], dropped: propositions.length, partial: false };
   if (verdicts) {
     const kept = propositions.filter((prop) => verdicts.get(prop.id) !== "unrelated");
     // Only a line the checker calls partial leaves a gap. Dropping an unrelated extra line does not make the rest incomplete.

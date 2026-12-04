@@ -111,3 +111,12 @@ describe("relevance prompt", () => {
     expect(RELEVANCE_PROMPT.text).toContain("transcribe, quote or reproduce");
   });
 });
+
+describe("applyRelevance fail-closed", () => {
+  it("keeps nothing when the judge gave no verdict and the plan came from the hedge model", async () => {
+    const { applyRelevance } = await import("../../src/relevance");
+    const prop = { id: "p1", text: "He slept in a tent.", evidence: [{ quote: "He slept in a tent." }] } as never;
+    expect(applyRelevance([prop], null, "where did he sleep", { failClosed: true }).kept).toHaveLength(0);
+    expect(applyRelevance([prop], null, "where did he sleep").kept).toHaveLength(1);
+  });
+});
