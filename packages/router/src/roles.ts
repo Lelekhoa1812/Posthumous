@@ -91,7 +91,14 @@ export const TASK_ROLES = {
 
 export type TaskName = keyof typeof TASK_ROLES;
 
-export type RoleCallOptions = Omit<CompleteOptions, "chain" | "provider" | "thinking" | "role"> & { maxTokens?: number };
+export type RoleCallOptions = Omit<CompleteOptions, "chain" | "provider" | "thinking" | "role"> & {
+  maxTokens?: number;
+  /**
+   * Hedged roles only. A reply from the hedge leg that this returns false for is held back while the first leg is still
+   * running; it is used only when the first leg fails or the caller's signal aborts. The first leg's reply always wins.
+   */
+  prefer?: (reply: Reply) => boolean;
+};
 
 export class RoleExhausted extends RouterError {
   constructor(message: unknown, readonly causes: { provider: string; error: string }[]) {
@@ -107,8 +114,9 @@ function failsOver(e: unknown): boolean {
 type Cause = { provider: string; error: string };
 
 function callLeg(router: Router, role: RoleName, plan: RolePlan, leg: ProviderLeg, opts: RoleCallOptions, signal: AbortSignal | undefined): Promise<Reply> {
+  const { prefer: _prefer, ...callOpts } = opts;
   return router.complete({
-    ...opts,
+    ...callOpts,
     role,
     provider: leg.provider,
     chain: [...leg.chain],
@@ -123,8 +131,15 @@ function callLeg(router: Router, role: RoleName, plan: RolePlan, leg: ProviderLe
 async function hedged(router: Router, role: RoleName, plan: RolePlan, hedgeMs: number, opts: RoleCallOptions, causes: Cause[]): Promise<Reply | null> {
   const legs: [ProviderLeg, ProviderLeg] = [plan.legs[0]!, plan.legs[1]!];
   const controllers = [new AbortController(), new AbortController()];
+  let held: Reply | null = null;
+  let settleHeld: (() => void) | null = null;
   const cancelAll = () => controllers.forEach((c) => c.abort());
-  opts.signal?.addEventListener("abort", cancelAll, { once: true });
+  const onAbort = () => {
+    // The caller's deadline passed. A held reply is better than none.
+    if (held && settleHeld) settleHeld();
+    cancelAll();
+  };
+  opts.signal?.addEventListener("abort", onAbort, { once: true });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await new Promise<Reply | null>((resolve, reject) => {
@@ -136,17 +151,30 @@ async function hedged(router: Router, role: RoleName, plan: RolePlan, hedgeMs: n
         settled = true;
         fn();
       };
+      settleHeld = () => finish(() => resolve(held));
       const run = (idx: 0 | 1) => {
         pending++;
         callLeg(router, role, plan, legs[idx], opts, controllers[idx]!.signal).then(
-          (reply) => finish(() => resolve(reply)),
+          (reply) => {
+            pending--;
+            if (idx === 1 && opts.prefer && !opts.prefer(reply)) {
+              held = reply;
+              // The first leg is gone (it failed over earlier), so nothing else can improve on this reply.
+              if (pending === 0) finish(() => resolve(held));
+              return;
+            }
+            finish(() => resolve(reply));
+          },
           (e: unknown) => {
             pending--;
             if (settled) return;
-            if (!failsOver(e)) return finish(() => reject(e));
+            if (!failsOver(e)) {
+              if (held && opts.signal?.aborted) return finish(() => resolve(held));
+              return finish(() => reject(e));
+            }
             causes.push({ provider: legs[idx].provider, error: (e as Error).name });
             if (idx === 0) startSecond();
-            if (pending === 0) finish(() => resolve(null));
+            if (pending === 0) finish(() => resolve(held));
           },
         );
       };
@@ -163,7 +191,7 @@ async function hedged(router: Router, role: RoleName, plan: RolePlan, hedgeMs: n
   } finally {
     clearTimeout(timer);
     cancelAll();
-    opts.signal?.removeEventListener("abort", cancelAll);
+    opts.signal?.removeEventListener("abort", onAbort);
   }
 }
 

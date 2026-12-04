@@ -197,4 +197,46 @@ describe("hedged answer roles", () => {
     expect(started).toEqual(["gemini", "nim"]);
     expect(cancelled.sort()).toEqual(["gemini", "nim"]);
   });
+
+  describe("prefer", () => {
+    it("holds back a hedge reply that fails the check and takes the first leg's reply", async () => {
+      const { router, cancelled } = delayedRouter({
+        gemini: { ms: 80, result: reply("gemini") },
+        nim: { ms: 5, result: reply("nim") },
+      });
+      const r = await completeRole(router, "answer_plan", { ...msg, prefer: (x) => x.provider === "gemini" }, hedgePlan(10));
+      expect(r.provider).toBe("gemini");
+      expect(cancelled).toEqual([]);
+    });
+
+    it("takes a hedge reply that passes the check at once", async () => {
+      const { router, cancelled } = delayedRouter({
+        gemini: { ms: 200, result: reply("gemini") },
+        nim: { ms: 5, result: reply("nim") },
+      });
+      const r = await completeRole(router, "answer_plan", { ...msg, prefer: () => true }, hedgePlan(10));
+      expect(r.provider).toBe("nim");
+      expect(cancelled).toEqual(["gemini"]);
+    });
+
+    it("uses the held reply when the first leg fails over", async () => {
+      const { router } = delayedRouter({
+        gemini: { ms: 60, result: new Exhausted("429") },
+        nim: { ms: 5, result: reply("nim") },
+      });
+      const r = await completeRole(router, "answer_plan", { ...msg, prefer: () => false }, hedgePlan(10));
+      expect(r.provider).toBe("nim");
+    });
+
+    it("uses the held reply when the caller's deadline passes first", async () => {
+      const ac = new AbortController();
+      const { router } = delayedRouter({
+        gemini: { ms: 500, result: reply("gemini") },
+        nim: { ms: 5, result: reply("nim") },
+      });
+      setTimeout(() => ac.abort(), 60);
+      const r = await completeRole(router, "answer_plan", { ...msg, prefer: () => false, signal: ac.signal }, hedgePlan(10));
+      expect(r.provider).toBe("nim");
+    });
+  });
 });

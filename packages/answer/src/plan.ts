@@ -68,6 +68,12 @@ export async function planAnswer(
       temperature: 0,
       deadlineMs,
       signal,
+      // The hedge leg is a faster, weaker model. When it abstains or returns nothing usable, the first leg's plan is
+      // awaited instead (measured: the hedge leg won most Borman turns and produced most planner abstains).
+      prefer: (candidate) => {
+        const checked = AnswerPlanSchema.safeParse(coercePlan(readModelJson(candidate)));
+        return checked.success && checked.data.outcome !== "ABSTAIN";
+      },
     }));
     const parsed = AnswerPlanSchema.safeParse(coercePlan(readModelJson(reply)));
     return { plan: parsed.success ? parsed.data : null, provider: reply.provider, model: reply.model };
