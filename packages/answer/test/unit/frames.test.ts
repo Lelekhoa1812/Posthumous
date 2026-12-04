@@ -119,6 +119,6 @@ describe("spoken attribution never reads out a document title", () => {
     expect(en.speakCandidate).toContain("A cousin wrote");
     const vi = renderQuote({ quote: "Bà trồng năm 1971.", locale: "vi", vocative: null, source: teller });
     expect(vi.speakCandidate).not.toContain("lemon tree");
-    expect(vi.speakCandidate).toContain("người cousin viết");
+    expect(vi.speakCandidate).toContain("Người cousin viết");
   });
 });
