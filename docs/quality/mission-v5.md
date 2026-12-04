@@ -178,3 +178,16 @@ Nine sequential streamed planner calls per cell from a disposable Vercel Sandbox
 So the production 2.2 s plan deadline is reachable from the US for both planner models on a real-size pack; the Australian run (coverage 1/62 at 2.2 s, c62) measures distance from the server, not the shipped system. The 12 s eval allowance stays for runs from here. Still unmeasured: the plan stage inside a real production turn (needs the first production turns), and the cold-start cost.
 
 **Gemini key pool health (finding, needs the owner):** of the six configured Gemini keys, two answer normally (indexes 3 and 4), two are rate-limited under eval load (1 and 6), one is refused with 403 (2) and one is invalid with 401 (5). Every router call that rotates onto a refused or invalid key burns time before a working key answers, which explains the 11 s and 66 s planner tails seen in the eval from a fresh in-memory key store. The NIM pool is healthy (six of six answer). Replace or remove Gemini keys 2 and 5, and expect free-tier 429s when evals run back to back.
+
+### Borman from a US region at the shipped deadlines (2026-12-04)
+
+The whole Borman product suite ran inside a disposable Vercel Sandbox (iad1, 4 vCPU, node 24) against the Neon test branch, with the production deadlines (`EVAL_OFF_REGION=0`) and the in-memory lease stand-in (`EVAL_MEMORY_LEASE=1`, no Redis credentials). Only the test database URL and the Gemini, NIM and OpenRouter keys went into the sandbox, with the owner's approval; both sandboxes were removed. Stage times in region, p50: safety 0.15 s, query 0.18 s, authorize 0.16 s, embed 0.56 s, retrieve 0.43 s, verify 0.5 to 0.8 s, style 0.16 s. Whole turns took 4 to 11 s, against 35 s from Australia.
+
+| Run | Plan deadline | Hedge reply | Coverage | Citation precision | Unsupported | Abstention | Plan p50 / p95 | Abstained at plan |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| c63 | 2.2 s (shipped) | abstain held | 35/62 (0.565) | 41/46 | 5/46 | 26/27 | 2.2 / 2.5 s | 34 |
+| c64 | 4.5 s | abstain held | 48/62 (0.774) | 56/70 (0.800) | 14/70 | 24/27 | 2.4 / 5.3 s | 4 |
+| c65 | 4.5 s | all held (now in code) | 42/62 (0.677) | 53/58 (0.914) | 5/58 | 26/27 | 2.8 / 4.7 s | 20 |
+| c66 | 7 s | all held | 44/62 (0.710) | 55/62 (0.887) | 7/62 | 27/27 | 1.8 / 7.2 s | 13 |
+
+Reading: (1) at the shipped 2.2 s the planner times out on about a third of turns, so coverage is 0.565 whatever the model quality. (2) Letting the faster Nemotron hedge plan win (c64) buys coverage with wrong lines: unsupported lines 14 of 70 and three abstention misses. Holding every hedge plan until Gemini answers (c65, c66) keeps unsupported lines near 5 to 7 and abstention at 26 to 27 of 27. (3) The remaining plan timeouts at 7 s (13 turns) are Gemini calls that fail or stall, which matches the key pool findings (two refused or invalid keys, two rate-limited). Fix the keys first, then re-measure; coverage 0.80 needs both the keys and a deadline of about 5 to 7 s. (4) None of this reaches the first-audio target of 1.5 s: before the plan about 1.5 s elapses (embed 0.56 s, retrieve 0.43 s, safety, query and authorize about 0.5 s sequential), then the plan, verification and speech synthesis. The spoken cue at 700 ms (C8) covers the gap; overlapping safety, query and authorize with embed and retrieve is the next latency lever.
