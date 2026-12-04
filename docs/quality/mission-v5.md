@@ -162,3 +162,19 @@ Twelve sequential Gemini 3.5 Flash-Lite planner calls (the real planner prompt a
 | 11 units, about 3,400 tokens | 4.2 s | 3.7 to 8.0 s, plus three calls of 65 to 66 s | 5 of 12 |
 
 Time to first token grew from about 1.2 s to about 3.7 s for 1.4 times the input, and three calls of the second run hung until the router's own timeout after a retry. Production gives the plan 2.2 s (`PLAN_MS`), the eval allows 12 s. So in production the Gemini leg rarely lands inside the deadline on a full pack, the Nemotron hedge leg usually supplies the plan, and the measured planner quality of the eval (mostly Gemini) is not the planner users get. This is a measurement from a different region, not a production number. Next steps, in order: (1) T9, a first-audio and plan-stage timing run against production, numbers only, with the owner's approval; (2) if Gemini cannot fit 2.2 s on a full pack, either trim the planner's pack to fewer or shorter units (a recall and coverage trade to measure) or raise the plan deadline and pay the latency, and decide with the numbers; (3) run the eval's quality comparison with the plan deadline at 2.2 s and the production hedge, so the reported coverage is the shipped system's.
+
+### US-region planner probe and key pool health (2026-12-04, owner-approved)
+
+Nine sequential streamed planner calls per cell from a disposable Vercel Sandbox in iad1 (the nearest default region to the cle1 functions; the CLI used had no region flag), the real planner prompt and schema, no subject data, the sandbox removed afterwards. The same probe from Australia is the first row of each pair.
+
+| Pack | Model | From | TTFT p50 | Total p50 | Total p90 |
+| --- | --- | --- | --- | --- | --- |
+| about 5,200 tokens | Gemini 3.5 Flash-Lite | US | 1.0 s | 1.4 s | 3.7 s |
+| about 5,200 tokens | Nemotron lightning 30B | US | 0.2 s | 0.9 s | 3.2 s |
+| about 5,200 tokens | Nemotron lightning 30B | Australia | 0.5 to 1.0 s | 1.6 to 1.8 s | 7.1 s |
+| about 3,100 tokens | Gemini 3.5 Flash-Lite | US | 0.7 s | 0.7 s | 0.9 s |
+| about 3,100 tokens | Nemotron lightning 30B | US | 0.2 s | 1.5 s | 1.9 s |
+
+So the production 2.2 s plan deadline is reachable from the US for both planner models on a real-size pack; the Australian run (coverage 1/62 at 2.2 s, c62) measures distance from the server, not the shipped system. The 12 s eval allowance stays for runs from here. Still unmeasured: the plan stage inside a real production turn (needs the first production turns), and the cold-start cost.
+
+**Gemini key pool health (finding, needs the owner):** of the six configured Gemini keys, two answer normally (indexes 3 and 4), two are rate-limited under eval load (1 and 6), one is refused with 403 (2) and one is invalid with 401 (5). Every router call that rotates onto a refused or invalid key burns time before a working key answers, which explains the 11 s and 66 s planner tails seen in the eval from a fresh in-memory key store. The NIM pool is healthy (six of six answer). Replace or remove Gemini keys 2 and 5, and expect free-tier 429s when evals run back to back.

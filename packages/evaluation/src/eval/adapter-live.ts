@@ -25,15 +25,22 @@ const DIAGNOSTIC: TurnDeadlines = { planMs: 120_000, repairMs: 180_000, entailMs
  * and the model APIs (cle1, us-east-2). A local run from Australia crosses the Pacific: retrieve takes about 4.3 s
  * (MR-8) and a Flash-Lite plan over a 3,500-token pack takes 3 to 9 s, against a product plan deadline of 2.2 s.
  * Without the allowance the eval scores distance from the server as abstention.
- * EVAL_OFF_REGION=0 removes every allowance (use it when the run is in region). EVAL_RETRIEVE_MS overrides retrieve.
+ * EVAL_OFF_REGION=0 removes every allowance (use it when the run is in region). EVAL_RETRIEVE_MS overrides retrieve and
+ * EVAL_PLAN_MS the plan deadline (2200 measures the planner under the shipped deadline).
  * Stage latency is still recorded per item and judged by the latency gates, which this allowance does not excuse.
  */
+/** A positive millisecond count from the environment, else the fallback. */
+function positiveMs(raw: string | undefined, fallback: number): number {
+  const value = Number(raw);
+  return raw !== undefined && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
 export function productDeadlines(env: NodeJS.ProcessEnv = process.env): TurnDeadlines {
   if (env.EVAL_OFF_REGION === "0") return {};
   const raw = Number(env.EVAL_RETRIEVE_MS ?? 8_000);
   return {
     retrieveMs: Number.isFinite(raw) && raw > 0 ? raw : 8_000,
-    planMs: 12_000,
+    planMs: positiveMs(env.EVAL_PLAN_MS, 12_000),
     repairMs: 12_000,
     entailMs: 8_000,
     relevanceMs: 8_000,
