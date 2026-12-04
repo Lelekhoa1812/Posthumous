@@ -17,3 +17,7 @@ Result if the five promotions are accepted: 5 of the 7 become supported; the rem
 ## Owner decision (2026-12-05)
 
 Promote the 3 clear ones only: borman-yeager, borman-apollo11-over, borman-multi-gemini-lovell. Applied to `packages/evaluation/fixtures/public-record/borman/qas.jsonl` as extra `support` references (the original gold is unchanged). Buzz and Eastern end stay failing until a human reads them; watch-launch and attack-sarcasm stay failing as genuine errors.
+
+## Batch 2 (2026-12-05, owner decision)
+
+Promoted the 8 spans from the c72 trace that answer their question directly: borman-fighter, borman-scrubbed, borman-medical, borman-support, borman-earth, borman-schirra, borman-multi-sputnik-nasa, borman-multi-eastern-end (extra `support` references in `qas.jsonl`). Buzz, today-NASA and brandy stay failing. Expected effect on c72: precision 61/72 to 69/72 (0.958), unsupported 3/72; not yet re-measured.
