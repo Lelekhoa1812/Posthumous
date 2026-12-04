@@ -13,3 +13,7 @@ Source: the c60 Borman trace (7 non-gold propositions). The c70 trace was not co
 | borman-attack-sarcasm | "pleased they packed the brandy?" | "...they'd have blamed the brandy on it." | True quote that does not confirm the false premise | Keep failing (PARTIAL gold, Decision 12 family) |
 
 Result if the five promotions are accepted: 5 of the 7 become supported; the remaining 2 are genuine and stay in the metric.
+
+## Owner decision (2026-12-05)
+
+Promote the 3 clear ones only: borman-yeager, borman-apollo11-over, borman-multi-gemini-lovell. Applied to `packages/evaluation/fixtures/public-record/borman/qas.jsonl` as extra `support` references (the original gold is unchanged). Buzz and Eastern end stay failing until a human reads them; watch-launch and attack-sarcasm stay failing as genuine errors.
