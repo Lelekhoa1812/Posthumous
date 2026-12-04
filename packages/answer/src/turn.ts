@@ -625,7 +625,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     note("answer_relevance", judged.provider, judged.model);
     const relevant = applyRelevance(verified.propositions, judged.verdicts ? new Map(judged.verdicts) : null, lookup);
     if (relevant.kept.length === 0) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: "relevance" });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: toJudge.length === 0 ? "planner-abstain" : "relevance" });
     }
     verified = { ...verified, propositions: relevant.kept };
     const byId = new Map(styled.lines.map((line) => [line.id, line.text]));
