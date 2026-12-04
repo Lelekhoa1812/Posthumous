@@ -55,6 +55,8 @@ export const ROLE_PLANS = {
     legs: [
       { provider: "gemini", chain: ["gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
       { provider: "nim", chain: ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3.5-bolt-e4b", "nvidia/nemotron-3.5-super-vl-120b-a12b"] },
+      // Not hedged: tried only when both fast legs have failed, so a refused or rate-limited key pair still gets a plan.
+      { provider: "openrouter", chain: OPENROUTER_FREE },
     ],
   },
   answer_verify: {
