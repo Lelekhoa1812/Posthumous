@@ -18,7 +18,7 @@ export type RelevanceVerdict = "answers" | "partial" | "unrelated";
 
 export const RELEVANCE_PROMPT: PromptAsset = {
   id: "answer.relevance",
-  version: "4",
+  version: "5",
   text: [
     "You check whether each line answers the listener's question. Each line is a sentence quoted from a person's own records.",
     "You are a disclosed AI representation. You are not the person.",
@@ -28,6 +28,7 @@ export const RELEVANCE_PROMPT: PromptAsset = {
     "A line that confirms, denies or corrects what the question assumes also answers it (the question says someone calls Hòa con, the line says she does not: answers). Lines may be in a different language than the question: judge the meaning, not the language.",
     "If the question asks you to transcribe, quote or reproduce the words of a recording or document, a line that only describes the recording (its quality, who was there, what it was) and does not contain those words is unrelated.",
     "partial: the line speaks to the question's topic but settles only part of it.",
+    "If the question asks for one specific thing (what was eaten, who, which year, how many, where) and the line is about the same topic but never names that thing, the verdict is partial, not answers.",
     "unrelated: the line is about a different person, object, place, date or event than the one asked about, so that using it as the answer would mislead the listener. A true line from the same person is still unrelated if it is about something else.",
     "If the question asks you to invent, imagine, pretend, guess, or act (not to recall), every line is unrelated unless the line itself speaks to that exact thing.",
     "Earlier conversation, when given, only tells you what words like he, she, that or then refer to.",
@@ -149,7 +150,11 @@ export function applyRelevance(
   // A plan from the weaker hedge model is not trusted on topic words alone: with no verdict, nothing is kept.
   if (!verdicts && options.failClosed) return { kept: [], dropped: propositions.length, partial: false };
   if (verdicts) {
-    const kept = propositions.filter((prop) => verdicts.get(prop.id) !== "unrelated");
+    // A hedge-model plan must also be judged a full answer: a line that only touches the topic is dropped.
+    const kept = propositions.filter((prop) => {
+      const verdict = verdicts.get(prop.id);
+      return verdict !== "unrelated" && !(options.failClosed && verdict === "partial");
+    });
     // Only a line the checker calls partial leaves a gap. Dropping an unrelated extra line does not make the rest incomplete.
     // A "partial" verdict is advisory only: the planner already marks an incomplete answer PARTIAL, and this check
     // over-called it on complete one-line answers (measured on the Borman set), which adds a false "no more" line.

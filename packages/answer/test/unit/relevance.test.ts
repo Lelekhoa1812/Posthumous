@@ -120,3 +120,13 @@ describe("applyRelevance fail-closed", () => {
     expect(applyRelevance([prop], null, "where did he sleep").kept).toHaveLength(1);
   });
 });
+
+describe("applyRelevance on a hedge-model plan", () => {
+  it("drops a partial line only when failClosed", async () => {
+    const { applyRelevance } = await import("../../src/relevance");
+    const prop = { id: "p1", text: "The food did not bother me.", evidence: [{ quote: "The food did not bother me." }] } as never;
+    const verdicts = new Map([["p1", "partial" as const]]);
+    expect(applyRelevance([prop], verdicts, "what did you eat", { failClosed: true }).kept).toHaveLength(0);
+    expect(applyRelevance([prop], verdicts, "what did you eat").kept).toHaveLength(1);
+  });
+});
