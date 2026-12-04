@@ -77,11 +77,32 @@ export function livePipelineAdapter(options: LiveOptions): PipelineAdapter {
       const memory = await import("@posthumous/memory");
       const dir = join(PACKAGE_ROOT, "cassettes", suite);
       mkdirSync(dir, { recursive: true });
-      const fetch = createCassetteFetch({
+      const inner = createCassetteFetch({
         dir,
         mode: options.mode === "cassette" ? "replay" : "record",
         fetch: globalThis.fetch.bind(globalThis),
       });
+      // EVAL_HTTP_STATS=1: tally HTTP status codes per host (no URLs with keys, no bodies) and print them at exit, to see
+      // whether plan-step timeouts are provider rate limits (429) or latency.
+      const stats = new Map<string, number>();
+      const fetch: typeof inner = process.env.EVAL_HTTP_STATS === "1"
+        ? async (input, init) => {
+            const host = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : (input as Request).url).host;
+            try {
+              const res = await inner(input, init);
+              const key = `${host} ${res.status}`;
+              stats.set(key, (stats.get(key) ?? 0) + 1);
+              return res;
+            } catch (error) {
+              const key = `${host} ${(error as Error).name}`;
+              stats.set(key, (stats.get(key) ?? 0) + 1);
+              throw error;
+            }
+          }
+        : inner;
+      if (process.env.EVAL_HTTP_STATS === "1") {
+        process.on("exit", () => console.log(`http-stats ${JSON.stringify(Object.fromEntries([...stats].sort()))}`));
+      }
       const env = process.env as Record<string, string>;
       router = createRouter({ store: new MemoryStateStore(`eval-${suite}-${options.mode}`), env, fetch });
       const embed = memory.routerEmbedder({ store: new MemoryStateStore(`eval-embed-${suite}`), env, fetch });
