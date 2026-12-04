@@ -471,6 +471,16 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     };
     const retrieve = resolveRetrieve(deps);
     // A slow retrieve must not hold the turn open. On deadline the turn abstains honestly rather than answering from partial evidence.
+    // The style profile does not depend on retrieval, so its database round trip runs alongside it instead of after it.
+    const profilePromise = (async () => {
+      if (!snapshot.persona_version_id) return null;
+      try {
+        const loaded = await deps.run((tx) => deps.loadStyle(tx, { subjectId: session.subject_id, personaVersionId: snapshot.persona_version_id as string }));
+        return loaded ? plain(loaded) : null;
+      } catch {
+        return null;
+      }
+    })();
     const retrieved = await timed<EvidencePack | null>("retrieve", 3, "retrieve", true, async () => {
       try {
         return plain(await withDeadline(limits.retrieve, stop.signal, () =>
@@ -503,15 +513,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     }
 
     if (stop.signal.aborted) return await finish(stopped());
-    const profile = await timed("authorize", 4, "style_profile", true, async () => {
-      if (!snapshot.persona_version_id) return null;
-      try {
-        const loaded = await deps.run((tx) => deps.loadStyle(tx, { subjectId: session.subject_id, personaVersionId: snapshot.persona_version_id as string }));
-        return loaded ? plain(loaded) : null;
-      } catch {
-        return null;
-      }
-    });
+    const profile = await timed("authorize", 4, "style_profile", true, () => profilePromise);
     if (stop.signal.aborted) return await finish(stopped());
     const first = await timed("plan", 5, "answer_planning", false, () => planAnswer(deps.router, { question: input.text, pack, context }, { signal: stop.signal, deadlineMs: limits.plan }));
     note("answer_planning", first.provider, first.model);
