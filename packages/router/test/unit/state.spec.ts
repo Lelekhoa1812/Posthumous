@@ -55,3 +55,28 @@ describe("spec §5.1 pacing", () => {
     expect(again.fp).toBeNull();
   });
 });
+describe("refused keys are ignored for longer each time", () => {
+  it("escalates 10 min, 30 min, then an hour, and skips the key meanwhile", async () => {
+    const store = new MemoryStateStore();
+    const provider = getProvider("nim");
+    const t0 = 5_000_000;
+    const out = async (fp: string, now: number) =>
+      (await store.acquire({ provider, model: "m", keyFps: [fp, "good"], rpm: 1000, nowMs: now, deadlineMs: now + 1000 })).fp;
+    const seen: number[] = [];
+    let now = t0;
+    for (let i = 0; i < 4; i++) {
+      await store.retire({ provider, fp: "dead", nowMs: now });
+      // Walk forward until the dead key is offered again.
+      let waited = 0;
+      while (true) {
+        const got = await out("dead", now + waited);
+        if (got) await store.release({ provider, fp: got });
+        if (got === "dead") break;
+        waited += 60_000;
+      }
+      seen.push(waited / 60_000);
+      now += waited;
+    }
+    expect(seen).toEqual([10, 30, 60, 60]);
+  });
+});

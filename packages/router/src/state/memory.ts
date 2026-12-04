@@ -1,4 +1,4 @@
-import { OVERLOAD_BASE_S, OVERLOAD_MAX_S, OVERLOAD_WINDOW_S, PACE_WINDOW_S, RETIRE_S } from "../constants";
+import { OVERLOAD_BASE_S, OVERLOAD_MAX_S, OVERLOAD_WINDOW_S, PACE_WINDOW_S, RETIRE_S, retireSeconds } from "../constants";
 import type { Provider } from "../catalog";
 import type { AcquireResult, RouterStateStore } from "./types";
 
@@ -10,6 +10,7 @@ export class MemoryStateStore implements RouterStateStore {
   private sharedSent: number[] = [];
   private coolUntil = new Map<CoolKey, number>();
   private bad = new Map<string, number>();
+  private strikes = new Map<string, number>();
   private demoted = new Map<string, number>();
   private inflight = new Map<string, number>();
   private overload = new Map<string, [number, number]>();
@@ -118,7 +119,9 @@ export class MemoryStateStore implements RouterStateStore {
 
   async retire(params: { provider: Provider; fp: string; nowMs: number }): Promise<void> {
     void params.provider;
-    this.bad.set(params.fp, params.nowMs + RETIRE_S * 1000);
+    const strike = (this.strikes.get(params.fp) ?? 0) + 1;
+    this.strikes.set(params.fp, strike);
+    this.bad.set(params.fp, params.nowMs + retireSeconds(strike) * 1000);
   }
 
   async demote(params: { provider: Provider; model: string; untilMs: number }): Promise<void> {

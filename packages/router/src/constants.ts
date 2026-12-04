@@ -4,6 +4,18 @@ export const MAX_RESHAPES = 2;
 export const PER_MINUTE = 30;
 export const DEMOTE_S = 120;
 export const RETIRE_S = 600;
+/**
+ * A key refused again after it was retried stays out longer each time: 10 min, 30 min, then an hour. The cap is an hour, not a day,
+ * so a provider-wide refusal that clears recovers quickly; a dead key then costs one failed call an hour.
+ */
+export const RETIRE_STEPS_S = [RETIRE_S, 1_800, 3_600] as const;
+/** Strikes are forgotten after this long without a refusal. A replaced key has a new fingerprint and starts clean. */
+export const RETIRE_STRIKE_TTL_S = 172_800;
+
+/** Seconds a key stays retired on its n-th refusal (1-based). */
+export function retireSeconds(strike: number): number {
+  return RETIRE_STEPS_S[Math.min(Math.max(strike, 1), RETIRE_STEPS_S.length) - 1]!;
+}
 export const COOL_DEFAULT_S = 10;
 export const COOL_KEY_S = 30;
 export const COOL_402_S = 120;
