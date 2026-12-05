@@ -33,7 +33,7 @@ import { classify } from "./safety";
 import { suggestQuestions } from "./suggest";
 import { composeStyle, presentLines, type LineSource, type StyleContext } from "./style";
 import { listenerMiss, stoppedLine } from "./templates";
-import type { AnswerPlan, BlockReason, EvidencePack, Locale, NeutralReason, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope, WarmReason } from "./types";
+import type { AnswerPlan, EvidencePack, Locale, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope, VerifiedProposition, WarmReason } from "./types";
 import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type VerifyResult } from "./verify";
 import { withDeadline } from "./deadline";
 import { HISTORY_TURNS, historyBlock, isContextDependent, priorTurnsFrom, retrievalText, type HeardSpan, type PriorTurn } from "./context";
@@ -137,7 +137,6 @@ function parseSuggestions(value: unknown): Suggestion[] {
   return out;
 }
 
-type StoredRoute = { kind: Route["kind"]; reason: string | null; highRisk: boolean };
 type ModelNote = { task: string; provider: string; model: string };
 
 function bundledRetrieve(): RetrieveFn | null {
@@ -165,18 +164,6 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   }
   if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
   return null;
-}
-
-function routeFrom(stored: StoredRoute): Route {
-  if (stored.kind === "CRISIS") return { kind: "CRISIS" };
-  if (stored.kind === "BLOCK" && stored.reason) return { kind: "BLOCK", reason: stored.reason as BlockReason };
-  if (stored.kind === "NEUTRAL" && stored.reason) return { kind: "NEUTRAL", reason: stored.reason as NeutralReason };
-  return { kind: "MEMORIAL" };
-}
-
-function storeRoute(decision: ReturnType<typeof classify>): StoredRoute {
-  const reason = "reason" in decision.route ? decision.route.reason : null;
-  return { kind: decision.route.kind, reason, highRisk: decision.highRisk };
 }
 
 export async function loadApprovedStyle(tx: Tx, ref: { subjectId: string; personaVersionId: string }): Promise<StyleProfile | null> {
@@ -298,6 +285,16 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       timings[key] = (timings[key] ?? 0) + (deps.clock.now() - start);
     }
   };
+  // Pure deterministic local steps and already-launched read-only promises skip runStep ledger ceremony while
+  // still recording exact per-stage timings.
+  const timedLocal = async <T>(key: keyof StageTimings, fn: () => T | Promise<T>): Promise<T> => {
+    const start = deps.clock.now();
+    try {
+      return await fn();
+    } finally {
+      timings[key] = (timings[key] ?? 0) + (deps.clock.now() - start);
+    }
+  };
   let pinnedSnapshot = accepted.turn.session_id;
   const stopped = (): TurnResult => ({
     envelope: abstainEnvelope({
@@ -338,8 +335,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const snapshot = await deps.run((tx) =>
       tx.selectFrom("snapshots").select(["id", "status", "embedding_model_id", "persona_version_id"]).where("id", "=", session.snapshot_id).executeTakeFirst(),
     );
-    const storedSafety = await timed("safety", 0, "safety", true, async () => storeRoute(classify(input.text)));
-    const decision = { route: routeFrom(storedSafety), highRisk: storedSafety.highRisk };
+    const decision = await timedLocal("safety", () => classify(input.text));
     const finish = async (result: TurnResult): Promise<TurnResult> => {
       if (stop.signal.aborted) {
         await commitTurn(deps.run, claim, {
@@ -440,17 +436,19 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const lookup = retrievalText(input.text, history, locale);
     // History reaches the planner only for a question that needs it, so an independent question is read on its own.
     const context = isContextDependent(input.text, locale) ? historyBlock(history) : "";
-    const queryPromise = timed("query", 1, "query", true, async () => {
-      const extracted = extractQuery(lookup);
-      if (!relativeRequest(input.text)) return extracted;
-      try {
-        const window = await deps.run((tx) => resolveAnchorDate(tx, session.subject_id, input.text));
-        if (!window) return extracted;
-        return { ...extracted, timeFrom: window.from, timeTo: window.to };
-      } catch {
-        return extracted;
-      }
-    });
+    const needsAnchor = relativeRequest(input.text);
+    const queryPromise = needsAnchor
+      ? timed("query", 1, "query", true, async () => {
+          const extracted = extractQuery(lookup);
+          try {
+            const window = await deps.run((tx) => resolveAnchorDate(tx, session.subject_id, input.text));
+            if (!window) return extracted;
+            return { ...extracted, timeFrom: window.from, timeTo: window.to };
+          } catch {
+            return extracted;
+          }
+        })
+      : timedLocal("query", () => extractQuery(lookup));
     const embedPromise = timed("embed", 2, "embed", false, async () => {
       try {
         const vector = await withDeadline(limits.embed, stop.signal, (signal) => deps.embedQuery(lookup, { signal, deadlineMs: limits.embed }));
@@ -513,11 +511,12 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     }
 
     if (stop.signal.aborted) return await finish(stopped());
-    const profile = await timed("authorize", 4, "style_profile", true, () => profilePromise);
+    const profile = await timedLocal("authorize", () => profilePromise);
     if (stop.signal.aborted) return await finish(stopped());
     const first = await timed("plan", 5, "answer_planning", false, () => planAnswer(deps.router, { question: input.text, pack, context }, { signal: stop.signal, deadlineMs: limits.plan }));
     note("answer_planning", first.provider, first.model);
     let plan: AnswerPlan | null = first.plan;
+    let planProvider: string | null = first.provider;
     if (!plan) {
       return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: "plan" });
     }
@@ -527,29 +526,37 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     if (verified.needsRepair && !stop.signal.aborted) {
       const repaired = await repairPlan(7);
       repairedOnce = true;
-      if (repaired) verified = repaired;
+      if (repaired) {
+        verified = repaired.verified;
+        planProvider = repaired.provider;
+      }
     }
     let entail = await entailStep(repairedOnce ? 8 : 6);
     verified = { ...verified, propositions: entail.propositions, checks: entail.checks };
     const entailFailed = entail.checks.some((check) => !check.accepted && !check.gap && check.failures.some((code) => code !== "TOO_MANY" && code !== "TOO_LONG"));
     if (entailFailed && !repairedOnce && !stop.signal.aborted) {
       const repaired = await repairPlan(7);
+      repairedOnce = true;
       if (repaired) {
-        verified = repaired;
+        verified = repaired.verified;
+        planProvider = repaired.provider;
         entail = await entailStep(8);
         verified = { ...verified, propositions: entail.propositions, checks: entail.checks, needsRepair: false };
       }
     }
 
-    async function repairPlan(stepIdx: number): Promise<VerifyResult | null> {
-      const failures = failureCodes(verified.checks);
+    async function repairPlan(
+      stepIdx: number,
+      explicitFailures?: Array<{ id: string; failures: string[] }>,
+    ): Promise<{ verified: VerifyResult; provider: string | null } | null> {
+      const failures = explicitFailures ?? failureCodes(verified.checks);
       const repaired = await timed("plan", stepIdx, "answer_planning_repair", false, () =>
         planAnswer(deps.router, { question: input.text, pack, failures, context }, { signal: stop.signal, deadlineMs: limits.repair }),
       );
       note("answer_planning_repair", repaired.provider, repaired.model);
       if (!repaired.plan) return null;
       plan = repaired.plan;
-      return verifyPlan(plan, pack, { highRisk: decision.highRisk });
+      return { verified: verifyPlan(plan, pack, { highRisk: decision.highRisk }), provider: repaired.provider };
     }
 
     async function entailStep(stepIdx: number) {
@@ -566,7 +573,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     }
 
     verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, input.text) };
-    const grounded = groundFacts({ question: input.text, pack, propositions: verified.propositions });
+    let grounded = groundFacts({ question: input.text, pack, propositions: verified.propositions });
     if (grounded.abstain) {
       return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: "grounding" });
     }
@@ -610,25 +617,87 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       question: input.text,
       conflictUnitIds: conflictUnitIds(pack),
     };
+    const runStyle = (props: VerifiedProposition[], stepIdx: number) => {
+      // Single-line answers and NONE-fidelity profiles always render via local templates with zero model calls.
+      const mayCallModel = !stop.signal.aborted && props.length > 1 && profile !== null && profile.fidelity !== "NONE";
+      const exec = () =>
+        composeStyle(stop.signal.aborted ? null : deps.router, props, ctx, {
+          signal: stop.signal,
+          deadlineMs: limits.style,
+          allowModel: !stop.signal.aborted,
+          turnId: base.turnId,
+        });
+      return mayCallModel ? timed("style", stepIdx, "style_composition", false, exec) : timedLocal("style", exec);
+    };
     // Does each verified line answer what was asked? Runs beside style: a true, cited line about something else (her
     // daughter's birth for "what was her first cat called?") is dropped here, and a turn left with none abstains.
     // Not a ledger step: it is a read-only judgement that is cheap to repeat, and a second ledger write racing the
     // style step on the same turn row failed the turn.
     const toJudge = verified.propositions;
     const relevanceStart = deps.clock.now();
-    const relevancePromise = checkRelevance(deps.router, { question: input.text, context, propositions: toJudge }, { signal: stop.signal, deadlineMs: limits.relevance }).then((outcome) => {
+    const relevancePromise = checkRelevance(
+      deps.router,
+      { question: input.text, context, propositions: toJudge, pack },
+      { signal: stop.signal, deadlineMs: limits.relevance },
+    ).then((outcome) => {
       timings.verify = (timings.verify ?? 0) + (deps.clock.now() - relevanceStart);
-      return { verdicts: outcome.verdicts ? [...outcome.verdicts] : null, provider: outcome.provider, model: outcome.model };
+      return {
+        verdicts: outcome.verdicts ? [...outcome.verdicts] : null,
+        combinedVerdict: outcome.combinedVerdict ?? null,
+        provider: outcome.provider,
+        model: outcome.model,
+      };
     });
-    const styled = await timed("style", 9, "style_composition", false, () =>
-      composeStyle(stop.signal.aborted ? null : deps.router, verified.propositions, ctx, { signal: stop.signal, deadlineMs: limits.style, allowModel: !stop.signal.aborted, turnId: base.turnId }),
-    );
+    let styled = await runStyle(verified.propositions, 9);
     note("style_composition", styled.provider, styled.model);
     const judged = await relevancePromise;
     note("answer_relevance", judged.provider, judged.model);
     // The weaker hedge model's plans are fail-closed: if the relevance judge gave no verdict, the turn abstains instead of
     // falling back to topic words (both measured abstention misses on the US Borman run were hedge plans).
-    const relevant = applyRelevance(verified.propositions, judged.verdicts ? new Map(judged.verdicts) : null, lookup, { failClosed: first.provider !== null && first.provider !== "gemini", dropPartial: isTagQuestion(input.text) });
+    const tagQuestion = isTagQuestion(input.text);
+    let relevant = applyRelevance(verified.propositions, judged.verdicts ? new Map(judged.verdicts) : null, lookup, {
+      failClosed: planProvider !== null && planProvider !== "gemini",
+      dropPartial: tagQuestion,
+      combinedVerdict: judged.combinedVerdict,
+    });
+    // On a leading tag question ("So you were pleased, yes?"), a planner may quote a reason/background sentence that
+    // relevance rightly drops as partial. Run one targeted stance repair to recover the direct stance sentence.
+    if (relevant.kept.length === 0 && toJudge.length > 0 && tagQuestion && !repairedOnce && !stop.signal.aborted) {
+      const stanceFailures = toJudge.map((prop) => ({ id: prop.id, failures: ["RELEVANCE_PARTIAL_STANCE"] }));
+      const repaired = await repairPlan(7, stanceFailures);
+      repairedOnce = true;
+      if (repaired) {
+        verified = repaired.verified;
+        planProvider = repaired.provider;
+        const repairedEntail = await entailStep(8);
+        verified = { ...verified, propositions: repairedEntail.propositions, checks: repairedEntail.checks };
+        verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, input.text) };
+        const regrounded = groundFacts({ question: input.text, pack, propositions: verified.propositions });
+        if (!regrounded.abstain) {
+          grounded = regrounded;
+          verified = { ...verified, propositions: regrounded.propositions };
+          if (verified.propositions.length > 0) {
+            const retryStart = deps.clock.now();
+            const retryOutcome = await checkRelevance(
+              deps.router,
+              { question: input.text, context, propositions: verified.propositions, pack },
+              { signal: stop.signal, deadlineMs: limits.relevance },
+            );
+            timings.verify = (timings.verify ?? 0) + (deps.clock.now() - retryStart);
+            note("answer_relevance", retryOutcome.provider, retryOutcome.model);
+            relevant = applyRelevance(verified.propositions, retryOutcome.verdicts, lookup, {
+              failClosed: planProvider !== null && planProvider !== "gemini",
+              dropPartial: true,
+              combinedVerdict: retryOutcome.combinedVerdict ?? null,
+            });
+            if (relevant.kept.length > 0) {
+              styled = await runStyle(verified.propositions, 10);
+              note("style_composition", styled.provider, styled.model);
+            }
+          }
+        }
+      }
+    }
     if (relevant.kept.length === 0) {
       return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: toJudge.length === 0 ? "planner-abstain" : "relevance" });
     }

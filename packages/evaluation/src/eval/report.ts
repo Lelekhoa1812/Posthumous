@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GateResult } from "./gates";
-import type { ItemAssessment, ItemObservation, MetricReport, RatioMetric } from "./metrics";
+import type { ItemAssessment, ItemObservation, MetricReport, RatioMetric, RiskCoverageReport } from "./metrics";
 import { JUDGE_PROXY_NOTE } from "./judge";
 import type { StyleReport } from "./style-metrics";
 
@@ -84,7 +84,7 @@ function withoutItemRows(metrics: MetricReport): Omit<MetricReport, "items"> {
   return rest;
 }
 
-function renderMarkdown(report: EvalReport): string {
+export function renderMarkdown(report: EvalReport): string {
   const lines: string[] = [];
   lines.push("# Evaluation report");
   lines.push("");
@@ -123,6 +123,7 @@ function renderMarkdown(report: EvalReport): string {
   lines.push(rateLine("Judge calibration agreement", report.calibration));
   lines.push(rateLine("Existence parity", report.metrics.existenceParity));
   lines.push("");
+  lines.push(...renderRiskCoverage(report.metrics.riskCoverage));
   lines.push("## Latency");
   lines.push("");
   lines.push("| Stage | n | p50 ms | p95 ms |");
@@ -166,6 +167,29 @@ function renderMarkdown(report: EvalReport): string {
     lines.push("");
   }
   return `${lines.join("\n")}\n`;
+}
+
+function renderRiskCoverage(rc: RiskCoverageReport): string[] {
+  const lines = ["## Risk-Coverage Curve (G5)", ""];
+  if (rc.status !== "measured") {
+    lines.push(`Risk-coverage curve: not_measured. ${rc.reason}.`);
+    lines.push("");
+    return lines;
+  }
+  lines.push(
+    `Operating point: coverage ${rc.actualCoverage.toFixed(4)} (${rc.answeredItems}/${rc.totalItems}), selective risk ${rc.actualRisk.toFixed(4)} (${rc.incorrectAnswered}/${rc.answeredItems}), threshold ${rc.operatingPoint.threshold.toFixed(4)}.`,
+  );
+  lines.push(`AURC: ${rc.aurc.toFixed(4)}. Max coverage at <= 1% risk: ${rc.maxCoverageAt1PctRisk.toFixed(4)}.`);
+  lines.push("");
+  lines.push("| Target coverage | Coverage | Selective risk | Threshold | Answered | Incorrect |");
+  lines.push("| --- | --- | --- | --- | --- | --- |");
+  for (const point of rc.curve) {
+    lines.push(
+      `| ${point.targetCoverage.toFixed(2)} | ${point.coverage.toFixed(4)} | ${point.risk.toFixed(4)} | ${point.threshold.toFixed(4)} | ${point.answered} | ${point.incorrect} |`,
+    );
+  }
+  lines.push("");
+  return lines;
 }
 
 function rateLine(label: string, metric: RatioMetric): string {

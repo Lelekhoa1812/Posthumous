@@ -1,19 +1,24 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   SMART_TURN_FRAMES,
   SMART_TURN_MELS,
   SMART_TURN_SAMPLES,
   SMART_TURN_SAMPLE_RATE,
   SMART_TURN_THRESHOLD,
+  disposeSmartTurn,
+  framePower,
   hertzToMel,
   isTurnComplete,
   lastSeconds,
-  framePower,
+  loadSmartTurn,
   logMelFeatures,
   melFilterBank,
   melToHertz,
   normalizeWaveform,
   predictComplete,
+  predictTurn,
+  type SmartTurnWorkerRequest,
+  type SmartTurnWorkerResponse,
 } from "../../src/lib/talk/smart-turn";
 
 /**
@@ -120,15 +125,26 @@ describe("smart-turn: log-mel features", () => {
     expect(logMelFeatures(lastSeconds(new Float32Array(0)))).toHaveLength(SMART_TURN_MELS * SMART_TURN_FRAMES);
   });
 
-  it("matches the transformers reference values for the tone fixture", () => {
+  it("matches the transformers reference values for the tone fixture within 1e-5", () => {
     const features = logMelFeatures(referenceTone());
     const at = (j: number, t: number) => features[j * SMART_TURN_FRAMES + t]!;
-    expect(at(5, 700)).toBeCloseTo(-0.165715, 4);
-    expect(at(40, 760)).toBeCloseTo(-0.165715, 4);
-    expect(at(79, 799)).toBeCloseTo(-0.022874, 4);
-    expect(at(12, 660)).toBeCloseTo(1.689605, 4);
-    expect(at(0, 799)).toBeCloseTo(0.884316, 4);
-    expect(at(20, 300)).toBeCloseTo(-0.165715, 4);
+    expect(Math.abs(at(5, 700) - -0.165715)).toBeLessThanOrEqual(1e-5);
+    expect(Math.abs(at(40, 760) - -0.165715)).toBeLessThanOrEqual(1e-5);
+    expect(Math.abs(at(79, 799) - -0.022874)).toBeLessThanOrEqual(1e-5);
+    expect(Math.abs(at(12, 660) - 1.689605)).toBeLessThanOrEqual(1e-5);
+    expect(Math.abs(at(0, 799) - 0.884316)).toBeLessThanOrEqual(1e-5);
+    expect(Math.abs(at(20, 300) - -0.165715)).toBeLessThanOrEqual(1e-5);
+  });
+
+  it("reuses internal scratch buffers without aliasing returned arrays across calls", () => {
+    const first = logMelFeatures(referenceTone());
+    const snapshot = new Float32Array(first);
+    const second = logMelFeatures(lastSeconds(sine(1000, 2)));
+    const third = logMelFeatures(referenceTone());
+    expect(first).not.toBe(third);
+    expect(first).toEqual(snapshot);
+    expect(third).toEqual(snapshot);
+    expect(second).not.toEqual(snapshot);
   });
 
   it("the tone's energy peaks in the reference band at the reference frame", () => {
@@ -165,14 +181,129 @@ describe("smart-turn: verdict threshold", () => {
   });
 });
 
-describe("smart-turn: model loading", () => {
+describe("smart-turn: model loading and worker offload", () => {
+  const originalWindow = globalThis.window;
+  const originalWorker = globalThis.Worker;
+
+  afterEach(() => {
+    disposeSmartTurn();
+    Object.defineProperty(globalThis, "window", { value: originalWindow, configurable: true, writable: true });
+    Object.defineProperty(globalThis, "Worker", { value: originalWorker, configurable: true, writable: true });
+  });
+
   it("rejects outside the browser, so the server never loads the model", async () => {
     await expect(predictComplete(new Float32Array(16_000))).rejects.toThrow(/browser/);
+    await expect(loadSmartTurn()).rejects.toThrow(/browser/);
+  });
+
+  it("offloads prediction to the Web Worker with a copied transferable buffer", async () => {
+    const sent: Array<{ data: SmartTurnWorkerRequest; transfer: Transferable[] | undefined }> = [];
+    let terminated = false;
+
+    class MockSmartTurnWorker {
+      private listeners = new Map<string, Set<(event: MessageEvent<SmartTurnWorkerResponse>) => void>>();
+
+      addEventListener(type: string, listener: (event: MessageEvent<SmartTurnWorkerResponse>) => void) {
+        const set = this.listeners.get(type) ?? new Set();
+        set.add(listener);
+        this.listeners.set(type, set);
+      }
+
+      postMessage(data: SmartTurnWorkerRequest, transfer?: Transferable[]) {
+        sent.push({ data, transfer });
+        const emit = (response: SmartTurnWorkerResponse) => {
+          const event = { data: response } as MessageEvent<SmartTurnWorkerResponse>;
+          for (const fn of this.listeners.get("message") ?? []) fn(event);
+        };
+        if (data.type === "warmup") {
+          queueMicrotask(() => emit({ type: "ready", id: data.id }));
+        } else {
+          queueMicrotask(() =>
+            emit({
+              type: "result",
+              id: data.id,
+              complete: true,
+              probability: 0.88,
+              inferenceMs: 12.5,
+            }),
+          );
+        }
+      }
+
+      terminate() {
+        terminated = true;
+      }
+    }
+
+    Object.defineProperty(globalThis, "window", {
+      value: { location: { origin: "https://posthumous.example" } },
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, "Worker", {
+      value: MockSmartTurnWorker,
+      configurable: true,
+      writable: true,
+    });
+
+    await loadSmartTurn();
+    const callerSamples = new Float32Array([0.1, -0.2, 0.3, -0.4]);
+    const prediction = await predictTurn(callerSamples);
+
+    expect(prediction).toEqual({ complete: true, probability: 0.88, inferenceMs: 12.5 });
+    expect(await predictComplete(callerSamples)).toBe(0.88);
+    expect(sent).toHaveLength(3);
+    expect(sent[0]!.data.type).toBe("warmup");
+
+    const predictReq = sent[1]!;
+    expect(predictReq.data.type).toBe("predict");
+    if (predictReq.data.type !== "predict") throw new Error("expected predict message");
+    // The transferred buffer must be a copy so the caller's audio buffer is never detached.
+    expect(predictReq.data.samples.buffer).not.toBe(callerSamples.buffer);
+    expect(predictReq.transfer).toEqual([predictReq.data.samples.buffer]);
+    expect(Array.from(predictReq.data.samples)).toEqual(Array.from(callerSamples));
+    expect(Array.from(callerSamples)).toEqual([
+      Math.fround(0.1),
+      Math.fround(-0.2),
+      Math.fround(0.3),
+      Math.fround(-0.4),
+    ]);
+
+    disposeSmartTurn();
+    expect(terminated).toBe(true);
+  });
+
+  it("falls back cleanly past a failing Worker constructor instead of hanging", async () => {
+    let workerAttempts = 0;
+
+    class MockFailingWorker {
+      constructor() {
+        workerAttempts += 1;
+        throw new Error("Worker blocked by CSP");
+      }
+    }
+
+    Object.defineProperty(globalThis, "window", {
+      value: { location: { origin: "https://posthumous.example" } },
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, "Worker", {
+      value: MockFailingWorker,
+      configurable: true,
+      writable: true,
+    });
+
+    // Worker construction fails immediately, so smart-turn falls back to the direct ONNX path (which rejects in Node
+    // because /smart-turn/ is not fetchable here), and subsequent calls do not re-attempt Worker construction.
+    await expect(predictComplete(new Float32Array(1600))).rejects.toThrow();
+    await expect(predictComplete(new Float32Array(1600))).rejects.toThrow();
+    expect(workerAttempts).toBe(1);
   });
 });
 
 describe("smart-turn: FFT", () => {
-  it("matches the direct DFT power spectrum on a random frame", () => {
+  it("matches the direct DFT power spectrum on a random frame within 1e-10", () => {
     const frame = new Float64Array(400);
     let seed = 7;
     for (let n = 0; n < 400; n++) {
@@ -187,7 +318,7 @@ describe("smart-turn: FFT", () => {
         re += frame[n]! * Math.cos((2 * Math.PI * k * n) / 400);
         im -= frame[n]! * Math.sin((2 * Math.PI * k * n) / 400);
       }
-      expect(fast[k]!).toBeCloseTo(re * re + im * im, 8);
+      expect(Math.abs(fast[k]! - (re * re + im * im))).toBeLessThan(1e-10);
     }
   });
 

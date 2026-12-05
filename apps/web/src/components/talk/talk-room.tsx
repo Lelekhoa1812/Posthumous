@@ -6,7 +6,7 @@ import { Monogram } from "@/components/app/monogram";
 import { TALK_TERMINAL_CODES, talkCopy, type TalkLocale } from "@/lib/i18n/talk";
 import { exchangesFromRestored, type Exchange } from "@/lib/talk/restored-exchanges";
 import { talkLatency } from "@/lib/talk/latency";
-import { HOLD_MAX_MS, isNonSpeechTranscript } from "@/lib/talk/false-barge-in";
+import { HOLD_MAX_MS, isBackchannelOrNonSpeech } from "@/lib/talk/false-barge-in";
 import { heardAtBargeIn, type HeardReport } from "@/lib/talk/heard";
 import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
@@ -14,13 +14,75 @@ import { useThinkingCue } from "./use-thinking-cue";
 
 type Phase = "opening" | "open-failed" | "ready" | "listening" | "thinking" | "closed" | "goodbye";
 
-/** One sentence group of a SPEAK line: its audio, how many groups the line has, and the pause to leave after it. */
-type ClipResult = { url: string; segmentCount: number; gapAfterMs: number } | { code: string };
+/** One ready sentence group of a SPEAK line: its audio, how many groups the line has, and the pause to leave after it. */
+type ClipReady = { url: string; segmentCount: number; gapAfterMs: number };
+/** One sentence group of a SPEAK line: its audio, or the stable error code that refused it. */
+type ClipResult = ClipReady | { code: string };
+/** A reply blocked by browser autoplay policy, ready to resume from the exact line and segment on user tap. */
+type BlockedPlayback = {
+  requestId: string;
+  view: TalkAnswerView;
+  startPosition: number;
+  startSegment: number;
+  clip: ClipReady;
+};
 
 /** localStorage key for the hands-free choice. "1" is on; anything else is off. */
 const HANDS_FREE_KEY = "posthumous.talk.handsFree";
 /** The memorial's voice while a possible interruption is being confirmed. Audible, clearly yielding. */
 const DUCK_VOLUME = 0.25;
+/** Smooth volume glide duration when ducking or restoring playback. */
+const DUCK_RAMP_MS = 60;
+
+function isAutoplayBlocked(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "name" in error && (error as { name?: unknown }).name === "NotAllowedError";
+}
+
+function autoplayRecoveryCopy(locale: TalkLocale): { button: string; note: string } {
+  if (locale === "vi") {
+    return {
+      button: "Phát lời trả lời",
+      note: "Trình duyệt đã chặn tự động phát. Chọn Phát lời trả lời để nghe.",
+    };
+  }
+  return {
+    button: "Play reply",
+    note: "Autoplay was blocked by your browser. Select Play reply to hear it.",
+  };
+}
+
+function cancelVolumeRamp(rampRef: { current: number | null }) {
+  if (rampRef.current !== null && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(rampRef.current);
+  }
+  rampRef.current = null;
+}
+
+function rampAudioVolume(audio: HTMLAudioElement, target: number, rampRef: { current: number | null }) {
+  cancelVolumeRamp(rampRef);
+  const clamped = Math.min(1, Math.max(0, target));
+  const startVolume = audio.volume;
+  if (
+    Math.abs(startVolume - clamped) < 0.005 ||
+    typeof requestAnimationFrame !== "function" ||
+    typeof performance === "undefined"
+  ) {
+    audio.volume = clamped;
+    return;
+  }
+  const startTime = performance.now();
+  const step = (now: number) => {
+    const progress = Math.min(1, Math.max(0, (now - startTime) / DUCK_RAMP_MS));
+    audio.volume = startVolume + (clamped - startVolume) * progress;
+    if (progress < 1) {
+      rampRef.current = requestAnimationFrame(step);
+    } else {
+      rampRef.current = null;
+      audio.volume = clamped;
+    }
+  };
+  rampRef.current = requestAnimationFrame(step);
+}
 
 /** The hands-free choice for this page load, read from localStorage once. Storage can be blocked: then it is off. */
 let handsFreeValue: boolean | null = null;
@@ -108,6 +170,7 @@ function isQuiet(line: TalkLine, safety: TalkSafety): boolean {
 
 export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const copy = talkCopy(locale);
+  const autoplayCopy = autoplayRecoveryCopy(locale);
   const askId = useId();
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -119,6 +182,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const discardAudio = useRef(false);
   /** One audio element for every reply. Each playback run has a number; stopping bumps it so a stale run goes quiet. */
   const audioPlayer = useRef<HTMLAudioElement | null>(null);
+  const volumeRamp = useRef<number | null>(null);
   const voiceRun = useRef(0);
   const voiceWanted = useRef(false);
   const stopWait = useRef<(() => void) | null>(null);
@@ -143,6 +207,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const [voiceAvailable, setVoiceAvailable] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
   const [speaking, setSpeaking] = useState<{ requestId: string; index: number; segment: number } | null>(null);
+  /** True while playback is paused waiting on a held barge-in transcript, so hands-free does not treat the room as speaking. */
+  const [pausedForHold, setPausedForHold] = useState(false);
+  /** Set when the browser rejects automatic playback with NotAllowedError, so the listener can tap to play. */
+  const [blockedPlayback, setBlockedPlayback] = useState<BlockedPlayback | null>(null);
   const handsFreeOn = useSyncExternalStore(subscribeHandsFree, readHandsFree, () => false);
   /** Reply lines the user spoke over or never reached, keyed by request and line index. The text stays on screen. */
   const [interrupted, setInterrupted] = useState<Record<string, true>>({});
@@ -159,10 +227,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     enabled: handsFreeOn && sessionId !== null && !roomClosed,
     sessionId,
     locale,
-    agentSpeaking: speaking !== null,
+    agentSpeaking: (speaking !== null && !pausedForHold) || cue.playing,
     onTranscript: (text) => {
-      // A paused voice resumes when the "interruption" held no words; a real one stands and is answered.
-      if (held.current && isNonSpeechTranscript(text)) {
+      // A paused voice resumes when the "interruption" held no words or was only a backchannel; a real one stands and is answered.
+      if (held.current && isBackchannelOrNonSpeech(text, locale)) {
         resumeVoice();
         return;
       }
@@ -257,9 +325,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (phase === "goodbye") backRef.current?.focus();
   }, [phase]);
 
-  /** Lowers or restores the memorial's voice while a possible interruption is being confirmed. */
+  /** Lowers or restores the memorial's voice and any playing thinking cue while a possible interruption is being confirmed. */
   function setDucked(ducked: boolean) {
-    if (audioPlayer.current) audioPlayer.current.volume = ducked ? DUCK_VOLUME : 1;
+    const target = ducked ? DUCK_VOLUME : 1;
+    if (audioPlayer.current) rampAudioVolume(audioPlayer.current, target, volumeRamp);
+    cue.duck(ducked);
   }
 
   /** Stops playback and cancels the run that drives it. Used for barge-in, goodbye, leaving the page and turning voice off. */
@@ -269,10 +339,15 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       window.clearTimeout(held.current.timer);
       held.current = null;
     }
+    setPausedForHold(false);
+    setBlockedPlayback(null);
     voiceRun.current += 1;
     playback.current = null;
-    audioPlayer.current?.pause();
-    setDucked(false);
+    cancelVolumeRamp(volumeRamp);
+    if (audioPlayer.current) {
+      audioPlayer.current.pause();
+      audioPlayer.current.volume = 1;
+    }
     stopWait.current?.();
     stopWait.current = null;
     setSpeaking(null);
@@ -298,6 +373,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
    * when it had none (resumeVoice), so a cough does not end an answer (mission T3).
    */
   function bargeIn() {
+    cue.stop();
     const run = playback.current;
     const audio = audioPlayer.current;
     const playing =
@@ -308,6 +384,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       return;
     }
     audio.pause();
+    setPausedForHold(true);
     if (held.current) window.clearTimeout(held.current.timer);
     held.current = {
       requestId: run.requestId,
@@ -323,6 +400,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (!hold) return;
     window.clearTimeout(hold.timer);
     held.current = null;
+    setPausedForHold(false);
     stopVoice();
     pendingHeard.current = { turnRequestId: hold.requestId, ...hold.heard };
     setInterrupted((prev) => {
@@ -338,6 +416,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (!hold) return;
     window.clearTimeout(hold.timer);
     held.current = null;
+    setPausedForHold(false);
     setDucked(false);
     void audioPlayer.current?.play().catch(() => stopVoice());
   }
@@ -395,26 +474,39 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
    * Plays the SPEAK lines of one committed answer in order, sentence group by sentence group. While one group plays,
    * the next is fetched, so speech starts after the first sentence is ready, not the whole line. Text stays on screen.
    */
-  async function playAnswer(requestId: string, view: TalkAnswerView) {
+  async function playAnswer(
+    requestId: string,
+    view: TalkAnswerView,
+    resume?: { position: number; segment: number; clip: ClipReady },
+  ) {
     if (!sessionId || !voiceWanted.current || view.safety === "CRISIS") return;
     const speakable: number[] = [];
     view.lines.forEach((line, index) => {
       if (line.voice === "SPEAK") speakable.push(index);
     });
     if (speakable.length === 0) return;
+    setBlockedPlayback(null);
     const run = ++voiceRun.current;
     const player = audioPlayer.current ?? new Audio();
     audioPlayer.current = player;
+    cancelVolumeRamp(volumeRamp);
+    player.volume = 1;
     const state: Playback = { requestId, lines: view.lines, playing: null, lastFinished: null };
     playback.current = state;
-    for (let position = 0; position < speakable.length; position += 1) {
+    const startPosition = resume?.position ?? 0;
+    for (let position = startPosition; position < speakable.length; position += 1) {
       const index = speakable[position]!;
       const nextLine = speakable[position + 1];
-      let count = 1;
-      for (let segment = 0; segment < count; segment += 1) {
-        const clip = await clipFor(view.turnId, index, segment);
+      const isResumeLine = resume !== undefined && position === resume.position;
+      let count = isResumeLine ? resume.clip.segmentCount : 1;
+      const firstSegment = isResumeLine ? resume.segment : 0;
+      for (let segment = firstSegment; segment < count; segment += 1) {
+        // When resuming from a tap after autoplay was blocked, reuse the ready clip synchronously so play() keeps the user gesture.
+        const clip: ClipResult =
+          isResumeLine && segment === resume.segment ? resume.clip : await clipFor(view.turnId, index, segment);
         if (run !== voiceRun.current) return;
         if (!("url" in clip)) {
+          if (playback.current === state) playback.current = null;
           setSpeaking(null);
           setNote(clip.code === "voice_quota_exceeded" ? copy.voiceQuota : copy.voiceFailed);
           return;
@@ -439,11 +531,17 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         try {
           await player.play();
           talkLatency().mark(requestId, "firstAudio");
-        } catch {
+        } catch (error) {
           if (run !== voiceRun.current) return;
           stopWait.current?.();
           stopWait.current = null;
+          if (playback.current === state) playback.current = null;
           setSpeaking(null);
+          if (isAutoplayBlocked(error)) {
+            setBlockedPlayback({ requestId, view, startPosition: position, startSegment: segment, clip });
+            setNote(autoplayCopy.note);
+            return;
+          }
           setNote(copy.voiceFailed);
           return;
         }
@@ -459,6 +557,19 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     }
     if (playback.current === state) playback.current = null;
     setSpeaking(null);
+  }
+
+  /** Plays a reply that browser autoplay policy blocked, triggered directly from a listener tap. */
+  function resumeBlockedPlayback() {
+    const blocked = blockedPlayback;
+    if (!blocked) return;
+    setBlockedPlayback(null);
+    setNote("");
+    void playAnswer(blocked.requestId, blocked.view, {
+      position: blocked.startPosition,
+      segment: blocked.startSegment,
+      clip: blocked.clip,
+    });
   }
 
   async function stopTurn() {
@@ -561,6 +672,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         ),
       );
       setPhase("ready");
+      // Start fetching segment 0 before waiting on a playing cue so synthesis overlaps with the cue's final syllables.
+      if (sessionId && voiceWanted.current && answered.safety !== "CRISIS") {
+        const firstIndex = answered.lines.findIndex((line) => line.voice === "SPEAK");
+        if (firstIndex >= 0) void clipFor(answered.turnId, firstIndex, 0);
+      }
       // A cue already speaking finishes first; one not yet started is dropped. If the listener spoke over it, the run number
       // has moved on and the answer stays as text.
       const run = voiceRun.current;
@@ -728,12 +844,6 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const lastFailed = [...exchanges].reverse().find((item) => item.status === "failed");
   const canRetry = Boolean(issue) && lastFailed != null && !["session_unavailable", "rate_limited", "turn_cancelled", "request_conflict"].includes(issue ?? "");
 
-  // The listener started speaking: a cue still playing would talk over them.
-  const hearing = hands.hearing;
-  useEffect(() => {
-    if (hearing) cue.stop();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hearing]);
   const handsState: "off" | "starting" | "listening" | "hearing" | "thinking" =
     !handsFreeOn || roomClosed ? "off" : !hands.active ? "starting" : hands.hearing ? "hearing" : hands.transcribing ? "thinking" : "listening";
   const handsLine =
@@ -760,7 +870,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               ? copy.listening
               : issue
                 ? (copy.errors[issue] ?? copy.paused)
-                : note || handsLine;
+                : note;
 
   const ended = phase === "goodbye" || phase === "closed";
 
@@ -842,6 +952,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               {copy.stopVoice}
             </button>
           ) : null}
+          {blockedPlayback && voiceOn ? (
+            <button type="button" className={`${styles.voiceToggle} ${styles.control}`} onClick={resumeBlockedPlayback}>
+              {autoplayCopy.button}
+            </button>
+          ) : null}
         </div>
       ) : null}
       {!ended && sessionId ? (
@@ -850,7 +965,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             {copy.handsFree}
           </button>
           {handsFreeOn ? (
-            <span className={styles.handsIndicator} data-state={handsState} aria-hidden="true">
+            <span className={styles.handsIndicator} data-state={handsState} role="status" aria-live="polite">
               {handsLine}
             </span>
           ) : null}

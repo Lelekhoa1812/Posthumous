@@ -9,11 +9,11 @@ export { composeStyle, templateLine, driftReasons, addressAllowed, signatureAllo
 export { unknownLine, abstainLine, refusalText, catalogTexts, catalogPairs, stoppedLine, listenerMiss, bridgeLine, deixisFrame, languageNote, translationCaption, shownAsWritten, disagreementLine, conflictBridge, conflictAttributedSpeak, thinkingCue, thinkingCueCount } from "./templates";
 export { includeConflictSides, visibleConflict, disagreementSpeech, conflictSpeech, conflictUnitIds, asksSingleTruth } from "./conflict";
 export { suggestQuestions } from "./suggest";
-export { RELEVANCE_PROMPT, checkRelevance, applyRelevance, type RelevanceVerdict } from "./relevance";
+export { RELEVANCE_PROMPT, checkRelevance, applyRelevance, surroundingSnippet, type RelevanceVerdict, type RelevanceResult } from "./relevance";
 export { answerEnvelope, refusalEnvelope, abstainEnvelope, memorialMode } from "./envelope";
 export { runTurn, startConversation, loadApprovedStyle, ConversationUnavailable, packCommitted, readCommitted } from "./turn";
 export type { TurnDeps, TurnInput, TurnListener, RetrieveFn, TurnDeadlines } from "./turn";
 export type { HeardSpan } from "./context";
 export { chooseAnswerLanguage, textLanguage, isTranslatedProposition, quoteCaption } from "./language";
-export { planVoice, highRiskSpeech, questionReachesSpeak, exceedsSpokenCap } from "./voice";
+export { planVoice, highRiskSpeech, questionReachesSpeak, exceedsSpokenCap, splitBreathGroups } from "./voice";
 export { renderQuote, hasDeixis, kinLabel, formatSourceDate, termConflicts } from "./frames";

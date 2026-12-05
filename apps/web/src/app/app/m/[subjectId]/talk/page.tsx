@@ -3,6 +3,7 @@ import { ServiceError, getTalkGate } from "@posthumous/services";
 import { notFound } from "next/navigation";
 import { Monogram } from "@/components/app/monogram";
 import styles from "@/components/app/page.module.css";
+import { ensureListenerDisclosure } from "@/components/people/listener-disclosure-gate";
 import { TalkRoom } from "@/components/talk/talk-room";
 import talkStyles from "@/components/talk/talk.module.css";
 import { requireActor } from "@/lib/auth/server";
@@ -17,8 +18,12 @@ const BARS = [10, 22, 36, 18, 40, 16, 12];
 export default async function TalkPage({ params }: PageProps<"/app/m/[subjectId]/talk">) {
   const { subjectId } = await params;
   const actor = await requireActor();
-  const [memorial, { locale, t }, gate] = await Promise.all([
-    loadMemorial(subjectId),
+  const memorial = await loadMemorial(subjectId);
+  // Enforce adult confirmation and AI disclosure on direct visits to /talk, matching the overview page.
+  if (!memorial.canManage) {
+    await ensureListenerDisclosure(subjectId, `/app/m/${subjectId}/people/disclosure`);
+  }
+  const [{ locale, t }, gate] = await Promise.all([
     serverCopy(),
     getTalkGate({ accountId: actor.accountId }, { subjectId }).catch((err: unknown) => {
       if (err instanceof ServiceError && (err.code === "not_found" || err.code === "forbidden")) notFound();

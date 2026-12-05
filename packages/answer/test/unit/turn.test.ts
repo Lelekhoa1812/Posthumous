@@ -1,0 +1,400 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Reply, Router } from "@posthumous/router";
+import type { StyleProfile } from "@posthumous/memory";
+import { pack, prop, SEG_2, SNAP, TURN, unit } from "./pack";
+
+const recordedSteps: Array<{ stepIdx: number; task: string; idempotent: boolean }> = [];
+
+// Test-only mock of the runtime ledger so unit tests can inspect exact runStep calls without a live database.
+vi.mock("@posthumous/runtime", () => {
+  class OutcomeUnknown extends Error { override name = "OutcomeUnknown"; }
+  class SessionUnavailable extends Error { override name = "SessionUnavailable"; }
+  return {
+    OutcomeUnknown,
+    SessionUnavailable,
+    acceptTurn: vi.fn(async () => ({
+      replay: false,
+      turn: {
+        id: TURN,
+        session_id: "55555555-5555-4555-8555-555555555555",
+        seq: 1,
+        generation_id: 1,
+        policy_epoch: 1,
+        state: "PROCESSING",
+        output_envelope: null,
+        stage_timings: null,
+      },
+    })),
+    claimTurn: vi.fn(async () => ({
+      turnId: TURN,
+      fence: 1,
+      lease: { key: `turn:${TURN}`, token: "mock-lease" },
+    })),
+    runStep: vi.fn(async (_run: unknown, _claim: unknown, spec: { stepIdx: number; task: string; idempotent: boolean }, fn: () => Promise<unknown>) => {
+      recordedSteps.push({ stepIdx: spec.stepIdx, task: spec.task, idempotent: spec.idempotent });
+      return await fn();
+    }),
+    commitTurn: vi.fn(async () => ({ status: "committed", seqs: [1] })),
+    openSession: vi.fn(),
+  };
+});
+
+import { runTurn, type TurnDeps } from "../../src/turn";
+
+const SESSION_ID = "55555555-5555-4555-8555-555555555555";
+const ACCOUNT_ID = "66666666-6666-4666-8666-666666666666";
+const WORKSPACE_ID = "77777777-7777-4777-8777-777777777777";
+const SUBJECT_ID = "88888888-8888-4888-8888-888888888888";
+const PERSONA_ID = "99999999-9999-4999-8999-999999999999";
+
+const MEDIUM_PROFILE: StyleProfile = {
+  locale: "en-AU",
+  relationshipScope: null,
+  sampleWords: 200,
+  sampleSegments: 4,
+  signaturePhrases: [],
+  fillers: [],
+  discourseMarkers: [],
+  addressTerms: [],
+  selfReference: [],
+  sentenceLength: { meanWords: 12, p50Words: 11, p90Words: 18 },
+  contractionRate: 0.05,
+  questionRate: 0,
+  exclamationRate: 0,
+  speech: null,
+  codeSwitching: null,
+  fidelity: "MEDIUM",
+  evidenceManifestSha256: "ab".repeat(32),
+};
+
+function makeFakeDbRun(personaVersionId: string | null = null): TurnDeps["run"] {
+  const sessionRow = {
+    id: SESSION_ID,
+    workspace_id: WORKSPACE_ID,
+    subject_id: SUBJECT_ID,
+    snapshot_id: SNAP,
+    policy_epoch: 1,
+    generation_id: 1,
+    effective_mode: "MEMORIAL_TEXT",
+  };
+  const snapshotRow = {
+    id: SNAP,
+    status: "PUBLISHED",
+    embedding_model_id: "embed-test",
+    persona_version_id: personaVersionId,
+  };
+  const queryBuilder = (table: string) => {
+    const chain = {
+      select: () => chain,
+      selectAll: () => chain,
+      where: () => chain,
+      orderBy: () => chain,
+      limit: () => chain,
+      execute: async () => [],
+      executeTakeFirst: async () => {
+        if (table === "sessions") return sessionRow;
+        if (table === "snapshots") return snapshotRow;
+        return undefined;
+      },
+    };
+    return chain;
+  };
+  const tx = { selectFrom: queryBuilder } as never;
+  return async <T>(fn: (t: never) => Promise<T>) => fn(tx);
+}
+
+type MockReplySpec = { payload: unknown; provider?: string; model?: string };
+
+function makeSpyRouter(specs: MockReplySpec[]) {
+  let index = 0;
+  const requests: Array<{ schemaName?: string; userText: string }> = [];
+  const router: Router = {
+    async complete(req): Promise<Reply> {
+      const userText = req.messages.filter((m) => m.role === "user").map((m) => m.content).join("\n");
+      requests.push({ schemaName: req.schemaName, userText });
+      const spec = specs[index++] ?? { payload: "nope" };
+      const text = typeof spec.payload === "string" ? spec.payload : JSON.stringify(spec.payload);
+      return {
+        text,
+        json: typeof spec.payload === "string" ? undefined : spec.payload,
+        model: spec.model ?? "fake-model",
+        provider: spec.provider ?? "gemini",
+        keyFp: "fake",
+        finishReason: "stop",
+        usage: {},
+        attempts: [],
+        elapsedMs: 1,
+        ttftMs: null,
+      };
+    },
+    async *stream() {
+      /* tests do not stream */
+    },
+  };
+  return { router, requests };
+}
+
+function makeDeps(options: {
+  router: Router;
+  evidence: ReturnType<typeof pack>;
+  profile?: StyleProfile | null;
+}): TurnDeps {
+  let tick = 1000;
+  return {
+    router: options.router,
+    embedQuery: async () => [0.1, 0.2],
+    retrieve: async () => options.evidence,
+    run: makeFakeDbRun(options.profile ? PERSONA_ID : null),
+    leases: {
+      acquire: async () => ({ key: "k", token: "t" }),
+      renew: async () => true,
+      release: async () => undefined,
+    } as never,
+    clock: { now: () => (tick += 5) },
+    loadStyle: async () => options.profile ?? null,
+  };
+}
+
+describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", () => {
+  beforeEach(() => {
+    recordedSteps.length = 0;
+  });
+
+  it("recovers the direct stance sentence via ONE targeted RELEVANCE_PARTIAL_STANCE repair on a tag question", async () => {
+    const stance = "I didn’t think that was funny at all.";
+    const reason = "Because you and I both know if anything went wrong, everybody would have blamed the brandy.";
+    const evidence = pack([unit({ unitId: "brandy", text: `${stance} ${reason}`, sourceTitle: "Oral History 1999" })]);
+    const { router, requests } = makeSpyRouter([
+      // 1. Initial plan picks only the reason sentence.
+      {
+        payload: {
+          outcome: "ANSWER",
+          clipUnitId: null,
+          propositions: [prop({ id: "p1", text: reason, support: [{ unitId: "brandy", quote: reason }] })],
+        },
+        provider: "gemini",
+      },
+      // 2. First relevance check marks the reason sentence partial -> dropped by tag-question dropPartial.
+      {
+        payload: {
+          results: [{ id: "p1", verdict: "partial", reason: "gives reason but never states stance" }],
+          combinedVerdict: "partial",
+        },
+        provider: "gemini",
+      },
+      // 3. Targeted RELEVANCE_PARTIAL_STANCE repair recovers the direct stance sentence.
+      {
+        payload: {
+          outcome: "ANSWER",
+          clipUnitId: null,
+          propositions: [prop({ id: "p1", text: stance, support: [{ unitId: "brandy", quote: stance }] })],
+        },
+        provider: "gemini",
+      },
+      // 4. Second relevance check approves the direct stance sentence.
+      {
+        payload: {
+          results: [{ id: "p1", verdict: "answers", reason: "directly states displeasure" }],
+          combinedVerdict: "answers",
+        },
+        provider: "gemini",
+      },
+    ]);
+
+    const result = await runTurn(makeDeps({ router, evidence }), {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-tag-stance",
+      text: "You called the brandy a fine toast. So you were pleased they packed it, yes?",
+      locale: "en",
+    });
+
+    expect(result.envelope.outcome).toBe("ANSWER");
+    expect(result.envelope.utterances.map((u) => u.text).join(" ")).toContain(stance);
+    // Repair prompt carried the RELEVANCE_PARTIAL_STANCE failure code and stance guidance.
+    expect(requests[2]?.userText).toContain("RELEVANCE_PARTIAL_STANCE");
+    expect(requests[2]?.userText).toContain("directly states their stance");
+    // Repair was recorded in the ledger once at stepIdx 7.
+    expect(recordedSteps.filter((step) => step.task === "answer_planning_repair")).toEqual([
+      { stepIdx: 7, task: "answer_planning_repair", idempotent: false },
+    ]);
+  });
+
+  it("does not trigger stance repair on a non-tag question when relevance drops all lines", async () => {
+    const line = "Our first cat was a grey kitten we called Mướp.";
+    const evidence = pack([unit({ unitId: "cat", text: line })]);
+    const { router, requests } = makeSpyRouter([
+      {
+        payload: {
+          outcome: "ANSWER",
+          clipUnitId: null,
+          propositions: [prop({ id: "p1", text: line, support: [{ unitId: "cat", quote: line }] })],
+        },
+      },
+      {
+        payload: {
+          results: [{ id: "p1", verdict: "unrelated", reason: "about a cat, not a street" }],
+          combinedVerdict: "unrelated",
+        },
+      },
+    ]);
+
+    const result = await runTurn(makeDeps({ router, evidence }), {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-non-tag",
+      text: "What street did you grow up on?",
+      locale: "en",
+    });
+
+    expect(result.envelope.outcome).toBe("ABSTAIN");
+    expect(result.abstainAt).toBe("relevance");
+    expect(requests).toHaveLength(2);
+    expect(recordedSteps.some((step) => step.task === "answer_planning_repair")).toBe(false);
+  });
+
+  it("skips runStep on pure local steps (safety, non-anchor query, authorize, 1-line style) while recording exact timings (Fix L2)", async () => {
+    const quote = "I arrived in Melbourne on 14 February 1979.";
+    const evidence = pack([unit({ unitId: "arrival", text: quote })]);
+    const { router } = makeSpyRouter([
+      {
+        payload: {
+          outcome: "ANSWER",
+          clipUnitId: null,
+          propositions: [prop({ id: "p1", text: quote, support: [{ unitId: "arrival", quote }] })],
+        },
+      },
+      {
+        payload: {
+          results: [{ id: "p1", verdict: "answers", reason: "gives arrival date" }],
+          combinedVerdict: "answers",
+        },
+      },
+    ]);
+
+    const result = await runTurn(makeDeps({ router, evidence, profile: MEDIUM_PROFILE }), {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-l2-pure",
+      text: "When did you arrive in Melbourne?",
+      locale: "en",
+    });
+
+    expect(result.envelope.outcome).toBe("ANSWER");
+    const tasks = recordedSteps.map((step) => step.task);
+    expect(tasks).toEqual(["embed", "retrieve", "answer_planning"]);
+    expect(tasks).not.toContain("safety");
+    expect(tasks).not.toContain("query");
+    expect(tasks).not.toContain("style_profile");
+    expect(tasks).not.toContain("style_composition");
+    // Exact timings are still recorded for every stage.
+    expect(result.timings.safety).toBeGreaterThanOrEqual(0);
+    expect(result.timings.query).toBeGreaterThanOrEqual(0);
+    expect(result.timings.authorize).toBeGreaterThanOrEqual(0);
+    expect(result.timings.style).toBeGreaterThanOrEqual(0);
+    expect(result.timings.embed).toBeGreaterThanOrEqual(0);
+    expect(result.timings.retrieve).toBeGreaterThanOrEqual(0);
+    expect(result.timings.plan).toBeGreaterThanOrEqual(0);
+    expect(result.timings.verify).toBeGreaterThanOrEqual(0);
+  });
+
+  it("keeps runStep for anchor-backed query and multi-line model style, and keeps multi-hop hedge partials via combinedVerdict", async () => {
+    const line1 = "We spent Christmas Eve circling the Moon.";
+    const line2 = "We read from the Book of Genesis on the broadcast.";
+    const evidence = pack([
+      unit({ unitId: "u1", text: `HARWOOD: Tell me about Christmas.\nBORMAN: ${line1}`, sourceTitle: "Oral History" }),
+      unit({ unitId: "u2", segmentId: SEG_2, text: `HARWOOD: What did you read?\nBORMAN: ${line2}`, sourceTitle: "Oral History" }),
+    ]);
+    const { router, requests } = makeSpyRouter([
+      // Hedge provider ("nim") returns 2 propositions for a 2-part question.
+      {
+        payload: {
+          outcome: "ANSWER",
+          clipUnitId: null,
+          propositions: [
+            prop({ id: "p1", text: line1, support: [{ unitId: "u1", quote: line1 }] }),
+            prop({ id: "p2", text: line2, support: [{ unitId: "u2", quote: line2 }] }),
+          ],
+        },
+        provider: "nim",
+      },
+      // Relevance runs in parallel with style and marks each line partial individually, with combinedVerdict: "answers".
+      {
+        payload: {
+          results: [
+            { id: "p1", verdict: "partial", reason: "answers first half" },
+            { id: "p2", verdict: "partial", reason: "answers second half" },
+          ],
+          combinedVerdict: "answers",
+        },
+        provider: "gemini",
+      },
+      // Style runs in parallel with relevance for 2-line answers with MEDIUM profile.
+      {
+        payload: { lines: [{ id: "p2", text: line2 }] },
+        provider: "gemini",
+      },
+    ]);
+
+    const result = await runTurn(makeDeps({ router, evidence, profile: MEDIUM_PROFILE }), {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-multi-hop-nim",
+      text: "The year after the fire, where were you on Christmas Eve and what did you read?",
+      locale: "en",
+    });
+
+    expect(result.envelope.outcome).toBe("ANSWER");
+    expect(result.envelope.utterances).toHaveLength(2);
+    // Both query (relative anchor) and style_composition (2-line MEDIUM profile) used runStep.
+    const tasks = recordedSteps.map((step) => step.task);
+    expect(tasks).toContain("query");
+    expect(tasks).toContain("style_composition");
+    // Relevance judge received fenced surrounding unit context from the pack.
+    const relevanceReq = requests.find((req) => req.schemaName === "relevance");
+    expect(relevanceReq?.userText).toContain("Surrounding unit context (not quoted):");
+    expect(relevanceReq?.userText).toContain("sourceTitle=Oral History");
+  });
+
+  it("does not run a second repair on a tag question if verification already repaired once", async () => {
+    const reason = "Because you and I both know everybody would have blamed the brandy.";
+    const evidence = pack([unit({ unitId: "brandy", text: `I didn’t think that was funny at all. ${reason}` })]);
+    const { router } = makeSpyRouter([
+      // 1. Initial plan emits a mid-sentence fragment -> triggers verification repair (repairedOnce = true).
+      {
+        payload: {
+          outcome: "ANSWER",
+          clipUnitId: null,
+          propositions: [prop({ id: "p1", text: "everybody would have blamed the brandy.", support: [{ unitId: "brandy", quote: "everybody would have blamed the brandy." }] })],
+        },
+      },
+      // 2. Verification repair produces the reason sentence (valid sentence, but partial stance).
+      {
+        payload: {
+          outcome: "ANSWER",
+          clipUnitId: null,
+          propositions: [prop({ id: "p1", text: reason, support: [{ unitId: "brandy", quote: reason }] })],
+        },
+      },
+      // 3. Relevance marks it partial -> dropped by tag-question dropPartial; no second repair should run.
+      {
+        payload: {
+          results: [{ id: "p1", verdict: "partial", reason: "reason without stance" }],
+          combinedVerdict: "partial",
+        },
+      },
+    ]);
+
+    const result = await runTurn(makeDeps({ router, evidence }), {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-no-double-repair",
+      text: "You called the brandy a fine toast. So you were pleased they packed it, yes?",
+      locale: "en",
+    });
+
+    expect(result.envelope.outcome).toBe("ABSTAIN");
+    expect(result.abstainAt).toBe("relevance");
+    expect(recordedSteps.filter((step) => step.task === "answer_planning_repair")).toHaveLength(1);
+  });
+});

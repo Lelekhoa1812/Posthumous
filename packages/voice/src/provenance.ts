@@ -25,6 +25,12 @@ export interface SynthesisProvenanceInput {
   generatedAt: Date;
 }
 
+/** Alias for `SynthesisProvenanceInput` used by streaming WAV provenance helpers. */
+export type AiProvenanceInput = SynthesisProvenanceInput;
+
+/** RIFF/data chunk size written into a streamed WAV header before EOF is reached. */
+export const WAV_STREAM_PLACEHOLDER_SIZE = 0xffff_ffff;
+
 export type SynthesisedAudio = { bytes: Uint8Array; headers: Record<string, string> };
 
 const MODEL_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
@@ -69,6 +75,12 @@ function ascii(text: string): Uint8Array {
   return out;
 }
 
+function u16le(value: number): Uint8Array {
+  const out = new Uint8Array(2);
+  new DataView(out.buffer).setUint16(0, value, true);
+  return out;
+}
+
 function u32le(value: number): Uint8Array {
   const out = new Uint8Array(4);
   new DataView(out.buffer).setUint32(0, value, true);
@@ -97,6 +109,16 @@ function readTag(bytes: Uint8Array, offset: number): string {
   return String.fromCharCode(bytes[offset] ?? 0, bytes[offset + 1] ?? 0, bytes[offset + 2] ?? 0, bytes[offset + 3] ?? 0);
 }
 
+function buildAiInfoListChunk(input: SynthesisProvenanceInput): Uint8Array {
+  const listBody = concat([ascii("INFO"), infoSubChunk("ICMT", AI_COMMENT), infoSubChunk("ISFT", generatorTag(input.generator))]);
+  const listPad = listBody.length % 2 === 1 ? new Uint8Array([0]) : new Uint8Array(0);
+  return concat([ascii("LIST"), u32le(listBody.length), listBody, listPad]);
+}
+
+function isPlaceholderSize(size: number): boolean {
+  return size >= 0xffff_0000;
+}
+
 /**
  * Inserts a `LIST/INFO` chunk (ICMT = disclosure comment, ISFT = generator tag) directly after the `fmt ` chunk.
  * The RIFF size is rewritten to the new length. Every other byte is copied unchanged, so `data`, the sample values and
@@ -122,13 +144,115 @@ export function wavWithAiProvenance(bytes: Uint8Array, input: SynthesisProvenanc
   }
   if (fmtEnd < 0) throw new Error("provenance: no fmt chunk before data");
 
-  const listBody = concat([ascii("INFO"), infoSubChunk("ICMT", AI_COMMENT), infoSubChunk("ISFT", generatorTag(input.generator))]);
-  const listPad = listBody.length % 2 === 1 ? new Uint8Array([0]) : new Uint8Array(0);
-  const list = concat([ascii("LIST"), u32le(listBody.length), listBody, listPad]);
+  const list = buildAiInfoListChunk(input);
 
   const out = concat([bytes.subarray(0, fmtEnd), list, bytes.subarray(fmtEnd)]);
   new DataView(out.buffer).setUint32(4, out.length - 8, true);
   return out;
+}
+
+/**
+ * Builds a streaming RIFF/WAVE header (16-bit signed LE PCM) with `fmt `, `LIST/INFO` (`ICMT`, `ISFT` identical to
+ * `wavWithAiProvenance`), and a `data` chunk header using the streaming placeholder size `0xFFFFFFFF`.
+ * Call `finaliseStreamedWav` on the concatenated header + PCM payload once EOF is reached to patch exact sizes.
+ */
+export function wavStreamHeaderWithAiProvenance(sampleRate: number, input: AiProvenanceInput, channels = 1): Uint8Array {
+  if (!Number.isInteger(sampleRate) || sampleRate < 8_000 || sampleRate > 96_000) {
+    throw new Error("provenance: sampleRate out of range");
+  }
+  if (!Number.isInteger(channels) || channels < 1 || channels > 2) {
+    throw new Error("provenance: channels must be 1 or 2");
+  }
+  if (Number.isNaN(input.generatedAt.getTime())) {
+    throw new Error("provenance: generatedAt is not a date");
+  }
+  const bitsPerSample = 16;
+  const blockAlign = channels * (bitsPerSample / 8);
+  const byteRate = sampleRate * blockAlign;
+  const riffHeader = concat([ascii("RIFF"), u32le(WAV_STREAM_PLACEHOLDER_SIZE), ascii("WAVE")]);
+  const fmtChunk = concat([
+    ascii("fmt "),
+    u32le(16),
+    u16le(1), // PCM
+    u16le(channels),
+    u32le(sampleRate),
+    u32le(byteRate),
+    u16le(blockAlign),
+    u16le(bitsPerSample),
+  ]);
+  const listChunk = buildAiInfoListChunk(input);
+  const dataHeader = concat([ascii("data"), u32le(WAV_STREAM_PLACEHOLDER_SIZE)]);
+  return concat([riffHeader, fmtChunk, listChunk, dataHeader]);
+}
+
+/**
+ * Patches the RIFF chunk size and `data` chunk size of a streamed WAV once EOF is reached, trimming any trailing
+ * partial sample frame according to `fmt.blockAlign`. Any already-finalised WAV or non-WAV buffer is returned unchanged.
+ */
+export function finaliseStreamedWav(bytes: Uint8Array): Uint8Array {
+  if (bytes.byteLength < 44) return bytes;
+  if (readTag(bytes, 0) !== "RIFF" || readTag(bytes, 8) !== "WAVE") return bytes;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (!isPlaceholderSize(view.getUint32(4, true))) return bytes;
+  let offset = 12;
+  let blockAlign = 1;
+  while (offset + 8 <= bytes.byteLength) {
+    const id = readTag(bytes, offset);
+    const size = view.getUint32(offset + 4, true);
+    if (id === "fmt " && offset + 8 + 16 <= bytes.byteLength) {
+      blockAlign = Math.max(1, view.getUint16(offset + 8 + 12, true));
+    }
+    if (id === "data") {
+      if (!isPlaceholderSize(size)) return bytes;
+      const available = bytes.byteLength - (offset + 8);
+      const dataSize = available - (available % blockAlign);
+      const out = bytes.slice(0, offset + 8 + dataSize);
+      const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      outView.setUint32(4, out.byteLength - 8, true);
+      outView.setUint32(offset + 4, dataSize, true);
+      return out;
+    }
+    if (isPlaceholderSize(size)) return bytes;
+    offset += 8 + size + (size % 2);
+  }
+  return bytes;
+}
+
+/**
+ * Reads `LIST/INFO` text sub-chunks (such as `ICMT` and `ISFT`) from a RIFF/WAVE buffer, working on both finalised
+ * WAV files and unfinalised streaming WAV headers whose `RIFF`/`data` sizes are `0xFFFFFFFF`.
+ */
+export function readWavInfoTags(bytes: Uint8Array): Record<string, string> {
+  if (bytes.length < 12 || readTag(bytes, 0) !== "RIFF" || readTag(bytes, 8) !== "WAVE") {
+    throw new Error("provenance: not a RIFF/WAVE file");
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const decoder = new TextDecoder();
+  const tags: Record<string, string> = {};
+  let pos = 12;
+  while (pos + 8 <= bytes.length) {
+    const id = readTag(bytes, pos);
+    const size = view.getUint32(pos + 4, true);
+    if (id === "data" || isPlaceholderSize(size)) break;
+    const chunkStart = pos + 8;
+    const chunkEnd = chunkStart + size;
+    if (chunkEnd > bytes.length) break;
+    if (id === "LIST" && size >= 4 && readTag(bytes, chunkStart) === "INFO") {
+      let subPos = chunkStart + 4;
+      while (subPos + 8 <= chunkEnd) {
+        const subId = readTag(bytes, subPos);
+        const subSize = view.getUint32(subPos + 4, true);
+        const subStart = subPos + 8;
+        const subEnd = subStart + subSize;
+        if (subEnd > chunkEnd) break;
+        tags[subId] = decoder.decode(bytes.subarray(subStart, subEnd)).replace(/\0+$/, "");
+        subPos = subEnd + (subSize % 2);
+      }
+      break;
+    }
+    pos = chunkEnd + (size % 2);
+  }
+  return tags;
 }
 
 function syncsafe(value: number): Uint8Array {

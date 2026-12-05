@@ -3,7 +3,11 @@ import type { SpeechCacheSettings } from "../cache-key";
 import { VoiceError } from "../errors";
 import { readJson, speechCall, type FetchLike } from "../http";
 import type { SpeechKey } from "../keys";
+import { COOL_SECONDS, type PoolDeps, type UsageStatus } from "../pool";
+import { finaliseStreamedWav } from "../provenance";
 import type { AudioInput, SynthesisOutput, Transcript } from "../types";
+
+export { finaliseStreamedWav };
 
 /** Paid model ($15 per million UTF-8 bytes, Fish pricing docs checked 2026-12-03). Omitting the header also bills it. */
 export const FISH_PAID_MODEL = "s2.1-pro";
@@ -179,9 +183,14 @@ export async function fishDeleteVoice(
   }
 }
 
+/** Default PCM sample rate for streaming Fish Audio synthesis (Hz). */
+export const FISH_PCM_DEFAULT_SAMPLE_RATE = 24_000;
+
 export interface FishTtsOptions {
   model?: string;
   format?: "mp3" | "wav" | "opus" | "pcm";
+  /** Output sample rate in Hz (used for PCM / WAV when explicitly requested). */
+  sampleRate?: number;
   /** `low` is lowest latency, `balanced` is reduced, `normal` is the stable mode. */
   latency?: "low" | "normal" | "balanced";
   /** Fish `chunk_length`, 100–300. */
@@ -190,8 +199,60 @@ export interface FishTtsOptions {
   volume?: number;
   temperature?: number;
   topP?: number;
-  /** Vendor loudness. Memorial playback turns this off and sets level itself. */
+  /**
+   * Context-aware text normalisation for numbers, dates, currencies and abbreviations.
+   * Note: this is NOT audio loudness normalisation — vendor audio loudness lives at `prosody.normalize_loudness`
+   * (`normalizeLoudness` below).
+   */
   normalize?: boolean;
+  /** Vendor audio loudness normalisation (`prosody.normalize_loudness`). */
+  normalizeLoudness?: boolean;
+}
+
+export interface FishTtsPcmStreamOptions {
+  /** Owning Fish Audio API key for this cloned voice. */
+  key: SpeechKey;
+  /** Vendor `reference_id` (cloned voice id). */
+  voiceId: string;
+  /** Verified text to synthesise (never logged or included in errors). */
+  text: string;
+  /** Fish model header; defaults to `FISH_DEFAULT_MEMORIAL_MODEL`. */
+  model?: string;
+  /** PCM sample rate in Hz; defaults to `24000`. */
+  sampleRate?: number;
+  /** `low` | `balanced` | `normal`; defaults to `fishLatencyFor(model)`. */
+  latency?: "low" | "normal" | "balanced";
+  /** Fish `chunk_length`, 100–300; defaults to `MEMORIAL_FISH_CHUNK_LENGTH`. */
+  chunkLength?: number;
+  /** Speech speed multiplier (clamped to 0.7–1.3); defaults to `1`. */
+  speed?: number;
+  /** Prosody volume offset in dB; defaults to `0`. */
+  volume?: number;
+  /** Context-aware text normalisation for numbers/dates; defaults to `true`. */
+  normalize?: boolean;
+  /** Vendor audio loudness normalisation (`prosody.normalize_loudness`); defaults to `true`. */
+  normalizeLoudness?: boolean;
+  temperature?: number;
+  topP?: number;
+  /** Request and stream deadline in milliseconds; defaults to `30000`. */
+  timeoutMs?: number;
+  /** Optional key-pool dependencies for cooling, inflight limits and usage metering. */
+  pool?: PoolDeps;
+  /** Max inflight requests for this key when `pool` is provided; defaults to `5`. */
+  maxInflight?: number;
+  /** Max retries on transient pre-first-byte errors (`provider_error` / `timeout`); defaults to `1`. */
+  maxRetries?: number;
+  /** Optional abort signal (e.g. barge-in or client disconnect). */
+  signal?: AbortSignal;
+  /** Custom fetch implementation for tests. */
+  fetchImpl?: FetchLike;
+}
+
+export interface FishTtsPcmStreamResult {
+  stream: AsyncIterable<Uint8Array>;
+  sampleRate: number;
+  ttfbMs: number;
+  requestId: string | null;
 }
 
 const MIME: Record<NonNullable<FishTtsOptions["format"]>, SynthesisOutput["mime"]> = {
@@ -219,44 +280,6 @@ export function wavBodyComplete(bytes: Uint8Array): boolean {
     offset += 8 + size + (size % 2);
   }
   return false;
-}
-
-/** A size Fish writes into a streamed WAV header before it knows the length (0xFFFFFFxx). */
-function placeholderSize(size: number): boolean {
-  return size >= 0xffff_0000;
-}
-
-/**
- * Fish streams WAV with placeholder RIFF and data sizes, because the length is unknown when the header is sent.
- * Once the stream has ended normally (not cut by our deadline), the real sizes are known: write them in, trimmed to
- * whole sample frames, so the file parses and its length is checkable. Any other WAV is returned unchanged.
- */
-export function finaliseStreamedWav(bytes: Uint8Array): Uint8Array {
-  if (bytes.byteLength < 44) return bytes;
-  const ascii = (start: number, len: number) => String.fromCharCode(...bytes.subarray(start, start + len));
-  if (ascii(0, 4) !== "RIFF" || ascii(8, 4) !== "WAVE") return bytes;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (!placeholderSize(view.getUint32(4, true))) return bytes;
-  let offset = 12;
-  let blockAlign = 1;
-  while (offset + 8 <= bytes.byteLength) {
-    const id = ascii(offset, 4);
-    const size = view.getUint32(offset + 4, true);
-    if (id === "fmt " && offset + 8 + 16 <= bytes.byteLength) blockAlign = Math.max(1, view.getUint16(offset + 8 + 12, true));
-    if (id === "data") {
-      if (!placeholderSize(size)) return bytes;
-      const available = bytes.byteLength - (offset + 8);
-      const dataSize = available - (available % blockAlign);
-      const out = bytes.slice(0, offset + 8 + dataSize);
-      const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
-      outView.setUint32(4, out.byteLength - 8, true);
-      outView.setUint32(offset + 4, dataSize, true);
-      return out;
-    }
-    if (placeholderSize(size)) return bytes;
-    offset += 8 + size + (size % 2);
-  }
-  return bytes;
 }
 
 /**
@@ -331,9 +354,12 @@ export async function fishTts(
     normalize: opts.normalize ?? true,
   };
   if (format === "mp3") body.mp3_bitrate = 128;
+  if (opts.sampleRate !== undefined) body.sample_rate = opts.sampleRate;
   if (opts.chunkLength !== undefined) body.chunk_length = opts.chunkLength;
-  if (opts.speed !== undefined || opts.volume !== undefined) {
-    body.prosody = { speed: opts.speed ?? 1, volume: opts.volume ?? 0 };
+  if (opts.speed !== undefined || opts.volume !== undefined || opts.normalizeLoudness !== undefined) {
+    const prosody: Record<string, unknown> = { speed: opts.speed ?? 1, volume: opts.volume ?? 0 };
+    if (opts.normalizeLoudness !== undefined) prosody.normalize_loudness = opts.normalizeLoudness;
+    body.prosody = prosody;
   }
   if (opts.temperature !== undefined) body.temperature = opts.temperature;
   if (opts.topP !== undefined) body.top_p = opts.topP;
@@ -349,6 +375,326 @@ export async function fishTts(
   });
   const audio = await readStreamedAudio(response, started, Math.max(1_000, TTS_TIMEOUT_MS - (Date.now() - started)));
   return { value: { bytes: audio.bytes, mime: MIME[format], ttfbMs: audio.ttfbMs }, requestId };
+}
+
+const STREAM_INPUT_ERRORS = new Set(["invalid_audio", "invalid_request", "not_found", "schema", "wrong_language"]);
+
+function streamUsageStatus(e: VoiceError): UsageStatus {
+  if (e.code === "quota") return "QUOTA";
+  if (e.code === "rate_limited") return "RATE_LIMITED";
+  if (e.code === "auth") return "AUTH";
+  return "ERROR";
+}
+
+async function coolStreamKey(pool: PoolDeps, key: SpeechKey, e: VoiceError): Promise<void> {
+  if (STREAM_INPUT_ERRORS.has(e.code)) return;
+  const now = (pool.now ?? Date.now)();
+  const secs =
+    e.code === "rate_limited"
+      ? Math.min(600, e.retryAfterS ?? COOL_SECONDS.rate)
+      : e.code === "quota"
+        ? COOL_SECONDS.quota
+        : e.code === "auth"
+          ? COOL_SECONDS.auth
+          : e.code === "capability"
+            ? COOL_SECONDS.capability
+            : COOL_SECONDS.transient;
+  await pool.state.cool(key.provider, key.fp, e.code === "auth" ? "all" : "tts", now + secs * 1000);
+}
+
+/**
+ * Opens a raw 16-bit signed LE mono PCM stream from Fish Audio (`/v1/tts`, `format: "pcm"`), awaiting the first
+ * audio chunk so `ttfbMs` is measured accurately and pre-first-byte errors can be retried or cooled before streaming.
+ * Never puts API secrets or spoken text into errors or logs.
+ */
+export async function fishTtsPcmStream(options: FishTtsPcmStreamOptions): Promise<FishTtsPcmStreamResult> {
+  const clean = options.text.normalize("NFC").trim();
+  if (!clean) throw new VoiceError("invalid_request", "nothing to speak");
+  const sampleRate = options.sampleRate ?? FISH_PCM_DEFAULT_SAMPLE_RATE;
+  if (!Number.isInteger(sampleRate) || sampleRate < 8_000 || sampleRate > 96_000) {
+    throw new VoiceError("invalid_request", "invalid pcm sample rate");
+  }
+  const model = (options.model ?? FISH_DEFAULT_MEMORIAL_MODEL).trim();
+  const speed = options.speed === undefined ? 1 : Math.max(0.7, Math.min(1.3, options.speed));
+  const volume = options.volume ?? 0;
+  const normalize = options.normalize ?? true;
+  const normalizeLoudness = options.normalizeLoudness ?? true;
+  const latency = options.latency ?? fishLatencyFor(model);
+  const chunkLength = options.chunkLength ?? MEMORIAL_FISH_CHUNK_LENGTH;
+  const timeoutMs = Math.max(1_000, options.timeoutMs ?? TTS_TIMEOUT_MS);
+  const maxRetries = Math.max(0, options.maxRetries ?? 1);
+  const maxInflight = Math.max(1, options.maxInflight ?? 5);
+  const { key, pool } = options;
+  const units = [...clean].length;
+
+  const body: Record<string, unknown> = {
+    text: clean,
+    reference_id: options.voiceId,
+    format: "pcm",
+    sample_rate: sampleRate,
+    latency,
+    chunk_length: chunkLength,
+    normalize,
+    prosody: {
+      speed,
+      volume,
+      normalize_loudness: normalizeLoudness,
+    },
+  };
+  if (options.temperature !== undefined) body.temperature = options.temperature;
+  if (options.topP !== undefined) body.top_p = options.topP;
+  const payload = JSON.stringify(body);
+
+  if (pool) {
+    const now = (pool.now ?? Date.now)();
+    const until = await pool.state.coolUntil(key.provider, key.fp, "tts");
+    if (until) {
+      throw new VoiceError("exhausted", "the voice account is resting", {
+        retryable: true,
+        retryAfterS: Math.max(1, Math.ceil((until - now) / 1000)),
+      });
+    }
+    const acquired = await pool.state.acquire(key.provider, key.fp, maxInflight);
+    if (!acquired) {
+      throw new VoiceError("exhausted", "the voice account is at capacity", {
+        retryable: true,
+        retryAfterS: COOL_SECONDS.rate,
+      });
+    }
+  }
+
+  let opened: {
+    response: Response;
+    reader: ReadableStreamDefaultReader<Uint8Array>;
+    firstChunk: Uint8Array;
+    requestId: string | null;
+    startedAt: number;
+    ttfbMs: number;
+  } | null = null;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const startedAt = Date.now();
+    try {
+      const { response, requestId } = await speechCall({
+        key,
+        path: "/v1/tts",
+        method: "POST",
+        headers: { "content-type": "application/json", model },
+        body: payload,
+        timeoutMs,
+        signal: options.signal,
+        fetchImpl: options.fetchImpl,
+      });
+      if (!response.body) {
+        throw new VoiceError("schema", "fish pcm stream returned no audio", { requestId });
+      }
+      const reader = response.body.getReader();
+      let firstDeadlineHit = false;
+      const firstBudgetMs = Math.max(1_000, timeoutMs - (Date.now() - startedAt));
+      const firstTimer = setTimeout(() => {
+        firstDeadlineHit = true;
+        void reader.cancel().catch(() => undefined);
+      }, firstBudgetMs);
+      const onFirstAbort = () => {
+        void reader.cancel().catch(() => undefined);
+      };
+      if (options.signal) {
+        if (options.signal.aborted) {
+          onFirstAbort();
+        } else {
+          options.signal.addEventListener("abort", onFirstAbort, { once: true });
+        }
+      }
+      let firstChunk: Uint8Array | null = null;
+      try {
+        while (firstChunk === null) {
+          const step = await reader.read();
+          if (step.done) break;
+          if (step.value && step.value.byteLength > 0) {
+            firstChunk = step.value;
+          }
+        }
+      } catch (err) {
+        clearTimeout(firstTimer);
+        options.signal?.removeEventListener("abort", onFirstAbort);
+        void reader.cancel().catch(() => undefined);
+        if (firstDeadlineHit) {
+          throw new VoiceError("timeout", "fish pcm stream timed out before the first audio byte", {
+            retryable: true,
+            requestId,
+          });
+        }
+        if (options.signal?.aborted) {
+          throw new VoiceError("timeout", "fish pcm stream aborted", { retryable: false, requestId });
+        }
+        if (err instanceof VoiceError) throw err;
+        throw new VoiceError("provider_error", "fish pcm stream failed before the first audio byte", {
+          retryable: true,
+          requestId,
+        });
+      }
+      clearTimeout(firstTimer);
+      options.signal?.removeEventListener("abort", onFirstAbort);
+      if (!firstChunk) {
+        void reader.cancel().catch(() => undefined);
+        if (firstDeadlineHit) {
+          throw new VoiceError("timeout", "fish pcm stream timed out before the first audio byte", {
+            retryable: true,
+            requestId,
+          });
+        }
+        if (options.signal?.aborted) {
+          throw new VoiceError("timeout", "fish pcm stream aborted", { retryable: false, requestId });
+        }
+        throw new VoiceError("schema", "fish pcm stream returned no audio", { requestId });
+      }
+      opened = {
+        response,
+        reader,
+        firstChunk,
+        requestId,
+        startedAt,
+        ttfbMs: Date.now() - startedAt,
+      };
+      break;
+    } catch (e) {
+      const canRetry =
+        e instanceof VoiceError &&
+        attempt < maxRetries &&
+        !options.signal?.aborted &&
+        e.retryable &&
+        (e.code === "provider_error" || e.code === "timeout");
+      if (canRetry) continue;
+      if (pool) {
+        if (e instanceof VoiceError && !options.signal?.aborted) {
+          await pool.usage.record({
+            provider: key.provider,
+            keyFp: key.fp,
+            feature: "tts",
+            units: 0,
+            unitKind: "characters",
+            status: streamUsageStatus(e),
+            requestId: e.requestId,
+          });
+          await coolStreamKey(pool, key, e);
+        }
+        await pool.state.release(key.provider, key.fp);
+      }
+      throw e;
+    }
+  }
+
+  if (!opened) {
+    if (pool) await pool.state.release(key.provider, key.fp);
+    throw new VoiceError("provider_error", "fish pcm stream failed to open", { retryable: true });
+  }
+
+  const { response, reader, firstChunk, requestId, startedAt, ttfbMs } = opened;
+  const declared = Number(response.headers.get("content-length"));
+  let consumed = false;
+
+  const stream: AsyncIterable<Uint8Array> = {
+    async *[Symbol.asyncIterator](): AsyncIterator<Uint8Array> {
+      if (consumed) throw new VoiceError("invalid_request", "fish pcm stream has already been consumed");
+      consumed = true;
+      let totalBytes = firstChunk.byteLength;
+      let deadlineHit = false;
+      let streamError: VoiceError | null = null;
+      const remainingMs = Math.max(1_000, timeoutMs - (Date.now() - startedAt));
+      const timer = setTimeout(() => {
+        deadlineHit = true;
+        void reader.cancel().catch(() => undefined);
+      }, remainingMs);
+      if (typeof timer === "object" && timer !== null && "unref" in timer && typeof timer.unref === "function") {
+        timer.unref();
+      }
+      const onAbort = () => {
+        void reader.cancel().catch(() => undefined);
+      };
+      if (options.signal) {
+        if (options.signal.aborted) {
+          onAbort();
+        } else {
+          options.signal.addEventListener("abort", onAbort, { once: true });
+        }
+      }
+      try {
+        yield firstChunk;
+        while (true) {
+          const step = await reader.read();
+          if (step.done) break;
+          if (!step.value || step.value.byteLength === 0) continue;
+          totalBytes += step.value.byteLength;
+          yield step.value;
+        }
+        if (!options.signal?.aborted) {
+          if (deadlineHit) {
+            streamError = new VoiceError("tts_truncated", "fish pcm stream stopped before the end of the audio", {
+              retryable: true,
+              requestId,
+            });
+            throw streamError;
+          }
+          if (Number.isFinite(declared) && declared > 0 && totalBytes < declared) {
+            streamError = new VoiceError("tts_truncated", "fish pcm stream returned incomplete audio", {
+              retryable: true,
+              requestId,
+            });
+            throw streamError;
+          }
+        }
+      } catch (err) {
+        if (deadlineHit) {
+          streamError = new VoiceError("tts_truncated", "fish pcm stream stopped before the end of the audio", {
+            retryable: true,
+            requestId,
+          });
+          throw streamError;
+        }
+        if (options.signal?.aborted) return;
+        if (err instanceof VoiceError) {
+          streamError = err;
+          throw err;
+        }
+        streamError = new VoiceError("tts_truncated", "fish pcm stream failed before completion", {
+          retryable: true,
+          requestId,
+        });
+        throw streamError;
+      } finally {
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", onAbort);
+        void reader.cancel().catch(() => undefined);
+        if (pool) {
+          if (streamError) {
+            await pool.usage.record({
+              provider: key.provider,
+              keyFp: key.fp,
+              feature: "tts",
+              units: 0,
+              unitKind: "characters",
+              status: streamUsageStatus(streamError),
+              requestId,
+            });
+            await coolStreamKey(pool, key, streamError);
+          } else {
+            await pool.usage.record({
+              provider: key.provider,
+              keyFp: key.fp,
+              feature: "tts",
+              units,
+              unitKind: "characters",
+              status: "OK",
+              requestId,
+            });
+          }
+          await pool.state.release(key.provider, key.fp);
+        }
+      }
+    },
+  };
+
+  return { stream, sampleRate, ttfbMs, requestId };
 }
 
 const FishAsr = z.object({

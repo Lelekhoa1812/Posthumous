@@ -7,7 +7,7 @@ import type { EvidencePack, PromptAsset } from "./types";
  */
 export const PLANNER_PROMPT: PromptAsset = {
   id: "answer.planner",
-  version: "6",
+  version: "7",
   text: [
     "You prepare a spoken answer plan for a memorial conversation.",
     "You are a disclosed AI representation. You are not the person. You are not alive. You do not feel, forgive, or decide anything now.",
@@ -25,9 +25,9 @@ export const PLANNER_PROMPT: PromptAsset = {
     "If a unit contains her own sentence that says a quoted line is not hers, quote that sentence. If a unit names the speaker of a line, quote that sentence. If neither sentence is in the units, answer from her own sentence that is in the units. Do not quote a place the question did not ask about. Do not add an UNKNOWN proposition.",
     "If the question asks for one truth (single truth, sự thật duy nhất, which year) and two records disagree, do not pick a winner. Outcome is PARTIAL. Copy one exact sentence from each, then one proposition {\"id\":\"p4\",\"text\":\"UNKNOWN\",\"kind\":\"UNKNOWN\",\"support\":[],\"claimIds\":[],\"directQuote\":false}. The UNKNOWN proposition is required.",
     "PARTIAL only when part of the question has no sentence at all: the supported sentences, then that same UNKNOWN proposition. The server writes the gap sentence. If the copied sentences already answer the question, the outcome is ANSWER and there is no UNKNOWN proposition.",
-    "ANSWER when the copied sentences cover the question. ABSTAIN when nothing answers it. Do not borrow a nearby letter. Do not quote a line that disclaims the text itself, such as a note that it is not a real record.",
+    "ANSWER when the copied sentences cover the question. ABSTAIN when nothing answers it. Do not borrow a nearby letter. Do not quote a line that disclaims the text itself, such as a note that it is not a real record. Never quote an unrelated generic 'I don't know' or 'I don't remember' line when the units do not answer the question; use ABSTAIN instead.",
     "ORIGINAL_PLAYBACK when one unit has startMs and endMs and that recording answers the question, or when the question asks to show an original note. Set clipUnitId to that unit. When the question asks only to play the original, do not copy a sensitive record sentence into a proposition. Otherwise clipUnitId is null.",
-    "Use at most 2 propositions besides the UNKNOWN line. Keep the total under 70 words. One proposition is one sentence.",
+    "Use at most 2 propositions besides the UNKNOWN line. Keep the total under 70 words. One proposition is one sentence. When two sentences answer the question equally well, prefer the shorter sentence (under 30 words).",
     "Reply with one JSON object only. No markdown. No tools. No prose outside the JSON.",
     "Shape: {\"outcome\":\"ANSWER|PARTIAL|ABSTAIN|ORIGINAL_PLAYBACK\",\"propositions\":[{\"id\":\"p1\",\"text\":\"exact sentence\",\"kind\":\"DIRECT|CORROBORATED|UNKNOWN\",\"support\":[{\"unitId\":\"the unitId\",\"quote\":\"the same exact sentence\"}],\"claimIds\":[],\"directQuote\":true}],\"clipUnitId\":null}",
   ].join("\n"),
@@ -172,8 +172,14 @@ export function plannerUserText(question: string, pack: EvidencePack, failures: 
   const classHint = failures.some((failure) => failure.failures.some((code) => code.startsWith("CLASS_SOURCE_MISMATCH")))
     ? " If the code is CLASS_SOURCE_MISMATCH, kind DIRECT is allowed only for a unit with authoredBySubject true and assertionKind SUBJECT_DIRECT. For any other unit, set kind to CORROBORATED."
     : "";
+  const stanceHint = failures.some((failure) => failure.failures.some((code) => code === "RELEVANCE_PARTIAL_STANCE"))
+    ? " If the code is RELEVANCE_PARTIAL_STANCE, the previous quote gave only a reason or background without stating the person's stance. Look in the same unit for the sentence that directly states their stance, agreement, refusal, denial, or displeasure (for example 'I didn't think...', 'No...', 'I never...') and quote that sentence."
+    : "";
+  const boundaryHint = failures.some((failure) => failure.failures.some((code) => code === "QUOTE_FRAGMENT" || code === "MULTI_SENTENCE"))
+    ? " If the code is QUOTE_FRAGMENT, start from the beginning of a complete sentence. If the code is MULTI_SENTENCE, quote one shorter sentence instead of joining several sentences."
+    : "";
   const repair = failures.length
-    ? `\n\nThe previous plan failed these checks. Copy one exact sentence, or drop the sentence. If the code is UNSUPPORTED_TOKEN, delete those words. The proposition text must equal the quote.${classHint}\n${failures.map((failure) => `${failure.id}: ${failure.failures.join(",")}`).join("\n")}`
+    ? `\n\nThe previous plan failed these checks. Copy one exact sentence, or drop the sentence. If the code is UNSUPPORTED_TOKEN, delete those words. The proposition text must equal the quote.${classHint}${stanceHint}${boundaryHint}\n${failures.map((failure) => `${failure.id}: ${failure.failures.join(",")}`).join("\n")}`
     : "";
   const earlier = context ? `${context}\n\n` : "";
   return `${earlier}Question:\n${fenceData("question", question)}\n\nUnits:\n${units}\n\nClaims:\n${claims || "none"}\n\nConflicts:\n${conflicts}${repair}`;

@@ -16,6 +16,7 @@ export interface RouterStateStore {
     nowMs: number;
     deadlineMs: number;
     sharedPaceId?: string;
+    signal?: AbortSignal;
   }): Promise<AcquireResult>;
 
   release(params: { provider: Provider; fp: string }): Promise<void>;

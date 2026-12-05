@@ -2,14 +2,18 @@ import { describe, expect, it } from "vitest";
 import {
   AI_DISCLOSURE,
   IPTC_TRAINED_ALGORITHMIC_MEDIA,
+  WAV_STREAM_PLACEHOLDER_SIZE,
   aiProvenanceHeaders,
   buildTestWav,
   contentCredentialsJson,
   encodeWav,
+  finaliseStreamedWav,
   generatorTag,
   mp3WithAiProvenance,
   parseWav,
+  readWavInfoTags,
   tagSynthesisedAudio,
+  wavStreamHeaderWithAiProvenance,
   wavWithAiProvenance,
 } from "../../src/index";
 
@@ -200,5 +204,82 @@ describe("tagSynthesisedAudio", () => {
     expect(() => tagSynthesisedAudio({ bytes: new Uint8Array(4), mime: "audio/ogg", generator: GEN, generatedAt: AT })).toThrow(
       "no container tagging",
     );
+  });
+});
+
+describe("streaming WAV provenance header and finaliser", () => {
+  it("writes RIFF/data 0xFFFFFFFF placeholders with LIST/INFO before data, readable before EOF", () => {
+    const header = wavStreamHeaderWithAiProvenance(24_000, { generator: GEN, generatedAt: AT });
+    const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+    expect(String.fromCharCode(...header.subarray(0, 4))).toBe("RIFF");
+    expect(view.getUint32(4, true)).toBe(WAV_STREAM_PLACEHOLDER_SIZE);
+    expect(String.fromCharCode(...header.subarray(8, 12))).toBe("WAVE");
+    // Data chunk header sits at the very end of the stream header with placeholder size 0xFFFFFFFF.
+    expect(String.fromCharCode(...header.subarray(header.byteLength - 8, header.byteLength - 4))).toBe("data");
+    expect(view.getUint32(header.byteLength - 4, true)).toBe(WAV_STREAM_PLACEHOLDER_SIZE);
+
+    expect(readWavInfoTags(header)).toEqual({
+      ICMT: "AI_REPRESENTATION: AI-generated synthetic voice",
+      ISFT: "posthumous-tts/fish_audio/s2.1-pro-free",
+    });
+  });
+
+  it("round-trips through finaliseStreamedWav, parseWav and readWavInfoTags with exact samples", () => {
+    const sampleRate = 24_000;
+    const sampleCount = 4_800; // 200 ms
+    const pcm = new Uint8Array(sampleCount * 2);
+    const pcmView = new DataView(pcm.buffer);
+    const expected = new Float32Array(sampleCount);
+    for (let i = 0; i < sampleCount; i += 1) {
+      const s = Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 0.4;
+      const i16 = Math.round(s * 32767) || 0;
+      pcmView.setInt16(i * 2, i16, true);
+      expected[i] = i16 / 32768;
+    }
+
+    const header = wavStreamHeaderWithAiProvenance(sampleRate, { generator: GEN, generatedAt: AT }, 1);
+    const streamed = new Uint8Array(header.byteLength + pcm.byteLength);
+    streamed.set(header, 0);
+    streamed.set(pcm, header.byteLength);
+
+    const finalised = finaliseStreamedWav(streamed);
+    const view = new DataView(finalised.buffer, finalised.byteOffset, finalised.byteLength);
+    expect(view.getUint32(4, true)).toBe(finalised.byteLength - 8);
+    expect(riffChunks(finalised).get("data")?.size).toBe(pcm.byteLength);
+
+    const parsed = parseWav(finalised, NO_MIN);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.wav.sampleRate).toBe(sampleRate);
+    expect(parsed.wav.channels).toBe(1);
+    expect(parsed.wav.frames).toBe(sampleCount);
+    expect(Array.from(parsed.wav.samples)).toEqual(Array.from(expected));
+
+    const tags = readWavInfoTags(finalised);
+    const reference = wavWithAiProvenance(encodeWav(expected, sampleRate), { generator: GEN, generatedAt: AT });
+    expect(tags).toEqual(readWavInfoTags(reference));
+    expect(tags).toEqual(listInfo(finalised));
+  });
+
+  it("trims trailing partial frames on stereo streamed WAVs and rejects invalid header params", () => {
+    const header = wavStreamHeaderWithAiProvenance(24_000, { generator: GEN, generatedAt: AT }, 2);
+    // 10 stereo 16-bit frames = 40 bytes, plus 3 dangling bytes that must be trimmed to blockAlign = 4.
+    const pcm = new Uint8Array(43).fill(1);
+    const raw = new Uint8Array(header.byteLength + pcm.byteLength);
+    raw.set(header, 0);
+    raw.set(pcm, header.byteLength);
+
+    const finalised = finaliseStreamedWav(raw);
+    expect(riffChunks(finalised).get("data")?.size).toBe(40);
+    const parsed = parseWav(finalised, NO_MIN);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.wav.channels).toBe(2);
+      expect(parsed.wav.frames).toBe(10);
+    }
+
+    expect(() => wavStreamHeaderWithAiProvenance(1_000, { generator: GEN, generatedAt: AT })).toThrow("sampleRate");
+    expect(() => wavStreamHeaderWithAiProvenance(24_000, { generator: GEN, generatedAt: AT }, 3)).toThrow("channels");
+    expect(() => wavStreamHeaderWithAiProvenance(24_000, { generator: GEN, generatedAt: new Date("bad") })).toThrow("generatedAt");
   });
 });

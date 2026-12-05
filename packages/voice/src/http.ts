@@ -93,13 +93,27 @@ export interface SpeechRequest {
   fetchImpl?: FetchLike;
   /** Overrides the provider host. Callers validate it first (MiniMax accepts two exact origins). */
   baseUrl?: string;
+  /** Optional caller abort signal (e.g. barge-in or client disconnect). */
+  signal?: AbortSignal;
 }
 
 /** One HTTP call with a hard deadline. Non-2xx becomes a VoiceError; messages carry no secrets or payload text. */
 export async function speechCall(req: SpeechRequest): Promise<CallResult> {
   const fetchImpl = req.fetchImpl ?? ((input, init) => fetch(input, init));
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), req.timeoutMs);
+  let timedOut = false;
+  const onAbort = () => ctl.abort();
+  if (req.signal) {
+    if (req.signal.aborted) {
+      ctl.abort();
+    } else {
+      req.signal.addEventListener("abort", onAbort, { once: true });
+    }
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctl.abort();
+  }, req.timeoutMs);
   let response: Response;
   try {
     response = await fetchImpl(`${req.baseUrl ?? BASE[req.key.provider]}${req.path}`, {
@@ -110,12 +124,15 @@ export async function speechCall(req: SpeechRequest): Promise<CallResult> {
     });
   } catch (e) {
     clearTimeout(timer);
-    if (ctl.signal.aborted) throw new VoiceError("timeout", `${req.key.provider} timed out after ${req.timeoutMs} ms`, { retryable: true });
+    req.signal?.removeEventListener("abort", onAbort);
+    if (timedOut) throw new VoiceError("timeout", `${req.key.provider} timed out after ${req.timeoutMs} ms`, { retryable: true });
+    if (req.signal?.aborted) throw new VoiceError("timeout", `${req.key.provider} request aborted`, { retryable: false });
     throw new VoiceError("provider_error", `${req.key.provider} network error: ${redact(e instanceof Error ? e.message : e, 160)}`, {
       retryable: true,
     });
   }
   clearTimeout(timer);
+  req.signal?.removeEventListener("abort", onAbort);
   const requestId = response.headers.get("x-request-id") ?? response.headers.get("request-id");
   if (response.ok) return { response, requestId };
   const text = await response.text().catch(() => "");

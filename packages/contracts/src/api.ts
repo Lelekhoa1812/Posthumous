@@ -169,7 +169,10 @@ export const CreateInvitationResponseSchema = InvitationResponseSchema.extend({
 });
 export type CreateInvitationResponse = z.infer<typeof CreateInvitationResponseSchema>;
 
-export const RevokeInvitationRequestSchema = z.strictObject({ invitationId: UuidSchema });
+export const RevokeInvitationRequestSchema = z.strictObject({
+  invitationId: UuidSchema,
+  subjectId: UuidSchema.optional(),
+});
 export type RevokeInvitationRequest = z.infer<typeof RevokeInvitationRequestSchema>;
 
 export const TransitionSubjectRequestSchema = z.strictObject({

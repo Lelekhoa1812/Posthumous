@@ -285,6 +285,7 @@ function toObservation(item: EvalItem, result: AskResult): ItemObservation {
     timings: result.timings,
     ...(result.voiceChecked ? { voiceChecked: true, voiceViolations: result.voiceViolations ?? 0 } : {}),
     ...(result.speechChecked ? { speechChecked: true, speechViolations: result.speechViolations ?? 0 } : {}),
+    ...(typeof result.confidence === "number" && Number.isFinite(result.confidence) ? { confidence: result.confidence } : {}),
   };
 }
 

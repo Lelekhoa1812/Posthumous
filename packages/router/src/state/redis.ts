@@ -1,6 +1,7 @@
 import { Redis } from "@upstash/redis";
 import { OVERLOAD_BASE_S, OVERLOAD_MAX_S, OVERLOAD_WINDOW_S, RETIRE_STRIKE_TTL_S, retireSeconds } from "../constants";
 import type { Provider } from "../catalog";
+import { sleep } from "../sleep";
 import type { AcquireResult, RouterStateStore } from "./types";
 import { ACQUIRE_LUA } from "./lua";
 
@@ -61,6 +62,7 @@ export class RedisStateStore implements RouterStateStore {
     nowMs: number;
     deadlineMs: number;
     sharedPaceId?: string;
+    signal?: AbortSignal;
   }): Promise<AcquireResult> {
     void params.sharedPaceId;
     const shuffled = [...params.keyFps];
@@ -68,13 +70,24 @@ export class RedisStateStore implements RouterStateStore {
       const j = Math.floor(Math.random() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!];
     }
-    while (params.nowMs < params.deadlineMs) {
-      const r = await this.evalAcquire(params.provider, params.model, shuffled, params.rpm, params.nowMs);
-      if (r.fp) return r;
-      const wait = Math.min(50, Math.max(1, r.readyAtMs - params.nowMs));
+    let clock = params.nowMs;
+    while (clock < params.deadlineMs) {
+      if (params.signal?.aborted) return { fp: null, readyAtMs: clock };
+      const r = await this.evalAcquire(params.provider, params.model, shuffled, params.rpm, clock);
+      if (r.fp) {
+        if (params.signal?.aborted) {
+          await this.release({ provider: params.provider, fp: r.fp });
+          return { fp: null, readyAtMs: clock };
+        }
+        return r;
+      }
+      if (params.signal?.aborted) return { fp: null, readyAtMs: r.readyAtMs };
       if (r.readyAtMs > params.deadlineMs) return r;
-      await new Promise((res) => setTimeout(res, wait));
-      params.nowMs = Date.now();
+      const wait = Math.min(50, Math.max(1, r.readyAtMs - clock), Math.max(0, params.deadlineMs - clock));
+      if (wait <= 0) return r;
+      await sleep(wait, params.signal);
+      if (params.signal?.aborted) return { fp: null, readyAtMs: r.readyAtMs };
+      clock = Date.now();
     }
     return { fp: null, readyAtMs: params.deadlineMs };
   }

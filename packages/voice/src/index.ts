@@ -69,14 +69,26 @@ export {
 export {
   TARGET_LUFS,
   TARGET_TRUE_PEAK_DBTP,
+  catmull,
   kWeightHighPass,
   kWeightShelf,
   measureLoudness,
   normaliseLoudness,
   truePeakDbtp,
+  type Biquad,
   type LoudnessReading,
   type NormalisedAudio,
 } from "./loudness";
+export {
+  STREAM_DEFAULT_SAMPLE_RATE,
+  STREAM_DEFAULT_TRUE_PEAK_CEILING_DBTP,
+  STREAM_MAX_GAIN_DB,
+  STREAM_MAX_SLEW_DB_PER_SEC,
+  STREAM_MIN_GAIN_DB,
+  StreamingLoudnessNormaliser,
+  type StreamingLoudnessOptions,
+  type StreamingLoudnessStats,
+} from "./loudness-stream";
 export { CLAUSE_GAP_MS, renderPlaybackWav, SENTENCE_GAP_MS, speechSegments, SPLIT_CROSSFADE_MS, type PlaybackWav, type SpeechSegment } from "./playback-level";
 export { setProbeDecodeLogger, speakerWavFromProbe, type ProbeDecodeReason } from "./audio/probe-wav";
 export {
@@ -86,8 +98,10 @@ export {
   FISH_MEMORIAL_MODELS,
   FISH_PAID_MEMORIAL_MODELS,
   FISH_PAID_MODEL,
+  FISH_PCM_DEFAULT_SAMPLE_RATE,
   fishLatencyFor,
   fishPaidAllowed,
+  fishTtsPcmStream,
   memorialFishModels,
   MEMORIAL_FISH_CHUNK_LENGTH,
   MEMORIAL_FISH_LATENCY,
@@ -96,6 +110,9 @@ export {
   memorialFishPlayback,
   type FishMemorialModel,
   type FishSample,
+  type FishTtsOptions,
+  type FishTtsPcmStreamOptions,
+  type FishTtsPcmStreamResult,
 } from "./providers/fish";
 export { chooseFishModel, medianMs, resolveFishModel, type FishModelCandidate } from "./fish-model";
 export { elevenSubscription, type ElevenCapability } from "./providers/elevenlabs";
@@ -128,12 +145,17 @@ export {
 export {
   AI_DISCLOSURE,
   IPTC_TRAINED_ALGORITHMIC_MEDIA,
+  WAV_STREAM_PLACEHOLDER_SIZE,
   aiProvenanceHeaders,
   contentCredentialsJson,
+  finaliseStreamedWav,
   generatorTag,
   mp3WithAiProvenance,
+  readWavInfoTags,
   tagSynthesisedAudio,
+  wavStreamHeaderWithAiProvenance,
   wavWithAiProvenance,
+  type AiProvenanceInput,
   type SynthesisGenerator,
   type SynthesisProvenanceInput,
   type SynthesisedAudio,

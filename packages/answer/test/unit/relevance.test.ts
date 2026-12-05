@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyRelevance, checkRelevance, RELEVANCE_PROMPT, relevanceUserText } from "../../src/relevance";
+import type { Reply, Router } from "@posthumous/router";
+import { applyRelevance, checkRelevance, RELEVANCE_PROMPT, relevanceUserText, surroundingSnippet } from "../../src/relevance";
 import { verifyPlan } from "../../src/verify";
 import { fakeRouter } from "./fake-router";
 import { pack, prop, unit } from "./pack";
@@ -138,5 +139,142 @@ describe("isTagQuestion", () => {
     expect(isTagQuestion("You loved it, right?")).toBe(true);
     expect(isTagQuestion("Were you pleased they packed it?")).toBe(false);
     expect(isTagQuestion("What did you say, yes or no about it?")).toBe(false);
+  });
+});
+
+describe("surrounding unit context and multi-hop combinedVerdict", () => {
+  it("passes fenced surrounding unit context and sourceTitle to the judge when pack is supplied", async () => {
+    const fullUnit = [
+      "HARWOOD: Why were you put on the Apollo 1 Review Board?",
+      "BORMAN: I don’t know.",
+      "HARWOOD: Did anyone ever tell you who recommended you for that panel?",
+    ].join("\n");
+    const unitPack = pack([unit({ unitId: "board", text: fullUnit, sourceTitle: "Oral History 1999" })]);
+    const props = verifyPlan(
+      {
+        outcome: "ANSWER",
+        clipUnitId: null,
+        propositions: [prop({ id: "p1", text: "I don’t know.", support: [{ unitId: "board", quote: "I don’t know." }] })],
+      },
+      unitPack,
+    ).propositions;
+    const seenPrompts: string[] = [];
+    const spyRouter: Router = {
+      async complete(req): Promise<Reply> {
+        seenPrompts.push(req.messages.map((m) => m.content).join("\n"));
+        const payload = { results: [{ id: "p1", verdict: "unrelated", reason: "about the Apollo 1 board" }], combinedVerdict: "unrelated" };
+        return {
+          text: JSON.stringify(payload),
+          json: payload,
+          model: "fake-model",
+          provider: "fake",
+          keyFp: "fake",
+          finishReason: "stop",
+          usage: {},
+          attempts: [],
+          elapsedMs: 1,
+          ttftMs: null,
+        };
+      },
+      async *stream() {
+        /* tests do not stream */
+      },
+    };
+    const result = await checkRelevance(spyRouter, {
+      question: "How many hours did you sleep on 12 April 1999?",
+      context: "",
+      propositions: props,
+      pack: unitPack,
+    });
+    expect(result.combinedVerdict).toBe("unrelated");
+    expect(result.verdicts?.get("p1")).toBe("unrelated");
+    expect(seenPrompts[0]).toContain("sourceTitle=Oral History 1999");
+    expect(seenPrompts[0]).toContain("Surrounding unit context (not quoted):");
+    expect(seenPrompts[0]).toContain("<<EVIDENCE p1-context>>");
+    expect(seenPrompts[0]).toContain("Apollo 1 Review Board");
+    expect(RELEVANCE_PROMPT.version).toBe("7");
+    expect(RELEVANCE_PROMPT.text).toContain("combinedVerdict");
+    expect(RELEVANCE_PROMPT.text).toContain("generic refusal or memory-gap");
+  });
+
+  it("caps surroundingSnippet to roughly 400 characters around the quoted span", () => {
+    const prefix = "A ".repeat(220);
+    const quote = "We flew around the Moon ten times.";
+    const suffix = "B ".repeat(220);
+    const longUnit = unit({ unitId: "long", text: `${prefix}${quote}${suffix}` });
+    const snippet = surroundingSnippet(longUnit, prefix.length, prefix.length + quote.length);
+    expect(snippet).toContain(quote);
+    expect(snippet.startsWith("…")).toBe(true);
+    expect(snippet.endsWith("…")).toBe(true);
+    expect(snippet.length).toBeLessThanOrEqual(450);
+  });
+
+  it("keeps multi-part partial lines under failClosed when combinedVerdict is answers or >= 2 lines are partial", () => {
+    const props = verified(["p1", "cat", cat], ["p2", "daughter", daughter]);
+    const twoPartials = new Map<string, "answers" | "partial" | "unrelated">([
+      ["p1", "partial"],
+      ["p2", "partial"],
+    ]);
+    // Both halves partial with combinedVerdict === "answers" (multi-hop coverage).
+    expect(
+      applyRelevance(props, twoPartials, "Tell me about your cat and your daughter", {
+        failClosed: true,
+        combinedVerdict: "answers",
+      }).kept.map((p) => p.id),
+    ).toEqual(["p1", "p2"]);
+    // Two distinct partial lines also survive even if combinedVerdict was omitted or "partial".
+    expect(
+      applyRelevance(props, twoPartials, "Tell me about your cat and your daughter", {
+        failClosed: true,
+        combinedVerdict: "partial",
+      }).kept.map((p) => p.id),
+    ).toEqual(["p1", "p2"]);
+    // Mixed answers + partial survives when combinedVerdict === "answers".
+    const mixed = new Map<string, "answers" | "partial" | "unrelated">([
+      ["p1", "answers"],
+      ["p2", "partial"],
+    ]);
+    expect(
+      applyRelevance(props, mixed, "Tell me about your cat and your daughter", {
+        failClosed: true,
+        combinedVerdict: "answers",
+      }).kept.map((p) => p.id),
+    ).toEqual(["p1", "p2"]);
+  });
+
+  it("strictly drops single-line failClosed partials and tag-question partials even when combinedVerdict is answers", () => {
+    const single = verified(["p1", "cat", cat]);
+    expect(
+      applyRelevance(single, new Map([["p1", "partial"]]), "What did the cat eat?", {
+        failClosed: true,
+        combinedVerdict: "answers",
+      }).kept,
+    ).toHaveLength(0);
+
+    const pair = verified(["p1", "cat", cat], ["p2", "daughter", daughter]);
+    // Tag questions always drop partial lines even for multi-line pairs.
+    expect(
+      applyRelevance(
+        pair,
+        new Map([
+          ["p1", "partial"],
+          ["p2", "partial"],
+        ]),
+        "So you were pleased they packed it, yes?",
+        { failClosed: true, dropPartial: true, combinedVerdict: "answers" },
+      ).kept,
+    ).toHaveLength(0);
+    // Unrelated + single partial leaves only 1 non-unrelated line, so failClosed drops it too.
+    expect(
+      applyRelevance(
+        pair,
+        new Map([
+          ["p1", "unrelated"],
+          ["p2", "partial"],
+        ]),
+        "What did you eat?",
+        { failClosed: true, combinedVerdict: "answers" },
+      ).kept,
+    ).toHaveLength(0);
   });
 });

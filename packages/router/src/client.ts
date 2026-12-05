@@ -36,6 +36,8 @@ import {
   type BodyOpts,
 } from "./attempt";
 import { joinContinuation, repeatingTail } from "./streamParse";
+import { sleep } from "./sleep";
+import { jsonSlice } from "./schema";
 import type {
   AttemptRecord,
   CompleteOptions,
@@ -72,7 +74,9 @@ export function createRouter(deps: RouterDeps): Router {
     keys: { fp: string; secret: string }[],
     deadlineMs: number,
     nowMs: number,
+    signal?: AbortSignal,
   ): Promise<string> {
+    if (signal?.aborted) throw new RouterError("aborted");
     const fps = keys.map((k) => k.fp);
     for (let i = fps.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
@@ -80,6 +84,7 @@ export function createRouter(deps: RouterDeps): Router {
     }
     const rpm = provider.rpm ?? PER_MINUTE;
     while (nowMs < deadlineMs) {
+      if (signal?.aborted) throw new RouterError("aborted");
       const r = await deps.store.acquire({
         provider,
         model,
@@ -88,10 +93,17 @@ export function createRouter(deps: RouterDeps): Router {
         nowMs,
         deadlineMs,
         sharedPaceId: provider.sharedQuota ? provider.name : undefined,
+        signal,
       });
+      if (signal?.aborted) {
+        if (r.fp) await deps.store.release({ provider, fp: r.fp });
+        throw new RouterError("aborted");
+      }
       if (r.fp) return r.fp;
       if (r.readyAtMs > deadlineMs) throw new AllBusy("all keys busy");
-      await sleep(Math.min(50, r.readyAtMs - nowMs));
+      const remaining = deadlineMs - nowMs;
+      await sleep(Math.min(50, Math.max(0, r.readyAtMs - nowMs), remaining), signal);
+      if (signal?.aborted) throw new RouterError("aborted");
       nowMs = nowFn();
     }
     throw new AllBusy("all keys busy");
@@ -111,8 +123,13 @@ export function createRouter(deps: RouterDeps): Router {
     const budgetS = opts.budgetS ?? BUDGET_S;
     const maxDispatch = opts.maxDispatch ?? MAX_DISPATCH;
     const callStart = nowFn();
-    let deadlineMs = callStart + budgetS * 1000;
-    const rateLimitMs = opts.rateWaitLimitMs ?? RATE_WAIT_LIMIT_S * 1000;
+    // Honour the caller's deadlineMs (duration in ms) when provided, capped by budgetS.
+    const budgetMs =
+      opts.deadlineMs != null ? Math.max(0, Math.min(opts.deadlineMs, budgetS * 1000)) : budgetS * 1000;
+    let deadlineMs = callStart + budgetMs;
+    // Under a caller deadline, skip inter-pass rate-limit sleeps by default so failover is immediate.
+    const rateLimitMs =
+      opts.rateWaitLimitMs ?? (opts.deadlineMs != null ? 0 : RATE_WAIT_LIMIT_S * 1000);
     const hardEnd = opts.checkpoint != null ? Number.POSITIVE_INFINITY : deadlineMs + rateLimitMs;
 
     let chain = await orderModels(provider, opts.chain);
@@ -125,6 +142,8 @@ export function createRouter(deps: RouterDeps): Router {
     const attempts: AttemptRecord[] = [];
     const baseMessages = opts.messages;
     let messages = [...baseMessages];
+
+    if (opts.signal?.aborted) throw new RouterError("aborted");
 
     while (nowFn() < hardEnd) {
       let dispatched = 0;
@@ -143,9 +162,9 @@ export function createRouter(deps: RouterDeps): Router {
         let repair: Message[] = [];
 
         while (tried < MAX_KEYS_PER_MODEL && dispatched < maxDispatch) {
+          if (opts.signal?.aborted) throw new RouterError("aborted");
           if (nowFn() >= deadlineMs) throw new Exhausted(`budget spent; last: ${last}`);
           opts.checkpoint?.();
-          if (opts.signal?.aborted) throw new RouterError("aborted");
 
           const nowMs = nowFn();
           const attemptDeadline = Math.min(deadlineMs, nowMs + ATTEMPT_BUDGET_S * 1000);
@@ -155,7 +174,14 @@ export function createRouter(deps: RouterDeps): Router {
               fp = reuseFp;
               reuseFp = null;
             } else {
-              fp = await acquireKey(provider, model, keys.map((s) => ({ fp: keyFingerprint(s), secret: s })), attemptDeadline, nowMs);
+              fp = await acquireKey(
+                provider,
+                model,
+                keys.map((s) => ({ fp: keyFingerprint(s), secret: s })),
+                attemptDeadline,
+                nowMs,
+                opts.signal,
+              );
             }
           } catch (e) {
             if (e instanceof AllBusy) {
@@ -256,7 +282,8 @@ export function createRouter(deps: RouterDeps): Router {
               { role: "assistant", content: carried },
               { role: "user", content: CONTINUE_PROMPT },
             ];
-            deadlineMs = nowFn() + budgetS * 1000;
+            deadlineMs =
+              opts.deadlineMs != null ? Math.min(nowFn() + budgetMs, hardEnd) : nowFn() + budgetMs;
             dispatched--;
             tried--;
             continue;
@@ -326,9 +353,10 @@ export function createRouter(deps: RouterDeps): Router {
       if (waitMs == null || waitMs > DEPLETED_WAIT_S * 1000) break;
       const slice = Math.min(waitMs, ceiling - waited, Math.max(0, hardEnd - nowFn()));
       opts.onWait?.({ provider: provider.name, seconds: Math.round(slice / 1000), waited: Math.round(waited / 1000) });
-      await sleep(slice);
+      await sleep(slice, opts.signal);
+      if (opts.signal?.aborted) throw new RouterError("aborted");
       waited += slice;
-      deadlineMs = Math.max(deadlineMs, Math.min(nowFn() + budgetS * 1000, hardEnd));
+      deadlineMs = Math.max(deadlineMs, Math.min(nowFn() + budgetMs, hardEnd));
     }
 
     const msg = networkWait
@@ -378,9 +406,3 @@ function inferProvider(modelId: string): string {
     return "nim";
   }
 }
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
-
-import { jsonSlice } from "./schema";

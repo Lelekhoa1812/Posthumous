@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bridgeLine, catalogTexts } from "../../src/templates";
-import { exceedsSpokenCap, highRiskSpeech, planVoice, type VoiceInputLine } from "../../src/voice";
+import { exceedsSpokenCap, highRiskSpeech, planVoice, splitBreathGroups, type VoiceInputLine } from "../../src/voice";
+import { words } from "../../src/text";
 
 const QUOTE = "I arrived in Melbourne on 14 February 1979.";
 
@@ -117,5 +118,40 @@ describe("voice eligibility", () => {
       lines: [line({ text: long, quotes: [long], speakCandidate: long })],
     });
     expect(output[0]?.voice).toBe("TEXT_ONLY");
+  });
+
+  it("splits long oral-history sentences verbatim at natural breath boundaries without altering a single word", () => {
+    const shortQuote = "I arrived in Melbourne on 14 February 1979 with two suitcases and a small radio.";
+    expect(splitBreathGroups(shortQuote)).toEqual([shortQuote]);
+
+    const samples = [
+      // 40-word comma + em-dash + semicolon oral-history sentence
+      "So we ended up going around ten times, and I never really thought about going around behind— you would lose radio contact for forty minutes; but that was simply part of the mission plan we trained for every week.",
+      // 45-word sentence with parenthetical break (zero commas, previously muted!)
+      "And one of her jobs during those busy years in Houston was to (I guess she had assumed it)—was to not in any way show any kind of fear or any kind of trepidation over what I was doing.",
+      // 58-word multi-comma oral-history quote
+      "Bob Gilruth was the quiet force behind the entire space programme, and when everybody else got excited about schedules or publicity, he would sit back in his office, listen to the engineers who actually built the hardware, and make the calm technical decision that kept the flight crews safe on every single mission from Mercury through Apollo.",
+      // Colon + comma+conjunction sentence
+      "We had two clear rules for every test flight in the desert: check every switch before you light the engine, and never assume the chase pilot sees the same warning light on your panel until he calls it back.",
+    ];
+
+    for (const sample of samples) {
+      const chunks = splitBreathGroups(sample);
+      expect(chunks.length).toBeGreaterThanOrEqual(2);
+      // Every word is preserved verbatim with zero additions, edits or deletions.
+      expect(chunks.join(" ")).toBe(sample);
+      for (const chunk of chunks) {
+        expect(words(chunk).length).toBeLessThanOrEqual(28);
+      }
+      // Passes exceedsSpokenCap because every breath group is <= 35 words.
+      expect(exceedsSpokenCap(sample)).toBe(false);
+      const output = planVoice({
+        locale: "en",
+        question: "Tell me about that time.",
+        lines: [line({ text: sample, quotes: [sample], speakCandidate: sample })],
+      });
+      expect(output[0]?.voice).toBe("SPEAK");
+      expect(output[0]?.speakText).toBe(sample);
+    }
   });
 });

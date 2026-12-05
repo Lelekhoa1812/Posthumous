@@ -1,5 +1,6 @@
 import { OVERLOAD_BASE_S, OVERLOAD_MAX_S, OVERLOAD_WINDOW_S, PACE_WINDOW_S, RETIRE_S, retireSeconds } from "../constants";
 import type { Provider } from "../catalog";
+import { sleep } from "../sleep";
 import type { AcquireResult, RouterStateStore } from "./types";
 
 type CoolKey = `${string}:${string}`;
@@ -49,10 +50,12 @@ export class MemoryStateStore implements RouterStateStore {
     nowMs: number;
     deadlineMs: number;
     sharedPaceId?: string;
+    signal?: AbortSignal;
   }): Promise<AcquireResult> {
-    const { provider, model, keyFps, rpm, nowMs, deadlineMs, sharedPaceId } = params;
+    const { provider, model, keyFps, rpm, nowMs, deadlineMs, sharedPaceId, signal } = params;
     let clock = nowMs;
     while (true) {
+      if (signal?.aborted) return { fp: null, readyAtMs: clock };
       const usable = keyFps.filter((fp) => (this.bad.get(fp) ?? 0) <= clock);
       if (!usable.length) return { fp: null, readyAtMs: nowMs + RETIRE_S * 1000 };
       const ready: { fp: string; score: [number, number] }[] = [];
@@ -82,9 +85,10 @@ export class MemoryStateStore implements RouterStateStore {
       }
       const soonest = Math.min(...usable.map((fp) => this.readyAt(provider, fp, model, rpm, clock, sharedPaceId)));
       if (soonest > deadlineMs) return { fp: null, readyAtMs: soonest };
-      const wait = Math.min(10, Math.max(1, soonest - clock));
+      const wait = Math.min(10, Math.max(1, soonest - clock), Math.max(0, deadlineMs - clock));
       if (wait <= 0) return { fp: null, readyAtMs: soonest };
-      await sleep(wait);
+      await sleep(wait, signal);
+      if (signal?.aborted) return { fp: null, readyAtMs: soonest };
       clock = Date.now();
     }
   }
@@ -153,8 +157,4 @@ export class MemoryStateStore implements RouterStateStore {
     void params.provider;
     return (this.bad.get(params.fp) ?? 0) > params.nowMs;
   }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
 }

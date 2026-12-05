@@ -22,8 +22,10 @@ export interface SpeakOptions {
   audience?: "memorial" | "bench";
   /** Fish output container. Probes stay on the default mp3. Playback asks for wav. */
   format?: "mp3" | "wav" | "opus" | "pcm";
-  /** Pass false so Fish does not change level before our loudness step. */
+  /** Fish context-aware text normalisation for numbers, dates and abbreviations (not audio loudness). */
   normalize?: boolean;
+  /** Fish vendor audio loudness normalisation (`prosody.normalize_loudness`). */
+  normalizeLoudness?: boolean;
   /** Fish model for this call. Omit it to use the configured default (`FISH_AUDIO_TTS_MODEL`, else `s2.1-pro`). */
   model?: string;
 }
@@ -96,6 +98,7 @@ export function createSynthesiser(deps: VoiceDeps): Synthesiser {
                     : { latency: "normal" as const }),
                   ...(opts.format ? { format: opts.format } : {}),
                   ...(opts.normalize !== undefined ? { normalize: opts.normalize } : {}),
+                  ...(opts.normalizeLoudness !== undefined ? { normalizeLoudness: opts.normalizeLoudness } : {}),
                   ...(speed ? { speed } : {}),
                 },
                 deps.fetchImpl,

@@ -15,9 +15,10 @@ export async function POST(request: Request, ctx: RouteContext<"/api/v1/memorial
 }
 
 export async function DELETE(request: Request, ctx: RouteContext<"/api/v1/memorials/[subjectId]/invitations">) {
-  const { subjectId: _subjectId } = await ctx.params;
+  const { subjectId } = await ctx.params;
   return handle(request, async (actor) => {
-    const body = RevokeInvitationRequestSchema.parse(await readJson(request));
+    const raw = (await readJson(request)) as Record<string, unknown>;
+    const body = RevokeInvitationRequestSchema.parse({ ...raw, subjectId });
     return json(await revokeInvitation(actor, body, { idempotencyKey: idempotencyKey(request) }));
   });
 }

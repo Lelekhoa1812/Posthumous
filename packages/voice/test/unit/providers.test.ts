@@ -4,9 +4,11 @@ import {
   VoiceError,
   classify,
   FISH_DEFAULT_MEMORIAL_MODEL,
+  FISH_PCM_DEFAULT_SAMPLE_RATE,
   createCloner,
   createSynthesiser,
   createTranscriber,
+  fishTtsPcmStream,
   formatVoiceRef,
   isMemorialSlot,
   loadSpeechKeys,
@@ -291,11 +293,157 @@ describe("synthesiser", () => {
     expect(free.calls).toHaveLength(0);
   });
 
+  it("forwards prosody.normalize_loudness separately from top-level text normalize", async () => {
+    const { d, calls } = deps(() => audio());
+    const fp = loadSpeechKeys("fish_audio", TEST_ENV)[0]?.fp ?? "";
+    await createSynthesiser(d).speak(
+      { provider: "fish_audio", keyFp: fp, voiceId: "v1" },
+      "On 12 May 1984.",
+      { normalize: true, normalizeLoudness: false, speed: 1.05 },
+    );
+    const body = JSON.parse(String(calls[0]?.body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      normalize: true,
+      prosody: { speed: 1.05, volume: 0, normalize_loudness: false },
+    });
+  });
+
   it("refuses a voice whose account is not configured, and over-long text", async () => {
     const { d } = deps(() => audio());
     const s = createSynthesiser(d);
     await expect(s.speak({ provider: "fish_audio", keyFp: "ffffffffffff", voiceId: "v" }, "hi")).rejects.toMatchObject({ code: "not_configured" });
     const fp = loadSpeechKeys("fish_audio", TEST_ENV)[0]?.fp ?? "";
     await expect(s.speak({ provider: "fish_audio", keyFp: fp, voiceId: "v" }, "a".repeat(1501))).rejects.toMatchObject({ code: "invalid_request" });
+  });
+});
+
+describe("fishTtsPcmStream", () => {
+  function pcmStreamResponse(chunks: Uint8Array[], headers: Record<string, string> = {}) {
+    let i = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const next = chunks[i];
+        i += 1;
+        if (next) controller.enqueue(next);
+        else controller.close();
+      },
+    });
+    return new Response(body, { status: 200, headers: { "content-type": "audio/pcm", "x-request-id": "req-pcm-1", ...headers } });
+  }
+
+  it("sends pcm format, 24000 sample_rate, text normalize and prosody.normalize_loudness, and streams all chunks", async () => {
+    const key = loadSpeechKeys("fish_audio", TEST_ENV)[1]!;
+    const chunkA = new Uint8Array([1, 2, 3, 4, 5, 6]);
+    const chunkB = new Uint8Array([7, 8, 9, 10]);
+    const { d, calls, usage, state } = deps(() => pcmStreamResponse([chunkA, chunkB]));
+
+    const res = await fishTtsPcmStream({
+      key,
+      voiceId: "voice-pcm-1",
+      text: "  Hello 1984.  ",
+      pool: { state, usage },
+      fetchImpl: d.fetchImpl,
+    });
+
+    expect(res.sampleRate).toBe(FISH_PCM_DEFAULT_SAMPLE_RATE);
+    expect(res.ttfbMs).toBeGreaterThanOrEqual(0);
+    expect(res.requestId).toBe("req-pcm-1");
+
+    const received: number[] = [];
+    for await (const part of res.stream) {
+      received.push(...part);
+    }
+    expect(received).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe("https://api.fish.audio/v1/tts");
+    expect(calls[0]?.headers.model).toBe(FISH_DEFAULT_MEMORIAL_MODEL);
+    expect(keyOf(calls[0]?.headers ?? {})).toBe(TEST_ENV.FISH_AUDIO_API_KEY_2);
+    const body = JSON.parse(String(calls[0]?.body)) as Record<string, unknown>;
+    expect(body).toEqual({
+      text: "Hello 1984.",
+      reference_id: "voice-pcm-1",
+      format: "pcm",
+      sample_rate: 24_000,
+      latency: "balanced",
+      chunk_length: 100,
+      normalize: true,
+      prosody: { speed: 1, volume: 0, normalize_loudness: true },
+    });
+    expect(usage.events).toEqual([
+      expect.objectContaining({
+        provider: "fish_audio",
+        keyFp: key.fp,
+        feature: "tts",
+        units: 11,
+        unitKind: "characters",
+        status: "OK",
+        requestId: "req-pcm-1",
+      }),
+    ]);
+  });
+
+  it("retries once on a transient 503 before the first byte and succeeds", async () => {
+    const key = loadSpeechKeys("fish_audio", TEST_ENV)[0]!;
+    let attempts = 0;
+    const { d, usage, state } = deps(() => {
+      attempts += 1;
+      if (attempts === 1) return json(503, { message: "busy" });
+      return pcmStreamResponse([new Uint8Array([10, 20, 30, 40])]);
+    });
+
+    const res = await fishTtsPcmStream({
+      key,
+      voiceId: "voice-retry",
+      text: "Hi there.",
+      model: "s3-pro",
+      sampleRate: 16_000,
+      speed: 1.1,
+      normalizeLoudness: false,
+      pool: { state, usage },
+      fetchImpl: d.fetchImpl,
+    });
+
+    const chunks: Uint8Array[] = [];
+    for await (const c of res.stream) chunks.push(c);
+    expect(attempts).toBe(2);
+    expect(res.sampleRate).toBe(16_000);
+    expect(chunks).toHaveLength(1);
+    expect(usage.events).toHaveLength(1);
+    expect(usage.events[0]?.status).toBe("OK");
+  });
+
+  it("cools the key on 429 without leaking secrets or spoken text in errors", async () => {
+    const key = loadSpeechKeys("fish_audio", TEST_ENV)[0]!;
+    const spokenSecret = "Private memorial sentence never logged";
+    const { d, calls, usage, state } = deps(() => json(429, { message: "rate limited" }, { "retry-after": "25" }));
+
+    const err = await fishTtsPcmStream({
+      key,
+      voiceId: "voice-cool",
+      text: spokenSecret,
+      pool: { state, usage },
+      fetchImpl: d.fetchImpl,
+    }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(VoiceError);
+    expect((err as VoiceError).code).toBe("rate_limited");
+    expect((err as VoiceError).message).not.toContain(key.secret);
+    expect((err as VoiceError).message).not.toContain(spokenSecret);
+    expect(calls).toHaveLength(1);
+    expect(await state.coolUntil("fish_audio", key.fp, "tts")).toBeGreaterThan(Date.now());
+    expect(usage.events[0]?.status).toBe("RATE_LIMITED");
+
+    // Subsequent call immediately reports exhausted without hitting the network.
+    await expect(
+      fishTtsPcmStream({
+        key,
+        voiceId: "voice-cool",
+        text: "Next.",
+        pool: { state, usage },
+        fetchImpl: d.fetchImpl,
+      }),
+    ).rejects.toMatchObject({ code: "exhausted" });
+    expect(calls).toHaveLength(1);
   });
 });

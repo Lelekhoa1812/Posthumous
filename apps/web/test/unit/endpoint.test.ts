@@ -8,6 +8,7 @@ import {
   HESITANT_END_MS,
   INCOMPLETE_END_MS,
   MAX_UTTERANCE_MS,
+  ONSET_RMS_FLOOR,
   SILENCE_END_MS,
   createEndpointer,
   type EndpointOutput,
@@ -67,6 +68,64 @@ describe("endpoint: turn start", () => {
   it("ignores a two-frame blip such as \"mm\"", () => {
     const ep = createEndpointer();
     const { out } = feed(ep, 0, [[64, 0.9], [1000, SILENT]]);
+    expect(out).toEqual([]);
+    expect(ep.current).toBe("idle");
+  });
+
+  it("blocks quiet ambient hum or clicks below ONSET_RMS_FLOOR from falsely opening a turn", () => {
+    expect(ONSET_RMS_FLOOR).toBe(0.004);
+    const ep = createEndpointer();
+    const out: EndpointOutput[] = [];
+    for (let t = 0; t < 500; t += STEP) {
+      out.push(...ep.push({ type: "frame", tMs: t, speechProb: VOICED, rms: 0.001 }));
+    }
+    expect(out).toEqual([]);
+    expect(ep.current).toBe("idle");
+  });
+
+  it("allows soft speech at or above ONSET_RMS_FLOOR to open a turn while idle", () => {
+    const ep = createEndpointer();
+    const quietOut: EndpointOutput[] = [];
+    for (let t = 0; t < 256; t += STEP) {
+      quietOut.push(...ep.push({ type: "frame", tMs: t, speechProb: VOICED, rms: 0.001 }));
+    }
+    expect(quietOut).toEqual([]);
+    expect(ep.current).toBe("idle");
+
+    const softOut: EndpointOutput[] = [];
+    for (let t = 256; t < 448; t += STEP) {
+      softOut.push(...ep.push({ type: "frame", tMs: t, speechProb: VOICED, rms: 0.006 }));
+    }
+    expect(kinds(softOut)).toEqual(["speechStart"]);
+    expect(softOut[0]).toMatchObject({ type: "speechStart", startMs: 256 });
+    expect(ep.current).toBe("speaking");
+  });
+
+  it("keeps quiet voiced frames inside an already-open turn without cutting soft trailing speech", () => {
+    const ep = createEndpointer();
+    const startOut: EndpointOutput[] = [];
+    for (let t = 0; t < 200; t += STEP) {
+      startOut.push(...ep.push({ type: "frame", tMs: t, speechProb: VOICED, rms: ONSET_RMS_FLOOR }));
+    }
+    expect(kinds(startOut)).toEqual(["speechStart"]);
+
+    // Soft trailing syllables below ONSET_RMS_FLOOR still count as speech once the turn is open.
+    const softOut: EndpointOutput[] = [];
+    for (let t = 224; t < 2000; t += STEP) {
+      softOut.push(...ep.push({ type: "frame", tMs: t, speechProb: VOICED, rms: 0.001 }));
+    }
+    expect(softOut).toEqual([]);
+    expect(ep.current).toBe("speaking");
+  });
+
+  it("still applies the stricter BARGE_IN_RMS_FLOOR while the agent speaks", () => {
+    const ep = createEndpointer();
+    ep.push({ type: "agentSpeakingStart", tMs: 0 });
+    const out: EndpointOutput[] = [];
+    // Soft speech (0.006) passes ONSET_RMS_FLOOR (0.004) but stays below BARGE_IN_RMS_FLOOR (0.008).
+    for (let t = 2000; t < 3000; t += STEP) {
+      out.push(...ep.push({ type: "frame", tMs: t, speechProb: VOICED, rms: 0.006 }));
+    }
     expect(out).toEqual([]);
     expect(ep.current).toBe("idle");
   });

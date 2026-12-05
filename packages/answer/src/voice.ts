@@ -34,10 +34,69 @@ export function highRiskSpeech(input: string): boolean {
   return HIGH_RISK.some((pattern) => pattern.test(text));
 }
 
+const CLAUSE_CONJUNCTION = new Set([
+  "and", "but", "so", "or", "yet", "because", "which", "while", "although", "though",
+  "since", "where", "when", "until", "unless", "however", "then",
+  "va", "nhung", "nen", "vi", "ma", "roi", "con", "thi",
+]);
+
+const STRONG_PAUSE_END = /[.!?…;:—–]["”'’)\]]*$/u;
+const DASH_START = /^[—–]/u;
+const COMMA_END = /,["”'’)\]]*$/u;
+const PAREN_OPEN = /^\(/;
+const PAREN_CLOSE = /\)[,;:—–]?$/;
+
+function pauseTier(prev: string, next: string): number {
+  if (STRONG_PAUSE_END.test(prev) || DASH_START.test(next)) return 4;
+  if (COMMA_END.test(prev)) {
+    const nextWord = fold(next).replace(/^["“'‘(\[]+/, "");
+    return CLAUSE_CONJUNCTION.has(nextWord) ? 3 : 2;
+  }
+  if (PAREN_OPEN.test(next) || PAREN_CLOSE.test(prev)) return 3;
+  return 0;
+}
+
+function splitTokens(tokens: readonly string[], maxWords: number): string[][] {
+  const n = tokens.length;
+  if (n <= maxWords) return [[...tokens]];
+  const minChunk = Math.min(4, Math.floor(n / 4));
+  const mid = n / 2;
+  let bestIndex = -1;
+  let bestScore = -Infinity;
+  for (let i = Math.max(1, minChunk); i <= n - Math.max(1, minChunk); i++) {
+    const tier = pauseTier(tokens[i - 1]!, tokens[i]!);
+    if (tier === 0) continue;
+    const balance = 1 - Math.abs(i - mid) / mid;
+    const fitsBoth = i <= maxWords && n - i <= maxWords ? 2.0 : 0;
+    const score = tier * 0.6 + balance * 1.5 + fitsBoth;
+    if (score > bestScore) {
+      bestScore = score;
+      bestIndex = i;
+    }
+  }
+  if (bestIndex < 0) return [[...tokens]];
+  return [
+    ...splitTokens(tokens.slice(0, bestIndex), maxWords),
+    ...splitTokens(tokens.slice(bestIndex), maxWords),
+  ];
+}
+
+/**
+ * Splits long sentences (> 30 words by default) into verbatim breath groups at natural spoken pause boundaries
+ * (em-dash, semicolon, colon, comma+conjunction, parenthetical or comma near the midpoint) without altering,
+ * adding or deleting a single word. `splitBreathGroups(t).join(" ")` preserves every word verbatim.
+ */
+export function splitBreathGroups(text: string, maxWords = 28): string[] {
+  const tokens = words(text);
+  if (tokens.length === 0) return [];
+  const trigger = maxWords === 28 ? 30 : maxWords;
+  if (tokens.length <= trigger) return [tokens.join(" ")];
+  return splitTokens(tokens, maxWords).map((chunk) => chunk.join(" "));
+}
+
 export function exceedsSpokenCap(input: string): boolean {
   if (words(input).length <= 35) return false;
-  const commas = (input.match(/,/g) ?? []).length;
-  return commas < 3;
+  return !splitBreathGroups(input).every((chunk) => words(chunk).length <= 35);
 }
 
 /**

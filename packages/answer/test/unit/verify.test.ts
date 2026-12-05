@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PLANNER_PROMPT, plannerUserText } from "../../src/prompts";
 import { applyEntailment, checkProposition, locateQuote, verifyPlan } from "../../src/verify";
 import { ASSET, CLAIM, SEG, SEG_2, pack, prop, unit } from "./pack";
 
@@ -230,5 +231,91 @@ describe("display quotes from transcripts", () => {
     const evidence = result.evidence![0]!;
     expect(evidence.quote).toBe("Don’t know why. Nobody ever said anything to me about it.");
     expect(text.slice(evidence.charStart, evidence.charEnd)).toBe("Don’t know why.  Nobody ever said anything\nto me about it.");
+  });
+});
+
+describe("quote-boundary and multi-sentence guards", () => {
+  it("rejects a mid-sentence lowercase fragment with QUOTE_FRAGMENT and requests repair", () => {
+    const orbitText =
+      "So we ended up going around 10 times, and I never really thought about losing radio contact.";
+    const p = pack([unit({ unitId: "orbit", text: orbitText })]);
+    const fragment = "going around 10 times";
+    const check = checkProposition(prop({ text: fragment, directQuote: true, support: [{ unitId: "orbit", quote: fragment }] }), p);
+    expect(check.accepted).toBe(false);
+    expect(check.failures).toEqual(["QUOTE_FRAGMENT"]);
+    const planCheck = verifyPlan(
+      { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ text: fragment, directQuote: true, support: [{ unitId: "orbit", quote: fragment }] })] },
+      p,
+    );
+    expect(planCheck.needsRepair).toBe(true);
+  });
+
+  it("rejects a Vietnamese mid-sentence lowercase fragment while allowing uppercase Vietnamese mid-unit", () => {
+    const viText = "Hôm đó tôi đến thăm bà ngoại. Đà Nẵng rất yên bình.";
+    const p = pack([unit({ unitId: "vi", text: viText })]);
+    const fragment = "đến thăm bà ngoại.";
+    expect(
+      checkProposition(prop({ text: fragment, directQuote: true, support: [{ unitId: "vi", quote: fragment }] }), p).failures,
+    ).toEqual(["QUOTE_FRAGMENT"]);
+    const full = "Đà Nẵng rất yên bình.";
+    expect(
+      checkProposition(prop({ text: full, directQuote: true, support: [{ unitId: "vi", quote: full }] }), p).accepted,
+    ).toBe(true);
+  });
+
+  it("allows lowercase quotes at valid boundaries (unit start, newline, speaker colon, opening quote/bracket, sentence stop)", () => {
+    const samples: Array<{ text: string; quote: string }> = [
+      { text: "going around 10 times was routine.", quote: "going around 10 times was routine." },
+      { text: "First sentence.\nsecond line starts lowercase.", quote: "second line starts lowercase." },
+      { text: "HARWOOD: Question?\nBORMAN: going around 10 times.", quote: "going around 10 times." },
+      { text: "First sentence. second sentence lowercase.", quote: "second sentence lowercase." },
+      { text: "She said “well that was fine.”", quote: "well that was fine.”" },
+      { text: "Note (parenthetical aside here) ended.", quote: "parenthetical aside here" },
+    ];
+    for (const sample of samples) {
+      const p = pack([unit({ unitId: "u", text: sample.text })]);
+      const check = checkProposition(prop({ text: sample.quote, directQuote: true, support: [{ unitId: "u", quote: sample.quote }] }), p);
+      expect(check.accepted, sample.text).toBe(true);
+    }
+  });
+
+  it("rejects long multi-sentence dumps (> 2 sentences and > 25 words) with MULTI_SENTENCE while allowing short exclamations", () => {
+    const dump =
+      "I never will forget he had Big Daddy. And then he just lost it all. He was a great guy, Joe Shea. Everybody liked him. He worked very hard until he could not take the pressure anymore.";
+    const shortExclaim = "Oh I was very happy. Very pleased.";
+    const shortThree = "Yes. I did. It was wonderful.";
+    const abbrev =
+      "Mr. Robert R. Gilruth told the U.S. committee that the team was ready to fly on schedule. He led the whole programme with calm authority.";
+    const p = pack([
+      unit({ unitId: "dump", text: dump }),
+      unit({ unitId: "short", text: `${shortExclaim} ${shortThree}` }),
+      unit({ unitId: "abbrev", text: abbrev }),
+    ]);
+
+    const dumpCheck = checkProposition(prop({ text: dump, directQuote: true, support: [{ unitId: "dump", quote: dump }] }), p);
+    expect(dumpCheck.accepted).toBe(false);
+    expect(dumpCheck.failures).toEqual(["MULTI_SENTENCE"]);
+
+    expect(
+      checkProposition(prop({ text: shortExclaim, directQuote: true, support: [{ unitId: "short", quote: shortExclaim }] }), p).accepted,
+    ).toBe(true);
+    expect(
+      checkProposition(prop({ text: shortThree, directQuote: true, support: [{ unitId: "short", quote: shortThree }] }), p).accepted,
+    ).toBe(true);
+    expect(
+      checkProposition(prop({ text: abbrev, directQuote: true, support: [{ unitId: "abbrev", quote: abbrev }] }), p).accepted,
+    ).toBe(true);
+  });
+
+  it("includes planner rules for unrelated disclaimers and shorter sentences, plus targeted repair hints", () => {
+    expect(PLANNER_PROMPT.version).toBe("7");
+    expect(PLANNER_PROMPT.text).toContain("I don't know");
+    expect(PLANNER_PROMPT.text).toContain("under 30 words");
+    const pk = pack([unit({ unitId: "u1", text: "I didn't think that was funny at all." })]);
+    const stanceRepair = plannerUserText("So you were pleased, yes?", pk, [{ id: "p1", failures: ["RELEVANCE_PARTIAL_STANCE"] }]);
+    expect(stanceRepair).toContain("RELEVANCE_PARTIAL_STANCE");
+    expect(stanceRepair).toContain("directly states their stance");
+    const boundaryRepair = plannerUserText("How many orbits?", pk, [{ id: "p1", failures: ["QUOTE_FRAGMENT"] }]);
+    expect(boundaryRepair).toContain("complete sentence");
   });
 });

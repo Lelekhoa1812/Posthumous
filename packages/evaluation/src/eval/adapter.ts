@@ -29,6 +29,8 @@ export type AskResult = {
   voiceViolations?: number;
   speechChecked?: boolean;
   speechViolations?: number;
+  /** Optional pre-computed confidence score in [0, 1] (e.g. TurnConfidence.score). */
+  confidence?: number;
 };
 
 export type ExistenceProbe = {

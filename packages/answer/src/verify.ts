@@ -156,6 +156,51 @@ function classMismatch(kind: Proposition["kind"], spans: SupportSpan[]): boolean
   return spans.some((span) => !span.unit.authoredBySubject || span.unit.assertionKind !== "SUBJECT_DIRECT");
 }
 
+const LOWERCASE_LETTER_START = /^\p{Ll}/u;
+const QUOTE_BOUNDARY_BEFORE = /[.!?…:\n"“'‘(\[{]/;
+const ABBREVIATION = /\b(?:Mr|Mrs|Ms|Dr|Gen|Col|Lt|Capt|Sgt|Maj|Adm|Jr|Sr|St|No|Prof|Gov|Sen|Rep|Rev|Inc|Ltd|Co|Corp|vs|etc|e\.g|i\.e|U\.S|U\.S\.A|a\.m|p\.m|[A-Z])\.$/i;
+
+/**
+ * Rejects mid-sentence lowercase fragments such as "going around 10 times" cut out of a longer sentence.
+ * A lowercase start is still allowed at unit start, after a line break, speaker colon, opening quote/bracket,
+ * or sentence-ending punctuation.
+ */
+function isQuoteFragment(unitText: string, charStart: number, quote: string): boolean {
+  if (charStart <= 0) return false;
+  const trimmed = quote.trimStart();
+  if (!LOWERCASE_LETTER_START.test(trimmed)) return false;
+  let i = charStart - 1;
+  while (i >= 0 && (unitText[i] === " " || unitText[i] === "\t" || unitText[i] === "\r")) i -= 1;
+  if (i < 0) return false;
+  return !QUOTE_BOUNDARY_BEFORE.test(unitText[i]!);
+}
+
+/** Counts terminal sentences in a quote while ignoring abbreviations, middle initials and ellipses. */
+function terminalSentenceCount(text: string): number {
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (!cleaned) return 0;
+  const norm = cleaned.replace(/\.{2,}/g, "…");
+  let count = 0;
+  const re = /([.!?])["”'’)\]]*(?=\s|$)/g;
+  for (const match of norm.matchAll(re)) {
+    const idx = match.index ?? 0;
+    if (match[1] === ".") {
+      const before = norm.slice(Math.max(0, idx - 12), idx + 1);
+      if (ABBREVIATION.test(before)) continue;
+    }
+    count += 1;
+  }
+  const withoutClosing = norm.replace(/["”'’)\]]+$/u, "");
+  if (count === 0) return 1;
+  if (!/[.!?…]$/.test(withoutClosing)) count += 1;
+  return count;
+}
+
+/** Allows short 2-3 sentence exclamations ("Oh I was very happy. Very pleased."), blocks long multi-sentence dumps. */
+function isMultiSentenceQuote(quote: string): boolean {
+  return terminalSentenceCount(quote) > 2 && words(quote).length > 25;
+}
+
 function negationFlip(proposition: string, spans: SupportSpan[], pack: EvidencePack, claimIds: string[]): boolean {
   const propNeg = isNegative(proposition);
   if (spans.some((span) => isNegative(span.quote) !== propNeg)) return true;
@@ -197,6 +242,12 @@ export function checkProposition(input: unknown, pack: EvidencePack, options: Ve
     return fail(prop.id, "STYLE_NOT_EVIDENCE");
   }
   if (classMismatch(prop.kind, spans)) return fail(prop.id, "CLASS_SOURCE_MISMATCH");
+  if (spans.some((span) => (prop.directQuote || sameWords(prop.text, span.quote)) && isQuoteFragment(span.unit.text, span.charStart, span.quote))) {
+    return fail(prop.id, "QUOTE_FRAGMENT");
+  }
+  if (spans.some((span) => isMultiSentenceQuote(span.quote))) {
+    return fail(prop.id, "MULTI_SENTENCE");
+  }
   if (negationFlip(prop.text, spans, pack, prop.claimIds)) return fail(prop.id, "NEGATION_FLIP");
 
   const highRisk = options.highRisk || pack.claims.some((claim) => prop.claimIds.includes(claim.claimId) && claim.sensitivity === "HIGH_RISK");

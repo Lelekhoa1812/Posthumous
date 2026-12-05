@@ -227,7 +227,9 @@ export async function revokeInvitation(
   }, {
     precheck: async (tx) => {
       const inv = await tx.selectFrom("invitations").selectAll().where("id", "=", input.invitationId).executeTakeFirst();
-      if (!inv) throw new ServiceError("not_found", "invitation_not_found");
+      if (!inv || (input.subjectId && inv.subject_id !== input.subjectId)) {
+        throw new ServiceError("not_found", "invitation_not_found");
+      }
       await requireAbac(tx, actor.accountId, inv.subject_id, "open_dispute", {
         action: "invitation.revoke",
         targetType: "invitation",

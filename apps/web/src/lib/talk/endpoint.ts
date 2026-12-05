@@ -15,6 +15,12 @@ export const HOVER_PROB = 0.3;
 /** Voiced time needed before a user turn starts. */
 export const ONSET_MS = 120;
 /**
+ * Frame loudness (RMS of the 16 kHz frame, full scale 1.0) below which a voiced frame cannot open a new turn while the
+ * memorial is silent: about -48 dBFS. Quiet ambient hum, distant television or microphone clicks sit below it; soft
+ * speech sits above. Applies only while idle; frames without an rms value are not gated.
+ */
+export const ONSET_RMS_FLOOR = 0.004;
+/**
  * Voiced time, above the loudness floor and after the grace window, that confirms an interruption of the memorial's
  * voice. Shorter sounds are backchannels ("mm-hm", "yeah"). LiveKit Agents uses 0.5 s (`min_interruption_duration`).
  */
@@ -162,8 +168,9 @@ export class Endpointer {
   }
 
   private idleFrame(tMs: number, voiced: boolean, rms: number | undefined): EndpointOutput[] {
-    // While the memorial speaks, a quiet voiced frame (residual echo, a distant voice) cannot interrupt.
-    const counts = voiced && (!this.agentSpeaking || rms === undefined || rms >= BARGE_IN_RMS_FLOOR);
+    // While idle, quiet ambient hum cannot open a turn; while the memorial speaks, residual echo cannot interrupt.
+    const floor = this.agentSpeaking ? BARGE_IN_RMS_FLOOR : ONSET_RMS_FLOOR;
+    const counts = voiced && (rms === undefined || rms >= floor);
     if (!counts) {
       // A short dip inside an interruption run is tolerated; the VAD drops single frames mid-word.
       if (this.run && this.agentSpeaking && this.run.gaps < BARGE_IN_GAP_FRAMES) {

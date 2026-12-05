@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** A silence this long before any answer audio gets a short spoken cue. Shorter feels like interrupting; longer feels like a dead line. */
 export const THINKING_CUE_AFTER_MS = 700;
@@ -8,12 +8,20 @@ export const THINKING_CUE_AFTER_MS = 700;
 const CUE_COUNT = 2;
 /** A cue that has not finished in this long is dropped so the answer is never held up by it. */
 const CUE_MAX_WAIT_MS = 2500;
+/** Cue volume while a possible interruption is being confirmed. Matches the memorial voice duck level. */
+const DUCK_VOLUME = 0.25;
+/** Smooth volume glide duration when ducking or restoring the cue. */
+const DUCK_RAMP_MS = 60;
 
 export type ThinkingCue = {
+  /** True while cue audio is actively playing, until it ends, errors or is stopped. */
+  playing: boolean;
   /** A turn was sent. Starts the wait; the cue plays only if nothing has answered after THINKING_CUE_AFTER_MS. */
   begin: () => void;
   /** The answer is in. Cancels a cue not yet started and resolves once a playing cue has ended. */
   settle: () => Promise<void>;
+  /** Lowers or restores the cue's volume while a possible interruption is being confirmed. */
+  duck: (ducked: boolean) => void;
   /** Everything stops now: the user spoke, the turn failed, the voice was turned off. */
   stop: () => void;
 };
@@ -25,19 +33,60 @@ export type ThinkingCue = {
  */
 export function useThinkingCue(input: { sessionId: string | null; locale: "en" | "vi"; wanted: () => boolean }): ThinkingCue {
   const { sessionId, locale, wanted } = input;
+  const [playing, setPlaying] = useState(false);
   const player = useRef<HTMLAudioElement | null>(null);
   const timer = useRef<number | null>(null);
+  const ramp = useRef<number | null>(null);
   const token = useRef(0);
   const finish = useRef<(() => void) | null>(null);
   const clips = useRef(new Map<string, Promise<string | null>>());
   const urls = useRef<string[]>([]);
   const turns = useRef(0);
 
+  function cancelRamp() {
+    if (ramp.current !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(ramp.current);
+    }
+    ramp.current = null;
+  }
+
+  function duck(ducked: boolean) {
+    const element = player.current;
+    if (!element) return;
+    cancelRamp();
+    const target = ducked ? DUCK_VOLUME : 1;
+    const startVolume = element.volume;
+    if (
+      Math.abs(startVolume - target) < 0.005 ||
+      typeof requestAnimationFrame !== "function" ||
+      typeof performance === "undefined"
+    ) {
+      element.volume = target;
+      return;
+    }
+    const startTime = performance.now();
+    const step = (now: number) => {
+      const progress = Math.min(1, Math.max(0, (now - startTime) / DUCK_RAMP_MS));
+      element.volume = startVolume + (target - startVolume) * progress;
+      if (progress < 1) {
+        ramp.current = requestAnimationFrame(step);
+      } else {
+        ramp.current = null;
+        element.volume = target;
+      }
+    };
+    ramp.current = requestAnimationFrame(step);
+  }
+
   useEffect(() => {
     const keptUrls = urls.current;
     const keptClips = clips.current;
     return () => {
       if (timer.current !== null) window.clearTimeout(timer.current);
+      if (ramp.current !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(ramp.current);
+        ramp.current = null;
+      }
       player.current?.pause();
       for (const url of keptUrls) URL.revokeObjectURL(url);
       keptUrls.length = 0;
@@ -79,9 +128,15 @@ export function useThinkingCue(input: { sessionId: string | null; locale: "en" |
       window.clearTimeout(timer.current);
       timer.current = null;
     }
-    player.current?.pause();
-    finish.current?.();
+    cancelRamp();
+    if (player.current) {
+      player.current.pause();
+      player.current.volume = 1;
+    }
+    const pending = finish.current;
     finish.current = null;
+    pending?.();
+    setPlaying(false);
   }
 
   function begin() {
@@ -98,16 +153,25 @@ export function useThinkingCue(input: { sessionId: string | null; locale: "en" |
         if (!url || mine !== token.current || !wanted()) return;
         const element = player.current ?? new Audio();
         player.current = element;
+        cancelRamp();
+        element.volume = 1;
         element.src = url;
+        let settled = false;
         const ended = new Promise<void>((resolve) => {
+          const onEnd = () => {
+            finish.current?.();
+          };
           const done = () => {
-            element.removeEventListener("ended", done);
-            element.removeEventListener("error", done);
+            if (settled) return;
+            settled = true;
+            element.removeEventListener("ended", onEnd);
+            element.removeEventListener("error", onEnd);
             if (finish.current === done) finish.current = null;
+            setPlaying(false);
             resolve();
           };
-          element.addEventListener("ended", done);
-          element.addEventListener("error", done);
+          element.addEventListener("ended", onEnd);
+          element.addEventListener("error", onEnd);
           finish.current = done;
         });
         try {
@@ -116,6 +180,12 @@ export function useThinkingCue(input: { sessionId: string | null; locale: "en" |
           finish.current?.();
           return;
         }
+        if (settled || mine !== token.current) {
+          element.pause();
+          finish.current?.();
+          return;
+        }
+        setPlaying(true);
         await ended;
       })();
     }, THINKING_CUE_AFTER_MS);
@@ -138,13 +208,15 @@ export function useThinkingCue(input: { sessionId: string | null; locale: "en" |
         resolve();
       }, CUE_MAX_WAIT_MS);
       const previous = finish.current;
-      finish.current = () => {
+      const wrapped = () => {
         window.clearTimeout(guard);
+        if (finish.current === wrapped) finish.current = null;
         previous?.();
         resolve();
       };
+      finish.current = wrapped;
     });
   }
 
-  return { begin, settle, stop };
+  return { playing, begin, settle, duck, stop };
 }

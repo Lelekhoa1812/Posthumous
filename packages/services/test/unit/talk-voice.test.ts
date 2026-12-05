@@ -277,6 +277,29 @@ describe("speakTalkLine: audio", () => {
     expect(Number(usage[0]?.values.units)).toBeGreaterThanOrEqual(1);
   });
 
+  it("reserves estimated seconds before calling synthesis so concurrent requests cannot race past the daily cap", async () => {
+    let usageCountAtSynth = -1;
+    configureVoiceRuntimeForTests({
+      synthesiser: {
+        async speak(_ref: unknown, text: string, opts?: { language?: string }) {
+          usageCountAtSynth = fake.inserted.filter((row) => row.table === "speech_usage").length;
+          synthCalls.push({ text, language: opts?.language });
+          return { bytes: encodeWav(new Float32Array(48_000), 24_000), mime: "audio/wav" };
+        },
+      } as never,
+      previewCache: {
+        async read(key: string) {
+          return byteStore.get(key) ?? null;
+        },
+        async write(key: string, bytes: Uint8Array) {
+          byteStore.set(key, bytes);
+        },
+      } as never,
+    });
+    await speakTalkLine(actor, request);
+    expect(usageCountAtSynth).toBe(1);
+  });
+
   it("estimates a line at 150 words a minute, at least one second", () => {
     expect(estimateSeconds("")).toBe(1);
     expect(estimateSeconds(Array.from({ length: 150 }, () => "word").join(" "))).toBe(60);

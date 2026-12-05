@@ -8,6 +8,7 @@ import {
   type StepUpVerifyResponse,
 } from "@posthumous/contracts";
 import { sql, withActor, type Tx } from "@posthumous/db";
+import { auditAfterFailure, insertAuditDeny, insertAuditOk } from "./audit";
 import { ServiceError } from "./errors";
 import type { ServiceActor } from "./types";
 
@@ -81,9 +82,27 @@ export async function requestStepUp(actor: ServiceActor): Promise<StepUpRequestR
       select app.open_step_up_challenge() as open_step_up_challenge
     `.execute(tx);
     const expires = opened.rows[0]?.open_step_up_challenge ?? null;
-    if (!expires) throw new ServiceError("rate_limited", "step_up_rate_limited");
+    if (!expires) {
+      await insertAuditDeny(tx, actor.accountId, {
+        workspaceId: null,
+        action: "step_up.request",
+        targetType: "account",
+        targetId: actor.accountId,
+        reasonCode: "step_up_rate_limited",
+        traceId: actor.traceId,
+      });
+      throw new ServiceError("rate_limited", "step_up_rate_limited");
+    }
     const account = await tx.selectFrom("accounts").select("email").where("id", "=", actor.accountId).executeTakeFirst();
     if (!account?.email) throw new ServiceError("invalid", "step_up_no_email");
+    // Audit metadata only: never log the email address or the six-digit code (invariant 7).
+    await insertAuditOk(tx, actor.accountId, {
+      workspaceId: null,
+      action: "step_up.request",
+      targetType: "account",
+      targetId: actor.accountId,
+      traceId: actor.traceId,
+    });
     return { email: account.email, expiresAt: new Date(expires) };
   });
   await requireSender().sendCode(email);
@@ -107,12 +126,40 @@ export async function verifyStepUp(actor: ServiceActor, input: unknown): Promise
     }>`select * from app.begin_step_up_attempt()`.execute(tx);
     return reserved.rows[0] ?? null;
   });
-  if (!open?.r_challenge_id) throw new ServiceError("step_up_required", "step_up_required");
-  if (open.r_locked) throw new ServiceError("rate_limited", "step_up_locked");
+  if (!open?.r_challenge_id) {
+    await auditAfterFailure(actor, {
+      workspaceId: null,
+      action: "step_up.verify",
+      targetType: "account",
+      targetId: actor.accountId,
+      reasonCode: "step_up_required",
+      traceId: actor.traceId,
+    }).catch(() => undefined);
+    throw new ServiceError("step_up_required", "step_up_required");
+  }
+  if (open.r_locked) {
+    await auditAfterFailure(actor, {
+      workspaceId: null,
+      action: "step_up.verify",
+      targetType: "account",
+      targetId: actor.accountId,
+      reasonCode: "step_up_locked",
+      traceId: actor.traceId,
+    }).catch(() => undefined);
+    throw new ServiceError("rate_limited", "step_up_locked");
+  }
   if (!open.r_email) throw new ServiceError("invalid", "step_up_no_email");
 
   const valid = await requireSender().checkCode(open.r_email, code);
   if (!valid) {
+    await auditAfterFailure(actor, {
+      workspaceId: null,
+      action: "step_up.verify",
+      targetType: "account",
+      targetId: actor.accountId,
+      reasonCode: "step_up_code_invalid",
+      traceId: actor.traceId,
+    }).catch(() => undefined);
     throw new ServiceError("invalid", "step_up_code_invalid", [`attempts_left:${stepUpAttemptsLeft(open.r_attempts)}`]);
   }
 
@@ -123,6 +170,13 @@ export async function verifyStepUp(actor: ServiceActor, input: unknown): Promise
       const completed = await sql<{ complete_step_up: Date }>`
         select app.complete_step_up(${open.r_challenge_id}::uuid, ${windowMinutes}::int) as complete_step_up
       `.execute(tx);
+      await insertAuditOk(tx, actor.accountId, {
+        workspaceId: null,
+        action: "step_up.verify",
+        targetType: "account",
+        targetId: actor.accountId,
+        traceId: actor.traceId,
+      });
       return new Date(completed.rows[0]!.complete_step_up);
     });
   } catch {

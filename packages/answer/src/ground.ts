@@ -316,7 +316,80 @@ export function groundFacts(input: {
     writtenOn(input.question, input.pack) ??
     (current.length === 0 ? namedBirth(input.question, input.pack) : null);
   if (replaced && replaced.propositions.length > 0) return replaced;
-  return done(presentOnly(input.question, pruneDanglingLeads(current)));
+  return done(presentOnly(input.question, pruneDanglingLeads(pruneContextlessDisclaimers(input.question, current))));
+}
+
+const DISCLAIMER_SCAFFOLD = new Set([
+  "what", "when", "where", "which", "who", "whom", "whose", "why", "how", "did", "does", "was", "were", "the", "and", "for",
+  "you", "your", "her", "his", "she", "him", "they", "them", "that", "this", "these", "those", "with", "from", "about",
+  "tell", "say", "said", "have", "had", "has", "are", "not", "any", "can", "could", "would", "should", "will", "shall",
+  "there", "then", "been", "being", "just", "very", "really", "much", "more", "some", "into", "onto", "over", "only", "also",
+  "but", "all", "out", "too", "don", "didn", "doesn", "wasn", "weren", "isn", "aren", "couldn", "wouldn", "shouldn",
+  "hasn", "haven", "hadn", "won", "cant", "dont", "didnt", "wasnt",
+  "toi", "ban", "anh", "chi", "ong", "chau", "gi", "nao", "khong", "cua", "co", "la", "ve", "cho", "trong", "nhu", "duoc",
+  "minh", "voi", "nay", "cai", "nua", "dau", "het", "chang", "cha", "chua",
+]);
+
+const LEADING_FILLER = /^(?:(?:(?:well|oh|uh|um|er|ah|yeah|yes|hmm|look|listen|frankly|honestly|actually|really|basically|obviously|certainly|anyway|so|and|but|or|now|see|you know|i mean|i guess|i think|i suppose|to be honest|vang|da|a|u|thoi|noi that|that ra)\b[\s,]*|(?:no|nah|nope),\s*)+)/;
+const TRAILING_FILLER = /(?:[\s,]+\b(?:you know|at all|really|anymore|either|though|now|nua|dau|day|nhe|a|ca|het)\b)*\s*$/;
+
+const GENERIC_DISCLAIMER_PATTERNS = [
+  /^(?:i\s+)?(?:(?:really|honestly|just|truly)\s+)?(?:do\s+not|don't|dont|did\s+not|didn't|didnt|can\s+not|cannot|can't|cant|could\s+not|couldn't|would\s+not|wouldn't|never)\s+(?:really\s+|even\s+|quite\s+)?(?:know|remember|recall|recollect|tell\s+you|say)(?:\s+(?:that|it|this|those|them|anything|much|what\s+(?:it|that)\s+was|why|how|when|where|who\s+(?:it|that)\s+was))?$/,
+  /^(?:i\s+)?(?:have|had|'ve)\s+(?:got\s+)?no\s+(?:idea|clue|memory|recollection|way\s+of\s+knowing)(?:\s+(?:at\s+all|what\s+(?:it|that)\s+was|about\s+(?:that|it)))?$/,
+  /^(?:i\s+)?(?:do\s+not|don't|dont|did\s+not|didn't|didnt)\s+have\s+any\s+(?:idea|clue|memory|recollection)(?:\s+(?:what\s+(?:it|that)\s+was|about\s+(?:that|it)))?$/,
+  /^(?:i\s+(?:am|'m|was)\s+)?not\s+(?:really\s+|very\s+|quite\s+|too\s+)?(?:sure|certain)(?:\s+(?:about\s+(?:that|it)|what\s+(?:it|that)\s+was))?$/,
+  /^(?:no\s+idea|no\s+clue|not\s+sure|hard\s+to\s+say|couldn't\s+say|who\s+knows|beats\s+me|search\s+me|i\s+forgot|forgot\s+(?:that|it))$/,
+  /^(?:it|that)\s+(?:was\s+not|wasn't|wasnt|is\s+not|isn't|isnt)\s+(?:very\s+|too\s+|really\s+|that\s+)?important$/,
+  /^(?:(?:toi|chau|em|con|minh|anh|chi|ba|ong|me|bo)\s+)?(?:khong|chang|cha|chua)\s+(?:the\s+)?(?:biet|nho|ro|hieu)(?:\s+(?:duoc|ro|gi|gi\s+ca|nua|dau|chuyen\s+do|dieu\s+do|cai\s+do))?$/,
+  /^(?:(?:toi|chau|em|con|minh)\s+)?quen(?:\s+(?:mat|roi|het|mat\s+roi))?$/,
+];
+
+function disclaimerTopicTokens(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const word of fold(text).split(/[^\p{L}\p{N}]+/u)) {
+    if (word.length >= 3 && !DISCLAIMER_SCAFFOLD.has(word)) out.add(word);
+  }
+  return out;
+}
+
+function isGenericDisclaimerClause(clause: string): boolean {
+  const cleaned = fold(clause)
+    .replace(/[’‘ʼ]/g, "'")
+    .replace(/^[\s"'“”‘’()[\],;:—–-]+|[\s"'“”‘’()[\],;:—–-]+$/g, "")
+    .replace(LEADING_FILLER, "")
+    .replace(TRAILING_FILLER, "")
+    .replace(/^[\s,;:—–-]+|[\s,;:—–-]+$/g, "")
+    .trim();
+  if (!cleaned) return false;
+  return GENERIC_DISCLAIMER_PATTERNS.some((pattern) => pattern.test(cleaned));
+}
+
+function isGenericDisclaimerQuote(quote: string): boolean {
+  const parts = quote
+    .split(/[.!?;—–\n]+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  if (parts.length === 0) return false;
+  return parts.every(isGenericDisclaimerClause);
+}
+
+/**
+ * Drops a borrowed contextless epistemic disclaimer ("I don't know.", "I don't remember that.") lifted from an
+ * unrelated interview exchange when it shares no topic token with the question. A line that names any topic token
+ * from the question (for example "I don't know much about NASA" or "Tôi không nhớ ngày...") is always kept.
+ */
+export function pruneContextlessDisclaimers(question: string, props: VerifiedProposition[]): VerifiedProposition[] {
+  if (props.length === 0) return props;
+  const qTokens = disclaimerTopicTokens(question);
+  return props.filter((prop) => {
+    const quote = prop.evidence.map((item) => item.quote).join(" ") || prop.text;
+    if (!isGenericDisclaimerQuote(quote)) return true;
+    const quoteTokens = disclaimerTopicTokens(quote);
+    for (const token of quoteTokens) {
+      if (qTokens.has(token)) return true;
+    }
+    return false;
+  });
 }
 
 const DANGLING_LEAD = /^\s*["“'‘]?(he|she|they|it|that|this|those|these|him|her)\b/i;
