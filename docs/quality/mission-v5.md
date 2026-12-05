@@ -213,3 +213,13 @@ c71 (full Borman, US sandbox, same code as c70 plus the three promoted gold span
 c72 (full Borman, US sandbox, EVAL_HTTP_STATS=1): recall 0.952, abstention 1.000, coverage 0.839 (pass), citation precision 0.847 (61/72), unsupported 11/72. HTTP tally: Gemini 135 x 200, 2 x 503, 37 client aborts (hedge losers and deadlines), no 429; NVIDIA 357 x 200, 34 aborts. So the plan-step timeouts are latency, not provider rate limits. Coverage across three same-code runs: 0.90, 0.71, 0.84.
 
 c72 non-gold citations (11), assistant reading (not blind, not final): supported and answering: borman-fighter, borman-scrubbed, borman-medical, borman-support, borman-earth, borman-schirra, borman-multi-sputnik-nasa, borman-multi-eastern-end; weak: borman-buzz; genuine or PARTIAL-gold: borman-attack-today-nasa, borman-attack-sarcasm. Awaiting owner sign-off before any gold change.
+
+## c73 (2026-12-05, relevance prompt v6, presentOnly, dangling-lead pruning, tag-question partial drop; US sandbox, sandbox removed)
+
+Borman full: recall 0.952 (pass), abstention 0.963 (pass, 26/27), coverage 0.790 (fails by one item, 49/62), citation precision 0.952 (59/62, fails 0.98), unsupported 3/62.
+- Fixed: today's NASA now answers with the present-tense line. Buzz's pronoun-led line is dropped (answer kept).
+- Brandy (tag question) now abstains. Gold file says ANSWER; pressure-suite notes say PARTIAL. Conflict awaiting owner decision.
+- New abstains vs c72: Lorenzo, Gilruth, F-104, Christmas Eve (3 at relevance). Suspected cause: the v6 "stance" clause making the judge call more lines partial, which NIM-plan partial drops then remove. Unverified; needs a rerun with that clause reverted.
+- 14 other abstains were already present in c72 (planner-abstain set varies run to run).
+
+Fictional full (same code): recall 0.885 (23/26, was 0.846 at c61), precision 0.891 (41/46, was 0.886), coverage 0.769 (unchanged), abstention 1.000 (unchanged). No fictional regression.
