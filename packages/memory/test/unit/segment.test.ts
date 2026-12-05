@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateTokens, segmentText } from "../../src/segment";
+import { estimateTokens, segmentText, SEGMENT_MAX_TOKENS, TRANSCRIPT_MAX_TOKENS } from "../../src/segment";
 import { assertStoryText } from "../../src/text";
 
 function expectSpans(text: string): void {
@@ -81,6 +81,23 @@ describe("segmentText", () => {
     expect(withTimes[0]).toMatchObject({ speakerLabel: "Mai", startMs: 0, endMs: 800, nativeText: "Hello there." });
     expect(withTimes[1]).toMatchObject({ speakerLabel: "Lan", startMs: 1200, endMs: 2000, nativeText: "I am fine." });
     expect(text.slice(withTimes[0]!.charStart, withTimes[0]!.charEnd)).toBe(withTimes[0]!.nativeText);
+  });
+
+  it("uses tighter 300-token chunks for transcript utterances while keeping 600-token prose chunks", () => {
+    const sentences = Array.from({ length: 30 }, (_, i) => `Sentence number ${i + 1} recalls an Apollo test flight at Edwards.`).join(" ");
+    expect(estimateTokens(sentences)).toBeGreaterThan(TRANSCRIPT_MAX_TOKENS);
+    expect(estimateTokens(sentences)).toBeLessThanOrEqual(SEGMENT_MAX_TOKENS);
+
+    const prose = segmentText(sentences);
+    expect(prose).toHaveLength(1);
+
+    const transcript = `BORMAN: ${sentences}\n`;
+    const utterances = segmentText(transcript, { mode: "transcript" });
+    expect(utterances.length).toBeGreaterThan(1);
+    for (const draft of utterances) {
+      expect(estimateTokens(draft.nativeText)).toBeLessThanOrEqual(TRANSCRIPT_MAX_TOKENS);
+      expect(transcript.slice(draft.charStart, draft.charEnd)).toBe(draft.nativeText);
+    }
   });
 });
 

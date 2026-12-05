@@ -580,10 +580,13 @@ export interface RetrievalUnits {
   audience_id: string | null;
   authored_by_subject: Generated<boolean>;
   claim_ids: Generated<string[]>;
+  context_header: Generated<string | null>;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
   language: string | null;
   search_tsv: Generated<string | null>;
+  search_tsv_en: Generated<string | null>;
+  search_tsv_tone: Generated<string | null>;
   sensitivity: Generated<string>;
   snapshot_id: string;
   source_segment_ids: string[];
@@ -624,6 +627,7 @@ export interface Segments {
   bbox: Json | null;
   char_end: number | null;
   char_start: number | null;
+  context_header: Generated<string | null>;
   created_at: Generated<Timestamp>;
   derivative_id: string;
   end_ms: number | null;

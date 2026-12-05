@@ -147,3 +147,23 @@ export {
 } from "./export-build";
 export { ExportBuildError, assembleSubjectArchive, planSubjectExport, safeArchiveFilename, writeZip, type ArchiveEntry, type ExportPlan, type ExportSourceRows } from "./export-archive";
 export { expireDueExports } from "./export-expiry";
+export {
+  ERASURE_TASK_ORDER,
+  RequestSubjectErasureSchema,
+  configureErasureRuntimeForTests,
+  listSubjectErasures,
+  requestSubjectErasure,
+  runErasureDag,
+  type ErasureDagDb,
+  type ErasureDagResult,
+  type ErasureJobScope,
+  type ErasureRequestView,
+  type ErasureStorageDeleter,
+  type ErasureStorageLister,
+  type ErasureTaskStage,
+  type ErasureTaskView,
+  type ErasureTestRuntime,
+  type ErasureVoiceRemover,
+  type RequestSubjectErasureInput,
+  type RequestSubjectErasureResult,
+} from "./erasure";

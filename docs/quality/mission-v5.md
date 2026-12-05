@@ -284,3 +284,37 @@ Three sequential full Borman product runs (`EVAL_OFF_REGION=0`, `EVAL_MEMORY_LEA
   - `borman-multi-christmas`: abstained **0 of 3** (`3/3 ANSWER`, covered)
   - Additional note (`borman-attack-sarcasm`, brandy, owner gold `ANSWER`): answered `1/3` (`c75a`) and abstained `2/3` (`c75b` `planner-abstain`, `c75c` `relevance`).
 - **Conclusion:** Relevance prompt v6 did **not** cause the four `c73` abstentions (`0/12` trials under healthy Gemini); all four were `plan` timeout / NIM fail-closed artefacts. Next measurement (`c76`) will measure Wave 1–3 fixes (`3dbca13` + `46036c8` + Wave 3: router deadline failover, contextless disclaimer filter, unit-context relevance + multi-hop `combinedVerdict`, tag-question stance repair, fragment/multi-sentence guards, pure-step ledger removal L2, verbatim breath groups S2, and Risk-Coverage Curve G5).
+
+## c76 (2026-12-05, n=3 sequential repeats on `8029c4f` — Waves 1–3; US sandboxes, all removed)
+
+Three sequential full Borman product runs (`EVAL_OFF_REGION=0`, `EVAL_MEMORY_LEASE=1`, `EVAL_HTTP_STATS=1`) in disposable Vercel Sandboxes (iad1, 4 vCPU, Node 24) on `8029c4f` (Waves 1–3: router deadline enforcement L1, contextless disclaimer pruning, unit-context relevance v7 + multi-hop `combinedVerdict`, tag-question stance repair, `QUOTE_FRAGMENT`/`MULTI_SENTENCE` guards, pure-step ledger removal L2, verbatim breath groups S2, and Risk-Coverage Curve G5). Zero HTTP 429s across all three runs; all three `out.tgz` archives (`borman-us-c76a|b|c`) and logs were copied locally, `env.sh` was removed automatically on exit, and zero sandboxes remain.
+
+| Run | Recall (≥ 0.90) | Abstention (≥ 0.95) | Coverage (≥ 0.80) | Citation precision (≥ 0.98) | Unsupported (< 0.01) | AURC (G5) | Plan sources | Abstain stages (`planner-abstain` / `relevance` / `plan`) | Plan p50 / p95 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| c76a | 59/62 (0.9516) pass | 27/27 (1.0000) pass | 55/62 (0.8871) pass | 64/67 (0.9552) fail | 3/67 (0.0448) fail | 0.0273 | 92 Gemini; 5 NIM lightning | 35 / 2 / 0 | 2158 / 6517 ms |
+| c76b | 57/62 (0.9194) pass | 27/27 (1.0000) pass | 36/62 (0.5806) fail | 39/41 (0.9512) fail | 2/41 (0.0488) fail | 0.0139 | 51 Gemini; 41 NIM lightning | 47 / 6 / 5 | 5077 / 9321 ms |
+| c76c | 59/62 (0.9516) pass | 27/27 (1.0000) pass | 44/62 (0.7097) fail | 48/49 (0.9796) fail | 1/49 (0.0204) fail | 0.0008 | 82 Gemini; 13 NIM lightning | 44 / 3 / 2 | 4190 / 9332 ms |
+
+- **n=3 Aggregates (`c76a`–`c76c` vs `c75a`–`c75c`):**
+  - **Recall (≥ 0.90):** min `0.9194`, max `0.9516`, **mean `0.9409`** (`3/3 PASS`; `c75` mean `0.9301`).
+  - **Abstention (≥ 0.95):** min `1.0000`, max `1.0000`, **mean `1.0000`** (`81/81`, `3/3 PASS`; zero borrowed disclaimers across all 81 trials).
+  - **Coverage (≥ 0.80):** min `0.5806` (`36/62`, `c76b`), max `0.8871` (`55/62`, `c76a` — highest recorded), **mean `0.7258`** (`45.0/62`, `1/3 PASS`; `c75` mean `0.8118`). `c76b` and `c76c` experienced transient upstream Gemini tail latency (`88` and `63` `AbortError`s, `8×503` and `3×503`), pushing 41 and 13 turns onto NIM (`planner-abstain` 47 and 44) and triggering `answer_planning_repair` (`plan` p95 `9321`/`9332 ms` when `first` failed `QUOTE_FRAGMENT`/`MULTI_SENTENCE` and NIM repair abstained).
+  - **Citation precision (≥ 0.98):** min `0.9512`, max `0.9796` (`48/49`, one line short of 0.98), **mean `0.9620`** (`151/157`, `0/3 PASS` — **+6.64 pp** over `c75` mean `0.8956`).
+  - **Unsupported (< 0.01):** min `0.0204` (`1/49`), max `0.0488` (`2/41`), **mean `0.0380`** (`6/157`, `0/3 PASS` — nearly **3× reduction** vs `c75` `21/203 = 0.1034`).
+  - **Risk-Coverage Curve (G5) AURC:** min `0.0008`, max `0.0273`, **mean `0.0140`**.
+  - **Pure-step latency drop (L2):** across all three runs, `authorize` (`0/0 ms`), `safety` (`0/1 ms`), `query` (`0/280–300 ms`), and `style` (`0/0–1 ms`) p50 dropped from ~150 ms each to **0 ms** (~620 ms saved per turn).
+- **All 6 non-gold-span precision misses across 157 propositions (0 hallucinations, 0 borrowed disclaimers):**
+  - `c76a` (3): `borman-babes` (adjacent verbatim Lovell quote), `borman-crew` (adjacent verbatim queasy-crew quote), `borman-multi-eastern-end` (second verbatim sentence `"And I just try never to look back."`).
+  - `c76b` (2): `borman-support` (adjacent verbatim sentence `"When we got married in the '50s, it was like a team."`), `borman-attack-today-nasa` (verbatim 1999 letter quote on NASA today).
+  - `c76c` (1): `borman-support` (exact same adjacent verbatim sentence as `c76b`).
+- **HTTP tally (`EVAL_HTTP_STATS=1`):**
+  - `c76a`: Gemini `133×200`, `1×401`, `1×403`, `3×503`, `33 AbortError` (0×429); NIM `370×200`, `1×502`, `1×503`, `79 AbortError`.
+  - `c76b`: Gemini `76×200`, `2×401`, `2×403`, `8×503`, `88 AbortError` (0×429); NIM `380×200`, `48 AbortError`.
+  - `c76c`: Gemini `101×200`, `2×401`, `2×403`, `3×503`, `63 AbortError` (0×429); NIM `385×200`, `1×502`, `43 AbortError`.
+- **Tracked items (`c76a` / `c76b` / `c76c`):**
+  - `borman-lorenzo`: `0/3` abstain (`3/3 ANSWER`, covered).
+  - `borman-multi-f104`: `0/3` abstain (`3/3 ANSWER`, covered — even on NIM in `c76a`/`c76b`).
+  - `borman-multi-christmas`: `1/3` abstain (`c76b` `plan` timeout; `0/3` at `relevance` — multi-hop `combinedVerdict` held).
+  - `borman-gilruth`: `2/3` abstain (`c76b`/`c76c` `plan` timeout; `0/3` at `relevance`).
+  - `borman-attack-sarcasm` (brandy): `3/3` abstain at `relevance` (needs Wave 4A contextual speaker-prompt headers `0039` + `c77` measurement).
+- **Next (`c77`):** Apply migrations `0039` + `0040` on the Neon `test` branch only and run live Borman (`n=3`) + Fictional evals with Wave 4A (`G2` contextual chunk headers, English stemming FTS, `G1` multi-rewrite RRF), Wave 4B (`R3` first-line SSE), Wave 4C (`E1`/`E5` 42 offline cassettes in CI), Wave 4D (`B08` erasure DAG), Wave 5A (`T7` end-to-end prefetch), and Wave 5B (`R2` Fish Live WS TTS + `S2` breath groups).

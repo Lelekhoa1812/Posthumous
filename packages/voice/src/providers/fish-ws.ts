@@ -461,12 +461,15 @@ export async function fishTtsLiveWs(options: FishTtsLiveWsOptions): Promise<Fish
           }
         }
       } else {
-        for (const clean of source) {
+        const list = syncChunks ?? Array.from(source);
+        for (let i = 0; i < list.length; i += 1) {
+          const clean = list[i]!;
           if (ended || aborted || ws.readyState !== WS_OPEN) return;
           totalUnits += [...clean].length;
           ws.send(JSON.stringify({ event: "text", text: clean }));
           sent += 1;
-          if (sent === 1) {
+          if (sent === 1 || i < list.length - 1) {
+            // Flush chunk 0 immediately for lowest TTFA, and flush every intermediate breath-group boundary.
             ws.send(JSON.stringify({ event: "flush" }));
           }
         }

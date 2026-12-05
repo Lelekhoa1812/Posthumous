@@ -60,6 +60,8 @@ export type EvidenceUnit = {
   segmentVersion: number;
   /** Exact native text of the primary segment. Quotes are validated against this string. */
   text: string;
+  /** Optional contextual header (interviewer or capture prompt). Rendered outside evidence fences; never quoted. */
+  contextHeader?: string | null;
   claimIds: string[];
   assertionKind: AssertionKind;
   authoredBySubject: boolean;

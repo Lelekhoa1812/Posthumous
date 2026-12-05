@@ -8,8 +8,9 @@ import {
   TOKEN_BUDGET,
   VI_CHARS_PER_TOKEN,
 } from "./constants";
+import { isContextDependent, retrievalText, type PriorTurn } from "../context";
 import { addressesSubject, foldSearch, toneContentTokens } from "./terms";
-import type { RetrievalQuery } from "../types";
+import type { Locale, RetrievalQuery } from "../types";
 
 export type PathName = "fts" | "trigram" | "vector";
 
@@ -21,6 +22,8 @@ export type FusionUnit = {
   sourceSegmentIds: string[];
   claimIds: string[];
   text: string;
+  /** Optional contextual header indexed alongside `text` (interviewer or capture prompt). */
+  contextHeader?: string | null;
   language: string | null;
   timeFrom: string | null;
   timeTo: string | null;
@@ -35,6 +38,19 @@ const PATHS: PathName[] = ["fts", "trigram", "vector"];
 
 /** Units leading a path that keep a place at the head of the pack order (see reserveChannelLeaders). */
 export const CHANNEL_LEADERS = { vector: 3, fts: 2 } as const;
+/** Vector leader slots when an English query has at most 3 non-stopword lexical tokens. */
+export const SPARSE_LEXICAL_VECTOR_LEADERS = 6;
+export const SPARSE_LEXICAL_TOKEN_MAX = 3;
+
+/** Higher per-asset cap when the authorised corpus has at most 12 distinct assets (e.g. one oral history). */
+export const SMALL_CORPUS_ASSET_LIMIT = 12;
+export const SMALL_CORPUS_DIVERSITY_CAP = 5;
+
+export type RewritePaths = {
+  paths: Array<{ name: PathName; ids: string[] }>;
+  /** Optional weight multiplier for this rewrite's RRF contribution (default 1). */
+  weight?: number;
+};
 
 /**
  * Trace label. The function counts embedded packable units and applies the same cutoff.
@@ -76,12 +92,13 @@ export function kinshipToneTokens(query: RetrievalQuery): string[] {
  * English units are never gated: "me", "ma", "co" are English words there.
  */
 export function toneCollisionOnly(
-  unit: { text: string; language: string | null },
+  unit: { text: string; contextHeader?: string | null; language: string | null },
   tokens: string[],
   terms: string[],
 ): boolean {
   if (tokens.length === 0 || unit.language === "en") return false;
-  const words = textWords(unit.text);
+  const combined = unit.contextHeader ? `${unit.contextHeader} ${unit.text}` : unit.text;
+  const words = textWords(combined);
   const folded = new Set([...words].map((word) => foldSearch(word)));
   const exact = tokens.map((token) => token.normalize("NFC").toLowerCase());
   if (exact.some((token) => words.has(token))) return false;
@@ -170,6 +187,61 @@ export function reciprocalRankFusion(
   return acc;
 }
 
+/**
+ * Multi-rewrite reciprocal rank fusion (G1). Fuses candidate rankings from multiple query
+ * formulations (for example, raw follow-up turn plus history-anchored rewrite) by summing
+ * weighted 1/(k + rank) scores and preserving the best (lowest) rank earned on each path.
+ */
+export function fuseMultiRewrite(
+  rewrites: readonly RewritePaths[],
+  k = RRF_K,
+): Map<string, { score: number; ranks: PathRanks }> {
+  const acc = new Map<string, { score: number; ranks: PathRanks }>();
+  for (const rewrite of rewrites) {
+    const weight = rewrite.weight ?? 1;
+    if (!Number.isFinite(weight) || weight <= 0) continue;
+    const single = reciprocalRankFusion(rewrite.paths, k);
+    for (const [id, entry] of single) {
+      const cur = acc.get(id) ?? { score: 0, ranks: {} };
+      cur.score += entry.score * weight;
+      cur.ranks = bestRanks(cur.ranks, entry.ranks);
+      acc.set(id, cur);
+    }
+  }
+  return acc;
+}
+
+/**
+ * Query formulations for multi-rewrite retrieval (G1). When a turn is context-dependent and
+ * conversation history exists, return both the raw turn and the history-anchored rewrite so
+ * RRF fuses hits from each. Independent turns return `[raw]` unchanged.
+ */
+export function buildContextRewrites(raw: string, history: readonly PriorTurn[], locale: Locale): string[] {
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  if (history.length === 0 || !isContextDependent(trimmed, locale)) return [trimmed];
+  const anchored = retrievalText(trimmed, history, locale).trim();
+  if (!anchored || anchored === trimmed) return [trimmed];
+  return [trimmed, anchored];
+}
+
+/**
+ * Channel leader slots for `reserveChannelLeaders`. Standalone English questions with very few
+ * discriminating lexical tokens (e.g. "How did you describe the two of you in that moment?")
+ * promote more vector leaders (6 vs 3).
+ */
+export function channelLeadersFor(query: RetrievalQuery, lexical: string): { vector: number; fts: number } {
+  if (query.language !== "en") return CHANNEL_LEADERS;
+  const tokens = lexical
+    .split(/\s+/)
+    .map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""))
+    .filter((word) => word.length >= 2);
+  if (tokens.length <= SPARSE_LEXICAL_TOKEN_MAX) {
+    return { vector: SPARSE_LEXICAL_VECTOR_LEADERS, fts: CHANNEL_LEADERS.fts };
+  }
+  return CHANNEL_LEADERS;
+}
+
 export function compareScore(a: { score: number; id: string }, b: { score: number; id: string }): number {
   if (a.score !== b.score) return b.score - a.score;
   if (a.id < b.id) return -1;
@@ -219,7 +291,8 @@ export function rescoreUnits(units: FusionUnit[], query: RetrievalQuery): Fusion
       let factor = 1;
       if (addressed && unit.authoredBySubject) factor *= RESCORE_WEIGHTS.subjectAuthoredWhenAddressed;
       if (rangesOverlap(query.timeFrom, query.timeTo, unit.timeFrom, unit.timeTo)) factor *= RESCORE_WEIGHTS.timeOverlap;
-      factor *= toneExactFactor(query, unit.text);
+      const searchable = unit.contextHeader ? `${unit.contextHeader} ${unit.text}` : unit.text;
+      factor *= toneExactFactor(query, searchable);
       return { ...unit, claimIds: [...unit.claimIds], sourceSegmentIds: [...unit.sourceSegmentIds], ranks: { ...unit.ranks }, score: unit.score * factor };
     })
     .sort(compareScore);
@@ -295,13 +368,31 @@ export function reserveChannelLeaders<T extends { ranks: PathRanks }>(units: T[]
   return [...lead, ...rest];
 }
 
+/**
+ * Effective per-asset diversity cap. When no explicit override is supplied and the authorised
+ * corpus spans at most 12 distinct assets, lift the cap from 3 to 5 so a long oral history
+ * split into a handful of slices does not starve relevant turns in the same section.
+ */
+export function effectiveDiversityCap(distinctAssets: number, requestedCap?: number): number {
+  if (requestedCap != null) return requestedCap;
+  if (distinctAssets > 0 && distinctAssets <= SMALL_CORPUS_ASSET_LIMIT) {
+    return Math.max(DIVERSITY_CAP, SMALL_CORPUS_DIVERSITY_CAP);
+  }
+  return DIVERSITY_CAP;
+}
+
 /** Keep at most `cap` units per asset. Input order is rank order. Units over the cap are skipped. */
-export function applyDiversity<T extends { assetId: string }>(units: T[], cap = DIVERSITY_CAP): T[] {
+export function applyDiversity<T extends { assetId: string }>(
+  units: T[],
+  cap?: number,
+  opts?: { distinctAssets?: number },
+): T[] {
+  const limit = effectiveDiversityCap(opts?.distinctAssets ?? 0, cap);
   const counts = new Map<string, number>();
   const kept: T[] = [];
   for (const unit of units) {
     const seen = counts.get(unit.assetId) ?? 0;
-    if (seen >= cap) continue;
+    if (seen >= limit) continue;
     counts.set(unit.assetId, seen + 1);
     kept.push(unit);
   }

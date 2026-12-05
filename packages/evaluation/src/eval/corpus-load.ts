@@ -73,7 +73,7 @@ export async function loadEvalCorpus(input: {
   const db = await import("@posthumous/db");
   const memory = await import("@posthumous/memory");
   const plan = planCorpus(input.suite);
-  const hash = sha(`${plan.sourceHash}\n${TEXT_PIPELINE_VERSION}\nreject-high-risk-v1\nstory-segments-4`);
+  const hash = sha(`${plan.sourceHash}\n${TEXT_PIPELINE_VERSION}\nreject-high-risk-v1\nstory-segments-5-ctx-header`);
   const log = (line: string) => input.log(scrubKeys(line));
   const ownerId = await db.resolveAccount({
     issuer: "fixture",
@@ -184,6 +184,9 @@ async function storeStories(
       assets.push(prior);
       continue;
     }
+    const segmentContextHeaders = (story.pieces ?? [])
+      .filter((piece): piece is StoryPiece & { contextHeader: string } => Boolean(piece.contextHeader) && piece.length > 0)
+      .map((piece) => ({ charStart: piece.storyStart, charEnd: piece.storyStart + piece.length, header: piece.contextHeader }));
     const added = await retry(`story ${story.key}`, log, () =>
       memory.addStory(ownerId, {
         workspaceId,
@@ -195,6 +198,8 @@ async function storeStories(
         audienceId: audiences[story.audience],
         rightsAssertion: story.rightsAssertion,
         origin: "TEXT_FILE",
+        ...(story.contextHeader ? { contextHeader: story.contextHeader } : {}),
+        ...(segmentContextHeaders.length > 0 ? { segmentContextHeaders } : {}),
         ...(story.authorRelation ? { authorRelation: story.authorRelation } : {}),
         ...storyDateFields(story.sourceDate),
       }),

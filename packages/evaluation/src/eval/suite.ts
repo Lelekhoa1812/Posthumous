@@ -4,6 +4,14 @@ import { FIXTURE_ROOT, loadManifest } from "../corpus";
 import { validateEvalItem, validateHardFields, validateSessions, type EvalItem } from "../eval-schema";
 import type { SuiteName } from "./adapter";
 
+/** All suites accepted by the evaluation CLI (corpus suites plus offline conversation cassettes). */
+export type CliSuiteName = SuiteName | "conversation";
+export const CLI_SUITES: readonly CliSuiteName[] = ["fictional", "borman", "conversation"];
+
+export function isConversationSuite(name: CliSuiteName): name is "conversation" {
+  return name === "conversation";
+}
+
 /** base: the original questions. pressure: the hard sets (docs/quality/pressure-suite.md). all: both. */
 export type SuiteSet = "base" | "pressure" | "all";
 export const SUITE_SETS: readonly SuiteSet[] = ["base", "pressure", "all"];

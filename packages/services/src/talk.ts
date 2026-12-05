@@ -1,6 +1,7 @@
 import {
   ConversationUnavailable,
   classify,
+  extractQuery,
   loadApprovedStyle,
   readCommitted,
   retrieve,
@@ -8,6 +9,7 @@ import {
   startConversation,
   type HeardSpan,
   type OutputLine,
+  type RetrieveFn,
 } from "@posthumous/answer";
 import {
   TALK_RESTORE_LIMIT,
@@ -23,13 +25,14 @@ import {
   loadLimits,
   type TalkAnswerView,
   type TalkGate,
+  type TalkLine,
   type TalkOpenResponse,
   type TalkRestoredTurn,
   type TalkSourceDetail,
   type TalkTranscript,
 } from "@posthumous/contracts";
 import { sql, withActor, type Tx } from "@posthumous/db";
-import { DEFAULT_EMBEDDING_MODEL_ID } from "@posthumous/memory";
+import { DEFAULT_EMBEDDING_MODEL_ID, type StyleProfile } from "@posthumous/memory";
 import { RedisStateStore, createRouter, embed, type Router } from "@posthumous/router";
 import {
   AccessRevoked,
@@ -55,6 +58,7 @@ import {
 } from "@posthumous/voice";
 import { inspectTalkAudio } from "./talk-audio";
 import { talkAccess } from "./talk-access";
+import { consumePrefetchedTalkContext, normalisePrefetchText } from "./talk-prefetch";
 import {
   parseStoredSpeech,
   resolveCitation,
@@ -80,6 +84,8 @@ export type TurnWindowStore = {
 type TalkRuntime = {
   router?: Router;
   embedQuery?: (text: string, opts: { signal?: AbortSignal; deadlineMs: number }) => Promise<number[] | null>;
+  retrieve?: RetrieveFn;
+  loadStyle?: (tx: Tx, ref: { subjectId: string; personaVersionId: string }) => Promise<StyleProfile | null>;
   transcriber?: Transcriber;
   leases?: LeaseStore;
   turnWindow?: TurnWindowStore;
@@ -98,7 +104,16 @@ export function configureTalkRuntimeForTests(next: TalkRuntime): void {
 }
 
 function rejectMock(): void {
-  if (process.env.NODE_ENV === "production" && (runtime.router || runtime.embedQuery || runtime.transcriber || runtime.leases || runtime.turnWindow)) {
+  if (
+    process.env.NODE_ENV === "production" &&
+    (runtime.router ||
+      runtime.embedQuery ||
+      runtime.retrieve ||
+      runtime.loadStyle ||
+      runtime.transcriber ||
+      runtime.leases ||
+      runtime.turnWindow)
+  ) {
     throw new Error("mock adapters are rejected");
   }
 }
@@ -134,6 +149,16 @@ async function embedQuery(text: string, opts: { signal?: AbortSignal; deadlineMs
   } catch {
     return null;
   }
+}
+
+function liveRetrieve(): RetrieveFn {
+  rejectMock();
+  return runtime.retrieve ?? retrieve;
+}
+
+function liveLoadStyle(): (tx: Tx, ref: { subjectId: string; personaVersionId: string }) => Promise<StyleProfile | null> {
+  rejectMock();
+  return runtime.loadStyle ?? loadApprovedStyle;
 }
 
 function leaseStore(): LeaseStore {
@@ -472,6 +497,8 @@ export type TalkTurnPreflight = {
   gate: TalkGate | null;
   viewer: { relation: string | null; scope: string | null };
   subjectLocale: "en" | "vi" | null;
+  policyEpoch: number | null;
+  personaVersionId: string | null;
   heardChecked: HeardCheck | null;
   heard: HeardSpan | undefined;
   recentTurnCount?: number;
@@ -498,7 +525,7 @@ export async function loadTurnPreflight(
   return withActor(actor, async (tx) => {
     const sessionRow = await tx
       .selectFrom("sessions")
-      .select(["id", "subject_id", "snapshot_id", "workspace_id"])
+      .select(["id", "subject_id", "snapshot_id", "workspace_id", "policy_epoch"])
       .where("id", "=", id)
       .executeTakeFirst();
     if (!sessionRow?.snapshot_id) throw new ServiceError("not_found", "session_not_found");
@@ -512,7 +539,7 @@ export async function loadTurnPreflight(
     const [subject, memberships, grants, links, sessionSnapshot, rateRow, latestTurn] = await Promise.all([
       tx
         .selectFrom("subjects")
-        .select(["id", "workspace_id", "display_name", "active_snapshot_id", "lifecycle_state", "locale"])
+        .select(["id", "workspace_id", "display_name", "active_snapshot_id", "lifecycle_state", "locale", "policy_epoch"])
         .where("id", "=", session.subject_id)
         .executeTakeFirst(),
       tx
@@ -540,7 +567,7 @@ export async function loadTurnPreflight(
         .where("listener.verified_account_id", "=", actor.accountId)
         .where("subject_self.is_subject_self", "=", true)
         .execute(),
-      tx.selectFrom("snapshots").select("status").where("id", "=", session.snapshot_id).executeTakeFirst(),
+      tx.selectFrom("snapshots").select(["status", "persona_version_id"]).where("id", "=", session.snapshot_id).executeTakeFirst(),
       opts?.rateWindowSinceMs != null
         ? tx
             .selectFrom("turns")
@@ -611,6 +638,18 @@ export async function loadTurnPreflight(
     };
 
     const subjectLocale = subject?.locale?.startsWith("vi") ? "vi" : subject?.locale?.startsWith("en") ? "en" : null;
+    const sessionEpoch = sessionRow.policy_epoch != null ? Number(sessionRow.policy_epoch) : null;
+    const subjectEpoch = subject?.policy_epoch != null ? Number(subject.policy_epoch) : null;
+    const policyEpoch =
+      sessionEpoch != null &&
+      subjectEpoch != null &&
+      Number.isFinite(sessionEpoch) &&
+      sessionEpoch === subjectEpoch &&
+      subject?.active_snapshot_id === session.snapshot_id &&
+      sessionSnapshot?.status === "PUBLISHED"
+        ? subjectEpoch
+        : null;
+    const personaVersionId = sessionSnapshot?.persona_version_id ?? null;
 
     // A barge-in report only applies when it names this session's newest other turn and that turn is committed.
     const heard: HeardSpan | undefined =
@@ -637,6 +676,8 @@ export async function loadTurnPreflight(
       gate,
       viewer,
       subjectLocale,
+      policyEpoch,
+      personaVersionId,
       heardChecked,
       heard,
       ...(opts?.rateWindowSinceMs != null ? { recentTurnCount: Number(rateRow?.n ?? 0) } : {}),
@@ -828,6 +869,47 @@ async function visibleUnits(actor: ServiceActor, session: SessionRow, unitIds: s
   return withActor(actor, (tx) => visibleIn(tx, session, unitIds));
 }
 
+/** One verified, citation-resolved line as presented to the listener. */
+export type TalkViewLine = TalkLine;
+
+/**
+ * Events emitted by `runTalkTurn` once a committed turn's lines are verified, citation-resolved,
+ * and speech-persisted. Callbacks must never alter the committed turn result.
+ */
+export type TalkTurnEvent = {
+  type: "line";
+  turnId: string;
+  index: number;
+  line: TalkViewLine;
+};
+
+export type TalkTurnListener = (event: TalkTurnEvent) => void;
+
+export type TalkLinePayload = {
+  turnId: string;
+  index: number;
+  line: TalkViewLine;
+};
+
+const GROUNDED_LINE_KINDS = new Set<TalkLine["kind"]>(["DIRECT", "CORROBORATED"]);
+
+/**
+ * Strict Invariant 4 and ADR 0007 guard for early SSE line emission.
+ * Autobiographical claims (`DIRECT` / `CORROBORATED`) must carry resolved, viewer-visible citations,
+ * and `turns.speech` must already be persisted so `GET /audio` succeeds immediately on receipt.
+ */
+function isLineStreamable(line: TalkViewLine, speechPersisted: boolean): boolean {
+  if (!speechPersisted) return false;
+  if (GROUNDED_LINE_KINDS.has(line.kind) && line.sources.length === 0) return false;
+  return true;
+}
+
+type SpeechPlanResult = {
+  plan: StoredSpeech;
+  /** True when `turns.speech` is persisted in Postgres for this turn. */
+  persisted: boolean;
+};
+
 /**
  * The speech plan of a turn. A fresh turn stores its plan with the commit. A replay has no lines, so it reads the stored plan.
  * If the plan cannot be stored, the turn is shown text-only: a voice never plays without a stored plan.
@@ -837,7 +919,7 @@ async function speechPlanFor(
   sessionId: string,
   result: { envelope: { turnId: string }; lines?: OutputLine[] },
   locale: "en" | "vi",
-): Promise<StoredSpeech> {
+): Promise<SpeechPlanResult> {
   const fresh = (result.lines ?? [])
     .filter((line) => !line.bridge)
     .map((line): TalkSpeechLine => ({ text: line.text, voice: line.voice, speakText: line.speakText, caption: line.caption }));
@@ -845,13 +927,13 @@ async function speechPlanFor(
     const plan: StoredSpeech = { locale, lines: fresh };
     try {
       await storeSpeech(actor, sessionId, result.envelope.turnId, plan);
-      return plan;
+      return { plan, persisted: true };
     } catch {
-      return { locale, lines: fresh.map((line) => ({ ...line, voice: "TEXT_ONLY", speakText: null })) };
+      return { plan: { locale, lines: fresh.map((line) => ({ ...line, voice: "TEXT_ONLY", speakText: null })) }, persisted: false };
     }
   }
   const stored = await readStoredSpeech(actor, sessionId, result.envelope.turnId);
-  return stored ?? { locale, lines: [] };
+  return stored ? { plan: stored, persisted: true } : { plan: { locale, lines: [] }, persisted: false };
 }
 
 async function storeSpeech(actor: ServiceActor, sessionId: string, turnId: string, plan: StoredSpeech): Promise<void> {
@@ -896,7 +978,12 @@ export async function runTalkTurn(
   actor: ServiceActor,
   sessionId: string,
   input: unknown,
-  opts?: { signal?: AbortSignal; preflight?: TalkTurnPreflight },
+  opts?: {
+    signal?: AbortSignal;
+    preflight?: TalkTurnPreflight;
+    onEvent?: TalkTurnListener;
+    onLine?: (event: TalkLinePayload) => void;
+  },
 ): Promise<TalkAnswerView> {
   const validated = TalkTurnRequestSchema.parse(input);
   const id = UuidSchema.parse(sessionId);
@@ -906,7 +993,7 @@ export async function runTalkTurn(
         requestId: validated.requestId,
         heard: validated.heard,
       });
-  const { session, gate, viewer, subjectLocale, heard } = preflight;
+  const { session, gate, viewer, subjectLocale, policyEpoch, personaVersionId, heard } = preflight;
   if (!gate) throw new ServiceError("not_found", "subject_not_found");
   if (gate.state === "unpublished") throw new ServiceError("forbidden", "talk_unpublished");
   if (gate.state !== "open") throw new ServiceError("forbidden", "talk_closed");
@@ -918,15 +1005,86 @@ export async function runTalkTurn(
   opts?.signal?.addEventListener("abort", onAbort);
   try {
     if (opts?.signal?.aborted) throw new ServiceError("conflict", "turn_cancelled");
+    // Opportunistically consume a warm speculative retrieval context (T7) bound to this exact
+    // viewer, session, verified policy_epoch, snapshot and normalised query text.
+    const candidatePrefetch =
+      policyEpoch != null
+        ? consumePrefetchedTalkContext({
+            accountId: actor.accountId,
+            sessionId: session.id,
+            policyEpoch,
+            text: validated.text,
+          })
+        : null;
+    const prefetched =
+      candidatePrefetch &&
+      candidatePrefetch.policyEpoch === policyEpoch &&
+      candidatePrefetch.pack.snapshotId === session.snapshot_id
+        ? candidatePrefetch
+        : null;
+
+    const baseRetrieve = liveRetrieve();
+    const baseLoadStyle = liveLoadStyle();
+    let turnEmbedQuery = embedQuery;
+    let turnRetrieve: RetrieveFn = baseRetrieve;
+    let turnLoadStyle = baseLoadStyle;
+
+    if (prefetched) {
+      const prefetchedText = normalisePrefetchText(validated.text);
+      const literalQuery = extractQuery(validated.text);
+      let skippedEmbed = false;
+
+      turnEmbedQuery = async (text, embedOpts) => {
+        if (normalisePrefetchText(text) === prefetchedText) {
+          skippedEmbed = true;
+          return null;
+        }
+        return embedQuery(text, embedOpts);
+      };
+
+      turnRetrieve = async (tx, scope, query, queryEmbedding, retrieveOpts) => {
+        const matchesPrefetch =
+          !retrieveOpts?.history?.length &&
+          scope.accountId === actor.accountId &&
+          scope.subjectId === session.subject_id &&
+          scope.snapshotId === session.snapshot_id &&
+          scope.policyEpoch === prefetched.policyEpoch &&
+          prefetched.pack.snapshotId === scope.snapshotId &&
+          normalisePrefetchText(query.raw) === prefetchedText &&
+          query.timeFrom === literalQuery.timeFrom &&
+          query.timeTo === literalQuery.timeTo;
+        if (matchesPrefetch) {
+          return prefetched.pack;
+        }
+        let vector = queryEmbedding;
+        if (skippedEmbed && vector === null) {
+          skippedEmbed = false;
+          vector = await embedQuery(query.raw, { signal: opts?.signal, deadlineMs: 400 });
+        }
+        return baseRetrieve(tx, scope, query, vector, retrieveOpts);
+      };
+
+      turnLoadStyle = async (tx, ref) => {
+        if (
+          ref.subjectId === session.subject_id &&
+          personaVersionId != null &&
+          ref.personaVersionId === personaVersionId
+        ) {
+          return prefetched.style;
+        }
+        return baseLoadStyle(tx, ref);
+      };
+    }
+
     const result = await runTurn(
       {
         router: talkRouter(),
-        embedQuery,
-        retrieve,
+        embedQuery: turnEmbedQuery,
+        retrieve: turnRetrieve,
         run: actorRun(actor),
         leases: leaseStore(),
         clock: { now: () => Date.now() },
-        loadStyle: loadApprovedStyle,
+        loadStyle: turnLoadStyle,
         deadlines: { retrieveMs: talkRetrieveMs() },
       },
       {
@@ -949,23 +1107,44 @@ export async function runTalkTurn(
     const suggestionUnitIds = result.suggestions.map((item) => item.unitId);
     // Evidence resolution, suggestion visibility and speech-plan persistence are independent after
     // commit, so run them in parallel rather than three sequential database round trips.
-    const [evidence, visibleSuggestions, plan] = await Promise.all([
+    const [evidence, visibleSuggestions, speechResult] = await Promise.all([
       loadEvidence(actor, session, refs, validated.locale),
       visibleUnits(actor, session, suggestionUnitIds),
       speechPlanFor(actor, session.id, result, validated.locale),
     ]);
+    if (opts?.signal?.aborted) throw new ServiceError("conflict", "turn_cancelled");
     const visibleUnitIds = [...new Set([...visibleSuggestions, ...evidence.map((item) => item.unitId)])];
     const view = toTalkView({
       envelope: result.envelope,
-      speech: plan.lines,
+      speech: speechResult.plan.lines,
       evidence,
       suggestions: result.suggestions,
       visibleUnitIds,
-      locale: plan.locale,
+      locale: speechResult.plan.locale,
       safety: result.route.kind === "CRISIS" ? "CRISIS" : "NONE",
     });
     const parsed = TalkAnswerViewSchema.safeParse(view);
     if (!parsed.success) throw new ServiceError("invalid", "invalid_view");
+    // Emit verified, citation-resolved and speech-persisted lines before returning the complete
+    // answer envelope so SSE consumers can render line 0 and start audio immediately.
+    if (speechResult.persisted && parsed.data.safety !== "CRISIS" && (opts?.onEvent || opts?.onLine)) {
+      for (let index = 0; index < parsed.data.lines.length; index += 1) {
+        if (opts?.signal?.aborted) throw new ServiceError("conflict", "turn_cancelled");
+        const line = parsed.data.lines[index]!;
+        if (!isLineStreamable(line, speechResult.persisted)) continue;
+        const payload: TalkLinePayload = { turnId: parsed.data.turnId, index, line };
+        try {
+          opts.onEvent?.({ type: "line", ...payload });
+        } catch {
+          /* a listener must not alter the committed result */
+        }
+        try {
+          opts.onLine?.(payload);
+        } catch {
+          /* a listener must not alter the committed result */
+        }
+      }
+    }
     return parsed.data;
   } finally {
     settled = true;

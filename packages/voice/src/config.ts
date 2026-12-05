@@ -1,11 +1,14 @@
 import type { FetchLike } from "./http";
 import { loadSpeechKeys, slotFilter, type SpeechKey, type SpeechProvider } from "./keys";
 import { FISH_DEFAULT_MEMORIAL_MODEL } from "./providers/fish";
+import type { FishWebSocketCtor } from "./providers/fish-ws";
 import type { PoolDeps } from "./pool";
 
 export interface VoiceDeps extends PoolDeps {
   env?: Record<string, string | undefined>;
   fetchImpl?: FetchLike;
+  /** Injectable WebSocket constructor for unit tests only. Rejected in production (Invariant 8). */
+  webSocketImpl?: FishWebSocketCtor;
   /** Absent until a speaker model is wired. Similarity then stays not measured. */
   speaker?: import("./speaker").SpeakerVerifier;
 }

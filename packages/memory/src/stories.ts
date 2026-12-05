@@ -1,4 +1,4 @@
-import { sql, type Tx } from "@posthumous/db";
+import { hasContextHeaderColumns, sql, type Tx } from "@posthumous/db";
 import { originalObjectKey, putObjectBytes, sha256Hex, uuidv7 } from "@posthumous/storage";
 import type { z } from "zod";
 import { auditOk } from "./audit";
@@ -180,8 +180,21 @@ async function writeStory(tx: Tx, actorId: string, traceId: string | null, input
     .returning("id")
     .executeTakeFirstOrThrow();
 
+  const hasHeader = await hasContextHeaderColumns(tx);
   const segmentIds: string[] = [];
+  const headerForDraft = (charStart: number, charEnd: number): string | null => {
+    if (validated.segmentContextHeaders && validated.segmentContextHeaders.length > 0) {
+      let best: { overlap: number; header: string } | null = null;
+      for (const span of validated.segmentContextHeaders) {
+        const overlap = Math.min(charEnd, span.charEnd) - Math.max(charStart, span.charStart);
+        if (overlap > 0 && (!best || overlap > best.overlap)) best = { overlap, header: span.header };
+      }
+      if (best) return best.header;
+    }
+    return validated.contextHeader ?? null;
+  };
   for (const draft of drafts) {
+    const contextHeader = hasHeader ? headerForDraft(draft.charStart, draft.charEnd) : null;
     const row = await tx
       .insertInto("segments")
       .values({
@@ -199,6 +212,7 @@ async function writeStory(tx: Tx, actorId: string, traceId: string | null, input
         char_end: draft.charEnd,
         native_text: draft.nativeText,
         normalized_text: nfcForSearch(draft.nativeText),
+        ...(contextHeader ? { context_header: contextHeader } : {}),
         language_spans: sql`${JSON.stringify(languageSpansFor(validated.language, draft.nativeText.length))}::jsonb`,
         speaker_cluster_id: null,
         speaker_label: draft.speakerLabel ?? null,

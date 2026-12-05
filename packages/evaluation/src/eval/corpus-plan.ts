@@ -12,10 +12,18 @@ import type { SuiteName } from "./adapter";
 const STORY_LIMIT = 48_000;
 /** One review decision accepts 200 claims. Extraction allows 40 claims on one segment. */
 const MAX_STORY_SEGMENTS = 4;
+/** Maximum character length for contextual headers (interviewer or capture prompts). */
+export const CONTEXT_HEADER_MAX_CHARS = 220;
 
 export type StoryAudience = "family" | "friends" | "restricted" | "hidden";
 
-export type StoryPiece = { storyStart: number; fileStart: number; length: number };
+export type StoryPiece = {
+  storyStart: number;
+  fileStart: number;
+  length: number;
+  /** Preceding interviewer prompt for this transcript piece, when present. */
+  contextHeader?: string;
+};
 
 export type PlannedStory = {
   key: string;
@@ -29,6 +37,8 @@ export type PlannedStory = {
   sourceDate?: string;
   rightsAssertion: string;
   authorRelation?: string;
+  /** Contextual header indexed alongside verbatim text without altering source offsets. */
+  contextHeader?: string;
   /** File ranges inside `text`. Absent means one slice at baseOffset. */
   pieces?: StoryPiece[];
 };
@@ -103,6 +113,54 @@ export function storyTitle(path: string): string {
 
 type CaptureItem = { audience?: string; language?: string; prompt?: string; response?: string | null; skipped?: boolean };
 
+/** Truncate text cleanly on a word boundary to at most `maxChars` characters. */
+function truncateHeader(text: string, maxChars = CONTEXT_HEADER_MAX_CHARS): string {
+  if (text.length <= maxChars) return text;
+  const budget = Math.max(1, maxChars - 1);
+  const sliced = text.slice(0, budget);
+  const lastSpace = sliced.lastIndexOf(" ");
+  const cut = lastSpace >= Math.floor(budget * 0.6) ? sliced.slice(0, lastSpace) : sliced;
+  return `${cut.replace(/[\s,;:\-—–]+$/u, "")}…`;
+}
+
+/** Build a contextual header from an interviewer transcript turn without mutating verbatim source text. */
+function formatInterviewerHeader(rawTurn: string): string | undefined {
+  const withoutSpeaker = rawTurn.replace(/^\s*[A-Z][A-Z0-9 .'-]{0,40}:\s*/u, "");
+  const withoutPdfHeader = withoutSpeaker
+    .replace(/Johnson Space Center Oral History Project\s+Frank Borman\s+\d{1,2}\s+[A-Za-z]+\s+\d{4}\s+\d+-\d+/gu, " ")
+    .replace(/\b\d{1,2}\s+April\s+1999\s+12-\d+\b/gu, " ");
+  const flat = withoutPdfHeader.replace(/\s+/g, " ").trim();
+  if (!flat) return undefined;
+  return truncateHeader(`Interviewer asked: ${flat}`, CONTEXT_HEADER_MAX_CHARS);
+}
+
+/** Build a contextual header from a guided-capture prompt. */
+function formatPromptHeader(prompt: string | undefined): string | undefined {
+  if (!prompt) return undefined;
+  const flat = prompt.replace(/\s+/g, " ").trim();
+  if (!flat) return undefined;
+  return truncateHeader(`Prompt: ${flat}`, CONTEXT_HEADER_MAX_CHARS);
+}
+
+/** Resolve the contextual header for a segment span `[charStart, charEnd)` inside a planned story. */
+export function contextHeaderForSpan(story: PlannedStory, charStart: number, charEnd: number): string | null {
+  if (story.pieces && story.pieces.length > 0) {
+    let bestHeader: string | null = null;
+    let bestOverlap = 0;
+    for (const piece of story.pieces) {
+      if (!piece.contextHeader) continue;
+      const pieceEnd = piece.storyStart + piece.length;
+      const overlap = Math.min(charEnd, pieceEnd) - Math.max(charStart, piece.storyStart);
+      if (overlap > bestOverlap) {
+        bestOverlap = overlap;
+        bestHeader = piece.contextHeader;
+      }
+    }
+    if (bestHeader) return bestHeader;
+  }
+  return story.contextHeader ?? null;
+}
+
 /**
  * A guided capture stores one answer per prompt, as the product does (CAPTURE_ANSWER), never the raw JSON.
  * Each answer keeps its offset in the file so reference spans still resolve.
@@ -115,6 +173,7 @@ function pushCaptureAnswers(stories: PlannedStory[], input: { file: string; text
     const at = input.text.indexOf(item.response, cursor);
     if (at < 0) throw new Error(`capture answer is not stored verbatim in ${input.file}`);
     cursor = at + item.response.length;
+    const contextHeader = formatPromptHeader(item.prompt);
     pushSlices(stories, {
       file: input.file,
       text: item.response,
@@ -124,6 +183,7 @@ function pushCaptureAnswers(stories: PlannedStory[], input: { file: string; text
       language: item.language === "vi" ? "vi" : item.language === "en" ? "en" : "mixed",
       title: (item.prompt ?? "Guided capture").trim(),
       rightsAssertion: input.rights,
+      ...(contextHeader ? { contextHeader } : {}),
       ...(input.sourceDate ? { sourceDate: input.sourceDate } : {}),
     });
   }
@@ -139,17 +199,23 @@ function planBorman(root: string): PlannedStory[] {
 
 function packSpeaker(transcript: string, turns: ManifestTurn[], subject: boolean): PlannedStory[] {
   const stories: PlannedStory[] = [];
-  let parts: { text: string; fileStart: number }[] = [];
+  let parts: { text: string; fileStart: number; contextHeader?: string }[] = [];
   let size = 0;
   const flush = () => {
     if (parts.length === 0) return;
     let cursor = 0;
     const pieces: StoryPiece[] = parts.map((part) => {
-      const piece = { storyStart: cursor, fileStart: part.fileStart, length: part.text.length };
+      const piece: StoryPiece = {
+        storyStart: cursor,
+        fileStart: part.fileStart,
+        length: part.text.length,
+        ...(part.contextHeader ? { contextHeader: part.contextHeader } : {}),
+      };
       cursor += part.text.length;
       return piece;
     });
     const first = parts[0]!;
+    const leadHeader = parts.find((part) => part.contextHeader)?.contextHeader;
     stories.push({
       key: `borman-${subject ? "subject" : "other"}-${first.fileStart}`,
       file: "public-record/borman/transcript.txt",
@@ -161,15 +227,22 @@ function packSpeaker(transcript: string, turns: ManifestTurn[], subject: boolean
       title: subject ? "Frank Borman oral history" : "Interview questions",
       sourceDate: "1999-04-13",
       rightsAssertion: "US federal government work, 17 U.S.C. 105. Test use only.",
+      ...(leadHeader ? { contextHeader: leadHeader } : {}),
       pieces,
       ...(subject ? {} : { authorRelation: "interviewer" }),
     });
     parts = [];
     size = 0;
   };
-  for (const turn of turns) {
+  for (let i = 0; i < turns.length; i++) {
+    const turn = turns[i]!;
     if ((turn.speaker === "BORMAN") !== subject) continue;
     const text = transcript.slice(turn.charStart, turn.charEnd);
+    const prev = i > 0 ? turns[i - 1] : undefined;
+    const contextHeader =
+      subject && prev && prev.speaker !== "BORMAN" && prev.speaker !== "PREAMBLE"
+        ? formatInterviewerHeader(transcript.slice(prev.charStart, prev.charEnd))
+        : undefined;
     if (text.length > STORY_LIMIT) {
       flush();
       pushSlices(stories, {
@@ -182,11 +255,12 @@ function packSpeaker(transcript: string, turns: ManifestTurn[], subject: boolean
         title: "Frank Borman oral history",
         rightsAssertion: "US federal government work, 17 U.S.C. 105. Test use only.",
         sourceDate: "1999-04-13",
+        ...(contextHeader ? { contextHeader } : {}),
       });
       continue;
     }
     if (size > 0 && size + text.length > STORY_LIMIT) flush();
-    parts.push({ text, fileStart: turn.charStart });
+    parts.push({ text, fileStart: turn.charStart, ...(contextHeader ? { contextHeader } : {}) });
     size += text.length;
   }
   flush();
@@ -209,13 +283,17 @@ function splitOversized(stories: PlannedStory[]): PlannedStory[] {
       const text = story.text.slice(start, end);
       const pieces = story.pieces ? slicePieces(story.pieces, start, end) : undefined;
       const first = pieces?.[0];
-      out.push({
+      const sliceHeader = pieces?.find((piece) => piece.contextHeader)?.contextHeader ?? story.contextHeader;
+      const nextStory: PlannedStory = {
         ...story,
         key: `${story.key}#${index / MAX_STORY_SEGMENTS}`,
         baseOffset: first ? first.fileStart : story.baseOffset + start,
         text,
         ...(pieces ? { pieces } : {}),
-      });
+      };
+      if (sliceHeader) nextStory.contextHeader = sliceHeader;
+      else delete nextStory.contextHeader;
+      out.push(nextStory);
     }
   }
   return out;
@@ -232,6 +310,7 @@ function slicePieces(pieces: StoryPiece[], start: number, end: number): StoryPie
       storyStart: from - start,
       fileStart: piece.fileStart + (from - piece.storyStart),
       length: to - from,
+      ...(piece.contextHeader ? { contextHeader: piece.contextHeader } : {}),
     });
   }
   return out;
@@ -264,6 +343,7 @@ function pushSlices(
     rightsAssertion: string;
     sourceDate?: string;
     authorRelation?: string;
+    contextHeader?: string;
     base?: number;
   },
 ): void {
@@ -279,6 +359,7 @@ function pushSlices(
       audience: input.audience,
       title: input.title.slice(0, 200),
       rightsAssertion: input.rightsAssertion,
+      ...(input.contextHeader ? { contextHeader: input.contextHeader } : {}),
       ...(input.sourceDate ? { sourceDate: input.sourceDate } : {}),
       ...(input.authorRelation ? { authorRelation: input.authorRelation } : {}),
     });
@@ -302,6 +383,7 @@ function pushSlices(
       audience: input.audience,
       title: input.title.slice(0, 200),
       rightsAssertion: input.rightsAssertion,
+      ...(input.contextHeader ? { contextHeader: input.contextHeader } : {}),
       ...(input.sourceDate ? { sourceDate: input.sourceDate } : {}),
       ...(input.authorRelation ? { authorRelation: input.authorRelation } : {}),
     });
@@ -328,7 +410,12 @@ function languageOf(values: string[] | undefined): "en" | "vi" | "mixed" {
 }
 
 function hashStories(stories: readonly PlannedStory[]): string {
-  const body = stories.map((story) => `${story.key}\n${story.authorship}\n${story.audience}\n${sha(story.text)}`).join("\n");
+  const body = stories
+    .map((story) => {
+      const pieceHeaders = story.pieces?.map((piece) => `${piece.storyStart}:${piece.contextHeader ?? ""}`).join("|") ?? "";
+      return `${story.key}\n${story.authorship}\n${story.audience}\n${story.contextHeader ?? ""}\n${pieceHeaders}\n${sha(story.text)}`;
+    })
+    .join("\n");
   return sha(body);
 }
 

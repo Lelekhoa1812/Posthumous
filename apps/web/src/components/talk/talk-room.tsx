@@ -146,6 +146,22 @@ type PcmSegmentOutcome =
   | { kind: "quota" }
   | { kind: "failed_after_start" };
 
+/** An in-flight PCM audio fetch kicked off on `event: line` so synthesis overlaps `cue.settle()` and remaining SSE events. */
+type PrefetchedPcm = {
+  turnId: string;
+  index: number;
+  segment: number;
+  controller: AbortController;
+  response: Promise<Response | null>;
+};
+
+/** Verified line emitted ahead of `event: answer` once citations and `turns.speech` are persisted. */
+type StreamedLineEvent = {
+  turnId: string;
+  index: number;
+  line: TalkLine;
+};
+
 /** Bounded wait when resuming a suspended AudioContext before falling back to <audio> autoplay recovery. */
 const AUDIO_CONTEXT_RESUME_TIMEOUT_MS = 250;
 
@@ -184,6 +200,28 @@ function parseSse(buffer: string): { events: { event: string; data: string }[]; 
   return { events, rest };
 }
 
+function parseLineEvent(raw: string): StreamedLineEvent | null {
+  try {
+    const data = JSON.parse(raw) as Partial<StreamedLineEvent> | null;
+    if (
+      !data ||
+      typeof data.turnId !== "string" ||
+      !Number.isInteger(data.index) ||
+      (data.index as number) < 0 ||
+      !data.line ||
+      typeof data.line !== "object" ||
+      typeof data.line.text !== "string" ||
+      (data.line.voice !== "SPEAK" && data.line.voice !== "TEXT_ONLY") ||
+      !Array.isArray(data.line.sources)
+    ) {
+      return null;
+    }
+    return { turnId: data.turnId, index: data.index as number, line: data.line };
+  } catch {
+    return null;
+  }
+}
+
 /** Quiet styling for system and gap lines. A crisis answer is never quiet. */
 function isQuiet(line: TalkLine, safety: TalkSafety): boolean {
   if (safety === "CRISIS") return false;
@@ -210,6 +248,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const pcmPlayerInit = useRef<Promise<PcmStreamPlayer | null> | null>(null);
   const pcmDisabled = useRef(false);
   const pcmFetchAbort = useRef<AbortController | null>(null);
+  const prefetchedPcm = useRef<PrefetchedPcm | null>(null);
   const volumeRamp = useRef<number | null>(null);
   const voiceRun = useRef(0);
   const voiceWanted = useRef(false);
@@ -251,7 +290,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const roomClosed = phase === "goodbye" || phase === "closed";
   /** Short spoken cue when no answer audio has started after a wait. Catalogue words only, AI-labelled (mission C8). */
   const cue = useThinkingCue({ sessionId, locale, wanted: () => voiceWanted.current });
-  const { status: hands, setMuted } = useHandsFree({
+  const { status: hands, setMuted, cancelPrefetch } = useHandsFree({
     enabled: handsFreeOn && sessionId !== null && !roomClosed,
     sessionId,
     locale,
@@ -450,6 +489,32 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     cue.duck(ducked);
   }
 
+  /** Cancels any prefetched PCM stream that has not yet been claimed by playback. */
+  function cancelPrefetchedPcm() {
+    const existing = prefetchedPcm.current;
+    prefetchedPcm.current = null;
+    if (!existing) return;
+    existing.controller.abort();
+    void existing.response.then((res) => res?.body?.cancel().catch(() => undefined)).catch(() => undefined);
+  }
+
+  /**
+   * Starts fetching a verified segment's PCM stream immediately so server-side synthesis overlaps
+   * `cue.settle()` and remaining SSE events. Deduplicated by `(turnId, index, segment)`.
+   */
+  function prefetchPcmSegment(turnId: string, index: number, segment: number) {
+    if (!sessionId || !canUsePcmStream()) return;
+    const existing = prefetchedPcm.current;
+    if (existing && existing.turnId === turnId && existing.index === index && existing.segment === segment) return;
+    cancelPrefetchedPcm();
+    const controller = new AbortController();
+    const response = fetch(
+      `/api/v1/talk/${sessionId}/turns/${turnId}/lines/${index}/audio?segment=${segment}&stream=pcm`,
+      { signal: controller.signal },
+    ).catch(() => null);
+    prefetchedPcm.current = { turnId, index, segment, controller, response };
+  }
+
   /** Stops playback and cancels the run that drives it. Used for barge-in, goodbye, leaving the page and turning voice off. */
   function stopVoice() {
     cue.stop();
@@ -461,6 +526,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     setBlockedPlayback(null);
     voiceRun.current += 1;
     playback.current = null;
+    cancelPrefetchedPcm();
     pcmFetchAbort.current?.abort();
     pcmFetchAbort.current = null;
     pcmPlayer.current?.stopImmediate();
@@ -647,22 +713,55 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     segment: number;
     state: Playback;
   }): Promise<PcmSegmentOutcome> {
-    const pcm = await ensurePcmPlayer();
-    if (input.run !== voiceRun.current) return { kind: "aborted" };
-    const ctx = pcmAudioContext.current;
-    if (!pcm || !ctx) return { kind: "fallback" };
-    const running = await ensureAudioContextRunning(ctx);
-    if (input.run !== voiceRun.current) return { kind: "aborted" };
-    if (!running) return { kind: "fallback" };
+    // Claim any matching prefetched PCM stream upfront so every exit path either consumes or cancels it.
+    const matchedPrefetch =
+      prefetchedPcm.current &&
+      prefetchedPcm.current.turnId === input.turnId &&
+      prefetchedPcm.current.index === input.index &&
+      prefetchedPcm.current.segment === input.segment
+        ? prefetchedPcm.current
+        : null;
+    if (matchedPrefetch) prefetchedPcm.current = null;
+    const cancelMatchedPrefetch = () => {
+      if (!matchedPrefetch) return;
+      matchedPrefetch.controller.abort();
+      void matchedPrefetch.response.then((res) => res?.body?.cancel().catch(() => undefined)).catch(() => undefined);
+    };
 
-    const controller = new AbortController();
+    const pcm = await ensurePcmPlayer();
+    if (input.run !== voiceRun.current) {
+      cancelMatchedPrefetch();
+      return { kind: "aborted" };
+    }
+    const ctx = pcmAudioContext.current;
+    if (!pcm || !ctx) {
+      cancelMatchedPrefetch();
+      return { kind: "fallback" };
+    }
+    const running = await ensureAudioContextRunning(ctx);
+    if (input.run !== voiceRun.current) {
+      cancelMatchedPrefetch();
+      return { kind: "aborted" };
+    }
+    if (!running) {
+      cancelMatchedPrefetch();
+      return { kind: "fallback" };
+    }
+
+    const controller = matchedPrefetch?.controller ?? new AbortController();
     pcmFetchAbort.current = controller;
     let firstAudioStarted = false;
     try {
-      const response = await fetch(
-        `/api/v1/talk/${sessionId}/turns/${input.turnId}/lines/${input.index}/audio?segment=${input.segment}&stream=pcm`,
-        { signal: controller.signal },
-      );
+      const response = matchedPrefetch
+        ? await matchedPrefetch.response
+        : await fetch(
+            `/api/v1/talk/${sessionId}/turns/${input.turnId}/lines/${input.index}/audio?segment=${input.segment}&stream=pcm`,
+            { signal: controller.signal },
+          );
+      if (!response) {
+        if (input.run !== voiceRun.current) return { kind: "aborted" };
+        return { kind: "fallback" };
+      }
       if (input.run !== voiceRun.current) {
         await response.body?.cancel().catch(() => undefined);
         return { kind: "aborted" };
@@ -708,16 +807,20 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   /**
    * Plays the SPEAK lines of one committed answer in order, sentence group by sentence group. Prefers streaming PCM
    * via AudioWorklet (`?stream=pcm`) when available and falls back transparently to blob `<audio>` playback without
-   * breaking autoplay recovery. The visible AI voice label remains rendered throughout playback (ADR 0007).
+   * breaking autoplay recovery. When started early from `event: line`, merges the complete `event: answer` payload
+   * once it arrives so subsequent lines continue seamlessly without replaying line 0. The visible AI voice label
+   * remains rendered throughout playback (ADR 0007).
    */
   async function playAnswer(
     requestId: string,
     view: TalkAnswerView,
     resume?: { position: number; segment: number; clip?: ClipReady; lastFinished?: number | null },
+    pendingAnswer?: Promise<TalkAnswerView | null>,
   ) {
     if (!sessionId || !voiceWanted.current || view.safety === "CRISIS") return;
+    let activeView = view;
     const speakable: number[] = [];
-    view.lines.forEach((line, index) => {
+    activeView.lines.forEach((line, index) => {
       if (line.voice === "SPEAK") speakable.push(index);
     });
     if (speakable.length === 0) return;
@@ -725,17 +828,38 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     const run = ++voiceRun.current;
     const state: Playback = {
       requestId,
-      view,
-      lines: view.lines,
+      view: activeView,
+      lines: activeView.lines,
       playing: null,
       lastFinished: resume?.lastFinished ?? null,
       mode: "audio",
     };
     playback.current = state;
+
+    let mergedFullAnswer = pendingAnswer === undefined;
+    const mergeFullAnswer = (full: TalkAnswerView | null) => {
+      if (mergedFullAnswer) return;
+      mergedFullAnswer = true;
+      if (!full || full.safety === "CRISIS") return;
+      activeView = full;
+      state.view = full;
+      state.lines = full.lines;
+      // Append remaining speakable lines beyond those already queued, strictly deduplicated by index.
+      const queued = new Set(speakable);
+      full.lines.forEach((line, index) => {
+        if (line.voice === "SPEAK" && !queued.has(index)) speakable.push(index);
+      });
+    };
+
+    if (pendingAnswer) {
+      void pendingAnswer.then((full) => {
+        if (run === voiceRun.current) mergeFullAnswer(full);
+      });
+    }
+
     const startPosition = resume?.position ?? 0;
     for (let position = startPosition; position < speakable.length; position += 1) {
       const index = speakable[position]!;
-      const nextLine = speakable[position + 1];
       const isResumeLine = resume !== undefined && position === resume.position;
       const firstSegment = isResumeLine ? resume.segment : 0;
       let count = isResumeLine && resume.clip ? resume.clip.segmentCount : firstSegment + 1;
@@ -746,7 +870,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           const pcmOutcome = await tryPlaySegmentPcm({
             run,
             requestId,
-            turnId: view.turnId,
+            turnId: activeView.turnId,
             index,
             position,
             segment,
@@ -782,7 +906,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         state.mode = "audio";
 
         // When resuming from a tap after autoplay was blocked, reuse the ready clip synchronously so play() keeps the user gesture.
-        const clip: ClipResult = useResumedBlobClip ? resume.clip! : await clipFor(view.turnId, index, segment);
+        const clip: ClipResult = useResumedBlobClip ? resume.clip! : await clipFor(activeView.turnId, index, segment);
         if (run !== voiceRun.current) return;
         if (!("url" in clip)) {
           if (playback.current === state) playback.current = null;
@@ -793,8 +917,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         count = clip.segmentCount;
         // Fetch what plays next while this group plays when running on the blob path.
         if (!canUsePcmStream()) {
-          if (segment + 1 < count) void clipFor(view.turnId, index, segment + 1);
-          else if (nextLine !== undefined) void clipFor(view.turnId, nextLine, 0);
+          const nextLine = speakable[position + 1];
+          if (segment + 1 < count) void clipFor(activeView.turnId, index, segment + 1);
+          else if (nextLine !== undefined) void clipFor(activeView.turnId, nextLine, 0);
         }
         player.src = clip.url;
         const ended = new Promise<void>((resolve) => {
@@ -819,7 +944,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           if (playback.current === state) playback.current = null;
           setSpeaking(null);
           if (isAutoplayBlocked(error)) {
-            setBlockedPlayback({ requestId, view, startPosition: position, startSegment: segment, clip });
+            setBlockedPlayback({ requestId, view: state.view, startPosition: position, startSegment: segment, clip });
             setNote(autoplayCopy.note);
             return;
           }
@@ -834,6 +959,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         // The pause a single render would have had between these sentences.
         if (segment + 1 < count) await pause(clip.gapAfterMs);
         if (run !== voiceRun.current) return;
+      }
+
+      // If line 0 finished before `event: answer` arrived, wait for the complete answer so remaining
+      // SPEAK lines continue seamlessly without ever replaying line 0.
+      if (!mergedFullAnswer && pendingAnswer && position + 1 >= speakable.length) {
+        const full = await pendingAnswer;
+        if (run !== voiceRun.current) return;
+        mergeFullAnswer(full);
       }
     }
     if (playback.current === state) playback.current = null;
@@ -858,11 +991,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   async function stopTurn() {
+    cancelPrefetch();
     const controller = turnAbort.current;
     turnAbort.current = null;
     turnSeq.current += 1;
     controller?.abort();
-    cue.stop();
+    stopVoice();
     setExchanges((prev) => prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)));
     if (sessionId) await fetch(`/api/v1/talk/${sessionId}/cancel`, { method: "POST" }).catch(() => undefined);
     setIssue("turn_cancelled");
@@ -872,6 +1006,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   /** Send one question. The request id is reused for a retry of the same question, so the server replays a committed turn. */
   async function ask(question: string, requestId: string, retries = 0): Promise<void> {
     if (!sessionId || phase === "listening" || phase === "goodbye" || phase === "closed") return;
+    cancelPrefetch();
     if (turnAbort.current) await stopTurn();
     const controller = new AbortController();
     turnAbort.current = controller;
@@ -890,12 +1025,24 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     setExchanges((prev) => {
       const next: Exchange = { requestId, asked: question, status: "waiting", code: null, lines: [], safety: "NONE", suggestions: [], turnId: null };
       return prev.some((item) => item.requestId === requestId)
-        ? prev.map((item) => (item.requestId === requestId ? { ...item, status: "waiting", code: null } : item))
+        ? prev.map((item) => (item.requestId === requestId ? { ...item, status: "waiting", code: null, lines: [], turnId: null } : item))
         : [...prev, next];
     });
     let accepted = false;
     let code: string | null = null;
     let view: TalkAnswerView | null = null;
+    const streamedLines = new Map<number, TalkLine>();
+    let earlyVoiceStarted = false;
+    let fullAnswerResolved = false;
+    let settleFullAnswer: ((full: TalkAnswerView | null) => void) | null = null;
+    const fullAnswerPromise = new Promise<TalkAnswerView | null>((resolve) => {
+      settleFullAnswer = resolve;
+    });
+    const resolveFullAnswer = (full: TalkAnswerView | null) => {
+      if (fullAnswerResolved) return;
+      fullAnswerResolved = true;
+      settleFullAnswer?.(full);
+    };
     // What the listener heard of the last answer they spoke over. Sent with this turn, then cleared once accepted.
     const heard = pendingHeard.current;
     talkLatency().sent(requestId);
@@ -927,15 +1074,62 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           const parsed = parseSse(pending);
           pending = parsed.rest;
           for (const item of parsed.events) {
+            if (seq !== turnSeq.current) break;
             if (item.event === "accepted") {
               accepted = true;
               talkLatency().mark(requestId, "accepted");
               setDraft((current) => (current.trim() === question ? "" : current));
               if (unsent.current?.requestId === requestId) unsent.current = null;
               if (heard && pendingHeard.current === heard) pendingHeard.current = null;
+            } else if (item.event === "line") {
+              const streamed = parseLineEvent(item.data);
+              if (!streamed) continue;
+              streamedLines.set(streamed.index, streamed.line);
+              const orderedLines = [...streamedLines.entries()]
+                .sort((a, b) => a[0] - b[0])
+                .map(([, entry]) => entry);
+              setExchanges((prev) =>
+                prev.map((exchange) =>
+                  exchange.requestId === requestId
+                    ? { ...exchange, turnId: streamed.turnId, lines: orderedLines }
+                    : exchange,
+                ),
+              );
+              // Start prefetching and streaming line 0 segment 0 immediately once verified and persisted,
+              // overlapping `cue.settle()` and remaining SSE events without double-playing on `event: answer`.
+              if (
+                !earlyVoiceStarted &&
+                streamed.index === 0 &&
+                streamed.line.voice === "SPEAK" &&
+                sessionId &&
+                voiceWanted.current
+              ) {
+                earlyVoiceStarted = true;
+                if (canUsePcmStream()) {
+                  void ensurePcmPlayer();
+                  prefetchPcmSegment(streamed.turnId, 0, 0);
+                } else {
+                  void clipFor(streamed.turnId, 0, 0);
+                }
+                const initialView: TalkAnswerView = {
+                  turnId: streamed.turnId,
+                  outcome: "ANSWER",
+                  disclosure: "AI_REPRESENTATION",
+                  safety: "NONE",
+                  lines: [streamed.line],
+                  suggestions: [],
+                };
+                const earlyRun = voiceRun.current;
+                void cue.settle().then(() => {
+                  if (earlyRun === voiceRun.current && seq === turnSeq.current) {
+                    void playAnswer(requestId, initialView, undefined, fullAnswerPromise);
+                  }
+                });
+              }
             } else if (item.event === "answer") {
               talkLatency().mark(requestId, "answer");
               view = JSON.parse(item.data) as TalkAnswerView;
+              resolveFullAnswer(view);
             } else if (item.event === "error") {
               code = (JSON.parse(item.data) as { code?: string }).code ?? "turn_failed";
             }
@@ -944,9 +1138,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       }
     } catch {
       // A stop aborts the request. stopTurn has already marked the exchange, so nothing more happens here.
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        resolveFullAnswer(null);
+        return;
+      }
       code = accepted ? "turn_failed" : "network";
     } finally {
+      resolveFullAnswer(view);
       if (turnAbort.current === controller) turnAbort.current = null;
     }
     if (seq !== turnSeq.current) return;
@@ -961,13 +1159,26 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         ),
       );
       setPhase("ready");
+      // Keep any in-flight autoplay recovery or held barge-in resume pointed at the complete turn view.
+      setBlockedPlayback((prev) => (prev && prev.requestId === requestId ? { ...prev, view: answered } : prev));
+      if (held.current?.requestId === requestId && held.current.resumePcm) {
+        held.current.resumePcm.view = answered;
+      }
+      if (earlyVoiceStarted) {
+        // Line 0 playback (and cue settlement) was already initiated on `event: line`; `fullAnswerPromise`
+        // has merged the complete answer so remaining lines play seamlessly without replaying line 0.
+        return;
+      }
       // Warm up the AudioWorklet player (or prefetch blob segment 0 when falling back) while a playing cue finishes.
       if (sessionId && voiceWanted.current && answered.safety !== "CRISIS") {
-        if (canUsePcmStream()) {
-          void ensurePcmPlayer();
-        } else {
-          const firstIndex = answered.lines.findIndex((line) => line.voice === "SPEAK");
-          if (firstIndex >= 0) void clipFor(answered.turnId, firstIndex, 0);
+        const firstIndex = answered.lines.findIndex((line) => line.voice === "SPEAK");
+        if (firstIndex >= 0) {
+          if (canUsePcmStream()) {
+            void ensurePcmPlayer();
+            prefetchPcmSegment(answered.turnId, firstIndex, 0);
+          } else {
+            void clipFor(answered.turnId, firstIndex, 0);
+          }
         }
       }
       // A cue already speaking finishes first; one not yet started is dropped. If the listener spoke over it, the run number
@@ -979,7 +1190,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       return;
     }
 
-    cue.stop();
+    stopVoice();
     const failed = code ?? "turn_failed";
     setExchanges((prev) => prev.map((item) => (item.requestId === requestId ? { ...item, status: "failed", code: failed } : item)));
     if (failed === "request_conflict" && unsent.current?.requestId === requestId) unsent.current = null;
@@ -1117,6 +1328,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   async function goodbye() {
     if (!sessionId || phase === "goodbye" || phase === "closed") return;
+    cancelPrefetch();
     stopVoice();
     await stopTurn();
     stopRecorder();

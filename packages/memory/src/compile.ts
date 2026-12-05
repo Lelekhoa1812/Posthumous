@@ -1,5 +1,6 @@
+import type { PassageEmbedder } from "./embedder";
 import type { CompiledUnit } from "./types";
-import { estimateTokens, SEGMENT_MAX_TOKENS } from "./segment";
+import { estimateTokens, SEGMENT_MAX_TOKENS, TRANSCRIPT_MAX_TOKENS } from "./segment";
 import { maxSensitivity, sha256NfcHex } from "./scope";
 
 export type CompileSegment = {
@@ -8,6 +9,8 @@ export type CompileSegment = {
   assetId: string;
   seq: number;
   nativeText: string;
+  /** Optional contextual header (e.g. preceding interviewer prompt or capture prompt). Never alters `nativeText`. */
+  contextHeader?: string | null;
   reviewState: string;
   authoredBySubject: boolean;
   /** Asset metadata. Absent means the reviewed segment flag is the evidence. */
@@ -26,6 +29,8 @@ export type CompileClaim = {
   id: string;
   subjectId: string;
   statement: string;
+  /** Optional contextual header propagated onto the compiled CLAIM retrieval unit. */
+  contextHeader?: string | null;
   reviewState: string;
   sensitivity: string;
   assertionKind: string;
@@ -36,6 +41,32 @@ export type CompileClaim = {
   version: number;
   supportSegmentIds: string[];
 };
+
+export type CompiledRetrievalUnit = CompiledUnit & {
+  /** Contextual header stored in `retrieval_units.context_header`, indexed alongside verbatim `text`. */
+  contextHeader: string | null;
+};
+
+function normaliseContextHeader(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+/** Combine an optional contextual header with verbatim unit text for embedding computation. */
+export function embeddingTextForUnit(unit: { text: string; contextHeader?: string | null }): string {
+  const header = normaliseContextHeader(unit.contextHeader);
+  return header ? `${header}\n${unit.text}` : unit.text;
+}
+
+/** Embed compiled retrieval units with their contextual headers while keeping `unit.text` verbatim. */
+export async function embedCompiledUnits(
+  embed: PassageEmbedder,
+  units: readonly { text: string; contextHeader?: string | null }[],
+): Promise<number[][]> {
+  if (units.length === 0) return [];
+  return embed(units.map(embeddingTextForUnit), "passage");
+}
 
 function earlier(a: string | null, b: string | null): string | null {
   if (!a) return b;
@@ -70,20 +101,22 @@ function sensitivityOf(segment: CompileSegment, claims: readonly CompileClaim[])
 }
 
 /** Approved segments become windows under the token cap. Approved claims become their own units. */
-export function compileRetrievalUnits(input: { segments: readonly CompileSegment[]; claims: readonly CompileClaim[] }): CompiledUnit[] {
+export function compileRetrievalUnits(input: { segments: readonly CompileSegment[]; claims: readonly CompileClaim[] }): CompiledRetrievalUnit[] {
   const segments = [...input.segments].sort((a, b) => a.assetId.localeCompare(b.assetId) || a.seq - b.seq);
-  const units: CompiledUnit[] = [];
+  const units: CompiledRetrievalUnit[] = [];
   let batch: CompileSegment[] = [];
   const flush = () => {
     if (batch.length === 0) return;
     const first = batch[0]!;
     const text = batch.map((segment) => segment.nativeText).join("\n\n");
+    const contextHeader = normaliseContextHeader(first.contextHeader);
     units.push({
       unitKind: windowKind(first.kind),
       sourceSegmentIds: batch.map((segment) => segment.id),
       claimIds: [],
       text,
-      textSha256: sha256NfcHex(text),
+      contextHeader,
+      textSha256: sha256NfcHex(embeddingTextForUnit({ text, contextHeader })),
       sensitivity: maxSensitivity(batch.map((segment) => sensitivityOf(segment, input.claims))),
       language: first.language,
       audienceId: first.audienceId,
@@ -103,9 +136,11 @@ export function compileRetrievalUnits(input: { segments: readonly CompileSegment
       prev.audienceId === segment.audienceId &&
       segmentIsSubjectEvidence(prev) === segmentIsSubjectEvidence(segment) &&
       sensitivityOf(prev, input.claims) === sensitivityOf(segment, input.claims) &&
-      prev.language === segment.language;
+      prev.language === segment.language &&
+      normaliseContextHeader(prev.contextHeader) === normaliseContextHeader(segment.contextHeader);
+    const maxTokens = segment.kind === "UTTERANCE" ? TRANSCRIPT_MAX_TOKENS : SEGMENT_MAX_TOKENS;
     const joined = prev ? estimateTokens(`${batch.map((item) => item.nativeText).join("\n\n")}\n\n${segment.nativeText}`) : 0;
-    if (!prev || !contiguous || !sameShape || joined > SEGMENT_MAX_TOKENS) flush();
+    if (!prev || !contiguous || !sameShape || joined > maxTokens) flush();
     batch.push(segment);
   }
   flush();
@@ -116,12 +151,17 @@ export function compileRetrievalUnits(input: { segments: readonly CompileSegment
     const supportSegments = support
       .map((id) => segments.find((segment) => segment.id === id))
       .filter((segment): segment is CompileSegment => segment != null);
+    const contextHeader =
+      normaliseContextHeader(claim.contextHeader) ??
+      supportSegments.map((segment) => normaliseContextHeader(segment.contextHeader)).find((header) => header != null) ??
+      null;
     units.push({
       unitKind: "CLAIM",
       sourceSegmentIds: support,
       claimIds: [claim.id],
       text: claim.statement,
-      textSha256: sha256NfcHex(claim.statement),
+      contextHeader,
+      textSha256: sha256NfcHex(embeddingTextForUnit({ text: claim.statement, contextHeader })),
       sensitivity: maxSensitivity([claim.sensitivity]),
       language: claim.language,
       audienceId: claim.audienceId,

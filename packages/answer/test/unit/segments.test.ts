@@ -116,4 +116,63 @@ describe("leadFirst and packing", () => {
     const { packed } = packUnits([short, long, short], { budget: 200, max: 10 });
     expect(packed).toEqual([short, short]);
   });
+
+  it("hydrates segment context_header (falling back to unit contextHeader) and scores leadFirst against it", async () => {
+    const { leadFirst } = await import("../../src/retrieve/segments");
+    const { fold } = await import("../../src/text");
+    const segments = new Map<string, SegmentRow>([
+      [
+        "s1",
+        {
+          id: "s1",
+          native_text: "We went to work right away.",
+          context_header: "Interviewer asked: What happened on your first week?",
+          version: 1,
+          asset_id: "asset-1",
+          authored_by_subject: true,
+          start_ms: null,
+          end_ms: null,
+        },
+      ],
+      [
+        "s2",
+        {
+          id: "s2",
+          native_text: "Oh I was very happy. Very pleased.",
+          context_header: "Interviewer asked: When we launched Explorer 1, what were your thoughts?",
+          version: 1,
+          asset_id: "asset-1",
+          authored_by_subject: true,
+          start_ms: null,
+          end_ms: null,
+        },
+      ],
+      [
+        "s3",
+        {
+          id: "s3",
+          native_text: "Into lunar orbit, right.",
+          version: 1,
+          asset_id: "asset-1",
+          authored_by_subject: true,
+          start_ms: null,
+          end_ms: null,
+        },
+      ],
+    ]);
+    const unitWithHeader: FusionUnit = {
+      ...window("w1", ["s1", "s2", "s3"]),
+      contextHeader: "Interviewer asked: To slow up, to go into Moon orbit.",
+    };
+    const { groups } = attachSegments([unitWithHeader], segments);
+    const drafts = groups.flat();
+    expect(drafts[0]?.contextHeader).toBe("Interviewer asked: What happened on your first week?");
+    expect(drafts[1]?.contextHeader).toBe("Interviewer asked: When we launched Explorer 1, what were your thoughts?");
+    // Segment s3 has no segment-level context_header, so it inherits the unit-level contextHeader.
+    expect(drafts[2]?.contextHeader).toBe("Interviewer asked: To slow up, to go into Moon orbit.");
+
+    // leadFirst prefers s2 because its contextHeader matches "explorer".
+    const ordered = leadFirst(groups, ["explorer"], fold);
+    expect(ordered[0]?.segmentId).toBe("s2");
+  });
 });

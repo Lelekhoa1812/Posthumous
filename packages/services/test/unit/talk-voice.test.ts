@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  MemoryKeyStateStore,
   WAV_STREAM_PLACEHOLDER_SIZE,
   encodeWav,
+  loadSpeechKeys,
   measureLoudness,
   parseWav,
   readWavInfoTags,
@@ -9,6 +11,8 @@ import {
   speechSegments,
   spokenText,
   splitSpeechChunks,
+  type FishWebSocketEvent,
+  type FishWebSocketLike,
 } from "@posthumous/voice";
 
 /**
@@ -696,5 +700,185 @@ describe("streamTalkLinePcm: streaming PCM with provenance, loudness and gates",
     const settled = await out.done;
     expect(settled.completed).toBe(false);
     expect(byteStore.size).toBe(0);
+  });
+
+  it("streams multi-clause breath groups over ONE Fish Live WebSocket session with provenance, loudness normalisation and caching", async () => {
+    const wsEnv = {
+      FISH_AUDIO_API_KEY_1: "fish-test-live-ws-key-1",
+      FISH_AUDIO_MEMORIAL_KEY_INDEXES: "1",
+    };
+    const key = loadSpeechKeys("fish_audio", wsEnv)[0]!;
+    const longSpoken =
+      "Every Sunday morning we walked down to the old timber pier along the river — the fishing boats were already unloading baskets of silver fish — and stayed until the bells rang across town.";
+    const expectedChunks = splitSpeechChunks(spokenText(longSpoken, "en"));
+    expect(expectedChunks.length).toBeGreaterThanOrEqual(2);
+
+    fake.rows.turns = [
+      turnRow([utterance(longSpoken)], plan([{ text: longSpoken, voice: "SPEAK", speakText: longSpoken, caption: null }])),
+    ];
+    fake.rows.replicas = [{ ...replicaRow, opaque_provider_ref: `fish_audio:${key.fp}:voice_ws_memorial` }];
+
+    const quietPcm = sineInt16Pcm(1.2, 24_000, 0.03);
+    const sentEvents: Record<string, unknown>[] = [];
+    let socketsOpened = 0;
+
+    // Named mock WebSocket for testing the real WS-backed streamMemorialSpokenPcm path (Invariant 8).
+    class MockTalkFishWebSocket implements FishWebSocketLike {
+      readyState = 0;
+      binaryType = "arraybuffer";
+      private listeners: Record<"open" | "message" | "error" | "close", Set<(ev: FishWebSocketEvent) => void>> = {
+        open: new Set(),
+        message: new Set(),
+        error: new Set(),
+        close: new Set(),
+      };
+      constructor() {
+        socketsOpened += 1;
+        queueMicrotask(() => {
+          this.readyState = 1;
+          for (const fn of [...this.listeners.open]) fn({});
+        });
+      }
+      addEventListener(type: "open" | "message" | "error" | "close", fn: (ev: FishWebSocketEvent) => void) {
+        this.listeners[type].add(fn);
+      }
+      removeEventListener(type: "open" | "message" | "error" | "close", fn: (ev: FishWebSocketEvent) => void) {
+        this.listeners[type].delete(fn);
+      }
+      send(data: string | ArrayBufferLike | ArrayBufferView) {
+        const msg = JSON.parse(String(data)) as Record<string, unknown>;
+        sentEvents.push(msg);
+        if (msg.event === "flush") {
+          for (const fn of [...this.listeners.message]) fn({ data: quietPcm.subarray(0, quietPcm.byteLength / 2) });
+        } else if (msg.event === "stop") {
+          for (const fn of [...this.listeners.message]) fn({ data: quietPcm.subarray(quietPcm.byteLength / 2) });
+          for (const fn of [...this.listeners.message]) fn({ data: JSON.stringify({ event: "finish" }) });
+        }
+      }
+      close() {
+        this.readyState = 3;
+      }
+    }
+
+    let httpFallbackCalls = 0;
+    configureVoiceRuntimeForTests({
+      state: new MemoryKeyStateStore(),
+      env: wsEnv,
+      webSocketImpl: MockTalkFishWebSocket,
+      fetchImpl: async () => {
+        httpFallbackCalls += 1;
+        throw new Error("HTTP fallback should not run when WS succeeds");
+      },
+      previewCache: {
+        async read(k: string) {
+          return byteStore.get(k) ?? null;
+        },
+        async write(k: string, bytes: Uint8Array) {
+          byteStore.set(k, bytes);
+        },
+      } as never,
+    });
+
+    const out = await streamTalkLinePcm(actor, request);
+    expect(out.aiLabel).toBe(true);
+    expect(out.headers["x-ai-generated"]).toBe("true");
+    expect(out.headers["x-ai-disclosure"]).toBe("AI_REPRESENTATION");
+
+    const { bytes } = await drainReadable(out.stream);
+    const settled = await out.done;
+    expect(settled.completed).toBe(true);
+    expect(socketsOpened).toBe(1);
+    expect(httpFallbackCalls).toBe(0);
+    expect(sentEvents.filter((e) => e.event === "text").map((e) => e.text)).toEqual(expectedChunks.map((c) => c.text));
+    expect((sentEvents[0] as { request: { normalize: boolean; prosody: { normalize_loudness: boolean } } }).request).toMatchObject({
+      normalize: false,
+      prosody: { normalize_loudness: false },
+    });
+
+    const tags = readWavInfoTags(bytes);
+    expect(tags.ICMT).toContain("AI_REPRESENTATION");
+    expect(tags.ISFT).toMatch(/^posthumous-tts\/fish_audio\//);
+
+    // Finalised cached WAV is loudness-normalised around -16 LUFS and peak-limited <= -0.9 dBTP.
+    expect(byteStore.size).toBe(1);
+    const cachedWav = Array.from(byteStore.values())[0]!;
+    const parsed = parseWav(cachedWav, { minMs: 500 });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      const loudness = measureLoudness(parsed.wav.samples, parsed.wav.sampleRate);
+      expect(loudness.integratedLufs).toBeGreaterThan(-18.5);
+      expect(loudness.integratedLufs).toBeLessThan(-13.5);
+      expect(loudness.truePeakDbtp).toBeLessThanOrEqual(-0.9);
+    }
+  });
+
+  it("falls back transparently from Fish WS to HTTP PCM streaming when WS fails before the first byte", async () => {
+    const wsEnv = {
+      FISH_AUDIO_API_KEY_1: "fish-test-fallback-key-1",
+      FISH_AUDIO_MEMORIAL_KEY_INDEXES: "1",
+    };
+    const key = loadSpeechKeys("fish_audio", wsEnv)[0]!;
+    fake.rows.replicas = [{ ...replicaRow, opaque_provider_ref: `fish_audio:${key.fp}:voice_ws_fallback` }];
+
+    const pcm = sineInt16Pcm(0.8, 24_000, 0.12);
+
+    // Named mock WebSocket that always rejects before yielding audio.
+    class FailingTalkFishWebSocket implements FishWebSocketLike {
+      readyState = 0;
+      private errorListeners = new Set<(ev: FishWebSocketEvent) => void>();
+      constructor() {
+        queueMicrotask(() => {
+          for (const fn of [...this.errorListeners]) fn({ status: 503, message: "Unexpected server response: 503" });
+        });
+      }
+      addEventListener(type: "open" | "message" | "error" | "close", fn: (ev: FishWebSocketEvent) => void) {
+        if (type === "error") this.errorListeners.add(fn);
+      }
+      removeEventListener(type: "open" | "message" | "error" | "close", fn: (ev: FishWebSocketEvent) => void) {
+        if (type === "error") this.errorListeners.delete(fn);
+      }
+      send() {
+        /* never opens */
+      }
+      close() {
+        this.readyState = 3;
+      }
+    }
+
+    let httpCalls = 0;
+    configureVoiceRuntimeForTests({
+      state: new MemoryKeyStateStore(),
+      env: wsEnv,
+      webSocketImpl: FailingTalkFishWebSocket,
+      fetchImpl: async () => {
+        httpCalls += 1;
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(pcm);
+              controller.close();
+            },
+          }),
+          { status: 200, headers: { "content-type": "audio/pcm" } },
+        );
+      },
+      previewCache: {
+        async read(k: string) {
+          return byteStore.get(k) ?? null;
+        },
+        async write(k: string, bytes: Uint8Array) {
+          byteStore.set(k, bytes);
+        },
+      } as never,
+    });
+
+    const out = await streamTalkLinePcm(actor, { ...request, segment: 0 });
+    const { bytes } = await drainReadable(out.stream);
+    const settled = await out.done;
+    expect(settled.completed).toBe(true);
+    expect(httpCalls).toBe(1);
+    const tags = readWavInfoTags(bytes);
+    expect(tags.ICMT).toContain("AI_REPRESENTATION");
+    expect(byteStore.size).toBe(1);
   });
 });

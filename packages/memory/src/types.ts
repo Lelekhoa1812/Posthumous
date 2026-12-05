@@ -38,6 +38,18 @@ export const StoryInputSchema = z.strictObject({
   audienceId: z.uuid().nullable(),
   rightsAssertion: z.string().trim().min(3).max(500),
   origin: z.enum(["TYPED", "GUIDED_CAPTURE", "VOICE_SAMPLE_TRANSCRIPT", "TEXT_FILE"]).default("TYPED"),
+  /** Optional contextual header (e.g. guided-capture prompt) indexed for retrieval while keeping `text` verbatim. */
+  contextHeader: z.string().trim().min(1).max(300).optional(),
+  /** Optional per-span contextual headers (e.g. preceding interviewer turn on transcripts) mapped to segments by char offset. */
+  segmentContextHeaders: z
+    .array(
+      z.strictObject({
+        charStart: z.number().int().nonnegative(),
+        charEnd: z.number().int().positive(),
+        header: z.string().trim().min(1).max(300),
+      }),
+    )
+    .optional(),
 });
 export type StoryInput = z.input<typeof StoryInputSchema>;
 
@@ -132,7 +144,9 @@ export type CompiledUnit = {
   sourceSegmentIds: string[];
   claimIds: string[];
   text: string;
-  /** sha256 hex of the NFC form of `text`. */
+  /** Optional contextual header indexed for FTS/embeddings while keeping `text` 100 % verbatim (G2). */
+  contextHeader?: string | null;
+  /** sha256 hex of the NFC form of `text` (or `embeddingTextForUnit` when `contextHeader` is present). */
   textSha256: string;
   sensitivity: "NORMAL" | "RESTRICTED" | "HIGH_RISK";
   language: string | null;

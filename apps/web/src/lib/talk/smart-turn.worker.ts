@@ -16,7 +16,7 @@ import {
   logMelFeatures,
   type SmartTurnWorkerRequest,
   type SmartTurnWorkerResponse,
-} from "./smart-turn";
+} from "./smart-turn-core";
 
 type WorkerScope = {
   addEventListener: (type: "message", listener: (event: MessageEvent<SmartTurnWorkerRequest>) => void) => void;

@@ -76,6 +76,8 @@ export type RelevanceLineInput = {
   /** Surrounding unit text (background only, outside the quoted span). */
   contextSnippet?: string | null;
   sourceTitle?: string | null;
+  /** Optional contextual header (interviewer or capture prompt), rendered outside the evidence fence. */
+  contextHeader?: string | null;
 };
 
 /** Extract a ~400-character context window centred around the quoted span in its parent unit. */
@@ -100,12 +102,29 @@ export function surroundingSnippet(unit: EvidenceUnit, charStart: number, charEn
   return `${prefix}${text.slice(from, to).trim()}${suffix}`;
 }
 
+function sanitiseRelevanceMeta(value: string, maxChars = 260): string {
+  return value
+    .replace(/[\r\n]+/g, " ")
+    .replace(/<</g, "‹‹")
+    .replace(/>>/g, "››")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxChars);
+}
+
 export function relevanceUserText(question: string, context: string, lines: readonly RelevanceLineInput[]): string {
   const earlier = context ? `${context}\n\n` : "";
   const body = lines
     .map((line) => {
-      const safeTitle = line.sourceTitle ? line.sourceTitle.replace(/[\r\n]+/g, " ").trim() : "";
-      const header = safeTitle ? `id=${line.id} sourceTitle=${safeTitle}` : `id=${line.id}`;
+      const safeTitle = line.sourceTitle ? sanitiseRelevanceMeta(line.sourceTitle, 200) : "";
+      const safeContext = line.contextHeader ? sanitiseRelevanceMeta(line.contextHeader, 260) : "";
+      const header = [
+        `id=${line.id}`,
+        safeTitle ? `sourceTitle=${safeTitle}` : "",
+        safeContext ? `context=${safeContext}` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
       const quoteBlock = fenceData(line.id, line.text);
       if (!line.contextSnippet) return `${header}\n${quoteBlock}`;
       return `${header}\n${quoteBlock}\nSurrounding unit context (not quoted):\n${fenceData(`${line.id}-context`, line.contextSnippet)}`;
@@ -144,6 +163,7 @@ export async function checkRelevance(
       text: quote,
       contextSnippet,
       sourceTitle: unit?.sourceTitle ?? null,
+      contextHeader: unit?.contextHeader ?? null,
     };
   });
   try {

@@ -66,7 +66,13 @@ export class ConversationUnavailable extends Error {
 
 export type TurnListener = (event: { type: "processing"; turnId: string } | { type: "completed"; outcome: string } | { type: "cancelled"; turnId: string }) => void;
 
-export type RetrieveFn = (tx: Tx, scope: TurnScope, query: RetrievalQuery, queryEmbedding: number[] | null) => Promise<EvidencePack>;
+export type RetrieveFn = (
+  tx: Tx,
+  scope: TurnScope,
+  query: RetrievalQuery,
+  queryEmbedding: number[] | null,
+  options?: retrieval.RetrieveOptions,
+) => Promise<EvidencePack>;
 
 export type TurnDeadlines = {
   planMs?: number;
@@ -479,10 +485,14 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         return null;
       }
     })();
+    const retrieveOptions: retrieval.RetrieveOptions | undefined =
+      history.length > 0 && isContextDependent(input.text, locale) ? { history, locale } : undefined;
     const retrieved = await timed<EvidencePack | null>("retrieve", 3, "retrieve", true, async () => {
       try {
         return plain(await withDeadline(limits.retrieve, stop.signal, () =>
-          retrieveWithEmbedFallback(embedding, (vector) => deps.run((tx) => retrieve(tx, scope, query, vector))),
+          retrieveWithEmbedFallback(embedding, (vector) =>
+            deps.run((tx) => (retrieveOptions ? retrieve(tx, scope, query, vector, retrieveOptions) : retrieve(tx, scope, query, vector))),
+          ),
         ));
       } catch (error) {
         if (error instanceof Error && error.message === "deadline") return null;

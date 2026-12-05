@@ -148,9 +148,21 @@ export function fenceData(id: string, body: string): string {
   return `<<EVIDENCE ${safeId}>>\n${safe}\n<<END ${safeId}>>`;
 }
 
+/** Sanitise metadata rendered outside an evidence fence so untrusted text cannot inject lines or fences. */
+function sanitiseMetaValue(value: string, maxChars = 260): string {
+  return value
+    .replace(/[\r\n]+/g, " ")
+    .replace(/<</g, "‹‹")
+    .replace(/>>/g, "››")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxChars);
+}
+
 export function plannerUserText(question: string, pack: EvidencePack, failures: Array<{ id: string; failures: string[] }> = [], context = ""): string {
   const units = pack.units
     .map((unit) => {
+      const safeContext = unit.contextHeader ? sanitiseMetaValue(unit.contextHeader) : "";
       const meta = [
         `unitId=${unit.unitId}`,
         `authoredBySubject=${unit.authoredBySubject}`,
@@ -159,6 +171,7 @@ export function plannerUserText(question: string, pack: EvidencePack, failures: 
         unit.sourceTitle ? `sourceTitle=${unit.sourceTitle}` : "",
         unit.sourceDateText ? `sourceDate=${unit.sourceDateText}` : "",
         unit.startMs != null && unit.endMs != null ? `startMs=${unit.startMs} endMs=${unit.endMs}` : "",
+        safeContext ? `context=${safeContext}` : "",
       ]
         .filter(Boolean)
         .join(" ");

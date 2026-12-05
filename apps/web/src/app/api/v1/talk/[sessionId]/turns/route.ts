@@ -57,6 +57,11 @@ export async function POST(request: Request, ctx: RouteContext<"/api/v1/talk/[se
         const view = await runTalkTurn(actor, sessionId, parsed.data, {
           signal: request.signal,
           preflight,
+          onEvent: (event) => {
+            if (event.type === "line") {
+              send(encodeSse("line", { turnId: event.turnId, index: event.index, line: event.line }));
+            }
+          },
         });
         send(encodeSse("answer", view));
         send(encodeSse("done", { requestId: parsed.data.requestId }));

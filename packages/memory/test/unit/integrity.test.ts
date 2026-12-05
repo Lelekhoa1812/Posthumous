@@ -1,6 +1,13 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { checkSnapshotIntegrity, compileRetrievalUnits, type CompileClaim, type CompileSegment } from "../../src/compile";
+import {
+  checkSnapshotIntegrity,
+  compileRetrievalUnits,
+  embedCompiledUnits,
+  embeddingTextForUnit,
+  type CompileClaim,
+  type CompileSegment,
+} from "../../src/compile";
 import type { CompiledUnit } from "../../src/types";
 
 function compiled(partial: Partial<CompiledUnit>): CompiledUnit {
@@ -145,5 +152,58 @@ describe("snapshot compile and integrity", () => {
       claims: [claim({ id: "c1", assertionKind: "SUBJECT_DIRECT" })],
     });
     expect(contributor.every((unit) => unit.authoredBySubject === false)).toBe(true);
+  });
+
+  it("propagates contextHeader without altering verbatim text and includes it in embedding inputs", async () => {
+    const vanguardPrompt = "Interviewer asked: We tried to launch Vanguard in December and it failed. What were your concerns?";
+    const explorerPrompt = "Interviewer asked: When we launched Explorer 1, what were your thoughts then?";
+    const s0 = segment({
+      id: "s0",
+      seq: 0,
+      kind: "UTTERANCE",
+      nativeText: "When are we going to catch up?",
+      contextHeader: vanguardPrompt,
+    });
+    const s1 = segment({
+      id: "s1",
+      seq: 1,
+      kind: "UTTERANCE",
+      nativeText: "Oh I was very happy. Very pleased.",
+      contextHeader: explorerPrompt,
+    });
+    const units = compileRetrievalUnits({
+      segments: [s0, s1],
+      claims: [claim({ id: "c1", statement: "Borman was pleased when Explorer 1 launched.", supportSegmentIds: ["s1"] })],
+    });
+
+    const windows = units.filter((unit) => unit.unitKind === "SEGMENT_WINDOW");
+    // Distinct interviewer headers must not merge into one blended window.
+    expect(windows).toHaveLength(2);
+    expect(windows[0]?.text).toBe("When are we going to catch up?");
+    expect(windows[0]?.contextHeader).toBe(vanguardPrompt);
+    expect(windows[1]?.text).toBe("Oh I was very happy. Very pleased.");
+    expect(windows[1]?.contextHeader).toBe(explorerPrompt);
+
+    // Claims inherit the supporting segment's context header when none is set directly.
+    const claimUnit = units.find((unit) => unit.unitKind === "CLAIM");
+    expect(claimUnit?.contextHeader).toBe(explorerPrompt);
+    expect(claimUnit?.text).toBe("Borman was pleased when Explorer 1 launched.");
+
+    // Embedding input prepends contextHeader while verbatim text remains untouched.
+    expect(embeddingTextForUnit(windows[0]!)).toBe(`${vanguardPrompt}\nWhen are we going to catch up?`);
+    expect(windows[0]?.textSha256).toBe(
+      createHash("sha256").update(`${vanguardPrompt}\nWhen are we going to catch up?`).digest("hex"),
+    );
+
+    const seenInputs: string[] = [];
+    const mockEmbed = async (inputs: string[]) => {
+      seenInputs.push(...inputs);
+      return inputs.map(() => [0.1, 0.2]);
+    };
+    const vectors = await embedCompiledUnits(mockEmbed, windows);
+    expect(vectors).toHaveLength(2);
+    expect(seenInputs[0]).toBe(`${vanguardPrompt}\nWhen are we going to catch up?`);
+    expect(seenInputs[1]).toBe(`${explorerPrompt}\nOh I was very happy. Very pleased.`);
+    expect(windows[0]?.text).toBe("When are we going to catch up?");
   });
 });

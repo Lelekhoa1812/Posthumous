@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { TalkLocale } from "@/lib/i18n/talk";
 import { createEndpointer, type Endpointer, type EndpointOutput } from "@/lib/talk/endpoint";
 import { talkLatency } from "@/lib/talk/latency";
+import { createTalkPrefetcher, type TalkPrefetcher } from "@/lib/talk/prefetch";
 import { createScribeStream, type ScribeStream } from "@/lib/talk/scribe-stream";
 import { SMART_TURN_SAMPLES, isTurnComplete, loadSmartTurn, predictComplete } from "@/lib/talk/smart-turn";
 import { VAD_SAMPLE_RATE, createVoiceDetector, type VoiceDetector, type VoiceFrame } from "@/lib/talk/voice-detector";
@@ -69,6 +70,8 @@ export type HandsFree = {
   status: HandsFreeStatus;
   /** Hold-to-talk takes the microphone while it is held. Stable across renders. */
   setMuted: (muted: boolean) => void;
+  /** Aborts any in-flight speculative retrieval prefetch and resets per-utterance deduplication. Stable across renders. */
+  cancelPrefetch: () => void;
 };
 
 const IDLE: HandsFreeStatus = { active: false, hearing: false, transcribing: false, partialTranscript: "" };
@@ -144,6 +147,17 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
   const scribeCooldownUntilRef = useRef(0);
   const scribeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scribeRefreshPendingRef = useRef(false);
+  /** Per-utterance speculative retrieval prefetcher (T7). */
+  const prefetcherRef = useRef<TalkPrefetcher | null>(null);
+
+  const getPrefetcher = useCallback((): TalkPrefetcher => {
+    prefetcherRef.current ??= createTalkPrefetcher();
+    return prefetcherRef.current;
+  }, []);
+
+  const cancelPrefetch = useCallback(() => {
+    prefetcherRef.current?.reset();
+  }, []);
 
   useEffect(() => {
     latest.current = options;
@@ -276,6 +290,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
                 talkLatency().transcribed();
                 onTranscript(trimmed);
               } else {
+                prefetcherRef.current?.reset();
                 onMissed();
               }
               if (scribeRefreshPendingRef.current && !recording.current) {
@@ -312,7 +327,10 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
           if (gen !== generation.current) return;
           if (text) talkLatency().transcribed();
           if (text) onTranscript(text);
-          else onMissed();
+          else {
+            prefetcherRef.current?.reset();
+            onMissed();
+          }
         })
         .catch(() => undefined)
         .finally(() => {
@@ -369,6 +387,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
   const handleOutput = useCallback(
     (output: EndpointOutput) => {
       if (output.type === "speechStart") {
+        prefetcherRef.current?.reset();
         const preRoll = history.current.filter((frame) => frame.tMs >= output.startMs - PRE_ROLL_MS);
         recording.current = preRoll;
         setPartial("");
@@ -386,7 +405,13 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
         }
         setHearing(true);
       } else if (output.type === "endCandidate") {
-        if (recording.current) judgeTurn(recording.current);
+        if (recording.current) {
+          judgeTurn(recording.current);
+          const { enabled, sessionId, locale } = latest.current;
+          if (enabled && sessionId && partialRef.current) {
+            getPrefetcher().trigger({ sessionId, text: partialRef.current, locale });
+          }
+        }
       } else if (output.type === "bargeInDuck") {
         latest.current.onBargeInDuck?.();
       } else if (output.type === "bargeInCleared") {
@@ -403,12 +428,13 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
         setPartial("");
         send(frames, activeStream);
       } else if (output.type === "turnDropped") {
+        prefetcherRef.current?.reset();
         recording.current = null;
         setHearing(false);
         discardStreamedTurn();
       }
     },
-    [discardStreamedTurn, judgeTurn, openScribe, send, setHearing, setPartial],
+    [discardStreamedTurn, getPrefetcher, judgeTurn, openScribe, send, setHearing, setPartial],
   );
 
   useEffect(() => {
@@ -416,6 +442,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
   }, [handleOutput]);
 
   const resetMachine = useCallback(() => {
+    prefetcherRef.current?.reset();
     recording.current = null;
     setHearing(false);
     discardStreamedTurn();
@@ -509,6 +536,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     return () => {
       cancelled = true;
       generation.current += 1;
+      prefetcherRef.current?.reset();
       closeScribe();
       void detector?.destroy().catch(() => undefined);
       stopStream();
@@ -560,5 +588,5 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     }
   }, [options.agentSpeaking, handleOutput]);
 
-  return { status, setMuted };
+  return { status, setMuted, cancelPrefetch };
 }

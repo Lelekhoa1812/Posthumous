@@ -1,7 +1,7 @@
-import { sql, withJob, type JobScope, type Tx } from "@posthumous/db";
+import { hasContextHeaderColumns, sql, withJob, type JobScope, type Tx } from "@posthumous/db";
 import { sha256Hex } from "@posthumous/storage";
 import { sha256Canonical } from "./hash";
-import { checkSnapshotIntegrity, compileRetrievalUnits, type CompileClaim, type CompileSegment } from "./compile";
+import { checkSnapshotIntegrity, compileRetrievalUnits, embeddingTextForUnit, type CompileClaim, type CompileSegment } from "./compile";
 import { DEFAULT_EMBEDDING_MODEL_ID, type PassageEmbedder } from "./embedder";
 import { MemoryError } from "./errors";
 import { TEXT_PIPELINE_VERSION } from "./prompts";
@@ -33,11 +33,14 @@ async function loadApproved(tx: Tx, scope: JobScope, subjectId: string): Promise
   if (subject.workspace_id !== scope.workspaceId) throw new MemoryError("forbidden", "scope_mismatch");
   if (scope.subjectId && scope.subjectId !== subjectId) throw new MemoryError("forbidden", "scope_mismatch");
 
+  const hasHeader = await hasContextHeaderColumns(tx);
+  const segHeaderCol = hasHeader ? sql.raw("s.context_header") : sql.raw("null::text as context_header");
   const segmentRows = await sql<{
     id: string;
     asset_id: string;
     seq: number;
     native_text: string | null;
+    context_header: string | null;
     review_state: string;
     authored_by_subject: boolean;
     audience_id: string | null;
@@ -46,7 +49,7 @@ async function loadApproved(tx: Tx, scope: JobScope, subjectId: string): Promise
     time_from: string | null;
     time_to: string | null;
   }>`
-    select s.id, s.asset_id, s.seq, s.native_text, s.review_state, s.authored_by_subject, s.audience_id, s.kind, s.version,
+    select s.id, s.asset_id, s.seq, s.native_text, ${segHeaderCol}, s.review_state, s.authored_by_subject, s.audience_id, s.kind, s.version,
       to_char(a.source_date_from, 'YYYY-MM-DD') as time_from,
       to_char(a.source_date_to, 'YYYY-MM-DD') as time_to
     from segments s
@@ -77,6 +80,7 @@ async function loadApproved(tx: Tx, scope: JobScope, subjectId: string): Promise
     assetId: row.asset_id,
     seq: row.seq,
     nativeText: row.native_text ?? "",
+    contextHeader: row.context_header ?? null,
     reviewState: row.review_state,
     authoredBySubject: row.authored_by_subject,
     authorship: metaByAsset.get(row.asset_id)?.authorship ?? null,
@@ -134,7 +138,15 @@ async function loadApproved(tx: Tx, scope: JobScope, subjectId: string): Promise
   }
   const claims = [...byClaim.values()];
   const fingerprint = sha256Canonical({
-    segments: segments.map((segment) => [segment.id, segment.reviewState, segment.authoredBySubject, segment.authorship ?? "", segment.seq, sha256Hex(segment.nativeText)]),
+    segments: segments.map((segment) => [
+      segment.id,
+      segment.reviewState,
+      segment.authoredBySubject,
+      segment.authorship ?? "",
+      segment.seq,
+      sha256Hex(segment.nativeText),
+      segment.contextHeader ?? "",
+    ]),
     claims: claims.map((claim) => [claim.id, claim.reviewState, claim.sensitivity, sha256Hex(claim.statement), [...claim.supportSegmentIds].sort()]),
   });
   return { workspaceId: subject.workspace_id, segments, claims, fingerprint };
@@ -187,6 +199,7 @@ async function insertSnapshot(
     .returning("id")
     .executeTakeFirstOrThrow();
 
+  const hasHeader = await hasContextHeaderColumns(tx);
   const unitIds: string[] = [];
   if (integrity.ok) {
     const segmentVersion = new Map(again.segments.map((segment) => [segment.id, segment.version]));
@@ -207,6 +220,7 @@ async function insertSnapshot(
           source_segment_ids: unit.sourceSegmentIds,
           claim_ids: unit.claimIds,
           text: unit.text,
+          ...(hasHeader && unit.contextHeader ? { context_header: unit.contextHeader } : {}),
           language: unit.language,
           audience_id: unit.audienceId,
           time_from: unit.timeFrom,
@@ -360,7 +374,7 @@ export async function buildSnapshot(
     const unit = units[index];
     if (!unit || missAt.has(unit.textSha256)) continue;
     missAt.set(unit.textSha256, missTexts.length);
-    missTexts.push(unit.text);
+    missTexts.push(embeddingTextForUnit(unit));
   }
   const fresh = missTexts.length === 0 ? [] : await deps.embed(missTexts, "passage");
   if (fresh.length !== missTexts.length) throw new MemoryError("invalid", "embedding_missing");

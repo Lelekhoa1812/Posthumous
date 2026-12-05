@@ -2,15 +2,15 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { scrubKeys } from "@posthumous/router";
-import type { SuiteName } from "./adapter";
+import { runConversationSuite } from "../conversation";
 import { livePipelineAdapter } from "./adapter-live";
 import { loadDotEnv } from "./env";
 import { fakePipelineAdapter } from "./fake-adapter";
 import { runEval, type RunMode } from "./run";
-import { SUITE_SETS, type SuiteSet } from "./suite";
+import { CLI_SUITES, isConversationSuite, SUITE_SETS, type CliSuiteName, type SuiteSet } from "./suite";
 
 export type CliArgs = {
-  suite: SuiteName;
+  suite: CliSuiteName;
   set: SuiteSet;
   mode: RunMode;
   out: string;
@@ -33,8 +33,8 @@ export function parseArgs(argv: readonly string[]): CliArgs {
     const arg = argv[index];
     const next = argv[index + 1];
     if (arg === "--") continue;
-    if (arg === "--suite" && (next === "fictional" || next === "borman")) {
-      suite = next;
+    if (arg === "--suite" && next && (CLI_SUITES as readonly string[]).includes(next)) {
+      suite = next as CliSuiteName;
       index += 1;
       continue;
     }
@@ -70,8 +70,23 @@ export function parseArgs(argv: readonly string[]): CliArgs {
     }
     throw new Error(`unknown argument: ${arg ?? ""}`);
   }
+  if (suite === "conversation") {
+    const resolvedMode: RunMode = mode ?? "cassette";
+    if (resolvedMode === "live" || resolvedMode === "product") {
+      throw new Error("conversation suite runs offline only; omit --mode or use --mode cassette");
+    }
+    return {
+      suite,
+      set,
+      mode: resolvedMode,
+      out: out ?? `eval-results/${suite}-${resolvedMode}`,
+      ...(limit != null ? { limit } : {}),
+      ...(ids ? { ids } : {}),
+      ...(lang ? { lang } : {}),
+    };
+  }
   if (!suite || !mode) {
-    throw new Error("usage: pnpm eval --suite fictional|borman --mode cassette|live|product|diagnostic [--set base|pressure|all] [--out eval-results/] [--limit N] [--ids a,b,c] [--lang en|vi]");
+    throw new Error("usage: pnpm eval --suite fictional|borman|conversation [--mode cassette|live|product|diagnostic] [--set base|pressure|all] [--out eval-results/] [--limit N] [--ids a,b,c] [--lang en|vi]");
   }
   const setSuffix = set === "base" ? "" : `-${set}`;
   return { suite, set, mode, out: out ?? `eval-results/${suite}-${mode}${setSuffix}`, ...(limit != null ? { limit } : {}), ...(ids ? { ids } : {}), ...(lang ? { lang } : {}) };
@@ -81,16 +96,32 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   if (process.env.NODE_ENV === "production" && process.env.EVAL_ALLOW_FAKE === "1") {
     throw new Error("production rejects the fake pipeline adapter");
   }
-  loadDotEnv();
   const args = parseArgs(argv);
-  const mock = process.env.EVAL_ALLOW_FAKE === "1";
-  const diagnostic = args.mode === "diagnostic";
   mkdirSync(args.out, { recursive: true });
   const log = (line: string) => {
     const safe = scrubKeys(line);
     appendFileSync(join(args.out, "progress.log"), `${safe}\n`);
     process.stderr.write(`${safe}\n`);
   };
+
+  if (isConversationSuite(args.suite)) {
+    // 100% offline deterministic cassette replay; zero live keys or database required.
+    const diagnostic = args.mode === "diagnostic";
+    const result = runConversationSuite({
+      outDir: args.out,
+      mode: diagnostic ? "diagnostic" : "cassette",
+      gatesApply: !diagnostic,
+      log,
+      ...(args.limit != null ? { limit: args.limit } : {}),
+      ...(args.ids ? { ids: args.ids } : {}),
+      ...(args.lang ? { lang: args.lang } : {}),
+    });
+    return result.exitCode;
+  }
+
+  loadDotEnv();
+  const mock = process.env.EVAL_ALLOW_FAKE === "1";
+  const diagnostic = args.mode === "diagnostic";
   const adapter = mock ? fakePipelineAdapter("fail") : livePipelineAdapter({ mode: args.mode === "live" ? "product" : args.mode, log });
   const result = await runEval({
     suite: args.suite,

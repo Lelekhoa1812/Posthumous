@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { segmentText } from "@posthumous/memory";
 import { FIXTURE_ROOT } from "../../src/corpus";
-import { hiddenCanary, planCorpus } from "../../src/eval/corpus-plan";
+import { CONTEXT_HEADER_MAX_CHARS, contextHeaderForSpan, hiddenCanary, planCorpus } from "../../src/eval/corpus-plan";
 
 describe("eval corpus plan", () => {
   it("packs Borman turns by speaker under the story limit", () => {
@@ -42,5 +42,59 @@ describe("eval corpus plan", () => {
     expect(birth?.text.includes("I was born on 12 March 1948 in Huế.")).toBe(true);
     expect(birth?.authorship).toBe("SUBJECT");
     expect(plan.sourceHash).toHaveLength(64);
+  });
+
+  it("attaches preceding interviewer prompts as contextHeader on Borman subject turns without altering verbatim text", () => {
+    const plan = planCorpus("borman");
+    const subjectStories = plan.stories.filter(
+      (story) => story.file.endsWith("transcript.txt") && story.authorship === "SUBJECT",
+    );
+    const headerForQuote = (needle: string): string | null => {
+      for (const story of subjectStories) {
+        const at = story.text.indexOf(needle);
+        if (at >= 0) return contextHeaderForSpan(story, at, at + needle.length);
+      }
+      return null;
+    };
+
+    const catchUp = headerForQuote("When are we going to catch up?");
+    expect(catchUp).toMatch(/^Interviewer asked: /);
+    expect(catchUp).toContain("Vanguard");
+    expect(catchUp!.length).toBeLessThanOrEqual(CONTEXT_HEADER_MAX_CHARS);
+
+    const explorer = headerForQuote("Oh I was very happy.  Very pleased.");
+    expect(explorer).toMatch(/^Interviewer asked: /);
+    expect(explorer).toContain("Explorer 1");
+    expect(explorer!.length).toBeLessThanOrEqual(CONTEXT_HEADER_MAX_CHARS);
+
+    const orbit = headerForQuote("Into lunar orbit, right.");
+    expect(orbit).toMatch(/^Interviewer asked: /);
+    expect(orbit).toContain("Moon orbit");
+    expect(orbit!.length).toBeLessThanOrEqual(CONTEXT_HEADER_MAX_CHARS);
+
+    const babes = headerForQuote("babes in the wood");
+    expect(babes).toMatch(/^Interviewer asked: /);
+    expect(babes!.length).toBeLessThanOrEqual(CONTEXT_HEADER_MAX_CHARS);
+
+    const crew = headerForQuote("Bill [William A.] Anders");
+    expect(crew).toMatch(/^Interviewer asked: /);
+    expect(crew!.length).toBeLessThanOrEqual(CONTEXT_HEADER_MAX_CHARS);
+
+    // Every contextual header stays within the 220-char budget and never leaks PDF page footers.
+    for (const story of subjectStories) {
+      for (const piece of story.pieces ?? []) {
+        if (!piece.contextHeader) continue;
+        expect(piece.contextHeader.length).toBeLessThanOrEqual(CONTEXT_HEADER_MAX_CHARS);
+        expect(piece.contextHeader).not.toContain("Johnson Space Center Oral History Project");
+      }
+    }
+  });
+
+  it("attaches Prompt: <prompt> contextHeader on fictional guided-capture stories", () => {
+    const plan = planCorpus("fictional");
+    const retire = plan.stories.find((story) => story.text.includes("I retired on 13 December 2019."));
+    expect(retire).toBeDefined();
+    expect(retire?.contextHeader).toBe("Prompt: Where did you teach, and when did you retire?");
+    expect(retire?.text).toBe("I taught at Wattle Creek Primary School. I started in 1988. I retired on 13 December 2019.");
   });
 });

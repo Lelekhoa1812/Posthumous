@@ -36,6 +36,7 @@ export {
   type RiskCoveragePoint,
   type RiskCoverageReport,
 } from "./eval/metrics";
-export { loadSuite, type LoadedSuite } from "./eval/suite";
+export { CLI_SUITES, isConversationSuite, loadSuite, type CliSuiteName, type LoadedSuite } from "./eval/suite";
 export { runEval, type RunOptions } from "./eval/run";
 export { parseArgs, main, type CliArgs } from "./eval/cli";
+export * from "./conversation";

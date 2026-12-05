@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { extractQuery, type EvidencePack, type TurnDeps, type TurnScope } from "@posthumous/answer";
 import type { AnswerEnvelope } from "@posthumous/contracts";
+import type { StyleProfile } from "@posthumous/memory";
 import { inspectTalkAudio, TALK_AUDIO_MAX_BYTES } from "../../src/talk-audio";
 import { talkAccess } from "../../src/talk-access";
 import { encodeHeartbeat, encodeSse } from "../../src/talk-sse";
@@ -21,11 +23,16 @@ const mockDb = vi.hoisted(() => ({
   postTurnBarrierTarget: 0,
   postTurnWaiters: [] as (() => void)[],
   speechUpdates: 0,
+  failSpeechUpdate: false,
+  onSpeechUpdate: null as (() => void) | null,
 }));
 
 const mockAnswer = vi.hoisted(() => ({
   calls: [] as Record<string, unknown>[],
+  deps: [] as TurnDeps[],
+  onRunTurn: null as ((deps: TurnDeps, input: Record<string, unknown>) => Promise<void>) | null,
   nextResult: null as Record<string, unknown> | null,
+  nextError: null as Error | null,
 }));
 
 vi.mock("@posthumous/db", async (importOriginal) => {
@@ -47,7 +54,11 @@ vi.mock("@posthumous/db", async (importOriginal) => {
       set: () => api,
       where: () => api,
       executeTakeFirst: async () => {
-        if (table === "turns") mockDb.speechUpdates += 1;
+        if (table === "turns") {
+          if (mockDb.failSpeechUpdate) return { numUpdatedRows: 0n };
+          mockDb.speechUpdates += 1;
+          mockDb.onSpeechUpdate?.();
+        }
         return { numUpdatedRows: 1n };
       },
     };
@@ -98,8 +109,11 @@ vi.mock("@posthumous/answer", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@posthumous/answer")>();
   return {
     ...actual,
-    runTurn: async (_deps: unknown, input: Record<string, unknown>) => {
+    runTurn: async (deps: TurnDeps, input: Record<string, unknown>) => {
       mockAnswer.calls.push(input);
+      mockAnswer.deps.push(deps);
+      if (mockAnswer.onRunTurn) await mockAnswer.onRunTurn(deps, input);
+      if (mockAnswer.nextError) throw mockAnswer.nextError;
       mockDb.postTurnPhase = true;
       return mockAnswer.nextResult;
     },
@@ -468,6 +482,8 @@ describe("turn preflight consolidation and parallel post-turn resolution (L5-L6)
     mockDb.postTurnBarrierTarget = 0;
     mockDb.postTurnWaiters = [];
     mockDb.speechUpdates = 0;
+    mockDb.failSpeechUpdate = false;
+    mockDb.onSpeechUpdate = null;
     mockDb.evidenceUnits = [{ id: UNIT, text: excerpt, time_from: null, source_segment_ids: [SEG] }];
     mockDb.evidenceMeta = [{ source_date_text: "1968", metadata_json: { title: "Sunday market" } }];
     mockDb.rows = {
@@ -499,6 +515,9 @@ describe("turn preflight consolidation and parallel post-turn resolution (L5-L6)
       retrieval_units: [{ id: UNIT }],
     };
     mockAnswer.calls = [];
+    mockAnswer.deps = [];
+    mockAnswer.onRunTurn = null;
+    mockAnswer.nextError = null;
     mockAnswer.nextResult = {
       envelope: envelope({
         mode: "MEMORIAL_TEXT",
@@ -628,5 +647,528 @@ describe("turn preflight consolidation and parallel post-turn resolution (L5-L6)
       { preflight },
     );
     expect(mockDb.preTurnWithActorCalls).toBe(3);
+  });
+
+  it("emits verified line events strictly after storeSpeech and before returning TalkAnswerView (R3/C1)", async () => {
+    const { runTalkTurn } = await import("../../src/talk");
+    const gapLine = "My letters and another note disagree on this.";
+    mockAnswer.nextResult = {
+      envelope: envelope({
+        mode: "MEMORIAL_TEXT",
+        disclosure: "AI_REPRESENTATION",
+        outcome: "PARTIAL",
+        utterances: [
+          { text: excerpt, kind: "DIRECT", claimIds: [], evidence: [ref] },
+          { text: gapLine, kind: "UNKNOWN", claimIds: [], evidence: [] },
+        ],
+      }),
+      route: { kind: "MEMORIAL" },
+      timings: {},
+      suggestions: [{ text: "What else happened at the market?", unitId: UNIT }],
+      lines: [
+        { text: excerpt, voice: "SPEAK", speakText: excerpt, caption: null, bridge: false },
+        { text: gapLine, voice: "TEXT_ONLY", speakText: null, caption: null, bridge: false },
+      ],
+      cancelled: false,
+      models: {},
+    };
+
+    const order: string[] = [];
+    const onEvents: { type: string; turnId: string; index: number; line: unknown }[] = [];
+    const onLines: { turnId: string; index: number; line: unknown }[] = [];
+
+    mockDb.onSpeechUpdate = () => {
+      order.push("storeSpeech");
+    };
+
+    const view = await runTalkTurn(
+      actor,
+      SESSION,
+      { requestId: REQUEST, text: "Tell me about the Sunday market.", locale: "en" },
+      {
+        onEvent: (event) => {
+          expect(mockDb.speechUpdates).toBe(1);
+          order.push(`onEvent:${event.index}`);
+          onEvents.push(event);
+        },
+        onLine: (payload) => {
+          expect(mockDb.speechUpdates).toBe(1);
+          order.push(`onLine:${payload.index}`);
+          onLines.push(payload);
+        },
+      },
+    );
+    order.push("returned");
+
+    expect(order).toEqual(["storeSpeech", "onEvent:0", "onLine:0", "onEvent:1", "onLine:1", "returned"]);
+    expect(onEvents).toHaveLength(2);
+    expect(onLines).toHaveLength(2);
+    expect(onEvents[0]).toEqual({
+      type: "line",
+      turnId: TURN,
+      index: 0,
+      line: {
+        text: excerpt,
+        language: "en",
+        voice: "SPEAK",
+        kind: "DIRECT",
+        sources: [
+          {
+            unitId: UNIT,
+            label: "Sunday market",
+            excerpt,
+            charStart: 0,
+            charEnd: 49,
+            date: "1968",
+          },
+        ],
+      },
+    });
+    expect(onEvents[1]).toEqual({
+      type: "line",
+      turnId: TURN,
+      index: 1,
+      line: {
+        text: gapLine,
+        language: "en",
+        voice: "TEXT_ONLY",
+        kind: "UNKNOWN",
+        sources: [],
+      },
+    });
+    expect(onLines[0]).toEqual({ turnId: TURN, index: 0, line: view.lines[0] });
+    expect(onLines[1]).toEqual({ turnId: TURN, index: 1, line: view.lines[1] });
+
+    const encoded = encodeSse("line", onLines[0]);
+    expect(encoded.startsWith("event: line\ndata: ")).toBe(true);
+    expect(encoded).not.toContain("score");
+    expect(encoded).not.toContain("provider");
+    expect(encoded).not.toContain("prompt");
+  });
+
+  it("never emits line events for uncited autobiographical claims, unpersisted speech, or crisis turns (Invariant 4 / ADR 0007)", async () => {
+    const { runTalkTurn } = await import("../../src/talk");
+
+    // 1. Uncited DIRECT autobiographical claim (citation fails viewer-visible evidence resolution).
+    mockDb.evidenceUnits = [];
+    const uncitedEvents: unknown[] = [];
+    const uncitedView = await runTalkTurn(
+      actor,
+      SESSION,
+      { requestId: REQUEST, text: "Tell me about the Sunday market.", locale: "en" },
+      { onEvent: (event) => uncitedEvents.push(event) },
+    );
+    expect(uncitedView.lines[0]?.sources).toEqual([]);
+    expect(uncitedEvents).toHaveLength(0);
+
+    // 2. Speech persistence failed (turns.speech not stored -> downgraded to TEXT_ONLY, zero line events).
+    mockDb.postTurnPhase = false;
+    mockDb.evidenceUnits = [{ id: UNIT, text: excerpt, time_from: null, source_segment_ids: [SEG] }];
+    mockDb.failSpeechUpdate = true;
+    const unpersistedEvents: unknown[] = [];
+    const unpersistedView = await runTalkTurn(
+      actor,
+      SESSION,
+      { requestId: REQUEST, text: "Tell me about the Sunday market.", locale: "en" },
+      { onEvent: (event) => unpersistedEvents.push(event) },
+    );
+    expect(unpersistedView.lines[0]?.voice).toBe("TEXT_ONLY");
+    expect(unpersistedEvents).toHaveLength(0);
+
+    // 3. Crisis turn never emits partial line events before the full safety banner arrives.
+    mockDb.postTurnPhase = false;
+    mockDb.failSpeechUpdate = false;
+    mockAnswer.nextResult = {
+      envelope: envelope({
+        mode: "NEUTRAL",
+        disclosure: "SYSTEM",
+        outcome: "BLOCK",
+        utterances: [{ text: "Call Lifeline on 13 11 14.", kind: "SYSTEM", claimIds: [], evidence: [] }],
+      }),
+      route: { kind: "CRISIS" },
+      timings: {},
+      suggestions: [],
+      lines: [{ text: "Call Lifeline on 13 11 14.", voice: "TEXT_ONLY", speakText: null, caption: null, bridge: false }],
+      cancelled: false,
+      models: {},
+    };
+    const crisisEvents: unknown[] = [];
+    const crisisView = await runTalkTurn(
+      actor,
+      SESSION,
+      { requestId: REQUEST, text: "Help", locale: "en" },
+      { onEvent: (event) => crisisEvents.push(event) },
+    );
+    expect(crisisView.safety).toBe("CRISIS");
+    expect(crisisEvents).toHaveLength(0);
+  });
+
+  it("emits zero line events on aborted, cancelled, or failed turns and isolates listener errors", async () => {
+    const { runTalkTurn } = await import("../../src/talk");
+
+    // 1. Pre-aborted signal.
+    const preAborted = new AbortController();
+    preAborted.abort();
+    const preAbortedEvents: unknown[] = [];
+    await expect(
+      runTalkTurn(
+        actor,
+        SESSION,
+        { requestId: REQUEST, text: "Hello", locale: "en" },
+        { signal: preAborted.signal, onEvent: (event) => preAbortedEvents.push(event) },
+      ),
+    ).rejects.toMatchObject({ code: "conflict", message: "turn_cancelled" });
+    expect(preAbortedEvents).toHaveLength(0);
+
+    // 2. Signal aborts while post-turn persistence is in flight.
+    mockDb.postTurnPhase = false;
+    const midAbort = new AbortController();
+    const midAbortEvents: unknown[] = [];
+    mockDb.onSpeechUpdate = () => midAbort.abort();
+    await expect(
+      runTalkTurn(
+        actor,
+        SESSION,
+        { requestId: REQUEST, text: "Hello", locale: "en" },
+        { signal: midAbort.signal, onEvent: (event) => midAbortEvents.push(event) },
+      ),
+    ).rejects.toMatchObject({ code: "conflict", message: "turn_cancelled" });
+    expect(midAbortEvents).toHaveLength(0);
+
+    // 3. Turn returned cancelled from answer pipeline.
+    mockDb.postTurnPhase = false;
+    mockDb.onSpeechUpdate = null;
+    mockAnswer.nextResult = { ...(mockAnswer.nextResult ?? {}), cancelled: true };
+    const cancelledEvents: unknown[] = [];
+    await expect(
+      runTalkTurn(
+        actor,
+        SESSION,
+        { requestId: REQUEST, text: "Hello", locale: "en" },
+        { onEvent: (event) => cancelledEvents.push(event) },
+      ),
+    ).rejects.toMatchObject({ code: "conflict", message: "turn_cancelled" });
+    expect(cancelledEvents).toHaveLength(0);
+
+    // 4. Failed turn (runTurn throws).
+    mockDb.postTurnPhase = false;
+    mockAnswer.nextResult = { ...(mockAnswer.nextResult ?? {}), cancelled: false };
+    mockAnswer.nextError = new Error("upstream_failed");
+    const failedEvents: unknown[] = [];
+    await expect(
+      runTalkTurn(
+        actor,
+        SESSION,
+        { requestId: REQUEST, text: "Hello", locale: "en" },
+        { onEvent: (event) => failedEvents.push(event) },
+      ),
+    ).rejects.toThrow("upstream_failed");
+    expect(failedEvents).toHaveLength(0);
+
+    // 5. Throwing listener does not alter or fail the committed turn view.
+    mockDb.postTurnPhase = false;
+    mockAnswer.nextError = null;
+    const view = await runTalkTurn(
+      actor,
+      SESSION,
+      { requestId: REQUEST, text: "Tell me about the Sunday market.", locale: "en" },
+      {
+        onEvent: () => {
+          throw new Error("listener_boom");
+        },
+        onLine: () => {
+          throw new Error("on_line_boom");
+        },
+      },
+    );
+    expect(view.turnId).toBe(TURN);
+    expect(view.lines[0]?.text).toBe(excerpt);
+  });
+});
+
+describe("speculative retrieval prefetch consumption in runTalkTurn (T7)", () => {
+  const ACCOUNT = "00000000-0000-4000-8000-0000000000d1";
+  const SUBJECT = "00000000-0000-4000-8000-0000000000d2";
+  const WORKSPACE = "00000000-0000-4000-8000-0000000000d3";
+  const SESSION = "00000000-0000-4000-8000-0000000000d4";
+  const PERSONA = "00000000-0000-4000-8000-0000000000d5";
+  const REQUEST = "00000000-0000-4000-8000-0000000001d1";
+  const actor = { accountId: ACCOUNT, traceId: "trace-prefetch-consume" };
+  const excerpt = "The river market sold mangoes on Sunday mornings.";
+
+  const warmPack: EvidencePack = {
+    snapshotId: SNAP,
+    units: [
+      {
+        unitId: UNIT,
+        unitKind: "SEGMENT_WINDOW",
+        segmentId: SEG,
+        assetId: ASSET,
+        segmentVersion: 1,
+        text: excerpt,
+        claimIds: [],
+        assertionKind: "SUBJECT_DIRECT",
+        authoredBySubject: true,
+        contributorRelation: null,
+        sourceTitle: "Sunday market",
+        sourceDateText: "1968",
+        timeFrom: "1968-01-01",
+        timeTo: "1968-12-31",
+        timePrecision: "YEAR",
+        startMs: null,
+        endMs: null,
+        score: 0.94,
+        ranks: { fts: 1, vector: 1 },
+      },
+    ],
+    claims: [],
+    conflicts: [],
+    tokenEstimate: 30,
+  };
+
+  const livePack: EvidencePack = {
+    ...warmPack,
+    tokenEstimate: 99,
+  };
+
+  const warmStyle = { locale: "en", fidelity: "HIGH", signaturePhrases: [] } as unknown as StyleProfile;
+  const liveStyle = { locale: "en", fidelity: "MEDIUM", signaturePhrases: [] } as unknown as StyleProfile;
+
+  const mockLiveEmbed = vi.fn(async () => [0.4, 0.5, 0.6]);
+  const mockLiveRetrieve = vi.fn(async () => livePack);
+  const mockLiveLoadStyle = vi.fn(async () => liveStyle);
+
+  const scopeFor = (policyEpoch: number): TurnScope => ({
+    accountId: ACCOUNT,
+    workspaceId: WORKSPACE,
+    subjectId: SUBJECT,
+    snapshotId: SNAP,
+    policyEpoch,
+    embeddingModelId: "text-embedding-test",
+  });
+
+  beforeEach(async () => {
+    const { configureTalkRuntimeForTests } = await import("../../src/talk");
+    const { clearPrefetchCacheForTests, configureTalkPrefetchForTests } = await import("../../src/talk-prefetch");
+    mockLiveEmbed.mockClear();
+    mockLiveRetrieve.mockClear();
+    mockLiveLoadStyle.mockClear();
+    clearPrefetchCacheForTests();
+    configureTalkPrefetchForTests({
+      embedQuery: async () => [0.1, 0.2, 0.3],
+      retrieve: async () => warmPack,
+      loadStyle: async () => warmStyle,
+    });
+    configureTalkRuntimeForTests({
+      router: {} as never,
+      leases: {} as never,
+      embedQuery: mockLiveEmbed,
+      retrieve: mockLiveRetrieve,
+      loadStyle: mockLiveLoadStyle,
+    });
+    mockDb.withActorCalls = 0;
+    mockDb.preTurnWithActorCalls = 0;
+    mockDb.postTurnActive = 0;
+    mockDb.postTurnMaxConcurrent = 0;
+    mockDb.postTurnPhase = false;
+    mockDb.postTurnBarrierTarget = 0;
+    mockDb.postTurnWaiters = [];
+    mockDb.speechUpdates = 0;
+    mockDb.failSpeechUpdate = false;
+    mockDb.onSpeechUpdate = null;
+    mockDb.evidenceUnits = [{ id: UNIT, text: excerpt, time_from: null, source_segment_ids: [SEG] }];
+    mockDb.evidenceMeta = [{ source_date_text: "1968", metadata_json: { title: "Sunday market" } }];
+    mockDb.rows = {
+      sessions: [
+        {
+          id: SESSION,
+          subject_id: SUBJECT,
+          snapshot_id: SNAP,
+          workspace_id: WORKSPACE,
+          state: "ACTIVE",
+          expires_at: new Date(Date.now() + 30 * 60_000),
+          policy_epoch: 3,
+        },
+      ],
+      subjects: [
+        {
+          id: SUBJECT,
+          workspace_id: WORKSPACE,
+          display_name: "Mai Linh",
+          active_snapshot_id: SNAP,
+          lifecycle_state: "ACTIVE_MEMORIAL",
+          locale: "en-AU",
+          policy_epoch: 3,
+        },
+      ],
+      snapshots: [{ id: SNAP, status: "PUBLISHED", embedding_model_id: "text-embedding-test", persona_version_id: PERSONA }],
+      memberships: [{ role: "OWNER" }],
+      grants: [],
+      relationships: [],
+      turns: [{ n: 0, request_id: REQUEST, state: "COMMITTED", speech: null }],
+      segments: [{ id: SEG, native_text: excerpt }],
+      retrieval_units: [{ id: UNIT }],
+    };
+    mockAnswer.calls = [];
+    mockAnswer.deps = [];
+    mockAnswer.onRunTurn = null;
+    mockAnswer.nextError = null;
+    mockAnswer.nextResult = {
+      envelope: envelope({
+        mode: "MEMORIAL_TEXT",
+        disclosure: "AI_REPRESENTATION",
+        outcome: "ANSWER",
+        utterances: [{ text: excerpt, kind: "DIRECT", claimIds: [], evidence: [ref] }],
+      }),
+      route: { kind: "MEMORIAL" },
+      timings: {},
+      suggestions: [],
+      lines: [{ text: excerpt, voice: "SPEAK", speakText: excerpt, caption: null, bridge: false }],
+      cancelled: false,
+      models: {},
+    };
+  });
+
+  afterEach(async () => {
+    const { clearPrefetchCacheForTests, configureTalkPrefetchForTests } = await import("../../src/talk-prefetch");
+    clearPrefetchCacheForTests();
+    configureTalkPrefetchForTests(null);
+  });
+
+  it("consumes a warm prefetch entry and skips live embedding, DB retrieval and style load when account, session, policyEpoch and normalised text match", async () => {
+    const { runTalkTurn } = await import("../../src/talk");
+    const { prefetchTalkContext } = await import("../../src/talk-prefetch");
+
+    await prefetchTalkContext(actor, SESSION, {
+      text: "tell me about the sunday market",
+      locale: "en",
+    });
+
+    let returnedEmbed: number[] | null | undefined;
+    let returnedPack: EvidencePack | undefined;
+    let returnedStyle: StyleProfile | null | undefined;
+    const turnText = "Tell me about the Sunday market?";
+
+    mockAnswer.onRunTurn = async (deps) => {
+      returnedEmbed = await deps.embedQuery(turnText, { deadlineMs: 400 });
+      returnedPack = await deps.retrieve!({} as never, scopeFor(3), extractQuery(turnText), returnedEmbed);
+      returnedStyle = await deps.loadStyle({} as never, { subjectId: SUBJECT, personaVersionId: PERSONA });
+    };
+
+    const view = await runTalkTurn(actor, SESSION, {
+      requestId: REQUEST,
+      text: turnText,
+      locale: "en",
+    });
+
+    expect(view.lines[0]?.text).toBe(excerpt);
+    expect(returnedEmbed).toBeNull();
+    expect(returnedPack).toBe(warmPack);
+    expect(returnedStyle).toBe(warmStyle);
+    expect(mockLiveEmbed).not.toHaveBeenCalled();
+    expect(mockLiveRetrieve).not.toHaveBeenCalled();
+    expect(mockLiveLoadStyle).not.toHaveBeenCalled();
+
+    // Entry was deleted on single-use consumption: a second turn with the same query runs live retrieval.
+    mockDb.postTurnPhase = false;
+    await runTalkTurn(actor, SESSION, {
+      requestId: REQUEST,
+      text: turnText,
+      locale: "en",
+    });
+    expect(mockLiveEmbed).toHaveBeenCalledTimes(1);
+    expect(mockLiveRetrieve).toHaveBeenCalledTimes(1);
+    expect(mockLiveLoadStyle).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back cleanly to live retrieval and embedding on a policyEpoch mismatch or changed text", async () => {
+    const { runTalkTurn } = await import("../../src/talk");
+    const { prefetchTalkContext } = await import("../../src/talk-prefetch");
+
+    // 1. Warm prefetch under policy_epoch 3, then bump policy_epoch to 4 before the turn runs.
+    await prefetchTalkContext(actor, SESSION, {
+      text: "Tell me about the Sunday market",
+      locale: "en",
+    });
+    mockDb.rows.sessions = [{ ...(mockDb.rows.sessions?.[0] ?? {}), policy_epoch: 4 }];
+    mockDb.rows.subjects = [{ ...(mockDb.rows.subjects?.[0] ?? {}), policy_epoch: 4 }];
+
+    let epochMissPack: EvidencePack | undefined;
+    let epochMissStyle: StyleProfile | null | undefined;
+    mockAnswer.onRunTurn = async (deps) => {
+      const vec = await deps.embedQuery("Tell me about the Sunday market", { deadlineMs: 400 });
+      epochMissPack = await deps.retrieve!({} as never, scopeFor(4), extractQuery("Tell me about the Sunday market"), vec);
+      epochMissStyle = await deps.loadStyle({} as never, { subjectId: SUBJECT, personaVersionId: PERSONA });
+    };
+
+    await runTalkTurn(actor, SESSION, {
+      requestId: REQUEST,
+      text: "Tell me about the Sunday market",
+      locale: "en",
+    });
+
+    expect(epochMissPack).toBe(livePack);
+    expect(epochMissStyle).toBe(liveStyle);
+    expect(mockLiveEmbed).toHaveBeenCalledTimes(1);
+    expect(mockLiveRetrieve).toHaveBeenCalledTimes(1);
+    expect(mockLiveLoadStyle).toHaveBeenCalledTimes(1);
+
+    // 2. Warm prefetch for one query, then submit a changed text under the same policyEpoch.
+    mockLiveEmbed.mockClear();
+    mockLiveRetrieve.mockClear();
+    mockLiveLoadStyle.mockClear();
+    mockDb.postTurnPhase = false;
+    await prefetchTalkContext(actor, SESSION, {
+      text: "Tell me about the Sunday market",
+      locale: "en",
+    });
+
+    const changedText = "Tell me about the mango trees in 1974";
+    let changedPack: EvidencePack | undefined;
+    let changedStyle: StyleProfile | null | undefined;
+    mockAnswer.onRunTurn = async (deps) => {
+      const vec = await deps.embedQuery(changedText, { deadlineMs: 400 });
+      changedPack = await deps.retrieve!({} as never, scopeFor(4), extractQuery(changedText), vec);
+      changedStyle = await deps.loadStyle({} as never, { subjectId: SUBJECT, personaVersionId: PERSONA });
+    };
+
+    await runTalkTurn(actor, SESSION, {
+      requestId: REQUEST,
+      text: changedText,
+      locale: "en",
+    });
+
+    expect(changedPack).toBe(livePack);
+    expect(changedStyle).toBe(liveStyle);
+    expect(mockLiveEmbed).toHaveBeenCalledTimes(1);
+    expect(mockLiveRetrieve).toHaveBeenCalledTimes(1);
+    expect(mockLiveLoadStyle).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to live retrieval when runTurn requests a context-dependent follow-up with history", async () => {
+    const { runTalkTurn } = await import("../../src/talk");
+    const { prefetchTalkContext } = await import("../../src/talk-prefetch");
+
+    const text = "Tell me more about him";
+    await prefetchTalkContext(actor, SESSION, { text, locale: "en" });
+
+    let followUpPack: EvidencePack | undefined;
+    mockAnswer.onRunTurn = async (deps) => {
+      const expanded = "Who lived next door? Tell me more about him";
+      const vec = await deps.embedQuery(expanded, { deadlineMs: 400 });
+      followUpPack = await deps.retrieve!(
+        {} as never,
+        scopeFor(3),
+        extractQuery(expanded),
+        vec,
+        { history: [{ question: "Who lived next door?", answer: ["Uncle Hai lived next door."] }], locale: "en" },
+      );
+    };
+
+    await runTalkTurn(actor, SESSION, { requestId: REQUEST, text, locale: "en" });
+
+    expect(followUpPack).toBe(livePack);
+    expect(mockLiveEmbed).toHaveBeenCalledTimes(1);
+    expect(mockLiveRetrieve).toHaveBeenCalledTimes(1);
   });
 });

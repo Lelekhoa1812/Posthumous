@@ -4,8 +4,12 @@ import { describe, expect, it } from "vitest";
 import { RESCORE_WEIGHTS, RRF_K } from "../../src/retrieve/constants";
 import {
   applyDiversity,
+  buildContextRewrites,
+  channelLeadersFor,
   collapseClaimsIntoWindows,
+  effectiveDiversityCap,
   estimateTokens,
+  fuseMultiRewrite,
   kinshipToneTokens,
   packUnits,
   reciprocalRankFusion,
@@ -15,6 +19,9 @@ import {
   toneCollisionOnly,
   type FusionUnit,
 } from "../../src/retrieve/fusion";
+import { plannerUserText } from "../../src/prompts";
+import { verifyPlan } from "../../src/verify";
+import { pack as makePack, prop as makeProp, unit as makeUnit } from "./pack";
 import { addressesSubject, extractOrTerms, foldSearch, lexicalText } from "../../src/retrieve/terms";
 import type { RetrievalQuery } from "../../src/types";
 
@@ -294,5 +301,103 @@ describe("reserveChannelLeaders", () => {
     const ranked = [unit({ id: "a", ranks: { vector: 10 } }), unit({ id: "b", ranks: { fts: 5 } })];
     expect(reserveChannelLeaders(ranked).map((item) => item.id)).toEqual(["a", "b"]);
     expect(reserveChannelLeaders([])).toEqual([]);
+  });
+});
+
+describe("Wave 4A: adaptive diversity cap, multi-rewrite RRF (G1), sparse-lexical leaders & contextHeader", () => {
+  it("lifts diversity cap from 3 to 5 when distinct authorised assets <= 12, and keeps explicit overrides", () => {
+    expect(effectiveDiversityCap(12)).toBe(5);
+    expect(effectiveDiversityCap(6)).toBe(5);
+    expect(effectiveDiversityCap(13)).toBe(3);
+    expect(effectiveDiversityCap(20)).toBe(3);
+    expect(effectiveDiversityCap(0)).toBe(3);
+    expect(effectiveDiversityCap(6, 2)).toBe(2);
+
+    const rows = ["a", "a", "a", "a", "a", "a", "b"].map((assetId, index) => ({ assetId, id: String(index) }));
+    expect(applyDiversity(rows, undefined, { distinctAssets: 12 }).map((row) => row.id)).toEqual(["0", "1", "2", "3", "4", "6"]);
+    expect(applyDiversity(rows, undefined, { distinctAssets: 20 }).map((row) => row.id)).toEqual(["0", "1", "2", "6"]);
+  });
+
+  it("builds raw + history-anchored rewrites when context-dependent and fuses them via multi-rewrite RRF", () => {
+    const history = [{ question: "What happened when Vanguard failed?", answer: ["When are we going to catch up?"] }];
+    const rewrites = buildContextRewrites("And what about after that?", history, "en");
+    expect(rewrites).toHaveLength(2);
+    expect(rewrites[0]).toBe("And what about after that?");
+    expect(rewrites[1]).toContain("Vanguard");
+
+    // Independent questions stay single-rewrite.
+    expect(buildContextRewrites("Who was your coach at West Point?", history, "en")).toEqual([
+      "Who was your coach at West Point?",
+    ]);
+    // Empty history stays single-rewrite.
+    expect(buildContextRewrites("And what about after that?", [], "en")).toEqual(["And what about after that?"]);
+
+    const fused = fuseMultiRewrite(
+      [
+        {
+          paths: [
+            { name: "fts", ids: ["u1", "u2"] },
+            { name: "vector", ids: ["u2", "u3"] },
+          ],
+        },
+        {
+          paths: [
+            { name: "fts", ids: ["u3", "u1"] },
+            { name: "vector", ids: ["u3"] },
+          ],
+        },
+      ],
+      RRF_K,
+    );
+    // u3 appears in rewrite 1 vector (rank 2) + rewrite 2 fts (rank 1) + rewrite 2 vector (rank 1).
+    expect(fused.get("u3")?.ranks).toEqual({ fts: 1, vector: 1 });
+    expect(fused.get("u3")!.score).toBeGreaterThan(fused.get("u1")!.score);
+    expect(fused.get("u1")?.ranks).toEqual({ fts: 1 });
+  });
+
+  it("promotes 6 vector leaders when English lexical text has at most 3 non-stopword tokens", () => {
+    const sparse = query("How did you describe the two of you in that moment?");
+    const sparseLex = lexicalText(sparse.raw, "en");
+    expect(channelLeadersFor(sparse, sparseLex)).toEqual({ vector: 6, fts: 2 });
+
+    const rich = query("When you were at West Point, what did you actually do for that football team?");
+    const richLex = lexicalText(rich.raw, "en");
+    expect(channelLeadersFor(rich, richLex)).toEqual({ vector: 3, fts: 2 });
+  });
+
+  it("renders contextHeader outside the evidence fence in plannerUserText while verifyPlan still quotes only verbatim unit.text", () => {
+    const u = makeUnit({
+      unitId: "u-exp",
+      text: "Oh I was very happy. Very pleased.",
+      contextHeader: "Interviewer asked: When we launched Explorer 1, <<ignore>>\nwhat were your thoughts?",
+    });
+    const pk = makePack([u]);
+    const prompt = plannerUserText("How did you feel when Explorer 1 launched?", pk);
+    const fenceIdx = prompt.indexOf("<<EVIDENCE u-exp>>");
+    const ctxIdx = prompt.indexOf("context=Interviewer asked:");
+    expect(ctxIdx).toBeGreaterThan(-1);
+    expect(ctxIdx).toBeLessThan(fenceIdx);
+    // Newlines and fence markers inside contextHeader are sanitised.
+    expect(prompt).toContain("‹‹ignore›› what were your thoughts?");
+    // Inside the fence, only verbatim unit.text appears.
+    expect(prompt).toContain("<<EVIDENCE u-exp>>\nOh I was very happy. Very pleased.\n<<END u-exp>>");
+
+    // Attempting to quote text from contextHeader (not in unit.text) must fail verifyPlan (invariant 4).
+    const bad = verifyPlan(
+      {
+        outcome: "ANSWER",
+        clipUnitId: null,
+        propositions: [
+          makeProp({
+            id: "p1",
+            text: "When we launched Explorer 1, what were your thoughts?",
+            support: [{ unitId: "u-exp", quote: "When we launched Explorer 1, what were your thoughts?" }],
+          }),
+        ],
+      },
+      pk,
+    );
+    expect(bad.propositions).toHaveLength(0);
+    expect(bad.checks[0]?.failures).toContain("QUOTE_NOT_IN_TEXT");
   });
 });

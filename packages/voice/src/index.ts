@@ -15,8 +15,24 @@ export {
 } from "./pool";
 export { keysFor, voiceSettings, type VoiceDeps, type VoiceSettings } from "./config";
 export { createTranscriber, type Transcriber, type TranscribeOptions } from "./stt";
-export { createSynthesiser, MAX_SYNTHESIS_CHARS, type Synthesiser, type SpeakOptions } from "./tts";
-export { normalizeSpeechText, splitSpeechChunks, splitSpeechSentences, type SpeechBoundary, type SpeechChunk } from "./sentences";
+export {
+  createSynthesiser,
+  MAX_SYNTHESIS_CHARS,
+  synthesiseSpokenPcmLive,
+  type Synthesiser,
+  type SpeakOptions,
+  type SynthesiseSpokenPcmLiveOptions,
+  type SynthesiseSpokenPcmLiveResult,
+} from "./tts";
+export {
+  BREATH_GROUP_MAX_CHARS,
+  BREATH_GROUP_MAX_WORDS,
+  normalizeSpeechText,
+  splitSpeechChunks,
+  splitSpeechSentences,
+  type SpeechBoundary,
+  type SpeechChunk,
+} from "./sentences";
 export { spokenText, type SpeechLanguage } from "./text-normalise";
 export { speechCacheDigest, type SpeechCacheSettings } from "./cache-key";
 export { createCloner, replicaLabelPrefix, type Cloner, type CloneRequest, type CloneResult } from "./clone";

@@ -1,6 +1,8 @@
 import { encodeWav, parseWav } from "./audio/wav";
 import { normaliseLoudness, type LoudnessReading } from "./loudness";
-import type { SpeechBoundary, SpeechChunk } from "./sentences";
+import { CLAUSE_GAP_MS, SENTENCE_GAP_MS, type SpeechBoundary, type SpeechChunk } from "./sentences";
+
+export { CLAUSE_GAP_MS, SENTENCE_GAP_MS };
 
 function resampleLinear(input: Float32Array, fromRate: number, toRate: number): Float32Array {
   if (fromRate === toRate || input.length === 0) return input;
@@ -34,10 +36,6 @@ export interface PlaybackWav {
   after: LoudnessReading;
 }
 
-/** Silence after a sentence end. A breath is a few hundred milliseconds. */
-export const SENTENCE_GAP_MS = 300;
-/** Silence after a clause mark (comma, colon, dash). */
-export const CLAUSE_GAP_MS = 120;
 /** A forced split inside a sentence has no silence. The two sides are joined by an equal-power crossfade of this length. */
 export const SPLIT_CROSSFADE_MS = 10;
 

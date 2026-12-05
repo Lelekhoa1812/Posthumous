@@ -2,6 +2,8 @@ import { MemoryError } from "./errors";
 import type { ScribeWord, SegmentDraft, SegmentTextOptions } from "./types";
 
 export const SEGMENT_MAX_TOKENS = 600;
+/** Tighter cap for interview and transcript utterances so each exchange keeps a focused vector representation. */
+export const TRANSCRIPT_MAX_TOKENS = 300;
 export const SEGMENT_MIN_TOKENS = 40;
 
 type Span = { start: number; end: number };
@@ -92,14 +94,15 @@ function hardSplit(text: string, span: Span, maxTokens: number): Span[] {
     }
     let end = start;
     let lastBreak = -1;
+    const targetTokens = Math.max(1, Math.floor(maxTokens * 0.75));
     for (let i = start; i < span.end; i++) {
       if (isTrim(text[i]!)) lastBreak = i;
-      if (estimateTokens(text.slice(start, i + 1)) > 450 && lastBreak > start) {
+      if (estimateTokens(text.slice(start, i + 1)) > targetTokens && lastBreak > start) {
         end = lastBreak;
         break;
       }
     }
-    if (end <= start) end = avoidSurrogate(text, Math.min(span.end, start + 1800));
+    if (end <= start) end = avoidSurrogate(text, Math.min(span.end, start + Math.max(1, maxTokens * 3)));
     if (end <= start) {
       const code = text.charCodeAt(start);
       end = Math.min(span.end, start + (code >= 0xd800 && code <= 0xdbff ? 2 : 1));
@@ -312,7 +315,8 @@ function segmentScribe(text: string, words: readonly ScribeWord[], maxTokens: nu
 
 /** Cut `text` into ordered spans. `text.slice(start, end)` is the native text. The source string is not rewritten. */
 export function segmentText(text: string, opts: SegmentTextOptions = {}): SegmentDraft[] {
-  const maxTokens = opts.maxTokens ?? SEGMENT_MAX_TOKENS;
+  const isTranscript = Boolean(opts.mode === "transcript" || (opts.scribeWords && opts.scribeWords.length > 0));
+  const maxTokens = opts.maxTokens ?? (isTranscript ? TRANSCRIPT_MAX_TOKENS : SEGMENT_MAX_TOKENS);
   const minTokens = opts.minTokens ?? SEGMENT_MIN_TOKENS;
   if (opts.scribeWords && opts.scribeWords.length > 0) return segmentScribe(text, opts.scribeWords, maxTokens, minTokens);
   if (opts.mode === "transcript") return segmentTranscript(text, maxTokens, minTokens);

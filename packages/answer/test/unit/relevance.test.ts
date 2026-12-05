@@ -277,4 +277,63 @@ describe("surrounding unit context and multi-hop combinedVerdict", () => {
       ).kept,
     ).toHaveLength(0);
   });
+
+  it("renders unit contextHeader outside the evidence fence in relevanceUserText and checkRelevance", async () => {
+    const expUnit = unit({
+      unitId: "explorer",
+      text: "Oh I was very happy. Very pleased.",
+      sourceTitle: "Frank Borman oral history",
+      contextHeader: "Interviewer asked: When we launched Explorer 1, what were your thoughts then?",
+    });
+    const expPack = pack([expUnit]);
+    const props = verifyPlan(
+      {
+        outcome: "ANSWER",
+        clipUnitId: null,
+        propositions: [
+          prop({
+            id: "p1",
+            text: "Oh I was very happy. Very pleased.",
+            support: [{ unitId: "explorer", quote: "Oh I was very happy. Very pleased." }],
+          }),
+        ],
+      },
+      expPack,
+    ).propositions;
+    const seenPrompts: string[] = [];
+    const spyRouter: Router = {
+      async complete(req): Promise<Reply> {
+        seenPrompts.push(req.messages.map((m) => m.content).join("\n"));
+        const payload = { results: [{ id: "p1", verdict: "answers", reason: "answers Explorer 1 reaction" }], combinedVerdict: "answers" };
+        return {
+          text: JSON.stringify(payload),
+          json: payload,
+          model: "fake-model",
+          provider: "fake",
+          keyFp: "fake",
+          finishReason: "stop",
+          usage: {},
+          attempts: [],
+          elapsedMs: 1,
+          ttftMs: null,
+        };
+      },
+      async *stream() {
+        /* tests do not stream */
+      },
+    };
+    const result = await checkRelevance(spyRouter, {
+      question: "How did you feel when Explorer 1 launched?",
+      context: "",
+      propositions: props,
+      pack: expPack,
+    });
+    expect(result.verdicts?.get("p1")).toBe("answers");
+    const prompt = seenPrompts[0] ?? "";
+    const ctxIdx = prompt.indexOf("context=Interviewer asked: When we launched Explorer 1");
+    const fenceIdx = prompt.indexOf("<<EVIDENCE p1>>");
+    expect(ctxIdx).toBeGreaterThan(-1);
+    expect(ctxIdx).toBeLessThan(fenceIdx);
+    expect(prompt).toContain("<<EVIDENCE p1>>\nOh I was very happy. Very pleased.\n<<END p1>>");
+  });
 });

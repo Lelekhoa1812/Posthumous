@@ -8,9 +8,13 @@ import {
   VoiceError,
   fishTtsLiveWs,
   loadSpeechKeys,
+  splitSpeechChunks,
+  synthesiseSpokenPcmLive,
+  type FetchLike,
   type FishWebSocketCtor,
   type FishWebSocketEvent,
   type FishWebSocketLike,
+  type VoiceRef,
 } from "./surface";
 import { TEST_ENV, mockUsageSink } from "./helpers";
 
@@ -422,5 +426,253 @@ describe("fishTtsLiveWs", () => {
         /* second consumption must fail */
       }
     }).rejects.toMatchObject({ code: "invalid_request" });
+  });
+});
+
+function pcmResponse(bytes: Uint8Array): Response {
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { "content-type": "audio/pcm", "x-request-id": "req-http-fallback" },
+  });
+}
+
+describe("synthesiseSpokenPcmLive (WS-first with pre-first-byte HTTP fallback)", () => {
+  it("streams multiple breath-group chunks over ONE WebSocket session with flush boundaries and never calls HTTP", async () => {
+    const env = { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "1,2" };
+    const key = loadSpeechKeys("fish_audio", env)[0]!;
+    const ref: VoiceRef = { provider: "fish_audio", keyFp: key.fp, voiceId: "voice-live-1" };
+    const state = new MemoryKeyStateStore();
+    const usage = mockUsageSink();
+
+    let httpCalls = 0;
+    const mockFetch: FetchLike = async () => {
+      httpCalls += 1;
+      return pcmResponse(new Uint8Array([99, 99]));
+    };
+
+    const pcm0 = new Uint8Array([1, 2, 3, 4]);
+    const pcm1 = new Uint8Array([5, 6, 7, 8]);
+    const pcm2 = new Uint8Array([9, 10, 11, 12]);
+    let flushCount = 0;
+
+    MockFishWebSocket.onCreate = (sock) => {
+      sock.onSend = (raw) => {
+        const msg = JSON.parse(raw) as { event: string };
+        if (msg.event === "flush") {
+          flushCount += 1;
+          sock.emitMessage(flushCount === 1 ? pcm0 : pcm1);
+        } else if (msg.event === "stop") {
+          sock.emitMessage(pcm2);
+          sock.emitMessage(JSON.stringify({ event: "finish" }));
+        }
+      };
+      queueMicrotask(() => sock.emitOpen());
+    };
+
+    const chunks = splitSpeechChunks(
+      "First breath group along the river, second breath group near the old wooden bridge, and the final third breath group before sunset.",
+      55,
+    );
+    expect(chunks.length).toBe(3);
+
+    const res = await synthesiseSpokenPcmLive({
+      deps: { state, usage, env, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
+      ref,
+      chunks,
+      normalize: false,
+      normalizeLoudness: false,
+    });
+
+    expect(res.transport).toBe("ws");
+    expect(res.sampleRate).toBe(FISH_PCM_DEFAULT_SAMPLE_RATE);
+
+    const out: number[] = [];
+    for await (const frame of res.stream) out.push(...frame);
+    expect(out).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(httpCalls).toBe(0);
+    expect(MockFishWebSocket.instances).toHaveLength(1);
+
+    // Multi-chunk flush ordering over one WS session: start -> text(0) -> flush -> text(1) -> flush -> text(2) -> stop
+    const sock = MockFishWebSocket.instances[0]!;
+    expect(sock.sentEvents.map((e) => e.event)).toEqual([
+      "start",
+      "text",
+      "flush",
+      "text",
+      "flush",
+      "text",
+      "stop",
+    ]);
+    expect(sock.sentEvents.filter((e) => e.event === "text").map((e) => e.text)).toEqual(chunks.map((c) => c.text));
+    expect((sock.sentEvents[0] as { request: { normalize: boolean; prosody: { normalize_loudness: boolean } } }).request).toMatchObject({
+      normalize: false,
+      prosody: { normalize_loudness: false },
+    });
+    expect(usage.events).toEqual([expect.objectContaining({ status: "OK" })]);
+  });
+
+  it("falls back transparently to HTTP fishTtsPcmStream when WS fails BEFORE the first PCM byte", async () => {
+    const env = { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "1,2" };
+    const key = loadSpeechKeys("fish_audio", env)[0]!;
+    const ref: VoiceRef = { provider: "fish_audio", keyFp: key.fp, voiceId: "voice-fallback-1" };
+    const state = new MemoryKeyStateStore();
+    const usage = mockUsageSink();
+
+    // WS rejects before emitting any PCM byte (e.g. 502 handshake failure).
+    MockFishWebSocket.onCreate = (sock) => {
+      queueMicrotask(() => sock.emitError({ status: 502, message: "Unexpected server response: 502" }));
+    };
+
+    const httpTexts: string[] = [];
+    const pcmA = new Uint8Array([10, 20, 30, 40]);
+    const pcmB = new Uint8Array([50, 60, 70, 80]);
+    const mockFetch: FetchLike = async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { text: string; format: string };
+      expect(body.format).toBe("pcm");
+      httpTexts.push(body.text);
+      return pcmResponse(httpTexts.length === 1 ? pcmA : pcmB);
+    };
+
+    const chunks = splitSpeechChunks("First clause here, and the second clause follows right behind it.", 50);
+    expect(chunks.length).toBe(2);
+
+    const res = await synthesiseSpokenPcmLive({
+      deps: { state, usage, env, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
+      ref,
+      chunks,
+      normalize: false,
+      normalizeLoudness: false,
+    });
+
+    expect(res.transport).toBe("http");
+    expect(MockFishWebSocket.instances).toHaveLength(1);
+    // WS pre-first-byte failure did not prematurely cool the key.
+    expect(await state.coolUntil("fish_audio", key.fp, "tts")).toBe(0);
+
+    const frames: Uint8Array[] = [];
+    for await (const frame of res.stream) frames.push(frame);
+    expect(httpTexts).toEqual(chunks.map((c) => c.text));
+    // Frame 0 = chunk A, frame 1 = clause gap silence (120 ms at 24 kHz = 5760 bytes), frame 2 = chunk B.
+    expect(Array.from(frames[0]!)).toEqual([10, 20, 30, 40]);
+    expect(frames[1]!.byteLength).toBe(Math.round((chunks[0]!.gapAfterMs / 1000) * FISH_PCM_DEFAULT_SAMPLE_RATE) * 2);
+    expect(frames[1]!.every((b) => b === 0)).toBe(true);
+    expect(Array.from(frames[2]!)).toEqual([50, 60, 70, 80]);
+    expect(usage.events.every((e) => e.status === "OK")).toBe(true);
+  });
+
+  it("does NOT fall back to HTTP after PCM bytes have already been yielded (avoids audio corruption)", async () => {
+    const env = { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "1,2" };
+    const key = loadSpeechKeys("fish_audio", env)[0]!;
+    const ref: VoiceRef = { provider: "fish_audio", keyFp: key.fp, voiceId: "voice-midstream-err" };
+    const state = new MemoryKeyStateStore();
+    const usage = mockUsageSink();
+
+    let httpCalls = 0;
+    const mockFetch: FetchLike = async () => {
+      httpCalls += 1;
+      return pcmResponse(new Uint8Array([1, 2, 3, 4]));
+    };
+
+    MockFishWebSocket.onCreate = (sock) => {
+      sock.onSend = (raw) => {
+        if ((JSON.parse(raw) as { event: string }).event === "flush") {
+          sock.emitMessage(new Uint8Array([1, 2, 3, 4]));
+          queueMicrotask(() => sock.emitClose({ code: 1006 }));
+        }
+      };
+      queueMicrotask(() => sock.emitOpen());
+    };
+
+    const res = await synthesiseSpokenPcmLive({
+      deps: { state, usage, env, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
+      ref,
+      chunks: ["Opening clause,", "second clause."],
+    });
+    expect(res.transport).toBe("ws");
+
+    const yielded: Uint8Array[] = [];
+    const caught = await (async () => {
+      try {
+        for await (const frame of res.stream) yielded.push(frame);
+        return null;
+      } catch (err) {
+        return err;
+      }
+    })();
+
+    expect(yielded).toHaveLength(1);
+    expect(caught).toBeInstanceOf(VoiceError);
+    expect((caught as VoiceError).code).toBe("tts_truncated");
+    // Critically: HTTP fallback was never invoked once PCM bytes had been emitted.
+    expect(httpCalls).toBe(0);
+    expect(await state.coolUntil("fish_audio", key.fp, "tts")).toBeGreaterThan(Date.now());
+    expect(usage.events).toEqual([expect.objectContaining({ status: "ERROR", units: 0 })]);
+  });
+
+  it("does not fall back on auth errors or production mock rejection, and respects FISH_AUDIO_LIVE_WS=0", async () => {
+    const env = { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "1,2" };
+    const key = loadSpeechKeys("fish_audio", env)[0]!;
+    const ref: VoiceRef = { provider: "fish_audio", keyFp: key.fp, voiceId: "voice-guard" };
+    const state = new MemoryKeyStateStore();
+    const usage = mockUsageSink();
+
+    let httpCalls = 0;
+    const mockFetch: FetchLike = async () => {
+      httpCalls += 1;
+      return pcmResponse(new Uint8Array([7, 8, 9, 10]));
+    };
+
+    // 401 auth failure cools the key and does not fall back to HTTP.
+    MockFishWebSocket.onCreate = (sock) => {
+      queueMicrotask(() => sock.emitError({ status: 401, message: "Unexpected server response: 401" }));
+    };
+    await expect(
+      synthesiseSpokenPcmLive({
+        deps: { state, usage, env, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
+        ref,
+        chunks: ["Hello."],
+      }),
+    ).rejects.toMatchObject({ code: "auth" });
+    expect(httpCalls).toBe(0);
+    expect(await state.coolUntil("fish_audio", key.fp, "all")).toBeGreaterThan(Date.now());
+
+    // Production rejects mock WebSocketImpl without falling back to HTTP (Invariant 8).
+    const freshState = new MemoryKeyStateStore();
+    vi.stubEnv("NODE_ENV", "production");
+    await expect(
+      synthesiseSpokenPcmLive({
+        deps: { state: freshState, usage: mockUsageSink(), env, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
+        ref,
+        chunks: ["Hello."],
+      }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(httpCalls).toBe(0);
+    vi.unstubAllEnvs();
+
+    // FISH_AUDIO_LIVE_WS=0 bypasses WebSocket and uses HTTP directly.
+    MockFishWebSocket.instances = [];
+    const res = await synthesiseSpokenPcmLive({
+      deps: {
+        state: new MemoryKeyStateStore(),
+        usage: mockUsageSink(),
+        env: { ...env, FISH_AUDIO_LIVE_WS: "0" },
+        fetchImpl: mockFetch,
+        webSocketImpl: MockWsCtor,
+      },
+      ref,
+      chunks: ["Hello."],
+    });
+    expect(res.transport).toBe("http");
+    expect(MockFishWebSocket.instances).toHaveLength(0);
+    expect(httpCalls).toBe(1);
+    for await (const _ of res.stream) {
+      /* drain */
+    }
   });
 });

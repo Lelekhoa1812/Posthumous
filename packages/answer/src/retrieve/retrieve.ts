@@ -1,5 +1,5 @@
 import { SessionUnavailable } from "@posthumous/runtime";
-import { sql, type Tx } from "@posthumous/db";
+import { hasContextHeaderColumns, sql, type Tx } from "@posthumous/db";
 import type { AssertionKind, DatePrecision } from "@posthumous/contracts";
 import {
   DIVERSITY_CAP,
@@ -13,9 +13,14 @@ import {
 import { expandAliases, textHasPhrase, type ApprovedAlias } from "./aliases";
 import { attachSegments, leadFirst, type Draft, type SegmentRow } from "./segments";
 import { fold } from "../text";
+import type { PriorTurn } from "../context";
 import {
   applyDiversity,
+  buildContextRewrites,
+  channelLeadersFor,
   collapseClaimsIntoWindows,
+  effectiveDiversityCap,
+  fuseMultiRewrite,
   reserveChannelLeaders,
   compareScore,
   estimateTokens,
@@ -28,9 +33,10 @@ import {
   toneCollisionOnly,
   type FusionUnit,
   type PathName,
+  type RewritePaths,
 } from "./fusion";
 import { lexicalText } from "./terms";
-import type { EvidencePack, EvidenceUnit, PackedClaim, RetrievalQuery, TurnScope } from "../types";
+import type { EvidencePack, EvidenceUnit, Locale, PackedClaim, RetrievalQuery, TurnScope } from "../types";
 
 const DATE_PRECISIONS: readonly DatePrecision[] = ["UNKNOWN", "DECADE", "YEAR", "MONTH", "DAY"];
 const ASSERTION_KINDS: readonly AssertionKind[] = ["SUBJECT_DIRECT", "THIRD_PARTY", "DOCUMENTED", "INFERRED"];
@@ -44,6 +50,14 @@ export type RetrievalTrace = {
   authorizedUnitCount: number;
 };
 
+/** An additional query formulation fused into the turn via multi-rewrite RRF (G1). */
+export type RetrievalRewrite = {
+  query: RetrievalQuery;
+  embedding: number[] | null;
+  /** Optional RRF weight for this rewrite (default 1). */
+  weight?: number;
+};
+
 export type RetrieveOptions = {
   perPath?: number;
   trigramThreshold?: number;
@@ -51,6 +65,12 @@ export type RetrieveOptions = {
   tokenBudget?: number;
   packMax?: number;
   diversityCap?: number;
+  /** Additional query rewrites fused via multi-rewrite RRF (G1). */
+  rewrites?: readonly RetrievalRewrite[];
+  /** Conversation history used to trigger automatic context-dependent multi-rewrite lexical fusion. */
+  history?: readonly PriorTurn[];
+  /** Listener locale paired with `history` for context-dependence detection. */
+  locale?: Locale;
   /** Filled in place when present. Candidate ids are per path, before fusion. */
   trace?: RetrievalTrace;
   /** Filled in place when present. One entry per SQL statement `retrieve` sends. */
@@ -75,6 +95,7 @@ type UnitRow = {
   source_segment_ids: string[] | null;
   claim_ids: string[] | null;
   text: string;
+  context_header?: string | null;
   language: string | null;
   time_from: Date | string | null;
   time_to: Date | string | null;
@@ -162,6 +183,7 @@ type Knobs = {
   budget: number;
   packMax: number;
   diversityCap: number;
+  diversityCapOverride?: number;
 };
 
 type ContextRow = {
@@ -169,6 +191,7 @@ type ContextRow = {
   epoch: number | string;
   dims: number | null;
   n: number;
+  asset_count: number | string | null;
   aliases: unknown;
 };
 
@@ -200,13 +223,15 @@ type Hydration = {
 };
 
 function readKnobs(opts?: RetrieveOptions): Knobs {
+  const diversityCapOverride = opts?.diversityCap != null ? clamp(opts.diversityCap, DIVERSITY_CAP, 1, 20) : undefined;
   return {
     perPath: clamp(opts?.perPath, PER_PATH_LIMIT, 1, 100),
     threshold: Math.min(0.9, Math.max(0.05, opts?.trigramThreshold ?? TRIGRAM_THRESHOLD)),
     rrfK: clamp(opts?.rrfK, RRF_K, 1, 1_000),
     budget: clamp(opts?.tokenBudget, TOKEN_BUDGET, 1, 20_000),
     packMax: clamp(opts?.packMax, PACK_MAX, 1, 30),
-    diversityCap: clamp(opts?.diversityCap, DIVERSITY_CAP, 1, 20),
+    diversityCap: diversityCapOverride ?? DIVERSITY_CAP,
+    ...(diversityCapOverride != null ? { diversityCapOverride } : {}),
   };
 }
 
@@ -235,6 +260,15 @@ async function loadContext(tx: Tx, scope: TurnScope, knobs: Knobs): Promise<Cont
       app.lock_subject_epoch(${scope.subjectId}) as epoch,
       (select dimensions from embedding_models where id = ${scope.embeddingModelId} and state = 'ACTIVE') as dims,
       (select count(*)::int from retrieval_units u where ${scopeWhere(scope)}) as n,
+      (
+        select count(*)::int from (
+          select distinct s.asset_id
+          from retrieval_units u
+          join segments s on s.id = u.source_segment_ids[1] and s.workspace_id = u.workspace_id
+          where ${scopeWhere(scope)}
+          limit 13
+        ) assets
+      ) as asset_count,
       (
         select coalesce(json_agg(json_build_object('entity_id', e.id, 'label', e.label, 'alias', a.alias)), '[]'::json)
         from entity_aliases a
@@ -277,6 +311,7 @@ function toFusion(row: UnitRow): FusionUnit | null {
     sourceSegmentIds: asStrings(row.source_segment_ids),
     claimIds: asStrings(row.claim_ids),
     text: row.text,
+    contextHeader: row.context_header ?? null,
     language: row.language,
     timeFrom: isoDay(row.time_from),
     timeTo: isoDay(row.time_to),
@@ -328,7 +363,7 @@ function asEnum<T extends string>(value: string, allowed: readonly T[]): T | nul
   return allowed.includes(value as T) ? (value as T) : null;
 }
 
-function fuseHits(hits: HitRow[], units: Map<string, UnitRow>, k: number): { units: FusionUnit[]; ids: Record<PathName, string[]> } {
+function groupHits(hits: HitRow[], units: Map<string, UnitRow>): Record<PathName, UnitRow[]> {
   const grouped: Record<PathName, HitRow[]> = { fts: [], trigram: [], vector: [] };
   for (const hit of hits) {
     if (hit.path_name !== "fts" && hit.path_name !== "trigram" && hit.path_name !== "vector") continue;
@@ -353,10 +388,55 @@ function fuseHits(hits: HitRow[], units: Map<string, UnitRow>, k: number): { uni
     }
     buckets[name] = rows;
   }
+  return buckets;
+}
+
+function fuseHits(hits: HitRow[], units: Map<string, UnitRow>, k: number): { units: FusionUnit[]; ids: Record<PathName, string[]> } {
+  const buckets = groupHits(hits, units);
   return fusePaths(
     PATHS.map((name) => ({ name, rows: buckets[name] })),
     k,
   );
+}
+
+function fuseHitGroups(
+  hitGroups: Array<{ hits: HitRow[]; weight?: number }>,
+  units: Map<string, UnitRow>,
+  k: number,
+): { units: FusionUnit[]; ids: Record<PathName, string[]> } {
+  if (hitGroups.length === 1) return fuseHits(hitGroups[0]!.hits, units, k);
+  const byId = new Map<string, FusionUnit>();
+  const ids: Record<PathName, string[]> = { fts: [], trigram: [], vector: [] };
+  const seenPerPath: Record<PathName, Set<string>> = { fts: new Set(), trigram: new Set(), vector: new Set() };
+  const rewrites: RewritePaths[] = [];
+  for (const group of hitGroups) {
+    const buckets = groupHits(group.hits, units);
+    const paths: Array<{ name: PathName; ids: string[] }> = [];
+    for (const name of PATHS) {
+      const pathIds: string[] = [];
+      for (const row of buckets[name]) {
+        const unit = toFusion(row);
+        if (!unit) continue;
+        pathIds.push(unit.id);
+        if (!byId.has(unit.id)) byId.set(unit.id, unit);
+        if (!seenPerPath[name].has(unit.id)) {
+          seenPerPath[name].add(unit.id);
+          ids[name].push(unit.id);
+        }
+      }
+      paths.push({ name, ids: pathIds });
+    }
+    rewrites.push({ paths, ...(group.weight != null ? { weight: group.weight } : {}) });
+  }
+  const scores = fuseMultiRewrite(rewrites, k);
+  const fused: FusionUnit[] = [];
+  for (const [id, score] of scores) {
+    const unit = byId.get(id);
+    if (!unit) continue;
+    fused.push({ ...unit, claimIds: [...unit.claimIds], sourceSegmentIds: [...unit.sourceSegmentIds], score: score.score, ranks: score.ranks });
+  }
+  fused.sort(compareScore);
+  return { units: fused, ids };
 }
 
 function readAliases(value: unknown): ApprovedAlias[] {
@@ -422,9 +502,11 @@ function sideClaim(row: ConflictJson, side: "a" | "b"): ClaimRow {
 
 /** Unit rows, segments, assets, claims, evidence and visible conflicts. One statement. RLS applies to every read. */
 async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promise<Hydration> {
+  const hasHeader = await hasContextHeaderColumns(tx);
+  const headerCol = hasHeader ? sql.raw("context_header") : sql.raw("null::text as context_header");
   const result = await sql<{ payload: unknown }>`
     with base_units as (
-      select id, unit_kind, source_segment_ids, claim_ids, text, language, time_from, time_to, authored_by_subject
+      select id, unit_kind, source_segment_ids, claim_ids, text, ${headerCol}, language, time_from, time_to, authored_by_subject
       from retrieval_units
       where id = any(${unitIds}::uuid[])
         and workspace_id = ${scope.workspaceId}
@@ -464,7 +546,7 @@ async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promi
         )
     ),
     sibling_units as (
-      select id, unit_kind, source_segment_ids, claim_ids, text, language, time_from, time_to, authored_by_subject
+      select id, unit_kind, source_segment_ids, claim_ids, text, ${headerCol}, language, time_from, time_to, authored_by_subject
       from retrieval_units u
       where u.workspace_id = ${scope.workspaceId}
         and u.subject_id = ${scope.subjectId}
@@ -482,7 +564,7 @@ async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promi
       select * from sibling_units
     ),
     segs as (
-      select id, native_text, version, asset_id, authored_by_subject, start_ms, end_ms
+      select id, native_text, ${headerCol}, version, asset_id, authored_by_subject, start_ms, end_ms
       from segments
       where id in (select unnest(source_segment_ids) from units)
         and workspace_id = ${scope.workspaceId}
@@ -612,6 +694,7 @@ function packEvidence(scope: TurnScope, packed: Draft[], hydration: Hydration): 
       assetId: unit.assetId,
       segmentVersion: unit.segmentVersion,
       text: unit.text,
+      ...(unit.contextHeader ? { contextHeader: unit.contextHeader } : {}),
       claimIds: unit.claimIds.filter((id) => hydration.claims.has(id)),
       assertionKind,
       authoredBySubject: unit.authoredBySubject,
@@ -656,11 +739,19 @@ function packEvidence(scope: TurnScope, packed: Draft[], hydration: Hydration): 
   };
 }
 
+type PreparedCall = {
+  query: ReturnType<typeof candidateCall>;
+  weight?: number;
+};
+
 type Prepared = {
   vectorMode: "exact" | "hnsw" | "skipped";
   authorizedUnitCount: number;
+  authorizedAssetCount: number;
+  lexical: string;
   rejectPhrases: string[];
   query: ReturnType<typeof candidateCall>;
+  calls: PreparedCall[];
 };
 
 async function prepare(
@@ -669,25 +760,70 @@ async function prepare(
   query: RetrievalQuery,
   queryEmbedding: number[] | null,
   knobs: Knobs,
+  opts?: RetrieveOptions,
 ): Promise<Prepared> {
   const ctx = await loadContext(tx, scope, knobs);
-  if (queryEmbedding && queryEmbedding.length !== Number(ctx.dims)) throw new Error("query embedding dimension mismatch");
+  const expectedDims = Number(ctx.dims);
+  if (queryEmbedding && queryEmbedding.length !== expectedDims) throw new Error("query embedding dimension mismatch");
   const authorizedUnitCount = Number(ctx.n ?? 0);
+  const authorizedAssetCount = Number(ctx.asset_count ?? 0);
   const vectorMode = selectVectorMode(authorizedUnitCount, queryEmbedding != null);
+  const aliases = readAliases(ctx.aliases);
   const qtext = query.normalized || query.raw;
-  const expansion = expandAliases(qtext, readAliases(ctx.aliases));
+  const expansion = expandAliases(qtext, aliases);
+  const lexical = lexicalText(expansion.text, query.language);
   const literal = queryEmbedding && vectorMode !== "skipped" ? vectorLiteral(queryEmbedding) : null;
+  const primaryCall = candidateCall(scope, lexical, literal, knobs.perPath);
+  const calls: PreparedCall[] = [{ query: primaryCall }];
+  const rejectPhrases = [...expansion.rejectPhrases];
+
+  if (opts?.rewrites && opts.rewrites.length > 0) {
+    for (const rewrite of opts.rewrites) {
+      if (rewrite.embedding && rewrite.embedding.length !== expectedDims) {
+        throw new Error("query embedding dimension mismatch");
+      }
+      const rText = rewrite.query.normalized || rewrite.query.raw;
+      const rExpansion = expandAliases(rText, aliases);
+      for (const phrase of rExpansion.rejectPhrases) {
+        if (!rejectPhrases.includes(phrase)) rejectPhrases.push(phrase);
+      }
+      const rLexical = lexicalText(rExpansion.text, rewrite.query.language);
+      const rLiteral = rewrite.embedding ? vectorLiteral(rewrite.embedding) : null;
+      calls.push({
+        query: candidateCall(scope, rLexical, rLiteral, knobs.perPath),
+        ...(rewrite.weight != null ? { weight: rewrite.weight } : {}),
+      });
+    }
+  } else if (opts?.history && opts.history.length > 0) {
+    const locale: Locale = opts.locale ?? (query.language === "vi" ? "vi" : "en");
+    const formulations = buildContextRewrites(query.raw, opts.history, locale);
+    for (const extra of formulations.slice(1)) {
+      const rExpansion = expandAliases(extra, aliases);
+      for (const phrase of rExpansion.rejectPhrases) {
+        if (!rejectPhrases.includes(phrase)) rejectPhrases.push(phrase);
+      }
+      const rLexical = lexicalText(rExpansion.text, query.language);
+      if (rLexical && rLexical !== lexical) {
+        calls.push({ query: candidateCall(scope, rLexical, null, knobs.perPath) });
+      }
+    }
+  }
+
   return {
     vectorMode,
     authorizedUnitCount,
-    rejectPhrases: expansion.rejectPhrases,
-    query: candidateCall(scope, lexicalText(expansion.text, query.language), literal, knobs.perPath),
+    authorizedAssetCount,
+    lexical,
+    rejectPhrases,
+    query: primaryCall,
+    calls,
   };
 }
 
 /**
  * Authorized hybrid retrieval. `tx` is the viewer's `withActor` transaction.
- * Three statements at most: context, one candidate function call, one hydration.
+ * Three statements at most for a single query: context, one candidate function call, one hydration.
+ * Context-dependent follow-ups with history or explicit rewrites fuse multiple candidate calls via RRF.
  * The function applies the 0018 predicate. Hydration reads unit text under RLS.
  */
 export async function retrieve(
@@ -700,30 +836,42 @@ export async function retrieve(
   checkScope(scope);
   const knobs = readKnobs(opts);
   const timings = opts?.timings;
-  const prepared = await step(timings, "context", () => prepare(tx, scope, query, queryEmbedding, knobs));
+  const prepared = await step(timings, "context", () => prepare(tx, scope, query, queryEmbedding, knobs, opts));
 
-  const rows = await step(timings, "candidates", () => prepared.query.execute(tx));
+  const rawGroups = await step(timings, "candidates", async () => {
+    const groups: Array<{ hits: HitRow[]; weight?: number }> = [];
+    for (const call of prepared.calls) {
+      const res = await call.query.execute(tx);
+      groups.push({ hits: res.rows, ...(call.weight != null ? { weight: call.weight } : {}) });
+    }
+    return groups;
+  });
   const trace: RetrievalTrace = {
     candidates: { fts: [], trigram: [], vector: [] },
     hiddenSegmentDrops: 0,
     vectorMode: prepared.vectorMode,
     authorizedUnitCount: prepared.authorizedUnitCount,
   };
-  if (rows.rows.length === 0) {
+  const allRows = rawGroups.flatMap((group) => group.hits);
+  if (allRows.length === 0) {
     if (opts?.trace) Object.assign(opts.trace, trace);
     return emptyPack(scope.snapshotId);
   }
 
-  const unitIds = [...new Set(rows.rows.map((row) => row.unit_id))];
+  const unitIds = [...new Set(allRows.map((row) => row.unit_id))];
   const hydration = await step(timings, "hydration", () => loadHydration(tx, scope, unitIds));
   const kinship = kinshipToneTokens(query);
-  const keptHits = rows.rows.filter((hit) => {
+  const keepHit = (hit: HitRow): boolean => {
     const unit = hydration.units.get(hit.unit_id);
     if (!unit) return false;
-    if (toneCollisionOnly(unit, kinship, query.terms)) return false;
+    if (toneCollisionOnly({ text: unit.text, contextHeader: unit.context_header, language: unit.language }, kinship, query.terms)) return false;
     return !prepared.rejectPhrases.some((phrase) => textHasPhrase(unit.text, phrase));
-  });
-  const fused = fuseHits(keptHits, hydration.units, knobs.rrfK);
+  };
+  const keptGroups = rawGroups.map((group) => ({
+    hits: group.hits.filter(keepHit),
+    ...(group.weight != null ? { weight: group.weight } : {}),
+  }));
+  const fused = fuseHitGroups(keptGroups, hydration.units, knobs.rrfK);
   trace.candidates = fused.ids;
   if (fused.units.length === 0) {
     trace.hiddenSegmentDrops = unitIds.length;
@@ -731,7 +879,8 @@ export async function retrieve(
     return emptyPack(scope.snapshotId);
   }
 
-  const collapsed = reserveChannelLeaders(collapseClaimsIntoWindows(rescoreUnits(fused.units, query)));
+  const leaders = channelLeadersFor(query, prepared.lexical);
+  const collapsed = reserveChannelLeaders(collapseClaimsIntoWindows(rescoreUnits(fused.units, query)), leaders);
   const pool = [...hydration.units.values()].flatMap((row) => {
     const unit = toFusion(row);
     return unit ? [unit] : [];
@@ -741,9 +890,10 @@ export async function retrieve(
   trace.hiddenSegmentDrops = attached.hiddenSegmentDrops;
   if (opts?.trace) Object.assign(opts.trace, trace);
   // Diversity counts units, not segments, so one window cannot use up its asset's cap by itself.
+  const diversityCap = effectiveDiversityCap(prepared.authorizedAssetCount, knobs.diversityCapOverride);
   const diverseGroups = applyDiversity(
     attached.groups.map((group) => ({ assetId: group[0]?.assetId ?? "", group })),
-    knobs.diversityCap,
+    diversityCap,
   ).map((entry) => entry.group);
   // Breadth first: each unit's best-matching segment, then the rest of each window (segments.ts leadFirst).
   const diverse = leadFirst(diverseGroups, query.terms, fold);

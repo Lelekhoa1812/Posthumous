@@ -3,6 +3,7 @@ import type { FusionUnit } from "./fusion";
 export type SegmentRow = {
   id: string;
   native_text: string | null;
+  context_header?: string | null;
   version: number;
   asset_id: string;
   authored_by_subject: boolean;
@@ -55,6 +56,7 @@ export function attachSegments(units: FusionUnit[], segments: Map<string, Segmen
         sourceSegmentIds: [...unit.sourceSegmentIds],
         ranks: { ...unit.ranks },
         text: segment.native_text,
+        contextHeader: segment.context_header ?? unit.contextHeader ?? null,
         assetId: segment.asset_id,
         segmentId: segment.id,
         segmentVersion: Number(segment.version),
@@ -74,11 +76,11 @@ export function attachSegments(units: FusionUnit[], segments: Map<string, Segmen
  * so a window's neighbouring context still comes along when the budget allows.
  * Ties keep source order. Term match is on folded text, so Vietnamese without diacritics still matches.
  */
-export function leadFirst<T extends { text: string }>(groups: readonly T[][], terms: readonly string[], fold: (text: string) => string): T[] {
+export function leadFirst<T extends { text: string; contextHeader?: string | null }>(groups: readonly T[][], terms: readonly string[], fold: (text: string) => string): T[] {
   const folded = terms.map((term) => fold(term)).filter((term) => term.length >= 2);
-  const score = (text: string): number => {
+  const score = (draft: T): number => {
     if (folded.length === 0) return 0;
-    const haystack = fold(text);
+    const haystack = fold(draft.contextHeader ? `${draft.contextHeader}\n${draft.text}` : draft.text);
     let hits = 0;
     for (const term of folded) if (haystack.includes(term)) hits += 1;
     return hits;
@@ -88,9 +90,9 @@ export function leadFirst<T extends { text: string }>(groups: readonly T[][], te
   for (const group of groups) {
     if (group.length === 0) continue;
     let best = 0;
-    let bestScore = score(group[0]!.text);
+    let bestScore = score(group[0]!);
     for (let i = 1; i < group.length; i += 1) {
-      const value = score(group[i]!.text);
+      const value = score(group[i]!);
       if (value > bestScore) {
         best = i;
         bestScore = value;

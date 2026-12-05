@@ -74,7 +74,6 @@ import {
   encodeWav,
   finaliseStreamedWav,
   fishPaidAllowed,
-  fishTtsPcmStream,
   isMemorialSlot,
   keysFor,
   memorialFishModels,
@@ -102,6 +101,7 @@ import {
   speechSegments,
   splitSpeechChunks,
   spokenProbeLanguages,
+  synthesiseSpokenPcmLive,
   tagSynthesisedAudio,
   trainingReferenceWavs,
   voiceSettings,
@@ -113,6 +113,7 @@ import {
   type FishModelCandidate,
   type FishSample,
   type FishTtsPcmStreamResult,
+  type FishWebSocketCtor,
   type KeyStateStore,
   type SampleMetrics,
   type SpeakerSpan,
@@ -187,6 +188,8 @@ type VoiceRuntime = {
   state?: KeyStateStore;
   env?: Record<string, string | undefined>;
   fetchImpl?: FetchLike;
+  /** Tests inject a named mock WebSocket constructor. Production rejects it (Invariant 8). */
+  webSocketImpl?: FishWebSocketCtor;
   previewCache?: ByteCache;
   /** Production leaves this unset until a speaker model is constructed. */
   speaker?: SpeakerVerifier;
@@ -241,6 +244,7 @@ function voiceDeps(actor: ServiceActor, workspaceId: string): VoiceDeps {
     usage: usageSink(actor, workspaceId),
     env: runtime.env,
     fetchImpl: runtime.fetchImpl,
+    webSocketImpl: runtime.webSocketImpl,
     speaker: runtime.speaker ?? loadedSpeakerVerifier(),
   };
 }
@@ -1647,18 +1651,20 @@ export type MemorialPcmStream = {
 /**
  * Streams one spoken-form string in a replica's Fish voice as a streaming RIFF/WAVE PCM stream with AI provenance
  * in both HTTP headers and the leading `LIST/INFO` chunk (ADR 0007). Checks the shared speech byte cache first;
- * on a miss, pipes raw 24 kHz Int16 LE PCM from Fish through `StreamingLoudnessNormaliser`, tees every emitted byte,
- * and writes the finalised WAV to the cache asynchronously on clean EOF.
+ * on a miss, opens one Fish Live WebSocket session across the breath-group chunks via `synthesiseSpokenPcmLive`
+ * (falling back transparently to HTTP `fishTtsPcmStream` if WS fails before the first PCM byte), pipes raw 24 kHz
+ * Int16 LE PCM through `StreamingLoudnessNormaliser`, tees every emitted byte, and writes the finalised WAV to the
+ * cache asynchronously on clean EOF.
  */
 export async function streamMemorialSpokenPcm(
   actor: ServiceActor,
   input: MemorialSpokenInput & { signal?: AbortSignal },
 ): Promise<MemorialPcmStream> {
-  if (process.env.NODE_ENV === "production" && (runtime.synthesiser || runtime.pcmStreamer)) {
+  if (process.env.NODE_ENV === "production" && (runtime.synthesiser || runtime.pcmStreamer || runtime.webSocketImpl)) {
     throw new Error("mock adapters are rejected");
   }
   if (input.ref.provider !== "fish_audio") throw new ServiceError("conflict", "voice_unavailable");
-  const { deps, env, fishModel, speechChunks, objectKey, cache, segmentCount, gapAfterMs } = resolveMemorialSpeechPlan(actor, input);
+  const { deps, fishModel, speechChunks, objectKey, cache, segmentCount, gapAfterMs } = resolveMemorialSpeechPlan(actor, input);
   if (speechChunks.length === 0) throw new ServiceError("invalid", "voice_invalid_request");
 
   const provenance = { generator: { provider: "fish_audio" as const, model: fishModel }, generatedAt: new Date() };
@@ -1684,42 +1690,6 @@ export async function streamMemorialSpokenPcm(
       };
     }
 
-    const openChunkStream = async (chunkText: string, signal: AbortSignal): Promise<FishTtsPcmStreamResult> => {
-      if (runtime.pcmStreamer) {
-        return runtime.pcmStreamer({
-          ref: input.ref,
-          text: chunkText,
-          language: input.language,
-          model: fishModel,
-          sampleRate: FISH_PCM_DEFAULT_SAMPLE_RATE,
-          signal,
-        });
-      }
-      assertMemorialFishModel(fishModel, env);
-      const key = keysFor("fish_audio", "any", deps).find((k) => k.fp === input.ref.keyFp);
-      if (!key) throw new VoiceError("not_configured", "the account that holds this voice is not configured");
-      if (!isMemorialSlot(key.slot, env.FISH_AUDIO_MEMORIAL_KEY_INDEXES)) {
-        throw new VoiceError("not_configured", "this fish key is bench-only");
-      }
-      const settings = voiceSettings(env);
-      const playback = memorialFishPlayback(1, fishModel);
-      return fishTtsPcmStream({
-        key,
-        voiceId: input.ref.voiceId,
-        text: chunkText,
-        model: fishModel,
-        sampleRate: FISH_PCM_DEFAULT_SAMPLE_RATE,
-        latency: playback.latency,
-        chunkLength: playback.chunkLength ?? undefined,
-        normalize: false,
-        normalizeLoudness: false,
-        pool: deps,
-        maxInflight: settings.fishMaxInflight,
-        signal,
-        fetchImpl: deps.fetchImpl,
-      });
-    };
-
     const abortController = new AbortController();
     const onCallerAbort = () => abortController.abort();
     if (input.signal) {
@@ -1727,15 +1697,72 @@ export async function streamMemorialSpokenPcm(
       else input.signal.addEventListener("abort", onCallerAbort, { once: true });
     }
 
-    let firstOpened: FishTtsPcmStreamResult;
+    // Production uses WS-first live synthesis with transparent pre-first-byte HTTP fallback; unit tests may inject pcmStreamer.
+    let upstream: { sampleRate: number; frames: AsyncIterable<Uint8Array> };
     try {
-      firstOpened = await openChunkStream(speechChunks[0]!.text, abortController.signal);
+      const mockStreamer = runtime.pcmStreamer;
+      if (mockStreamer) {
+        const firstOpened = await mockStreamer({
+          ref: input.ref,
+          text: speechChunks[0]!.text,
+          language: input.language,
+          model: fishModel,
+          sampleRate: FISH_PCM_DEFAULT_SAMPLE_RATE,
+          signal: abortController.signal,
+        });
+        const mockSampleRate = firstOpened.sampleRate;
+        upstream = {
+          sampleRate: mockSampleRate,
+          frames: {
+            async *[Symbol.asyncIterator]() {
+              for (let idx = 0; idx < speechChunks.length; idx += 1) {
+                if (abortController.signal.aborted) return;
+                if (idx > 0) {
+                  const gapMs = boundaryGapMs(speechChunks[idx - 1]?.after ?? "sentence");
+                  if (gapMs > 0) {
+                    const gapSamples = Math.round((gapMs / 1000) * mockSampleRate);
+                    if (gapSamples > 0) yield new Uint8Array(gapSamples * 2);
+                  }
+                }
+                const opened =
+                  idx === 0
+                    ? firstOpened
+                    : await mockStreamer({
+                        ref: input.ref,
+                        text: speechChunks[idx]!.text,
+                        language: input.language,
+                        model: fishModel,
+                        sampleRate: FISH_PCM_DEFAULT_SAMPLE_RATE,
+                        signal: abortController.signal,
+                      });
+                for await (const pcmChunk of opened.stream) {
+                  if (abortController.signal.aborted) return;
+                  if (pcmChunk.byteLength > 0) yield pcmChunk;
+                }
+              }
+            },
+          },
+        };
+      } else {
+        const live = await synthesiseSpokenPcmLive({
+          deps,
+          ref: input.ref,
+          chunks: speechChunks,
+          audience: "memorial",
+          model: fishModel,
+          sampleRate: FISH_PCM_DEFAULT_SAMPLE_RATE,
+          normalize: false,
+          normalizeLoudness: false,
+          signal: abortController.signal,
+        });
+        upstream = { sampleRate: live.sampleRate, frames: live.stream };
+      }
     } catch (err) {
       input.signal?.removeEventListener("abort", onCallerAbort);
       throw err;
     }
 
-    const sampleRate = firstOpened.sampleRate;
+    const sampleRate = upstream.sampleRate;
     const header = wavStreamHeaderWithAiProvenance(sampleRate, provenance);
     const normaliser = new StreamingLoudnessNormaliser({ sampleRate });
     const teeParts: Uint8Array[] = [];
@@ -1759,30 +1786,14 @@ export async function streamMemorialSpokenPcm(
         teeParts.push(header);
         yield header;
 
-        for (let idx = 0; idx < speechChunks.length; idx += 1) {
+        for await (const pcmChunk of upstream.frames) {
           if (abortController.signal.aborted) return;
-          if (idx > 0) {
-            const gapMs = boundaryGapMs(speechChunks[idx - 1]?.after ?? "sentence");
-            if (gapMs > 0) {
-              const gapSamples = Math.round((gapMs / 1000) * sampleRate);
-              const normGap = normaliser.push(new Uint8Array(gapSamples * 2));
-              if (normGap.byteLength > 0) {
-                teeParts.push(normGap);
-                pcmBytesOut += normGap.byteLength;
-                yield normGap;
-              }
-            }
-          }
-          const opened = idx === 0 ? firstOpened : await openChunkStream(speechChunks[idx]!.text, abortController.signal);
-          for await (const pcmChunk of opened.stream) {
-            if (abortController.signal.aborted) return;
-            if (pcmChunk.byteLength === 0) continue;
-            const normalised = normaliser.push(pcmChunk);
-            if (normalised.byteLength > 0) {
-              teeParts.push(normalised);
-              pcmBytesOut += normalised.byteLength;
-              yield normalised;
-            }
+          if (pcmChunk.byteLength === 0) continue;
+          const normalised = normaliser.push(pcmChunk);
+          if (normalised.byteLength > 0) {
+            teeParts.push(normalised);
+            pcmBytesOut += normalised.byteLength;
+            yield normalised;
           }
         }
 

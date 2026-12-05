@@ -26,11 +26,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Secret scan (tracked files)
         run: |
-          if git grep -nE 'nvapi-[A-Za-z0-9_-]{20}|sk-[A-Za-z0-9]{32}|mc_live_[A-Za-z0-9]{8}|npg_[A-Za-z0-9]{10}|mongodb\+srv://[^@/ ]+:[^@/ ]+@|AKIA[0-9A-Z]{16}' -- ':!*.md' ':!pnpm-lock.yaml'; then
+          if git grep -nE 'AIza[0-9A-Za-z_-]{30}|nvapi-[A-Za-z0-9_-]{20}|sk-or-[A-Za-z0-9_-]{20}|sk-[A-Za-z0-9]{32}|mc_live_[A-Za-z0-9]{8}|npg_[A-Za-z0-9]{10}|ghp_[A-Za-z0-9]{20}|vercel_[A-Za-z0-9_-]{20}|mongodb\+srv://[^@/ ]+:[^@/ ]+@|AKIA[0-9A-Z]{16}' -- ':!*.md' ':!pnpm-lock.yaml'; then
             echo "possible secret committed"; exit 1
           fi
       - run: pnpm typecheck
+      - run: cd apps/web && npx next typegen && npx tsc --noEmit
       - run: pnpm test
+      - name: Offline conversation cassettes (E1/E5)
+        run: pnpm eval -- --suite conversation
 
   integration:
     # Runs against the Neon `test` branch only; secrets are unavailable to fork PRs.
