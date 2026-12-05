@@ -24,6 +24,7 @@ import {
 import { sql } from "@posthumous/db";
 import { requireAbac } from "./abac-context";
 import { runMutation, runRead } from "./execute";
+import { assertStepUpFresh } from "./step-up";
 import { ServiceError } from "./errors";
 import type { ServiceActor, ServiceOpts } from "./types";
 
@@ -178,7 +179,9 @@ export async function stopTalk(actor: ServiceActor, input: { subjectId: string; 
     auditAction: "people.stop_talk",
     targetType: "membership",
     targetId: validated.membershipId,
+    privilegedStepUp: true,
   }, {
+    requireStepUp: assertStepUpFresh,
     precheck: async (tx) => {
       await requireSteward(tx, actor.accountId, validated.subjectId, { action: "people.stop_talk", traceId: actor.traceId });
     },
@@ -226,7 +229,9 @@ export async function removeFromMemorial(
     auditAction: "people.remove",
     targetType: "membership",
     targetId: validated.membershipId,
+    privilegedStepUp: true,
   }, {
+    requireStepUp: assertStepUpFresh,
     precheck: async (tx) => {
       await requireSteward(tx, actor.accountId, validated.subjectId, { action: "people.remove", traceId: actor.traceId });
     },

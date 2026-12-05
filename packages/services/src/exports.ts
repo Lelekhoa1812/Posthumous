@@ -19,6 +19,7 @@ import { z } from "zod";
 import { buildAbacBundle, requireAbac } from "./abac-context";
 import { ServiceError } from "./errors";
 import { runMutation, runRead } from "./execute";
+import { assertStepUpFresh } from "./step-up";
 import type { ServiceActor, ServiceOpts } from "./types";
 
 /** The row shape the view needs. Kept narrow so the mapping is testable without a database. */
@@ -168,8 +169,15 @@ export async function requestExport(
     input,
     RequestExportRequestSchema,
     opts,
-    { route: "exports.request", auditAction: "export.requested", targetType: "subject", targetId: subjectId },
     {
+      route: "exports.request",
+      auditAction: "export.requested",
+      targetType: "subject",
+      targetId: subjectId,
+      privilegedStepUp: true,
+    },
+    {
+      requireStepUp: assertStepUpFresh,
       precheck: async (tx) => {
         await requireAbac(tx, actor.accountId, subjectId, "export", {
           action: "export.requested",
@@ -296,8 +304,15 @@ export async function issueExportDownload(
     input,
     DownloadRequestSchema,
     undefined,
-    { route: "exports.download", auditAction: "export.download_link_issued", targetType: "export", targetId: exportId },
     {
+      route: "exports.download",
+      auditAction: "export.download_link_issued",
+      targetType: "export",
+      targetId: exportId,
+      privilegedStepUp: true,
+    },
+    {
+      requireStepUp: assertStepUpFresh,
       precheck: async (tx) => {
         const abac = await requireAbac(tx, actor.accountId, subjectId, "export", {
           action: "export.download_link_issued",

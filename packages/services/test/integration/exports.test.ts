@@ -26,6 +26,9 @@ describe.skipIf(!runIntegration)("subject exports (test branch)", () => {
     services = await import("../../src/index");
     self = await helpers.fixtureAccount(helpers.fixtureIdent("exp-self", run));
     stranger = await helpers.fixtureAccount(helpers.fixtureIdent("exp-stranger", run));
+    helpers.installStepUpMock();
+    await helpers.grantStepUp(self);
+    await helpers.grantStepUp(stranger);
     const memorial = await services.createMemorial(
       { accountId: self },
       { displayName: "Export Self", locale: "en", kind: "self", deathConfirmed: false, adultConfirmed: true },
@@ -127,6 +130,8 @@ describe.skipIf(!runIntegration)("subject export hardening (0033, test branch)",
     services = await import("../../src/index");
     self = await helpers.fixtureAccount(helpers.fixtureIdent("exp-hard-self", run));
     stranger = await helpers.fixtureAccount(helpers.fixtureIdent("exp-hard-stranger", run));
+    helpers.installStepUpMock();
+    await helpers.grantStepUp(self);
     const memorial = await services.createMemorial(
       { accountId: self },
       { displayName: "Export Hardening", locale: "en", kind: "self", deathConfirmed: false, adultConfirmed: true },
@@ -238,6 +243,8 @@ describe.skipIf(!runIntegration)("subject export build claim (job role, test bra
     db = await import("@posthumous/db");
     services = await import("../../src/index");
     self = await helpers.fixtureAccount(helpers.fixtureIdent("exp-claim-self", run));
+    helpers.installStepUpMock();
+    await helpers.grantStepUp(self);
   });
 
   afterAll(async () => {

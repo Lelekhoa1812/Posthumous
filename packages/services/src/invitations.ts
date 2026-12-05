@@ -23,6 +23,7 @@ import {
 import { sql } from "@posthumous/db";
 import { requireAbac } from "./abac-context";
 import { runMutation } from "./execute";
+import { assertStepUpFresh } from "./step-up";
 import { ServiceError } from "./errors";
 import type { ServiceActor, ServiceOpts } from "./types";
 
@@ -55,7 +56,9 @@ export async function createFamilyInvitation(
     targetType: "invitation",
     targetId: null,
     workspaceId,
+    privilegedStepUp: true,
   }, {
+    requireStepUp: assertStepUpFresh,
     precheck: async (tx) => {
       await requireAbac(tx, actor.accountId, validated.subjectId, "manage_access", {
         action: "invitation.create",
@@ -159,17 +162,20 @@ export async function createInvitation(
   input: CreateInvitationRequest,
   opts?: ServiceOpts,
 ): Promise<CreateInvitationResponse> {
+  const validatedInput = CreateInvitationRequestSchema.parse(input);
   const { withActor } = await import("@posthumous/db");
-  const workspaceId = await withActor(actor, (tx) => subjectWorkspace(tx, input.subjectId));
-  return runMutation(actor, input, CreateInvitationRequestSchema, opts, {
+  const workspaceId = await withActor(actor, (tx) => subjectWorkspace(tx, validatedInput.subjectId));
+  return runMutation(actor, validatedInput, CreateInvitationRequestSchema, opts, {
     route: "invitations.create",
     auditAction: "invitation.create",
     targetType: "invitation",
     targetId: null,
     workspaceId,
+    privilegedStepUp: true,
   }, {
+    requireStepUp: assertStepUpFresh,
     precheck: async (tx) => {
-      await requireAbac(tx, actor.accountId, input.subjectId, "manage_access", {
+      await requireAbac(tx, actor.accountId, validatedInput.subjectId, "manage_access", {
         action: "invitation.create",
         targetType: "invitation",
         targetId: null,
@@ -214,6 +220,10 @@ export async function createInvitation(
   });
 }
 
+/**
+ * Cancels an unaccepted invitation link immediately. Intentionally stays outside email step-up so a keeper can
+ * neutralise a mis-sent bearer link without delay, matching the immediate defensive kill switch on `suspendVoice`.
+ */
 export async function revokeInvitation(
   actor: ServiceActor,
   input: RevokeInvitationRequest,

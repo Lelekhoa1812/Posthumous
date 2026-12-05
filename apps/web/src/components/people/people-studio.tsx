@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PeopleListResponse } from "@posthumous/contracts";
 import type { PeopleMessages } from "@/lib/i18n/people";
 import { api } from "@/lib/client-api";
@@ -27,7 +27,7 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<{ kind: "stop" | "remove"; id: string; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [stepUpOpen, setStepUpOpen] = useState(false);
+  const [stepUpRetry, setStepUpRetry] = useState<{ run: () => Promise<void> } | null>(null);
 
   const reload = useCallback(async () => {
     const res = await api<PeopleListResponse>(`/memorials/${subjectId}/people`);
@@ -36,20 +36,39 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
 
   const expiresAt = useMemo(() => new Date(Date.now() + 7 * 86_400_000).toISOString(), []);
 
-  async function createInvite() {
+  async function createInvitation(payload: {
+    inviteLabel?: string;
+    audienceId?: string;
+    allowTalk: boolean;
+    expiresAt: string;
+  }) {
     setBusy(true);
     setError(null);
     const res = await api<{ token?: string }>(`/memorials/${subjectId}/invitations`, {
-      json: { inviteLabel: inviteLabel.trim() || undefined, audienceId: audienceId || undefined, allowTalk, expiresAt },
+      json: payload,
     });
     setBusy(false);
     if (!res.ok) {
+      if (res.code === "step_up_required") {
+        // Creating an invitation is privileged: verify step-up, then automatically retry with the same payload.
+        setStepUpRetry({ run: () => createInvitation(payload) });
+        return;
+      }
       setError(res.code);
       return;
     }
     const token = res.data.token;
     if (token) setFreshLink(`${siteOrigin}/invite/${token}`);
     await reload();
+  }
+
+  function createInvite() {
+    return createInvitation({
+      inviteLabel: inviteLabel.trim() || undefined,
+      audienceId: audienceId || undefined,
+      allowTalk,
+      expiresAt,
+    });
   }
 
   async function copyLink() {
@@ -70,27 +89,63 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
 
   async function revokeInvite(id: string) {
     setBusy(true);
-    await api(`/memorials/${subjectId}/invitations`, { method: "DELETE", json: { invitationId: id } });
+    setError(null);
+    const res = await api(`/memorials/${subjectId}/invitations`, { method: "DELETE", json: { invitationId: id } });
     setBusy(false);
+    if (!res.ok) {
+      if (res.code === "step_up_required") {
+        setStepUpRetry({ run: () => revokeInvite(id) });
+        return;
+      }
+      setError(res.code);
+      return;
+    }
+    await reload();
+  }
+
+  async function stopTalk(membershipId: string) {
+    setBusy(true);
+    setError(null);
+    const res = await api(`/memorials/${subjectId}/people/stop-talk`, { json: { membershipId } });
+    setBusy(false);
+    if (!res.ok) {
+      if (res.code === "step_up_required") {
+        setStepUpRetry({ run: () => stopTalk(membershipId) });
+        return;
+      }
+      setConfirm(null);
+      setError(res.code);
+      return;
+    }
+    setConfirm(null);
+    await reload();
+  }
+
+  async function removeMember(membershipId: string) {
+    setBusy(true);
+    setError(null);
+    const res = await api(`/memorials/${subjectId}/people/remove`, { json: { membershipId } });
+    setBusy(false);
+    if (!res.ok) {
+      if (res.code === "step_up_required") {
+        setStepUpRetry({ run: () => removeMember(membershipId) });
+        return;
+      }
+      setConfirm(null);
+      setError(res.code);
+      return;
+    }
+    setConfirm(null);
     await reload();
   }
 
   async function runConfirm() {
     if (!confirm) return;
-    setBusy(true);
-    const path =
-      confirm.kind === "stop"
-        ? `/memorials/${subjectId}/people/stop-talk`
-        : `/memorials/${subjectId}/people/remove`;
-    const res = await api(path, { json: { membershipId: confirm.id } });
-    setBusy(false);
-    if (!res.ok && res.code === "step_up_required") {
-      // Removing or stopping a person is privileged: confirm it is the account holder, then retry this action.
-      setStepUpOpen(true);
+    if (confirm.kind === "stop") {
+      await stopTalk(confirm.id);
       return;
     }
-    setConfirm(null);
-    await reload();
+    await removeMember(confirm.id);
   }
 
   return (
@@ -218,20 +273,21 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
         </div>
       </section>
 
-      {stepUpOpen ? (
+      {stepUpRetry ? (
         <StepUpDialog
           onCancel={() => {
-            setStepUpOpen(false);
+            setStepUpRetry(null);
             setConfirm(null);
           }}
           onVerified={() => {
-            setStepUpOpen(false);
-            void runConfirm();
+            const retry = stepUpRetry.run;
+            setStepUpRetry(null);
+            void retry();
           }}
         />
       ) : null}
 
-      {confirm && !stepUpOpen ? (
+      {confirm && !stepUpRetry ? (
         <MotionDialog
           title={confirm.kind === "stop" ? copy.confirmStopTitle : copy.confirmRemoveTitle}
           body={confirm.kind === "stop" ? copy.confirmStopBody : copy.confirmRemoveBody}
@@ -255,6 +311,15 @@ function MotionDialog(props: {
   onCancel: () => void;
   busy: boolean;
 }) {
+  const { onCancel } = props;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onCancel();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="confirm-title" className={styles.dialog}>
       <h3 id="confirm-title">{props.title}</h3>

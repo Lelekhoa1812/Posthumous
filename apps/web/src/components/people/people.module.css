@@ -46,15 +46,15 @@
   border: 1px solid var(--ph-line);
   border-radius: var(--ph-r-md);
   background: var(--ph-surface);
-  color: var(--ph-text);
+  color: var(--ph-ink);
   font: inherit;
 }
 
 .input:focus-visible,
 .select:focus-visible,
 .checkbox:focus-visible {
-  outline: 2px solid var(--ph-focus);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--ph-focus);
 }
 
 .inviteFrom {
@@ -97,7 +97,7 @@
   border: 1px solid var(--ph-line);
   border-radius: var(--ph-r-xl);
   background: var(--ph-surface);
-  box-shadow: var(--ph-shadow-pop);
+  box-shadow: var(--ph-shadow-raised);
   max-width: 28rem;
 }
 

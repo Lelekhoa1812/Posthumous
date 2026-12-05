@@ -194,6 +194,8 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     current?.close();
   }, [clearRefreshTimer]);
 
+  const openScribeRef = useRef<((gen: number, force?: boolean) => Promise<void>) | null>(null);
+
   const openScribe = useCallback(
     async (gen: number, force = false): Promise<void> => {
       if (gen !== generation.current) return;
@@ -254,7 +256,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
             scribeRefreshTimerRef.current = null;
             if (gen !== generation.current) return;
             if (!recording.current && pendingSends.current === 0) {
-              void openScribe(gen, true);
+              void openScribeRef.current?.(gen, true);
             } else {
               scribeRefreshPendingRef.current = true;
             }
@@ -268,6 +270,10 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     },
     [clearRefreshTimer, setPartial],
   );
+
+  useEffect(() => {
+    openScribeRef.current = openScribe;
+  }, [openScribe]);
 
   const send = useCallback(
     (frames: Frame[], activeStream: ScribeStream | null) => {

@@ -24,6 +24,8 @@ describe.skipIf(!runIntegration)("memorial creation and listing (test branch)", 
     services = await import("../../src/index");
     keeper = await helpers.fixtureAccount(helpers.fixtureIdent("mem-keeper", run));
     other = await helpers.fixtureAccount(helpers.fixtureIdent("mem-other", run));
+    helpers.installStepUpMock();
+    await helpers.grantStepUp(keeper);
   });
 
   afterAll(async () => {

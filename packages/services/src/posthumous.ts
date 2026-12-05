@@ -12,6 +12,7 @@ import { sql } from "@posthumous/db";
 import { requireAbac } from "./abac-context";
 import { ServiceError } from "./errors";
 import { runMutation } from "./execute";
+import { assertStepUpFresh } from "./step-up";
 import { toSubjectResponse } from "./subjects";
 import { activateTermsConsent } from "./terms";
 import type { ServiceActor, ServiceOpts } from "./types";
@@ -30,7 +31,9 @@ export async function attestDeath(
     auditAction: "subject.attest_death",
     targetType: "subject",
     targetId: input.subjectId,
+    privilegedStepUp: true,
   }, {
+    requireStepUp: assertStepUpFresh,
     precheck: async (tx) => {
       const subject = await tx
         .selectFrom("subjects")
@@ -85,7 +88,9 @@ export async function openPosthumousMemorial(
     auditAction: "subject.open_posthumous",
     targetType: "subject",
     targetId: input.subjectId,
+    privilegedStepUp: true,
   }, {
+    requireStepUp: assertStepUpFresh,
     precheck: async (tx) => {
       await requireAbac(tx, actor.accountId, input.subjectId, "manage_consent", {
         action: "subject.open_posthumous",

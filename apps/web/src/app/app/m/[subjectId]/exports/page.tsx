@@ -3,6 +3,7 @@ import { ServiceError, listExports } from "@posthumous/services";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import pageStyles from "@/components/app/page.module.css";
+import { ErasurePanel } from "@/components/exports/erasure-panel";
 import { ExportStudio } from "@/components/exports/export-studio";
 import { requireActor } from "@/lib/auth/server";
 import { LOCALE_COOKIE, readLocaleCookie } from "@/lib/i18n/locale";
@@ -46,6 +47,7 @@ export default async function ExportsPage({ params }: { params: Promise<{ subjec
         </div>
       </header>
       <ExportStudio subjectId={subjectId} initialExports={initialExports} initialError={initialError} />
+      <ErasurePanel subjectId={subjectId} subjectName={memorial.displayName} />
     </div>
   );
 }

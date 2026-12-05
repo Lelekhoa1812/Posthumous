@@ -194,6 +194,8 @@ describe.skipIf(!runIntegration)("invitation definer functions", () => {
     const ident = helpers.fixtureIdent("d-owner", run);
     ownerEmail = ident.email!;
     owner = await helpers.fixtureAccount(ident);
+    helpers.installStepUpMock();
+    await helpers.grantStepUp(owner);
     await helpers.attestAdult(owner);
     const ws = await services.createWorkspace({ accountId: owner }, { name: `Definer ${run}` });
     subjectId = (await services.createSubject({ accountId: owner }, { workspaceId: ws.id, displayName: `Fixture d${run}`, locale: "en" })).id;
@@ -283,6 +285,8 @@ describe.skipIf(!runIntegration)("invitations on a frozen memorial", () => {
     const services = await import("../../src/index");
     const owner = await helpers.fixtureAccount(helpers.fixtureIdent("f-owner", run));
     const listener = await helpers.fixtureAccount(helpers.fixtureIdent("f-listener", run));
+    helpers.installStepUpMock();
+    await helpers.grantStepUp(owner);
     await helpers.attestAdult(owner);
     await helpers.attestAdult(listener);
     const ws = await services.createWorkspace({ accountId: owner }, { name: `Frozen ${run}` });

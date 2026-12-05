@@ -572,7 +572,7 @@ function BuildPanel({
         </Button>
       </div>
       {active ? (
-        <div className={styles.building} role="status">
+        <div className={styles.building} role="status" aria-live="polite">
           <div className={styles.indeterminate} aria-hidden />
           <span>{started ? `${stage} ${Math.floor(elapsed)}s` : t.voiceBuilding}</span>
         </div>
@@ -716,8 +716,8 @@ function HeirOnFilePanel({
   const withdrawingLabel = vi ? "Đang rút…" : "Withdrawing…";
   const reasonLabel = vi ? "Lý do rút xác nhận" : "Reason for withdrawal";
   const confirmBody = vi
-    ? "Rút xác nhận người thừa kế sẽ lập tức tạm dừng mọi giọng nói tổng hợp đang hoạt động của trang tưởng niệm này và cập nhật chu kỳ chính sách bảo mật (policy_epoch) để các quyền trước đó không thể dùng lại. Giọng nói sẽ tiếp tục tạm dừng cho đến khi có xác nhận hợp lệ mới."
-    : "Withdrawing this heir attestation immediately suspends any active synthetic voice for this memorial and bumps policy_epoch so prior authorisations cannot be reused. The voice remains suspended until an eligible heir records a new attestation.";
+    ? "Rút xác nhận người thừa kế sẽ lập tức tạm dừng mọi giọng nói AI đang hoạt động của trang tưởng niệm này và thu hồi các quyền phát giọng nói trước đó. Giọng nói sẽ tiếp tục tạm dừng cho đến khi có xác nhận hợp lệ mới."
+    : "Withdrawing this heir attestation immediately pauses any active AI voice for this memorial and ends prior voice authorisations. The voice stays paused until an eligible heir records a new attestation.";
   const selfAttestNote = vi
     ? "Lưu ý: Nếu bạn là người đã ghi nhận xác nhận hiện tại, một người thừa kế khác hoặc người đại diện di sản cần thực hiện việc rút xác nhận này."
     : "Note: Because you recorded the current attestation, another heir or estate representative must submit this withdrawal.";

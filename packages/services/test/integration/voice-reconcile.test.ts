@@ -27,6 +27,8 @@ describe.skipIf(!testUrl)("voice reconciler (test branch)", () => {
     services = await import("../../src/index");
     services.configureVoiceRuntimeForTests({ state: new voice.MemoryKeyStateStore(), env: {} });
     owner = await helpers.fixtureAccount(helpers.fixtureIdent("reconcile-owner", run));
+    helpers.installStepUpMock();
+    await helpers.grantStepUp(owner);
     await helpers.attestAdult(owner);
     workspaceId = (await services.createWorkspace({ accountId: owner }, { name: `Reconcile ${run}` })).id;
     subjectId = (await services.createSubject({ accountId: owner }, { workspaceId, displayName: "Fixture parent", locale: "en" })).id;

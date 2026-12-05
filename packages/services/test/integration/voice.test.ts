@@ -54,6 +54,9 @@ describe.skipIf(!runIntegration)("voice services against live providers (test br
     services.configureVoiceRuntimeForTests({ state: new voice.MemoryKeyStateStore() });
     owner = await helpers.fixtureAccount(helpers.fixtureIdent("voice-owner", run));
     stranger = await helpers.fixtureAccount(helpers.fixtureIdent("voice-stranger", run));
+    helpers.installStepUpMock();
+    await helpers.grantStepUp(owner);
+    await helpers.grantStepUp(stranger);
     await helpers.attestAdult(owner);
     await helpers.attestAdult(stranger);
     const ws = await services.createWorkspace({ accountId: owner }, { name: `Voice ${run}` });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import styles from "./dialog.module.css";
 import { Button } from "./button";
 
@@ -18,6 +18,7 @@ export function Dialog({
   footer?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
 
   useEffect(() => {
     const el = ref.current;
@@ -34,6 +35,7 @@ export function Dialog({
     <dialog
       ref={ref}
       className={styles.dialog}
+      aria-labelledby={titleId}
       onClose={onClose}
       onClick={(e) => {
         if (e.target === ref.current) onClose();
@@ -41,7 +43,9 @@ export function Dialog({
     >
       <form method="dialog" className={styles.sheet}>
         <header className={styles.head}>
-          <h2 className={styles.title}>{title}</h2>
+          <h2 id={titleId} className={styles.title}>
+            {title}
+          </h2>
           <Button type="button" variant="ghost" onClick={onClose} aria-label="Close dialog">
             Close
           </Button>

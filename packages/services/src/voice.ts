@@ -129,6 +129,7 @@ import { buildAbacBundle, requireAbac } from "./abac-context";
 import { ServiceError } from "./errors";
 import { runMutation, runRead } from "./execute";
 import { mapPgError } from "./pg-errors";
+import { assertStepUpFresh } from "./step-up";
 import { activateTermsConsent, activeTermsVersion } from "./terms";
 import type { ServiceActor, ServiceOpts } from "./types";
 import { objectByteCache, readThroughByteCache, type ByteCache } from "./voice-cache";
@@ -542,7 +543,9 @@ export async function recordHeirAttestation(
     auditAction: "voice.heir_attested",
     targetType: "subject",
     targetId: input.subjectId,
+    privilegedStepUp: true,
   }, {
+    requireStepUp: assertStepUpFresh,
     precheck: async (tx) => {
       await requireAbac(tx, actor.accountId, input.subjectId, "provision_replica", abacAudit(actor, "voice.heir_attested", "subject", input.subjectId));
     },
@@ -604,7 +607,9 @@ export async function revokeHeirAttestation(
     auditAction: "voice.heir_revoked",
     targetType: "subject",
     targetId: input.subjectId,
+    privilegedStepUp: true,
   }, {
+    requireStepUp: assertStepUpFresh,
     body: async (tx, requestId, validated) => {
       const bundle = await buildAbacBundle(tx, actor.accountId, validated.subjectId);
       if (!bundle) throw new ServiceError("not_found", "subject_not_found");
@@ -1341,6 +1346,8 @@ async function loadActivationReference(actor: ServiceActor, subjectId: string, e
 async function chooseActivationFishModel(actor: ServiceActor, input: ReplicaRefRequest): Promise<{ replicaId: string; model: FishMemorialModel } | null> {
   const { replicaId } = ReplicaRefRequestSchema.parse(input);
   const replica = await withActor(actor, async (tx) => {
+    // Enforce step-up before any external model probes or storage reads run.
+    await assertStepUpFresh(tx, actor.accountId);
     const row = await loadReplica(tx, replicaId);
     await requireAbac(tx, actor.accountId, row.subject_id, "provision_replica", abacAudit(actor, "voice.replica_activate", "replica", row.id));
     return row;
@@ -1371,7 +1378,9 @@ export async function activateVoice(actor: ServiceActor, input: ReplicaRefReques
     auditAction: "voice.replica_activate",
     targetType: "replica",
     targetId: input.replicaId,
+    privilegedStepUp: true,
   }, {
+    requireStepUp: assertStepUpFresh,
     body: async (tx, requestId, validated) => {
       const replica = await loadReplica(tx, validated.replicaId, true);
       await requireAbac(tx, actor.accountId, replica.subject_id, "provision_replica", abacAudit(actor, "voice.replica_activate", "replica", replica.id));
@@ -1410,34 +1419,116 @@ export async function suspendVoice(actor: ServiceActor, input: ReplicaRefRequest
   });
 }
 
-/** Deletes the voice at the provider, then marks the replica DELETED. Safe to call again after a failure. */
-export async function deleteVoice(actor: ServiceActor, input: ReplicaRefRequest): Promise<VoiceReplicaDto & { requestId: string }> {
-  const validated = ReplicaRefRequestSchema.parse(input);
-  const requestId = randomUUID();
-  const deleting = await withActor(actor, async (tx) => {
-    const replica = await loadReplica(tx, validated.replicaId, true);
-    await requireAbac(tx, actor.accountId, replica.subject_id, "suspend_replica", abacAudit(actor, "voice.replica_delete", "replica", replica.id));
-    let state = replica.state as ReplicaState;
-    if (state === "DELETED" || state === "DELETING") return replica;
-    if (state === "PROVISIONING" || state === "VALIDATING") throw new ServiceError("conflict", "voice_build_in_progress");
-    if (state === "ACTIVE") state = (await moveReplica(tx, replica.id, "ACTIVE", "suspend", {})).state as ReplicaState;
-    const row = await moveReplica(tx, replica.id, state, "begin_deletion", {});
-    await sql`
-      insert into audit_events (workspace_id, actor_id, action, target_type, target_id, result, trace_id)
-      values (${replica.workspace_id}, ${actor.accountId}, ${"voice.replica_delete"}, ${"replica"}, ${replica.id}, ${"OK"}, ${actor.traceId ?? null})
-    `.execute(tx);
-    return row;
-  }).catch(rethrowService);
-  if (deleting.state === "DELETED") return { ...toReplicaDto(deleting), requestId };
+/**
+ * Deletes the voice at the provider, then marks the replica DELETED. Safe to call again after a failure.
+ *
+ * Enforces a fresh email step-up grant (`assertStepUpFresh`) and ABAC `suspend_replica` authorisation through
+ * `runMutation` before any database change or external provider call. The transaction commits `DELETING`, the
+ * `policy_epoch` bump and the audit event before calling the speech provider, so no Postgres transaction is held
+ * open across network I/O.
+ */
+export async function deleteVoice(
+  actor: ServiceActor,
+  input: ReplicaRefRequest,
+  opts?: ServiceOpts,
+): Promise<VoiceReplicaDto & { requestId: string }> {
+  const stagedRef: { providerRef: string | null; workspaceId: string | null } = {
+    providerRef: null,
+    workspaceId: null,
+  };
 
-  const ref = deleting.opaque_provider_ref ? parseVoiceRef(deleting.opaque_provider_ref) : null;
-  if (ref) await createCloner(voiceDeps(actor, deleting.workspace_id)).remove(ref).catch((e: unknown) => {
-    throw mapVoiceError(e);
-  });
-  const done = await withActor(actor, (tx) =>
-    moveReplica(tx, deleting.id, "DELETING", "purged", { erasureVerified: true }, { opaque_provider_ref: null }),
-  ).catch(rethrowService);
-  return { ...toReplicaDto(done), requestId };
+  const staged = await runMutation(
+    actor,
+    input,
+    ReplicaRefRequestSchema,
+    opts,
+    {
+      route: "voice.delete",
+      auditAction: "voice.replica_delete",
+      targetType: "replica",
+      targetId: input.replicaId,
+      privilegedStepUp: true,
+    },
+    {
+      requireStepUp: assertStepUpFresh,
+      body: async (tx, requestId, validated) => {
+        const replica = await loadReplica(tx, validated.replicaId, true);
+        await requireAbac(
+          tx,
+          actor.accountId,
+          replica.subject_id,
+          "suspend_replica",
+          abacAudit(actor, "voice.replica_delete", "replica", replica.id),
+        );
+        let state = replica.state as ReplicaState;
+        if (state === "DELETED") {
+          return { ...toReplicaDto(replica), requestId, workspaceId: replica.workspace_id };
+        }
+        if (state === "PROVISIONING" || state === "VALIDATING") {
+          throw new ServiceError("conflict", "voice_build_in_progress");
+        }
+        let row = replica;
+        if (state !== "DELETING") {
+          if (state === "ACTIVE") {
+            state = (await moveReplica(tx, replica.id, "ACTIVE", "suspend", {})).state as ReplicaState;
+          }
+          row = await moveReplica(tx, replica.id, state, "begin_deletion", {});
+        }
+        const bumped = await sql<{ epoch: number | string }>`
+          select app.bump_policy_epoch(${replica.subject_id}::uuid, ${"voice.replica_delete"}) as epoch
+        `.execute(tx);
+        const policyEpoch = bumped.rows[0]?.epoch !== undefined ? Number(bumped.rows[0].epoch) : undefined;
+        stagedRef.providerRef = row.opaque_provider_ref;
+        stagedRef.workspaceId = row.workspace_id;
+        return {
+          ...toReplicaDto(row),
+          requestId,
+          workspaceId: row.workspace_id,
+          ...(policyEpoch !== undefined ? { policyEpoch } : {}),
+        };
+      },
+      idempotencyResponse: (r) => {
+        const { workspaceId: _ws, policyEpoch: _epoch, ...dto } = r as VoiceReplicaDto & {
+          requestId: string;
+          workspaceId?: string;
+          policyEpoch?: number;
+        };
+        return dto;
+      },
+    },
+  );
+
+  const { workspaceId: _stagedWs, policyEpoch: _stagedEpoch, ...stagedDto } = staged as VoiceReplicaDto & {
+    requestId: string;
+    workspaceId?: string;
+    policyEpoch?: number;
+  };
+  if (stagedDto.state === "DELETED") return stagedDto;
+
+  // On an idempotent replay of a DELETING response, reload the live row in a short read so we either return the
+  // already-purged DELETED state or finish removing a lingering provider voice.
+  let providerRef: string | null = stagedRef.providerRef;
+  let workspaceId: string | null = stagedRef.workspaceId;
+  if (workspaceId === null) {
+    const current = await withActor(actor, (tx) => loadReplica(tx, stagedDto.id)).catch(rethrowService);
+    if (current.state === "DELETED") return { ...toReplicaDto(current), requestId: stagedDto.requestId };
+    providerRef = current.opaque_provider_ref;
+    workspaceId = current.workspace_id;
+  }
+
+  const ref = providerRef ? parseVoiceRef(providerRef) : null;
+  if (ref) {
+    await createCloner(voiceDeps(actor, workspaceId)).remove(ref).catch((e: unknown) => {
+      throw mapVoiceError(e);
+    });
+  }
+
+  const done = await withActor(actor, async (tx) => {
+    const current = await loadReplica(tx, stagedDto.id, true);
+    if (current.state === "DELETED") return current;
+    return moveReplica(tx, current.id, "DELETING", "purged", { erasureVerified: true }, { opaque_provider_ref: null });
+  }).catch(rethrowService);
+  return { ...toReplicaDto(done), requestId: stagedDto.requestId };
 }
 
 /** Speaks one fixed preview line in the cloned voice. There is no free-text synthesis (ADR 0007). */

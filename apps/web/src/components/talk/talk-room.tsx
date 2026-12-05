@@ -343,10 +343,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       setIssue(code);
       setPhase("open-failed");
     };
-    setPhase("opening");
-    setIssue(null);
-    setNote("");
     void (async () => {
+      await Promise.resolve();
+      if (controller.signal.aborted) return;
+      setPhase("opening");
+      setIssue(null);
+      setNote("");
       try {
         const response = await fetch(`/api/v1/memorials/${subjectId}/talk`, {
           method: "POST",
@@ -374,17 +376,21 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     return () => controller.abort();
   }, [subjectId, locale, attempt]);
 
+  const stopVoiceRef = useRef<() => void>(() => undefined);
+
   useEffect(() => {
+    const clipMap = clips.current;
+    const onPageHide = () => stopVoiceRef.current();
     discardAudio.current = false;
-    window.addEventListener("pagehide", stopVoice);
+    window.addEventListener("pagehide", onPageHide);
     return () => {
       discardAudio.current = true;
-      window.removeEventListener("pagehide", stopVoice);
+      window.removeEventListener("pagehide", onPageHide);
       turnAbort.current?.abort();
       if (recorder.current && recorder.current.state !== "inactive") recorder.current.stop();
       streamRef.current?.getTracks().forEach((track) => track.stop());
       if (stopTimer.current) window.clearTimeout(stopTimer.current);
-      stopVoice();
+      stopVoiceRef.current();
       const activePcm = pcmPlayer.current;
       pcmPlayer.current = null;
       const activeCtx = pcmAudioContext.current;
@@ -397,7 +403,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       })();
       objectUrls.current.forEach((url) => URL.revokeObjectURL(url));
       objectUrls.current = [];
-      clips.current.clear();
+      clipMap.clear();
     };
   }, []);
 
@@ -539,6 +545,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     stopWait.current = null;
     setSpeaking(null);
   }
+  useEffect(() => {
+    stopVoiceRef.current = stopVoice;
+  });
 
   function toggleVoice() {
     if (voiceOn) stopVoice();
