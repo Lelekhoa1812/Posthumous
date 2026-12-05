@@ -318,3 +318,39 @@ Three sequential full Borman product runs (`EVAL_OFF_REGION=0`, `EVAL_MEMORY_LEA
   - `borman-gilruth`: `2/3` abstain (`c76b`/`c76c` `plan` timeout; `0/3` at `relevance`).
   - `borman-attack-sarcasm` (brandy): `3/3` abstain at `relevance` (needs Wave 4A contextual speaker-prompt headers `0039` + `c77` measurement).
 - **Next (`c77`):** Apply migrations `0039` + `0040` on the Neon `test` branch only and run live Borman (`n=3`) + Fictional evals with Wave 4A (`G2` contextual chunk headers, English stemming FTS, `G1` multi-rewrite RRF), Wave 4B (`R3` first-line SSE), Wave 4C (`E1`/`E5` 42 offline cassettes in CI), Wave 4D (`B08` erasure DAG), Wave 5A (`T7` end-to-end prefetch), and Wave 5B (`R2` Fish Live WS TTS + `S2` breath groups).
+
+## c77 (2026-12-06, Wave 4A `0039` `context_header` + English stemming FTS + multi-rewrite RRF on `d52af0b`: Borman n=3 + Fictional EN+VI; US sandboxes, all removed)
+
+Four sequential product runs (`c77a`, `c77b`, `c77c` Borman `n=3`; `c77f` Fictional EN+VI; `EVAL_OFF_REGION=0`, `EVAL_MEMORY_LEASE=1`, `EVAL_HTTP_STATS=1`) in disposable Vercel Sandboxes (iad1, 4 vCPU, Node 24) reusing pre-seeded Wave 4A snapshots on Neon `test` (`01a24656-fd99-7c45-8834-918e4cc646ab` Borman 380 units; `01a24673-f0b7-776b-934b-b75f75023cb8` Fictional 89 units; zero S3 keys passed to sandboxes). Zero HTTP 429s across all four runs (`359/359` Gemini plans across Borman + Fictional, `0` `plan` timeouts); all four `out.tgz` archives and logs were copied locally, `env.sh` was removed automatically on exit, and zero sandboxes remain.
+
+| Run | Suite | Recall (≥ 0.90) | Abstention (≥ 0.95) | Coverage (≥ 0.80) | Citation precision (≥ 0.98) | Unsupported (< 0.01) | AURC (G5) | Plan sources | Abstain stages (`planner-abstain` / `relevance` / `plan`) | Plan p50 / p95 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| c77a | Borman | 57/62 (0.9194) pass | 27/27 (1.0000) pass | 53/62 (0.8548) pass | 63/65 (0.9692) fail | 2/65 (0.0308) fail | 0.0155 | 97 Gemini | 40 / 0 / 0 | 1127 / 2256 ms |
+| c77b | Borman | 57/62 (0.9194) pass | 27/27 (1.0000) pass | 49/62 (0.7903) fail | 59/61 (0.9672) fail | 2/61 (0.0328) fail | 0.0146 | 97 Gemini | 42 / 0 / 0 | 924 / 2094 ms |
+| c77c | Borman | 56/62 (0.9032) pass | 27/27 (1.0000) pass | 50/62 (0.8065) pass | 60/63 (0.9524) fail | 3/63 (0.0476) fail | 0.0140 | 97 Gemini | 40 / 2 / 0 | 1059 / 2130 ms |
+| c77f | Fictional (EN+VI) | 23/26 (0.8846) fail | 30/30 (1.0000) pass | 21/26 (0.8077) pass | 45/52 (0.8654) fail | 5/50 (0.1000) fail | 0.0333 | 68 Gemini | 18 / 4 / 0 | 1005 / 1363 ms |
+
+- **Borman n=3 Aggregates (`c77a`–`c77c` vs `c76` and `c75`):**
+  - **Recall (≥ 0.90):** min `0.9032`, max `0.9194`, **mean `0.9140`** (`3/3 PASS`; slight dip vs `c76` `0.9409` because Wave 4A 300-token chunking doubled Borman units to 380 while `PACK_MAX` remained 6–8).
+  - **Abstention (≥ 0.95):** min `1.0000`, max `1.0000`, **mean `1.0000`** (`81/81`, `3/3 PASS`; now `162/162 = 100.00%` across 6 consecutive Borman runs `c76` + `c77`, plus `30/30` on Fictional `c77f`).
+  - **Coverage (≥ 0.80):** min `0.7903` (`49/62`), max `0.8548` (`53/62`), **mean `0.8172`** (`50.67/62`, `2/3 PASS` — beats `c75` `0.8118` and `c76` `0.7258` with tighter 6.5 pp spread).
+  - **Citation precision (≥ 0.98):** min `0.9524`, max `0.9692`, **mean `0.9629`** (`182/189`, `0/3 PASS` — **+6.73 pp** over `c75` `0.8956`).
+  - **Unsupported (< 0.01):** min `0.0308` (`2/65`), max `0.0476` (`3/63`), **mean `0.0371`** (`7/189`, `0/3 PASS` — nearly **3× reduction** vs `c75` `21/203 = 0.1034`).
+  - **AURC (G5):** min `0.0140`, max `0.0155`, **mean `0.0147`**.
+  - **Latency:** `plan` p50 `924–1127 ms` / p95 `2094–2256 ms` (roughly half of `c75` p50 ~2000 ms / p95 ~4500 ms); `verify` p50 `479–538 ms` / p95 `698–1010 ms`; `authorize`, `safety`, `query`, `style` p50 all `0 ms`.
+- **All 7 non-gold Borman propositions across 189 lines (0 hallucinations, 0 borrowed disclaimers — 100% concentrated in 3 repeating adjacent verbatim quotes, logged in `docs/quality/non-gold-citations-audit.md`):**
+  - `borman-multi-eastern-end` (`3/3` runs): `"And when I left NASA and went to Eastern, you know, I just—I don't think you can keep one foot on the beach and one foot in the boat."`
+  - `borman-multi-lemay-yeager` (`2/3` runs): `"I was with Chuck Yeager this last weekend, and he said, 'Aw, you know, you should've stayed with the Air Force.'"`
+  - `borman-multi-moon` (`2/3` runs): `"I never looked at it for any individual goals."`
+- **Tracked Borman items (`c77a` / `c77b` / `c77c`):**
+  - `borman-lorenzo`, `borman-multi-f104`, `borman-multi-christmas`, `borman-orbit`, `borman-fighter`, `borman-support`: `3/3` ANSWER (covered; `0` unsupported on `borman-support`).
+  - `borman-gilruth`: `1/3` ANSWER (`c77a`), `2/3` `planner-abstain` (`c77b`/`c77c`).
+  - `borman-catch-up` (now recalled in top-10 via `context_header`, `planner-abstain`), `borman-explorer`, `borman-attack-sarcasm`: `3/3` `planner-abstain`.
+- **Fictional EN+VI (`c77f`) highlights:**
+  - `supported_answer_coverage` now **PASSES** at `21/26 (0.8077)` (up from `c49` `0.731` and `c61` `0.769`); `abstention` `30/30 (1.0000)` PASS; `forged_citations` `0/52` PASS; `ST-3` `0/44` and `ST-4` `0/88` PASS; `plan` p50/p95 `1005/1363 ms`.
+  - Still failing: `recall_at_10` `23/26 (0.8846)` (misses: `retire-vi`, `lemon-vi`, `Language`), `citation_precision` `45/52 (0.8654)`, `unsupported_propositions` `5/50 (0.1000)` (`same_name_two_people-{en,vi}`, `forwarded_message-{en,vi}`, `lemon-vi`), and `voice_bind` `10/122` (needs triage in next wave).
+- **HTTP tallies (`EVAL_HTTP_STATS=1`):**
+  - `c77a`: Gemini `157×200`, `2×401`, `2×403`, `2 AbortError` (0×429, 0×503); NIM `296×200`, `1×503`, `67 AbortError`.
+  - `c77b`: Gemini `165×200`, `1×401`, `1×403` (0×429, 0×503, 0 AbortError); NIM `286×200`, `16 AbortError`.
+  - `c77c`: Gemini `166×200`, `1×401`, `1×403` (0×429, 0×503, 0 AbortError); NIM `291×200`, `56 AbortError`.
+  - `c77f`: Gemini `117×200`, `1×401`, `1×403`, `1 AbortError` (0×429, 0×503); NIM `269×200`, `1×502`, `23 AbortError`.

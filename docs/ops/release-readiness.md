@@ -23,7 +23,7 @@ Every claim, metric, test tally, and blocker below is grounded in verified repos
 
 ---
 
-## 2. Grounded Quality Gates (`c75` Baseline vs `c76` n=3; `c77` In Progress)
+## 2. Grounded Quality Gates (`c75` Baseline vs `c76` Waves 1–3 vs `c77` Wave 4A `0039`)
 
 All live numbers below were measured in disposable US-region Vercel Sandboxes (`iad1`, 4 vCPU, Node 24) against the Neon `test` branch with production deadlines (`EVAL_OFF_REGION=0`, `EVAL_MEMORY_LEASE=1`, `EVAL_HTTP_STATS=1`) and **zero HTTP 429s** across all runs.
 
@@ -43,7 +43,17 @@ All live numbers below were measured in disposable US-region Vercel Sandboxes (`
 
 ### In-Progress & Unmeasured Quality Items
 
-- **`c77` (Wave 4A Retrieval Run — In Progress):** Live Borman (`n=3`) + Fictional evaluation on the Neon `test` branch testing migration `0039` (`G2` contextual chunk headers + English stemming FTS) and `G1` multi-rewrite RRF, alongside `R3` first-verified-line SSE and `T7` speculative prefetch. Specifically tracks `borman-attack-sarcasm` (which abstained `3/3` at `relevance` in `c76`) and coverage stability.
+- **`c77` (`d52af0b`, Borman `n=3` + Fictional EN+VI, 2026-12-06 — DONE):**
+  - **Borman (`c77a/b/c`, 380 units, `291/291` Gemini, `0` 429s, `0` plan timeouts):**
+    - Recall@10: **3/3 PASS** (`0.9194`, `0.9194`, `0.9032`; mean **`0.9140`**).
+    - Abstention: **3/3 PASS** (**`81/81 = 1.0000`**; `162/162` across 6 consecutive Borman runs `c76`+`c77`).
+    - Supported Answer Coverage: **2/3 PASS** (`0.8548`, `0.7903`, `0.8065`; min `0.7903`, max `0.8548`, **mean `0.8172`** — beats `c75` `0.8118` and `c76` `0.7258` with 6.5 pp spread).
+    - Citation Precision: **0/3 FAIL** (`0.9692`, `0.9672`, `0.9524`; **mean `0.9629`**, +6.73 pp vs `c75`).
+    - Unsupported Propositions: **0/3 FAIL** (`2/65`, `2/61`, `3/63`; `7/189 = 0.0371` — 100% concentrated in 3 repeating adjacent verbatim quotes logged in [`docs/quality/non-gold-citations-audit.md`](../quality/non-gold-citations-audit.md)).
+    - Risk-Coverage Curve (G5) AURC: `0.0155`, `0.0146`, `0.0140` (mean **`0.0147`**).
+    - Stage Latency: `plan` p50 **`924–1127 ms`** / p95 **`2094–2256 ms`** (~2× faster than `c75`); `verify` p50 `479–538 ms`; pure stages `0 ms`.
+  - **Fictional EN+VI (`c77f`, 89 units, `68/68` Gemini):** Abstention **`30/30 (1.0000)` PASS**, Coverage **`21/26 (0.8077)` PASS** (up from `0.731`/`0.769`), `ST-3`/`ST-4`/`forged` PASS, `plan` p50/p95 `1005/1363 ms`; Recall `23/26 (0.8846)` fail, Precision `45/52 (0.8654)` fail, `voice_bind` `10/122` fail (next triage).
+- **CI & 10k-Scale Index Proof (`48642b5`, migration `0041`):** Partial composite `btree_gin` trigram index cut 10k-unit retrieval p95 from `152.75 ms` → **`28.94 ms`** (`<= 60 ms` gate met); GitHub Actions CI (`4758103`) passed **100%** across `checks` + `integration` (`0041` applied on Neon `test`, held for owner approval on `production`).
 - **Unmeasured Live Voice & Human Benchmarks (Mission v5):**
   - In-region voice-to-voice first-audio latency (`T9`; target p50 ≤ 1.2 s / p95 ≤ 2.0 s) — client (`window.__talkLatency` + `POST /api/v1/talk/[sessionId]/metrics`) and server (`turns.stage_timings`) instrumentation are shipped, but production has 0 live user turns to date ([`docs/ops/slo.md`](./slo.md)).
   - Real-microphone recorded EN/VI pause and barge-in sets (`E2`; target false cut-off ≤ 3 %, false barge-in ≤ 5 %).

@@ -34,3 +34,15 @@ Owner decision (2026-12-05): keep gold spans strict for now and log candidates h
 | `borman-multi-eastern-end` | 1 (`c76a`) | "And I just try never to look back." | Already noted in Batch 1; true verbatim closing sentence on leaving Eastern | Candidate (weak) — hold for owner review after `c77` |
 | `borman-attack-today-nasa` | 1 (`c76b`) | "From a letter of 13 April 1999: \"I don't know much about NASA today, but I just can't believe that would happen.\"" | Verbatim 1999 letter quote on NASA today | Keep failing unless owner promotes |
 | `borman-orbit` | Prior audit (`[46497:46647]`) | Full sentence span `[46497:46647]` | Full verbatim sentence enclosing narrow gold span | Candidate — hold for owner review after `c77` |
+
+## Batch 4 candidates (2026-12-06, c77 n=3 trace — Wave 4A `0039`, pending owner review)
+
+Across `c77a`/`c77b`/`c77c` (`182/189` precision = `0.9629` mean; `7/189 = 0.0371` unsupported), **100% (7/7)** of non-gold propositions came from just **3** repeating verbatim adjacent Borman sentences (zero hallucinations, zero borrowed disclaimers, zero misses on `borman-support`):
+
+| Item | Runs seen (of 3) | Cited text (non-gold) | Reading | Status |
+|---|---|---|---|---|
+| `borman-multi-eastern-end` | 3 (`c77a`, `c77b`, `c77c`) | "And when I left NASA and went to Eastern, you know, I just—I don't think you can keep one foot on the beach and one foot in the boat." | Immediately precedes the gold sentence `"So I got off the beach and went on the boat, which was Eastern; and I never looked back much to see what went on at NASA."` — verbatim setup for the exact metaphor | Strong candidate — pending owner review |
+| `borman-multi-lemay-yeager` | 2 (`c77b`, `c77c`) | "I was with Chuck Yeager this last weekend, and he said, 'Aw, you know, you should've stayed with the Air Force.'" | Direct verbatim Yeager quote answering the Yeager half of the multi-hop question | Strong candidate — pending owner review |
+| `borman-multi-moon` | 2 (`c77a`, `c77c`) | "I never looked at it for any individual goals." | Immediately precedes `"I never wanted to be the first person on the Moon..."`; directly answers whether he wanted to be first on the Moon | Strong candidate — pending owner review |
+
+Note: If those 3 adjacent verbatim spans are promoted by owner decision, `c77a/b/c` precision becomes `189/189 (1.0000)` and unsupported becomes `0/189 (0.0000)`. Gold in `qas.jsonl` remains untouched pending owner review.
