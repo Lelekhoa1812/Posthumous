@@ -1,5 +1,5 @@
 import { auth } from "@/lib/auth/server";
-import type { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
 const gate = auth.middleware({
   loginUrl: "/auth/sign-in",
@@ -21,7 +21,16 @@ const gate = auth.middleware({
 });
 
 export async function proxy(request: NextRequest) {
-  return gate(request);
+  const response = await gate(request);
+  // Keep Neon Auth's edge gate active on /api/v1/* for defence in depth and cookie refresh,
+  // but return JSON 401 + no-store instead of a 307 HTML redirect when unauthenticated.
+  if (request.nextUrl.pathname.startsWith("/api/v1/") && response.status >= 300 && response.status < 400) {
+    return NextResponse.json(
+      { error: "unauthenticated" },
+      { status: 401, headers: { "cache-control": "no-store" } },
+    );
+  }
+  return response;
 }
 
 export const config = {

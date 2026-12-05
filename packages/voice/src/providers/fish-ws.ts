@@ -201,6 +201,7 @@ type DecodedWsFrame =
   | { kind: "audio"; bytes: Uint8Array }
   | { kind: "finish" }
   | { kind: "error"; status: number | null; retryAfterS: number | null }
+  | { kind: "malformed"; reason: string }
   | { kind: "ignore" };
 
 function base64ToUint8Array(encoded: string): Uint8Array {
@@ -229,23 +230,37 @@ async function decodeWsPayload(data: unknown): Promise<DecodedWsFrame> {
     try {
       parsed = JSON.parse(data);
     } catch {
-      return { kind: "ignore" };
+      return { kind: "malformed", reason: "fish ws returned malformed frame" };
     }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { kind: "ignore" };
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { kind: "malformed", reason: "fish ws returned non-object frame" };
+    }
     const msg = parsed as Record<string, unknown>;
-    const event = typeof msg.event === "string" ? msg.event : "";
+    if (typeof msg.event !== "string" || msg.event.length === 0) {
+      return { kind: "malformed", reason: "fish ws frame missing event" };
+    }
+    const event = msg.event;
     if (event === "audio") {
-      if (typeof msg.audio === "string" && msg.audio.length > 0) {
+      if (typeof msg.audio === "string") {
+        if (msg.audio.length === 0) return { kind: "ignore" };
         const bytes = base64ToUint8Array(msg.audio);
         return bytes.byteLength > 0 ? { kind: "audio", bytes } : { kind: "ignore" };
       }
-      if (msg.audio instanceof Uint8Array && msg.audio.byteLength > 0) {
-        return { kind: "audio", bytes: msg.audio };
+      if (msg.audio instanceof Uint8Array) {
+        return msg.audio.byteLength > 0 ? { kind: "audio", bytes: msg.audio } : { kind: "ignore" };
       }
-      if (Array.isArray(msg.audio) && msg.audio.length > 0) {
-        return { kind: "audio", bytes: Uint8Array.from(msg.audio as number[]) };
+      if (Array.isArray(msg.audio)) {
+        for (const item of msg.audio) {
+          if (typeof item !== "number" || !Number.isInteger(item) || item < 0 || item > 255) {
+            return { kind: "malformed", reason: "fish ws returned invalid audio payload" };
+          }
+        }
+        return msg.audio.length > 0 ? { kind: "audio", bytes: Uint8Array.from(msg.audio as number[]) } : { kind: "ignore" };
       }
-      return { kind: "ignore" };
+      if (msg.audio === undefined || msg.audio === null) {
+        return { kind: "ignore" };
+      }
+      return { kind: "malformed", reason: "fish ws returned invalid audio payload" };
     }
     if (event === "finish") {
       return { kind: "finish" };
@@ -256,7 +271,7 @@ async function decodeWsPayload(data: unknown): Promise<DecodedWsFrame> {
     }
     return { kind: "ignore" };
   }
-  return { kind: "ignore" };
+  return { kind: "malformed", reason: "fish ws returned unsupported frame" };
 }
 
 function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
@@ -515,6 +530,8 @@ export async function fishTtsLiveWs(options: FishTtsLiveWsOptions): Promise<Fish
           finish();
         } else if (decoded.kind === "error") {
           fail(classifyWsFailure(decoded.status, decoded.retryAfterS, firstAudioSeen ? "streaming" : "before_audio"));
+        } else if (decoded.kind === "malformed") {
+          fail(new VoiceError("schema", decoded.reason));
         }
       })
       .catch(() => {
@@ -526,8 +543,11 @@ export async function fishTtsLiveWs(options: FishTtsLiveWsOptions): Promise<Fish
 
   const onError = (ev: FishWebSocketEvent) => {
     if (ended || aborted) return;
-    const { status, retryAfterS } = extractStatusAndRetry(ev);
-    fail(classifyWsFailure(status, retryAfterS, firstAudioSeen ? "streaming" : "before_audio"));
+    messageChain = messageChain.then(() => {
+      if (ended || aborted) return;
+      const { status, retryAfterS } = extractStatusAndRetry(ev);
+      fail(classifyWsFailure(status, retryAfterS, firstAudioSeen ? "streaming" : "before_audio"));
+    });
   };
 
   const onClose = (ev: FishWebSocketEvent) => {

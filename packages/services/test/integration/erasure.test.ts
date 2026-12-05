@@ -1,0 +1,490 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { withStorageScopePrefix } from "@posthumous/store-scope";
+import type { ErasureStorageDeleter, ErasureStorageLister, ErasureVoiceRemover } from "../../src/index";
+
+const testUrl = process.env.NEON_POSTGRES_URL_TEST;
+const runIntegration = Boolean(testUrl);
+
+if (runIntegration && testUrl) {
+  if (process.env.NEON_POSTGRES_URL && testUrl === process.env.NEON_POSTGRES_URL) {
+    throw new Error("NEON_POSTGRES_URL_TEST must not equal NEON_POSTGRES_URL");
+  }
+  if (testUrl === process.env.NEON_POSTGRES_URL_DIRECT) {
+    throw new Error("do not use direct owner URL");
+  }
+  process.env.NEON_POSTGRES_URL = testUrl;
+  delete process.env.NEON_POSTGRES_URL_DIRECT;
+}
+
+const run = randomUUID().slice(0, 8);
+const SUBJECT_DISPLAY_NAME = `Erasure Fixture ${run}`;
+
+/**
+ * End-to-end erasure DAG integration tests against the real Neon test branch (migration 0040 definer functions + RLS).
+ *
+ * External voice provider and object-storage calls are replaced with named test-only mock adapters (AGENTS.md
+ * Invariant 8), so zero Fish Audio or S3 network requests are ever made. All request and worker operations run under
+ * `withActor` / `withJob` (Invariant 1); `withOwner` is used only to inspect append-only compliance invariants and
+ * seeded database state.
+ */
+describe.skipIf(!runIntegration)("subject erasure DAG (migration 0040, test branch)", () => {
+  let services: typeof import("../../src/index");
+  let helpers: typeof import("./helpers");
+  let db: typeof import("@posthumous/db");
+
+  let owner: string;
+  let listener: string;
+  let stranger: string;
+  let workspaceId: string;
+  let subjectId: string;
+  let replicaId: string;
+  let blobId: string;
+  let blobObjectKey: string;
+  let sampleObjectKey: string;
+  let extraPrefixedKey: string;
+
+  beforeAll(async () => {
+    helpers = await import("./helpers");
+    db = await import("@posthumous/db");
+    services = await import("../../src/index");
+
+    helpers.installStepUpMock();
+    owner = await helpers.fixtureAccount(helpers.fixtureIdent("erase-owner", run));
+    listener = await helpers.fixtureAccount(helpers.fixtureIdent("erase-listener", run));
+    stranger = await helpers.fixtureAccount(helpers.fixtureIdent("erase-stranger", run));
+    await helpers.attestAdult(owner);
+    await helpers.attestAdult(listener);
+    await helpers.attestAdult(stranger);
+
+    // Owner creates the memorial BEFORE receiving a step-up grant so test 1 verifies step_up_required cleanly.
+    const memorial = await services.createMemorial(
+      { accountId: owner },
+      { displayName: SUBJECT_DISPLAY_NAME, locale: "en", kind: "self", deathConfirmed: false, adultConfirmed: true },
+    );
+    subjectId = memorial.subjectId;
+    workspaceId = memorial.workspaceId;
+
+    // Grant fresh step-up to listener and stranger so their refusal is strictly ABAC forbidden / non-member, not step-up.
+    await helpers.grantStepUp(listener);
+    await helpers.grantStepUp(stranger);
+  }, 180_000);
+
+  afterEach(() => {
+    services?.configureErasureRuntimeForTests(null);
+  });
+
+  afterAll(async () => {
+    services?.configureErasureRuntimeForTests(null);
+    await db?.closeDb();
+  });
+
+  /** Seeds an ACTIVE voice replica, voice sample, blob, and asset under the owner's actor session for DAG verification. */
+  async function seedSubjectFixtures(): Promise<void> {
+    for (const decision of ["PENDING", "VERIFIED", "ACTIVE"] as const) {
+      await services.recordConsentEvent(
+        { accountId: owner },
+        { subjectId, purpose: "voice_replica", version: 1, decision, policyVersion: "pilot-2026-12" },
+      );
+    }
+
+    blobObjectKey = withStorageScopePrefix(`ws/${workspaceId}/originals/fixture-erasure-${run}.txt`);
+    sampleObjectKey = withStorageScopePrefix(`ws/${workspaceId}/voice/${subjectId}/fixture-sample-${run}.wav`);
+    extraPrefixedKey = withStorageScopePrefix(`ws/${workspaceId}/subjects/${subjectId}/cache/fixture-extra-${run}.mp3`);
+
+    await db.withActor({ accountId: owner }, async (tx) => {
+      // Seed an ACTIVE voice replica through valid replicas_guard transitions.
+      const insertedReplica = await tx
+        .insertInto("replicas")
+        .values({
+          workspace_id: workspaceId,
+          subject_id: subjectId,
+          modality: "VOICE",
+          provider_id: "fish_audio",
+          consent_version: 1,
+          display_name: "Fixture Erasure Voice",
+          language: "en",
+          created_by: owner,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      replicaId = insertedReplica.id;
+
+      const move = (state: string, patch: Record<string, unknown> = {}) =>
+        tx.updateTable("replicas").set({ state, ...patch }).where("id", "=", replicaId).execute();
+      await move("ELIGIBILITY_PENDING");
+      await move("PROVISIONING");
+      await move("VALIDATING", { opaque_provider_ref: `fish_audio:000000000000:fixture-erase-${run}` });
+      await move("APPROVED");
+      await move("ACTIVE");
+
+      // Seed a voice_samples row referencing sampleObjectKey.
+      await tx
+        .insertInto("voice_samples")
+        .values({
+          workspace_id: workspaceId,
+          subject_id: subjectId,
+          replica_id: replicaId,
+          uploaded_by: owner,
+          source: "UPLOADED",
+          object_key: sampleObjectKey,
+          sha256: "a".repeat(64),
+          bytes: 4096,
+          duration_ms: 1500,
+          sample_rate: 24_000,
+          metrics: {},
+        })
+        .execute();
+
+      // Seed a blob + asset referencing blobObjectKey.
+      const insertedBlob = await tx
+        .insertInto("blobs")
+        .values({
+          workspace_id: workspaceId,
+          bucket: "fixture-erasure-bucket",
+          object_key: blobObjectKey,
+          mime: "text/plain",
+          size_bytes: 128,
+          state: "AVAILABLE",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      blobId = insertedBlob.id;
+
+      await tx
+        .insertInto("assets")
+        .values({
+          workspace_id: workspaceId,
+          subject_id: subjectId,
+          uploader_id: owner,
+          kind: "TEXT",
+          original_blob_id: blobId,
+          source_origin: "FIXTURE",
+          original_filename: `fixture-${run}.txt`,
+          rights_assertion: "SELF_OWNED",
+          state: "APPROVED",
+        })
+        .execute();
+    });
+  }
+
+  let erasureRequestId: string;
+  let requestPolicyEpoch: number;
+
+  it("rejects requestSubjectErasure without fresh step-up and rejects non-owner/listener with forbidden", async () => {
+    // Owner has no step-up grant yet -> must fail closed with step_up_required.
+    await expect(
+      services.requestSubjectErasure({ accountId: owner }, { subjectId }),
+    ).rejects.toMatchObject({ code: "step_up_required", message: "step_up_required" });
+
+    // Grant owner step-up and invite a VIEWER listener onto the memorial.
+    await helpers.grantStepUp(owner);
+    const audienceId = await db.withActor({ accountId: owner }, async (tx) => {
+      const row = await tx
+        .insertInto("audiences")
+        .values({ workspace_id: workspaceId, subject_id: subjectId, name: `family-${run}` })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      return row.id;
+    });
+
+    const invitation = await services.createFamilyInvitation(
+      { accountId: owner },
+      {
+        subjectId,
+        audienceId,
+        inviteLabel: "Listener Fixture",
+        allowTalk: true,
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      },
+    );
+    await services.acceptFamilyInvitation(
+      { accountId: listener },
+      { token: invitation.token!, confirmAdult: true, disclosureVersion: "listener-ai-disclosure-2026-12" },
+    );
+
+    // Listener (VIEWER) with a fresh step-up grant must be rejected with ABAC forbidden.
+    await expect(
+      services.requestSubjectErasure({ accountId: listener }, { subjectId }),
+    ).rejects.toMatchObject({ code: "forbidden", message: "role_insufficient" });
+
+    await expect(services.listSubjectErasures({ accountId: listener }, subjectId)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+
+    // Stranger with no seat on the workspace must also be rejected.
+    await expect(
+      services.requestSubjectErasure({ accountId: stranger }, { subjectId }),
+    ).rejects.toBeInstanceOf(services.ServiceError);
+  });
+
+  it("with fresh step-up creates erasure request + 4 ordered tasks, bumps policy_epoch, and enforces 0040 RLS", async () => {
+    await seedSubjectFixtures();
+
+    const epochBefore = await db.withActor({ accountId: owner }, async (tx) => {
+      const row = await tx.selectFrom("subjects").select("policy_epoch").where("id", "=", subjectId).executeTakeFirstOrThrow();
+      return Number(row.policy_epoch);
+    });
+
+    const created = await services.requestSubjectErasure(
+      { accountId: owner },
+      { subjectId, reason: "integration verification" },
+    );
+    erasureRequestId = created.erasureRequestId;
+    requestPolicyEpoch = created.policyEpoch;
+
+    expect(created).toMatchObject({
+      subjectId,
+      state: "PENDING",
+    });
+    expect(created.erasureRequestId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(created.policyEpoch).toBeGreaterThan(epochBefore);
+
+    // A duplicate active erasure request must be rejected with conflict.
+    await expect(
+      services.requestSubjectErasure({ accountId: owner }, { subjectId }),
+    ).rejects.toMatchObject({ code: "conflict", message: "erasure_in_progress" });
+
+    // Status listing exposes the PENDING request with all 4 stages in canonical order.
+    const listed = await services.listSubjectErasures({ accountId: owner }, subjectId);
+    expect(listed).toHaveLength(1);
+    const view = listed[0]!;
+    expect(view).toMatchObject({
+      id: erasureRequestId,
+      subjectId,
+      scope: "SUBJECT",
+      state: "PENDING",
+      completedAt: null,
+    });
+    expect(view.tasks.map((t) => t.stage)).toEqual([...services.ERASURE_TASK_ORDER]);
+    expect(view.tasks.every((t) => t.state === "PENDING" && t.attempts === 0)).toBe(true);
+
+    // Subject moved to DELETION_PENDING in the same transaction.
+    const subjectRow = await db.withActor({ accountId: owner }, (tx) =>
+      tx.selectFrom("subjects").select(["lifecycle_state", "policy_epoch"]).where("id", "=", subjectId).executeTakeFirstOrThrow(),
+    );
+    expect(subjectRow.lifecycle_state).toBe("DELETION_PENDING");
+    expect(Number(subjectRow.policy_epoch)).toBe(created.policyEpoch);
+
+    // Migration 0040 least-privilege guards: posthumous_app cannot execute worker-only definer helpers or mutate rows directly.
+    await expect(
+      db.withActor({ accountId: owner }, (tx) =>
+        db.sql`select * from app.claim_erasure_request(${erasureRequestId}::uuid)`.execute(tx),
+      ),
+    ).rejects.toThrow(/permission denied/i);
+
+    await expect(
+      db.withActor({ accountId: owner }, (tx) =>
+        tx.updateTable("erasure_requests").set({ state: "COMPLETED" }).where("id", "=", erasureRequestId).execute(),
+      ),
+    ).rejects.toThrow(/permission denied/i);
+
+    await expect(
+      db.withActor({ accountId: owner }, (tx) =>
+        tx
+          .insertInto("deletion_ledger")
+          .values({ workspace_id: workspaceId, subject_id: subjectId, target_type: "SUBJECT", target_id: subjectId })
+          .execute(),
+      ),
+    ).rejects.toThrow(/permission denied/i);
+  });
+
+  it("halts fail-closed on storage_objects failure, then resumes cleanly on retry through DELETED + deletion_ledger", async () => {
+    const mockVoiceRemoved: string[] = [];
+    const mockRemoveVoiceReplica: ErasureVoiceRemover = async (input) => {
+      mockVoiceRemoved.push(input.replicaId);
+    };
+
+    const mockListStorageObjects: ErasureStorageLister = async ({ prefix }) => {
+      if (prefix.includes(`/subjects/${subjectId}/`)) {
+        return [{ key: extraPrefixedKey }];
+      }
+      return [];
+    };
+
+    // First attempt: simulate a storage outage on blobObjectKey so stage 2 fails closed.
+    const mockDeletedAttempt1: string[] = [];
+    const mockFailingDeleteStorageObject: ErasureStorageDeleter = async (input) => {
+      if (input.key === blobObjectKey) {
+        throw new Error("mock storage outage");
+      }
+      mockDeletedAttempt1.push(input.key);
+    };
+
+    const failedRun = await services.runErasureDag(erasureRequestId, {
+      removeVoiceReplica: mockRemoveVoiceReplica,
+      listStorageObjects: mockListStorageObjects,
+      deleteStorageObject: mockFailingDeleteStorageObject,
+    });
+
+    expect(failedRun).toEqual({
+      status: "FAILED",
+      erasureRequestId,
+      subjectId,
+      failedStage: "storage_objects",
+      errorCode: "storage_delete_failed",
+      deletedObjects: mockDeletedAttempt1.length,
+      deletedReplicas: 1,
+    });
+    expect(mockVoiceRemoved).toEqual([replicaId]);
+
+    // Verify fail-closed state in Postgres: voice_replicas COMPLETED, storage_objects FAILED, downstream untouched.
+    const afterFail = (await services.listSubjectErasures({ accountId: owner }, subjectId))[0]!;
+    expect(afterFail.state).toBe("FAILED");
+    expect(afterFail.completedAt).toBeNull();
+    expect(afterFail.tasks.map((t) => ({ stage: t.stage, state: t.state, attempts: t.attempts }))).toEqual([
+      { stage: "voice_replicas", state: "COMPLETED", attempts: 1 },
+      { stage: "storage_objects", state: "FAILED", attempts: 1 },
+      { stage: "postgres_records", state: "PENDING", attempts: 0 },
+      { stage: "deletion_ledger", state: "PENDING", attempts: 0 },
+    ]);
+
+    // Voice replica was purged at stage 1, while subject stays DELETION_PENDING and Postgres content + ledger are untouched.
+    const replicaAfterFail = await db.withActor({ accountId: owner }, (tx) =>
+      tx.selectFrom("replicas").select(["state", "opaque_provider_ref"]).where("id", "=", replicaId).executeTakeFirstOrThrow(),
+    );
+    expect(replicaAfterFail).toEqual({ state: "DELETED", opaque_provider_ref: null });
+
+    const subjectAfterFail = await db.withActor({ accountId: owner }, (tx) =>
+      tx.selectFrom("subjects").select("lifecycle_state").where("id", "=", subjectId).executeTakeFirstOrThrow(),
+    );
+    expect(subjectAfterFail.lifecycle_state).toBe("DELETION_PENDING");
+
+    const intactAssets = await db.withActor({ accountId: owner }, (tx) =>
+      tx.selectFrom("assets").select("id").where("subject_id", "=", subjectId).execute(),
+    );
+    expect(intactAssets).toHaveLength(1);
+
+    const ledgerBeforeRetry = await db.withActor({ accountId: owner }, (tx) =>
+      tx.selectFrom("deletion_ledger").select("id").where("subject_id", "=", subjectId).execute(),
+    );
+    expect(ledgerBeforeRetry).toHaveLength(0);
+
+    // Re-queue the FAILED request to PENDING under the scoped worker role (migration 0040's app.claim_erasure_request
+    // only claims state = 'PENDING'; resetting via withJob exercises worker_scope RLS without using withOwner).
+    await db.withJob({ workspaceId, subjectId }, async (tx) => {
+      await tx
+        .updateTable("erasure_requests")
+        .set({ state: "PENDING" })
+        .where("id", "=", erasureRequestId)
+        .where("state", "=", "FAILED")
+        .execute();
+    });
+
+    // Second attempt (retry): storage succeeds; voice_replicas must be skipped because it is already COMPLETED.
+    const mockDeletedRetry: string[] = [];
+    const mockDeleteStorageObject: ErasureStorageDeleter = async (input) => {
+      mockDeletedRetry.push(input.key);
+    };
+
+    const completedRun = await services.runErasureDag(erasureRequestId, {
+      removeVoiceReplica: mockRemoveVoiceReplica,
+      listStorageObjects: mockListStorageObjects,
+      deleteStorageObject: mockDeleteStorageObject,
+    });
+
+    expect(completedRun.status).toBe("COMPLETED");
+    if (completedRun.status !== "COMPLETED") throw new Error("expected COMPLETED erasure run");
+    expect(completedRun.erasureRequestId).toBe(erasureRequestId);
+    expect(completedRun.subjectId).toBe(subjectId);
+    // Stage 1 was skipped on retry so removeVoiceReplica was NOT invoked a second time.
+    expect(completedRun.deletedReplicas).toBe(0);
+    expect(mockVoiceRemoved).toEqual([replicaId]);
+    expect(completedRun.deletedObjects).toBe(3);
+    expect(new Set(mockDeletedRetry)).toEqual(new Set([blobObjectKey, sampleObjectKey, extraPrefixedKey]));
+    expect(completedRun.policyEpoch).toBeGreaterThan(requestPolicyEpoch);
+
+    // Stewards can still inspect deletion status after DELETED; all 4 tasks are COMPLETED.
+    const afterComplete = (await services.listSubjectErasures({ accountId: owner }, subjectId))[0]!;
+    expect(afterComplete.state).toBe("COMPLETED");
+    expect(afterComplete.completedAt).not.toBeNull();
+    expect(afterComplete.tasks.map((t) => ({ stage: t.stage, state: t.state }))).toEqual([
+      { stage: "voice_replicas", state: "COMPLETED" },
+      { stage: "storage_objects", state: "COMPLETED" },
+      { stage: "postgres_records", state: "COMPLETED" },
+      { stage: "deletion_ledger", state: "COMPLETED" },
+    ]);
+    expect(afterComplete.tasks.find((t) => t.stage === "storage_objects")?.attempts).toBe(2);
+
+    // Subject transitioned DELETION_PENDING -> DELETED, and content tables were purged while blobs were marked PURGED.
+    const finalSubject = await db.withActor({ accountId: owner }, (tx) =>
+      tx.selectFrom("subjects").select(["lifecycle_state", "policy_epoch"]).where("id", "=", subjectId).executeTakeFirstOrThrow(),
+    );
+    expect(finalSubject.lifecycle_state).toBe("DELETED");
+    expect(Number(finalSubject.policy_epoch)).toBe(completedRun.policyEpoch);
+
+    const remainingAssets = await db.withActor({ accountId: owner }, (tx) =>
+      tx.selectFrom("assets").select("id").where("subject_id", "=", subjectId).execute(),
+    );
+    const remainingSamples = await db.withActor({ accountId: owner }, (tx) =>
+      tx.selectFrom("voice_samples").select("id").where("subject_id", "=", subjectId).execute(),
+    );
+    const blobAfter = await db.withActor({ accountId: owner }, (tx) =>
+      tx.selectFrom("blobs").select("state").where("id", "=", blobId).executeTakeFirstOrThrow(),
+    );
+    expect(remainingAssets).toEqual([]);
+    expect(remainingSamples).toEqual([]);
+    expect(blobAfter.state).toBe("PURGED");
+
+    // Verify immutable non-content deletion_ledger row (counts and UUIDs only — Invariant 7).
+    const ledgerResult = await db.withActor({ accountId: owner }, (tx) =>
+      db.sql<{
+        id: string;
+        workspace_id: string;
+        subject_id: string | null;
+        target_type: string;
+        target_id: string;
+        erasure_request_id: string | null;
+        deleted_objects: number;
+        deleted_replicas: number;
+      }>`
+        select id, workspace_id, subject_id, target_type, target_id, erasure_request_id, deleted_objects, deleted_replicas
+        from deletion_ledger
+        where target_type = 'SUBJECT' and target_id = ${subjectId}::uuid
+      `.execute(tx),
+    );
+    expect(ledgerResult.rows).toHaveLength(1);
+    const ledgerRow = ledgerResult.rows[0]!;
+    expect(ledgerRow).toMatchObject({
+      workspace_id: workspaceId,
+      subject_id: subjectId,
+      target_type: "SUBJECT",
+      target_id: subjectId,
+      erasure_request_id: erasureRequestId,
+      deleted_objects: 3,
+      deleted_replicas: 0,
+    });
+    expect(JSON.stringify(ledgerRow)).not.toContain(SUBJECT_DISPLAY_NAME);
+
+    // Append-only trigger prevents UPDATE or DELETE on deletion_ledger even under owner connection.
+    await expect(
+      db.withOwner((tx) => tx.deleteFrom("deletion_ledger").where("id", "=", ledgerRow.id).execute()),
+    ).rejects.toThrow();
+  });
+
+  it("returns SKIPPED idempotently when re-running runErasureDag on a COMPLETED request", async () => {
+    let voiceCalled = 0;
+    let storageCalled = 0;
+
+    const mockVoiceRemover: ErasureVoiceRemover = async () => {
+      voiceCalled += 1;
+    };
+    const mockStorageDeleter: ErasureStorageDeleter = async () => {
+      storageCalled += 1;
+    };
+    const mockStorageLister: ErasureStorageLister = async () => {
+      storageCalled += 1;
+      return [];
+    };
+
+    const skipped = await services.runErasureDag(erasureRequestId, {
+      removeVoiceReplica: mockVoiceRemover,
+      deleteStorageObject: mockStorageDeleter,
+      listStorageObjects: mockStorageLister,
+    });
+
+    expect(skipped).toEqual({ status: "SKIPPED", erasureRequestId });
+    expect(voiceCalled).toBe(0);
+    expect(storageCalled).toBe(0);
+  });
+});
