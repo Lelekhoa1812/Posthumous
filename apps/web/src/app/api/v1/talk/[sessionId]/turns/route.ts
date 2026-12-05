@@ -27,11 +27,18 @@ export async function POST(request: Request, ctx: RouteContext<"/api/v1/talk/[se
   if (!parsed.success) return problem(400, "invalid_request");
 
   // Admission runs before the stream opens, so a limited viewer gets a plain 429 and no pipeline work.
+  // It also loads the turn preflight in the same transaction so runTalkTurn skips redundant database reads.
+  let preflight: Awaited<ReturnType<typeof admitTalkTurn>> | undefined;
+  let admissionFailure: { error: unknown } | null = null;
   try {
-    await admitTalkTurn(actor, sessionId);
+    preflight = await admitTalkTurn(actor, sessionId, {
+      requestId: parsed.data.requestId,
+      heard: parsed.data.heard,
+    });
   } catch (err) {
     if (err instanceof ServiceError && err.message === "rate_limited") return problem(429, "rate_limited");
     // Any other admission failure is reported by the stream below with its stable code.
+    admissionFailure = { error: err };
   }
 
   const encoder = new TextEncoder();
@@ -46,7 +53,11 @@ export async function POST(request: Request, ctx: RouteContext<"/api/v1/talk/[se
       send(encodeSse("accepted", { requestId: parsed.data.requestId }));
       send(encodeSse("processing", { requestId: parsed.data.requestId }));
       try {
-        const view = await runTalkTurn(actor, sessionId, parsed.data, { signal: request.signal });
+        if (admissionFailure) throw admissionFailure.error;
+        const view = await runTalkTurn(actor, sessionId, parsed.data, {
+          signal: request.signal,
+          preflight,
+        });
         send(encodeSse("answer", view));
         send(encodeSse("done", { requestId: parsed.data.requestId }));
       } catch (err) {

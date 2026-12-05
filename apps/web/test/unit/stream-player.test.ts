@@ -1,0 +1,272 @@
+import { describe, expect, it } from "vitest";
+import {
+  PcmInt16Decoder,
+  PlayedTimeTracker,
+  StreamResampler,
+  computePlayedMs,
+  parseStreamingWavHeader,
+} from "@/lib/talk/stream-player";
+
+const PLACEHOLDER_SIZE = 0xffff_ffff;
+
+function ascii(text: string): Uint8Array {
+  return Uint8Array.from(text, (ch) => ch.charCodeAt(0));
+}
+
+function u16le(value: number): Uint8Array {
+  const out = new Uint8Array(2);
+  new DataView(out.buffer).setUint16(0, value, true);
+  return out;
+}
+
+function u32le(value: number): Uint8Array {
+  const out = new Uint8Array(4);
+  new DataView(out.buffer).setUint32(0, value, true);
+  return out;
+}
+
+function concat(parts: readonly Uint8Array[]): Uint8Array {
+  const total = parts.reduce((sum, part) => sum + part.byteLength, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.byteLength;
+  }
+  return out;
+}
+
+function infoSubChunk(id: string, value: string): Uint8Array {
+  const body = concat([ascii(value), new Uint8Array([0])]);
+  const pad = body.byteLength % 2 === 1 ? new Uint8Array([0]) : new Uint8Array(0);
+  return concat([ascii(id), u32le(body.byteLength), body, pad]);
+}
+
+function buildStreamingWav(opts: {
+  sampleRate?: number;
+  channels?: number;
+  bitsPerSample?: number;
+  audioFormat?: number;
+  includeInfo?: boolean;
+  icmt?: string;
+  isft?: string;
+  includeFmt?: boolean;
+  streamingPlaceholder?: boolean;
+  pcmPayload?: Uint8Array;
+} = {}): Uint8Array {
+  const sampleRate = opts.sampleRate ?? 24_000;
+  const channels = opts.channels ?? 1;
+  const bitsPerSample = opts.bitsPerSample ?? 16;
+  const audioFormat = opts.audioFormat ?? 1;
+  const blockAlign = channels * (bitsPerSample / 8);
+  const byteRate = sampleRate * blockAlign;
+  const payload = opts.pcmPayload ?? new Uint8Array([0x00, 0x01, 0xff, 0x7f]);
+
+  const chunks: Uint8Array[] = [];
+  if (opts.includeFmt !== false) {
+    chunks.push(
+      concat([
+        ascii("fmt "),
+        u32le(16),
+        u16le(audioFormat),
+        u16le(channels),
+        u32le(sampleRate),
+        u32le(byteRate),
+        u16le(blockAlign),
+        u16le(bitsPerSample),
+      ]),
+    );
+  }
+  if (opts.includeInfo !== false) {
+    const icmt = opts.icmt ?? "AI_REPRESENTATION: AI-generated synthetic voice";
+    const isft = opts.isft ?? "posthumous-tts/fish_audio/s3-pro-free";
+    const listBody = concat([
+      ascii("INFO"),
+      ...(icmt ? [infoSubChunk("ICMT", icmt)] : []),
+      ...(isft ? [infoSubChunk("ISFT", isft)] : []),
+    ]);
+    const listPad = listBody.byteLength % 2 === 1 ? new Uint8Array([0]) : new Uint8Array(0);
+    chunks.push(concat([ascii("LIST"), u32le(listBody.byteLength), listBody, listPad]));
+  }
+
+  const dataSize = opts.streamingPlaceholder === false ? payload.byteLength : PLACEHOLDER_SIZE;
+  chunks.push(concat([ascii("data"), u32le(dataSize), payload]));
+  const body = concat(chunks);
+  const riffSize = opts.streamingPlaceholder === false ? 4 + body.byteLength : PLACEHOLDER_SIZE;
+  return concat([ascii("RIFF"), u32le(riffSize), ascii("WAVE"), body]);
+}
+
+describe("parseStreamingWavHeader: chunked streaming headers and AI provenance enforcement", () => {
+  it("parses a streaming WAV header with LIST/INFO provenance in one pass", () => {
+    const wav = buildStreamingWav({ sampleRate: 24_000, channels: 1, streamingPlaceholder: true });
+    const result = parseStreamingWavHeader(wav);
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.header.sampleRate).toBe(24_000);
+      expect(result.header.channels).toBe(1);
+      expect(result.header.bitsPerSample).toBe(16);
+      expect(result.header.blockAlign).toBe(2);
+      expect(result.header.dataSize).toBe(PLACEHOLDER_SIZE);
+      expect(result.header.dataOffset).toBe(wav.byteLength - 4);
+      expect(result.header.provenance.icmt).toContain("AI_REPRESENTATION");
+      expect(result.header.provenance.isft).toBe("posthumous-tts/fish_audio/s3-pro-free");
+    }
+  });
+
+  it("handles arbitrarily split headers byte-by-byte and at irregular chunk sizes", () => {
+    const wav = buildStreamingWav({ sampleRate: 24_000, streamingPlaceholder: true });
+    const full = parseStreamingWavHeader(wav);
+    expect(full.status).toBe("ok");
+    if (full.status !== "ok") return;
+
+    // Byte-by-byte arrival: returns need_more until the exact final byte of the `data` chunk header arrives.
+    for (let len = 1; len < full.header.dataOffset; len += 1) {
+      expect(parseStreamingWavHeader(wav.subarray(0, len))).toEqual({ status: "need_more" });
+    }
+    const atBoundary = parseStreamingWavHeader(wav.subarray(0, full.header.dataOffset));
+    expect(atBoundary).toEqual(full);
+
+    // 7-byte irregular network chunks across fmt, LIST/INFO, and data header.
+    let acc: Uint8Array = new Uint8Array(0);
+    let parsedAt = -1;
+    for (let offset = 0; offset < wav.byteLength; offset += 7) {
+      const piece = wav.subarray(offset, Math.min(wav.byteLength, offset + 7));
+      acc = concat([acc, piece]);
+      const res = parseStreamingWavHeader(acc);
+      if (res.status === "ok") {
+        parsedAt = res.header.dataOffset;
+        expect(res.header.provenance.isft).toBe("posthumous-tts/fish_audio/s3-pro-free");
+        break;
+      }
+      expect(res.status).toBe("need_more");
+    }
+    expect(parsedAt).toBe(full.header.dataOffset);
+  });
+
+  it("rejects WAV streams without LIST/INFO AI provenance before emitting audio", () => {
+    const noInfo = buildStreamingWav({ includeInfo: false });
+    expect(parseStreamingWavHeader(noInfo)).toEqual({ status: "error", reason: "missing_ai_provenance" });
+
+    const wrongComment = buildStreamingWav({ icmt: "Just a regular recording", isft: "audacity" });
+    expect(parseStreamingWavHeader(wrongComment)).toEqual({ status: "error", reason: "missing_ai_provenance" });
+
+    const missingGenerator = buildStreamingWav({ icmt: "AI_REPRESENTATION: synthetic", isft: "" });
+    expect(parseStreamingWavHeader(missingGenerator)).toEqual({ status: "error", reason: "missing_ai_provenance" });
+  });
+
+  it("rejects non-RIFF, non-WAVE, missing fmt, and unsupported audio formats", () => {
+    expect(parseStreamingWavHeader(ascii("OggS1234567890"))).toEqual({ status: "error", reason: "not_riff" });
+    expect(parseStreamingWavHeader(concat([ascii("RIFF"), u32le(100), ascii("AVI ")]))).toEqual({
+      status: "error",
+      reason: "not_wave",
+    });
+    expect(parseStreamingWavHeader(buildStreamingWav({ includeFmt: false }))).toEqual({
+      status: "error",
+      reason: "missing_fmt",
+    });
+    expect(parseStreamingWavHeader(buildStreamingWav({ audioFormat: 3 }))).toEqual({
+      status: "error",
+      reason: "unsupported_format",
+    });
+    expect(parseStreamingWavHeader(buildStreamingWav({ bitsPerSample: 8 }))).toEqual({
+      status: "error",
+      reason: "unsupported_format",
+    });
+  });
+});
+
+describe("PcmInt16Decoder: odd-byte safe Int16 LE -> Float32 conversion", () => {
+  it("converts Int16 LE chunks split on odd byte boundaries identically to unsplit input", () => {
+    const expectedInt16 = [-32768, -16384, -1, 0, 1, 16384, 32767, -12345, 23456];
+    const raw = new Uint8Array(expectedInt16.length * 2);
+    const view = new DataView(raw.buffer);
+    expectedInt16.forEach((sample, i) => view.setInt16(i * 2, sample, true));
+
+    const reference = new PcmInt16Decoder(1).decode(raw);
+
+    // Split with odd sizes (1, 3, 1, 5, 3, 5 bytes) so every sample boundary crosses chunks.
+    const decoder = new PcmInt16Decoder(1);
+    const cuts = [1, 4, 5, 10, 13, raw.byteLength];
+    const collected: number[] = [];
+    let prev = 0;
+    for (const end of cuts) {
+      const out = decoder.decode(raw.subarray(prev, end));
+      for (const s of out) collected.push(s);
+      prev = end;
+    }
+
+    expect(decoder.pendingBytes).toBe(0);
+    expect(collected).toHaveLength(expectedInt16.length);
+    for (let i = 0; i < reference.length; i += 1) {
+      expect(collected[i]).toBeCloseTo(reference[i]!, 7);
+    }
+    expect(collected[0]).toBe(-1);
+    expect(collected[3]).toBe(0);
+    expect(collected[6]).toBeCloseTo(32767 / 32768, 7);
+  });
+
+  it("retains pending trailing odd byte until the next chunk arrives and downmixes stereo", () => {
+    const mono = new PcmInt16Decoder(1);
+    expect(mono.decode(new Uint8Array([0x00]))).toHaveLength(0);
+    expect(mono.pendingBytes).toBe(1);
+    const completed = mono.decode(new Uint8Array([0x40])); // 0x4000 = +16384 = +0.5
+    expect(mono.pendingBytes).toBe(0);
+    expect(completed).toHaveLength(1);
+    expect(completed[0]).toBeCloseTo(0.5, 7);
+
+    // Stereo: left = +16384 (+0.5), right = -16384 (-0.5) -> mono = 0.0, split across 3 + 1 bytes.
+    const stereo = new PcmInt16Decoder(2);
+    const frame = new Uint8Array(4);
+    const dv = new DataView(frame.buffer);
+    dv.setInt16(0, 16384, true);
+    dv.setInt16(2, -16384, true);
+    expect(stereo.decode(frame.subarray(0, 3))).toHaveLength(0);
+    expect(stereo.pendingBytes).toBe(3);
+    const mixed = stereo.decode(frame.subarray(3));
+    expect(mixed).toHaveLength(1);
+    expect(mixed[0]).toBeCloseTo(0, 7);
+  });
+});
+
+describe("StreamResampler and PlayedTimeTracker", () => {
+  it("passes through unchanged when sample rates match and upsamples cleanly when mismatched", () => {
+    const passthrough = new StreamResampler(24_000, 24_000);
+    const samples = new Float32Array([0.1, 0.2, 0.3, 0.4]);
+    expect(passthrough.process(samples)).toBe(samples);
+
+    const upsampler = new StreamResampler(24_000, 48_000);
+    const first = upsampler.process(new Float32Array([0, 1]));
+    const second = upsampler.process(new Float32Array([0, -1]));
+    expect(first.length + second.length).toBeGreaterThanOrEqual(6);
+    expect(first[0]).toBeCloseTo(0, 6);
+    expect(first[1]).toBeCloseTo(0.5, 6);
+    expect(first[2]).toBeCloseTo(1, 6);
+  });
+
+  it("tracks exact playedMs from worklet reports with bounded clock interpolation", () => {
+    expect(computePlayedMs(24_000, 24_000)).toBe(1_000);
+    expect(computePlayedMs(12_000, 24_000)).toBe(500);
+    expect(computePlayedMs(0, 24_000)).toBe(0);
+
+    const tracker = new PlayedTimeTracker(24_000);
+    // Push 1.0 s of audio at t = 1000 ms.
+    tracker.onPush(24_000, 1_000);
+    expect(tracker.totalPushedMs).toBe(1_000);
+
+    // 40 ms elapsed before first worklet progress tick -> interpolated to 40 ms.
+    expect(tracker.currentPlayedMs(1_040)).toBe(40);
+
+    // Worklet reports 2,400 samples (100 ms) at t = 1105 ms.
+    tracker.onWorkletProgress(2_400, 1_105);
+    expect(tracker.currentPlayedMs(1_105)).toBe(100);
+    expect(tracker.currentPlayedMs(1_130)).toBe(125);
+
+    // Interpolation is strictly clamped to pushed audio duration (never overshoots buffered samples).
+    expect(tracker.currentPlayedMs(5_000)).toBe(1_000);
+
+    // Barge-in stop snaps to exact final worklet sample count (e.g. 6,000 samples = 250 ms) and stops advancing.
+    const stoppedMs = tracker.onStop(6_000);
+    expect(stoppedMs).toBe(250);
+    expect(tracker.currentPlayedMs(9_999)).toBe(250);
+  });
+});

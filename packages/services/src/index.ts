@@ -89,7 +89,16 @@ export {
   talkErrorCode,
   transcribeTalk,
 } from "./talk";
-export { speakTalkLine, speakTalkCue, type TalkLineAudio } from "./talk-voice";
+export { speakTalkLine, speakTalkCue, streamTalkLinePcm, type TalkLineAudio, type TalkLinePcmStream } from "./talk-voice";
+export {
+  TALK_TRANSCRIBE_MODEL,
+  TALK_TRANSCRIBE_TOKEN_TTL_S,
+  configureTalkTranscribeForTests,
+  issueTalkTranscribeToken,
+  type TalkTranscribeTestRuntime,
+  type TalkTranscribeToken,
+  type TalkTranscribeTokenIssuer,
+} from "./talk-transcribe";
 export { encodeHeartbeat, encodeSse, TALK_HEARTBEAT_MS, TALK_MAX_DURATION_S } from "./talk-sse";
 export type { TalkGate } from "@posthumous/contracts";
 export {

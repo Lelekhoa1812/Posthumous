@@ -219,21 +219,24 @@ export async function getTalkGate(actor: ServiceActor, input: { subjectId: strin
       .where("id", "=", subjectId)
       .executeTakeFirst();
     if (!subject) throw new ServiceError("not_found", "subject_not_found");
-    const roles = await tx
-      .selectFrom("memberships")
-      .select("role")
-      .where("account_id", "=", actor.accountId)
-      .where("workspace_id", "=", subject.workspace_id)
-      .where((eb) => eb.or([eb("subject_id", "is", null), eb("subject_id", "=", subjectId)]))
-      .where("status", "=", "ACTIVE")
-      .where("revoked_at", "is", null)
-      .execute();
-    const grants = await tx
-      .selectFrom("grants")
-      .select(["action", "revoked_at", "valid_from", "expires_at"])
-      .where("grantee_account_id", "=", actor.accountId)
-      .where("subject_id", "=", subjectId)
-      .execute();
+    const [roles, grants, published] = await Promise.all([
+      tx
+        .selectFrom("memberships")
+        .select("role")
+        .where("account_id", "=", actor.accountId)
+        .where("workspace_id", "=", subject.workspace_id)
+        .where((eb) => eb.or([eb("subject_id", "is", null), eb("subject_id", "=", subjectId)]))
+        .where("status", "=", "ACTIVE")
+        .where("revoked_at", "is", null)
+        .execute(),
+      tx
+        .selectFrom("grants")
+        .select(["action", "revoked_at", "valid_from", "expires_at"])
+        .where("grantee_account_id", "=", actor.accountId)
+        .where("subject_id", "=", subjectId)
+        .execute(),
+      readPublished(tx, subject.active_snapshot_id),
+    ]);
     const state = talkAccess({
       roles: roles.map((row) => row.role),
       grants: grants.map((row) => ({
@@ -243,7 +246,7 @@ export async function getTalkGate(actor: ServiceActor, input: { subjectId: strin
         expiresAt: row.expires_at,
       })),
       now: new Date(),
-      published: await readPublished(tx, subject.active_snapshot_id),
+      published,
       lifecycleState: subject.lifecycle_state,
     });
     return TalkGateSchema.parse({ state, subjectId, displayName: subject.display_name });
@@ -451,34 +454,225 @@ export async function enforceTurnRate(
   if (count >= limit) throw new ServiceError("conflict", "rate_limited");
 }
 
-function dbTurnWindow(actor: ServiceActor): TurnWindowStore {
-  return {
-    async countSince(key, sinceMs) {
-      const row = await withActor(actor, (tx) =>
-        tx
-          .selectFrom("turns")
-          .innerJoin("sessions", "sessions.id", "turns.session_id")
-          .select((eb) => eb.fn.countAll<number>().as("n"))
-          .where("sessions.viewer_id", "=", key.viewerId)
-          .where("sessions.subject_id", "=", key.subjectId)
-          .where("turns.created_at", ">=", new Date(sinceMs))
-          .executeTakeFirst(),
-      );
-      return Number(row?.n ?? 0);
-    },
-  };
+type HeardCheck = {
+  requestId: string;
+  turnRequestId: string;
+  lastFullLineIndex: number | null;
+  cutLineIndex: number | null;
+};
+
+/**
+ * Turn preflight context loaded in one withActor transaction so admitTalkTurn and runTalkTurn
+ * share a single atomic read of session, talk gate, viewer address rules, subject locale and
+ * optional barge-in verification.
+ */
+export type TalkTurnPreflight = {
+  actorId: string;
+  session: SessionRow;
+  gate: TalkGate | null;
+  viewer: { relation: string | null; scope: string | null };
+  subjectLocale: "en" | "vi" | null;
+  heardChecked: HeardCheck | null;
+  heard: HeardSpan | undefined;
+  recentTurnCount?: number;
+};
+
+export type TurnPreflightOpts = {
+  requestId?: string;
+  heard?: HeardSpan;
+  rateWindowSinceMs?: number;
+};
+
+/**
+ * Load session, talk gate, viewer context, subject locale, optional barge-in check and optional
+ * rate-window count inside one withActor transaction (RLS enforced).
+ */
+export async function loadTurnPreflight(
+  actor: ServiceActor,
+  sessionId: string,
+  opts?: TurnPreflightOpts,
+): Promise<TalkTurnPreflight> {
+  const id = UuidSchema.parse(sessionId);
+  const checkHeard = opts?.heard != null && opts?.requestId != null;
+
+  return withActor(actor, async (tx) => {
+    const sessionRow = await tx
+      .selectFrom("sessions")
+      .select(["id", "subject_id", "snapshot_id", "workspace_id"])
+      .where("id", "=", id)
+      .executeTakeFirst();
+    if (!sessionRow?.snapshot_id) throw new ServiceError("not_found", "session_not_found");
+    const session: SessionRow = {
+      id: sessionRow.id,
+      subject_id: sessionRow.subject_id,
+      snapshot_id: sessionRow.snapshot_id,
+      workspace_id: sessionRow.workspace_id,
+    };
+
+    const [subject, memberships, grants, links, sessionSnapshot, rateRow, latestTurn] = await Promise.all([
+      tx
+        .selectFrom("subjects")
+        .select(["id", "workspace_id", "display_name", "active_snapshot_id", "lifecycle_state", "locale"])
+        .where("id", "=", session.subject_id)
+        .executeTakeFirst(),
+      tx
+        .selectFrom("memberships")
+        .select("role")
+        .where("account_id", "=", actor.accountId)
+        .where("workspace_id", "=", session.workspace_id)
+        .where((eb) => eb.or([eb("subject_id", "is", null), eb("subject_id", "=", session.subject_id)]))
+        .where("status", "=", "ACTIVE")
+        .where("revoked_at", "is", null)
+        .execute(),
+      tx
+        .selectFrom("grants")
+        .select(["action", "revoked_at", "valid_from", "expires_at", "audience_id"])
+        .where("grantee_account_id", "=", actor.accountId)
+        .where("subject_id", "=", session.subject_id)
+        .execute(),
+      tx
+        .selectFrom("relationships")
+        .innerJoin("person_entities as listener", "listener.id", "relationships.from_person_id")
+        .innerJoin("person_entities as subject_self", "subject_self.id", "relationships.to_person_id")
+        .select("relationships.relationship_type as relation")
+        .where("relationships.subject_id", "=", session.subject_id)
+        .where("relationships.evidence_status", "=", "APPROVED")
+        .where("listener.verified_account_id", "=", actor.accountId)
+        .where("subject_self.is_subject_self", "=", true)
+        .execute(),
+      tx.selectFrom("snapshots").select("status").where("id", "=", session.snapshot_id).executeTakeFirst(),
+      opts?.rateWindowSinceMs != null
+        ? tx
+            .selectFrom("turns")
+            .innerJoin("sessions", "sessions.id", "turns.session_id")
+            .select((eb) => eb.fn.countAll<number>().as("n"))
+            .where("sessions.viewer_id", "=", actor.accountId)
+            .where("sessions.subject_id", "=", session.subject_id)
+            .where("turns.created_at", ">=", new Date(opts.rateWindowSinceMs))
+            .executeTakeFirst()
+        : Promise.resolve(undefined),
+      checkHeard
+        ? tx
+            .selectFrom("turns")
+            .select(["request_id", "state"])
+            .where("session_id", "=", session.id)
+            .where("request_id", "!=", opts!.requestId!)
+            .orderBy("seq", "desc")
+            .limit(1)
+            .executeTakeFirst()
+        : Promise.resolve(undefined),
+    ]);
+
+    let gate: TalkGate | null = null;
+    if (subject) {
+      // sessions(workspace_id, subject_id) references subjects(workspace_id, id), so these match in
+      // Postgres; fall back defensively if a test double supplies a different workspace_id.
+      const roles =
+        subject.workspace_id === session.workspace_id
+          ? memberships
+          : await tx
+              .selectFrom("memberships")
+              .select("role")
+              .where("account_id", "=", actor.accountId)
+              .where("workspace_id", "=", subject.workspace_id)
+              .where((eb) => eb.or([eb("subject_id", "is", null), eb("subject_id", "=", session.subject_id)]))
+              .where("status", "=", "ACTIVE")
+              .where("revoked_at", "is", null)
+              .execute();
+      const published = !subject.active_snapshot_id
+        ? false
+        : subject.active_snapshot_id === session.snapshot_id
+          ? sessionSnapshot?.status === "PUBLISHED"
+          : await readPublished(tx, subject.active_snapshot_id);
+      const state = talkAccess({
+        roles: roles.map((row) => row.role),
+        grants: grants.map((row) => ({
+          action: row.action,
+          revokedAt: row.revoked_at,
+          validFrom: row.valid_from,
+          expiresAt: row.expires_at,
+        })),
+        now: new Date(),
+        published,
+        lifecycleState: subject.lifecycle_state,
+      });
+      gate = TalkGateSchema.parse({ state, subjectId: session.subject_id, displayName: subject.display_name });
+    }
+
+    const relations = new Set(links.map((row) => row.relation.trim()).filter(Boolean));
+    const liveMemorialGrants = grants.filter(
+      (row) => row.revoked_at == null && (row.action === "MEMORIAL_TEXT" || row.action === "MEMORIAL_VOICE"),
+    );
+    const firstAudience = liveMemorialGrants[0]?.audience_id ?? null;
+    const scoped = firstAudience != null && liveMemorialGrants.every((row) => row.audience_id === firstAudience);
+    const viewer = {
+      relation: relations.size === 1 ? [...relations][0]! : null,
+      scope: scoped ? firstAudience : null,
+    };
+
+    const subjectLocale = subject?.locale?.startsWith("vi") ? "vi" : subject?.locale?.startsWith("en") ? "en" : null;
+
+    // A barge-in report only applies when it names this session's newest other turn and that turn is committed.
+    const heard: HeardSpan | undefined =
+      checkHeard && latestTurn && latestTurn.request_id === opts!.heard!.turnRequestId && latestTurn.state === "COMMITTED"
+        ? {
+            turnRequestId: opts!.heard!.turnRequestId,
+            lastFullLineIndex: opts!.heard!.lastFullLineIndex,
+            cutLineIndex: opts!.heard!.cutLineIndex,
+          }
+        : undefined;
+
+    const heardChecked: HeardCheck | null = checkHeard
+      ? {
+          requestId: opts!.requestId!,
+          turnRequestId: opts!.heard!.turnRequestId,
+          lastFullLineIndex: opts!.heard!.lastFullLineIndex,
+          cutLineIndex: opts!.heard!.cutLineIndex,
+        }
+      : null;
+
+    return {
+      actorId: actor.accountId,
+      session,
+      gate,
+      viewer,
+      subjectLocale,
+      heardChecked,
+      heard,
+      ...(opts?.rateWindowSinceMs != null ? { recentTurnCount: Number(rateRow?.n ?? 0) } : {}),
+    };
+  });
 }
 
 /**
- * Admit one text turn before the pipeline runs. Limit from config/limits.yaml (text_turns_per_viewer_per_minute).
- * Throws ServiceError("conflict", "rate_limited"); the route maps it to 429.
+ * Admit one text turn before the pipeline runs and return the preflight context so runTalkTurn
+ * avoids redundant pre-turn transactions. Limit from config/limits.yaml
+ * (text_turns_per_viewer_per_minute). Throws ServiceError("conflict", "rate_limited"); the route
+ * maps it to 429.
  */
-export async function admitTalkTurn(actor: ServiceActor, sessionId: string): Promise<void> {
-  const session = await loadSession(actor, sessionId);
-  const limit = loadLimits().limits.text_turns_per_viewer_per_minute;
-  const store = runtime.turnWindow ?? dbTurnWindow(actor);
+export async function admitTalkTurn(
+  actor: ServiceActor,
+  sessionId: string,
+  opts?: { requestId?: string; heard?: HeardSpan },
+): Promise<TalkTurnPreflight> {
   rejectMock();
-  await enforceTurnRate(store, { viewerId: actor.accountId, subjectId: session.subject_id }, limit, Date.now());
+  const limit = loadLimits().limits.text_turns_per_viewer_per_minute;
+  const nowMs = Date.now();
+  if (runtime.turnWindow) {
+    const preflight = await loadTurnPreflight(actor, sessionId, {
+      requestId: opts?.requestId,
+      heard: opts?.heard,
+    });
+    await enforceTurnRate(runtime.turnWindow, { viewerId: actor.accountId, subjectId: preflight.session.subject_id }, limit, nowMs);
+    return preflight;
+  }
+  const preflight = await loadTurnPreflight(actor, sessionId, {
+    requestId: opts?.requestId,
+    heard: opts?.heard,
+    rateWindowSinceMs: nowMs - 60_000,
+  });
+  if ((preflight.recentTurnCount ?? 0) >= limit) throw new ServiceError("conflict", "rate_limited");
+  return preflight;
 }
 
 /**
@@ -680,47 +874,42 @@ async function readStoredSpeech(actor: ServiceActor, sessionId: string, turnId: 
   return parseStoredSpeech(row?.speech);
 }
 
-/**
- * The barge-in report, if it names this session's latest other turn and that turn is committed. Anything else is
- * ignored, so a report can only ever describe the answer the listener was just given.
- */
-async function heardForPreviousTurn(
-  actor: ServiceActor,
+function canReusePreflight(
+  preflight: TalkTurnPreflight | undefined,
+  actorId: string,
   sessionId: string,
-  requestId: string,
-  heard: { turnRequestId: string; lastFullLineIndex: number | null; cutLineIndex: number | null } | undefined,
-): Promise<HeardSpan | undefined> {
-  if (!heard) return undefined;
-  const latest = await withActor(actor, (tx) =>
-    tx
-      .selectFrom("turns")
-      .select(["request_id", "state"])
-      .where("session_id", "=", sessionId)
-      .where("request_id", "!=", requestId)
-      .orderBy("seq", "desc")
-      .limit(1)
-      .executeTakeFirst(),
+  validated: { requestId: string; heard?: HeardSpan },
+): preflight is TalkTurnPreflight {
+  if (!preflight || preflight.actorId !== actorId || preflight.session.id !== sessionId) return false;
+  if (!validated.heard) return true;
+  const checked = preflight.heardChecked;
+  return (
+    checked != null &&
+    checked.requestId === validated.requestId &&
+    checked.turnRequestId === validated.heard.turnRequestId &&
+    checked.lastFullLineIndex === validated.heard.lastFullLineIndex &&
+    checked.cutLineIndex === validated.heard.cutLineIndex
   );
-  if (!latest || latest.request_id !== heard.turnRequestId || latest.state !== "COMMITTED") return undefined;
-  return { turnRequestId: heard.turnRequestId, lastFullLineIndex: heard.lastFullLineIndex, cutLineIndex: heard.cutLineIndex };
 }
 
 export async function runTalkTurn(
   actor: ServiceActor,
   sessionId: string,
   input: unknown,
-  opts?: { signal?: AbortSignal },
+  opts?: { signal?: AbortSignal; preflight?: TalkTurnPreflight },
 ): Promise<TalkAnswerView> {
   const validated = TalkTurnRequestSchema.parse(input);
-  const session = await loadSession(actor, sessionId);
-  const gate = await getTalkGate(actor, { subjectId: session.subject_id });
+  const id = UuidSchema.parse(sessionId);
+  const preflight = canReusePreflight(opts?.preflight, actor.accountId, id, validated)
+    ? opts.preflight
+    : await loadTurnPreflight(actor, id, {
+        requestId: validated.requestId,
+        heard: validated.heard,
+      });
+  const { session, gate, viewer, subjectLocale, heard } = preflight;
+  if (!gate) throw new ServiceError("not_found", "subject_not_found");
   if (gate.state === "unpublished") throw new ServiceError("forbidden", "talk_unpublished");
   if (gate.state !== "open") throw new ServiceError("forbidden", "talk_closed");
-  const viewer = await viewerContext(actor, session.subject_id);
-  const subject = await withActor(actor, (tx) =>
-    tx.selectFrom("subjects").select("locale").where("id", "=", session.subject_id).executeTakeFirst(),
-  );
-  const subjectLocale = subject?.locale?.startsWith("vi") ? "vi" : subject?.locale?.startsWith("en") ? "en" : null;
   let turnId: string | null = null;
   let settled = false;
   const onAbort = () => {
@@ -729,7 +918,6 @@ export async function runTalkTurn(
   opts?.signal?.addEventListener("abort", onAbort);
   try {
     if (opts?.signal?.aborted) throw new ServiceError("conflict", "turn_cancelled");
-    const heard = await heardForPreviousTurn(actor, session.id, validated.requestId, validated.heard);
     const result = await runTurn(
       {
         router: talkRouter(),
@@ -758,18 +946,21 @@ export async function runTalkTurn(
     );
     if (opts?.signal?.aborted || result.cancelled) throw new ServiceError("conflict", "turn_cancelled");
     const refs = result.envelope.utterances.flatMap((item) => item.evidence);
-    const evidence = await loadEvidence(actor, session, refs, validated.locale);
-    const visible = await visibleUnits(actor, session, [
-      ...evidence.map((item) => item.unitId),
-      ...result.suggestions.map((item) => item.unitId),
+    const suggestionUnitIds = result.suggestions.map((item) => item.unitId);
+    // Evidence resolution, suggestion visibility and speech-plan persistence are independent after
+    // commit, so run them in parallel rather than three sequential database round trips.
+    const [evidence, visibleSuggestions, plan] = await Promise.all([
+      loadEvidence(actor, session, refs, validated.locale),
+      visibleUnits(actor, session, suggestionUnitIds),
+      speechPlanFor(actor, session.id, result, validated.locale),
     ]);
-    const plan = await speechPlanFor(actor, session.id, result, validated.locale);
+    const visibleUnitIds = [...new Set([...visibleSuggestions, ...evidence.map((item) => item.unitId)])];
     const view = toTalkView({
       envelope: result.envelope,
       speech: plan.lines,
       evidence,
       suggestions: result.suggestions,
-      visibleUnitIds: [...visible],
+      visibleUnitIds,
       locale: plan.locale,
       safety: result.route.kind === "CRISIS" ? "CRISIS" : "NONE",
     });

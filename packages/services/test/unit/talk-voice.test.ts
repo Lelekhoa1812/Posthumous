@@ -1,5 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { encodeWav, SENTENCE_GAP_MS, speechSegments, spokenText, splitSpeechChunks } from "@posthumous/voice";
+import {
+  WAV_STREAM_PLACEHOLDER_SIZE,
+  encodeWav,
+  measureLoudness,
+  parseWav,
+  readWavInfoTags,
+  SENTENCE_GAP_MS,
+  speechSegments,
+  spokenText,
+  splitSpeechChunks,
+} from "@posthumous/voice";
 
 /**
  * Named mocks for this file:
@@ -80,7 +90,7 @@ vi.mock("../../src/talk", async (importOriginal) => {
 });
 
 const { configureVoiceRuntimeForTests } = await import("../../src/voice");
-const { speakTalkLine, speakTalkCue, estimateSeconds } = await import("../../src/talk-voice");
+const { speakTalkLine, speakTalkCue, streamTalkLinePcm, estimateSeconds } = await import("../../src/talk-voice");
 
 const utterance = (text: string, kind: "DIRECT" | "UNKNOWN" = "DIRECT") => ({ text, kind, claimIds: [], evidence: [] });
 
@@ -377,5 +387,314 @@ describe("speakTalkCue: catalogue words only", () => {
     fake.rows.replicas = [];
     await expect(speakTalkCue(actor, cue)).rejects.toMatchObject({ message: "voice_unavailable" });
     expect(synthCalls).toHaveLength(0);
+  });
+});
+
+function sineInt16Pcm(seconds: number, sampleRate: number, amplitude: number, freqHz = 440): Uint8Array {
+  const count = Math.round(seconds * sampleRate);
+  const buf = new Uint8Array(count * 2);
+  const view = new DataView(buf.buffer);
+  for (let i = 0; i < count; i += 1) {
+    const sample = Math.sin((2 * Math.PI * freqHz * i) / sampleRate) * amplitude;
+    const int16 = Math.max(-32768, Math.min(32767, Math.round(sample * 32767)));
+    view.setInt16(i * 2, int16, true);
+  }
+  return buf;
+}
+
+async function drainReadable(stream: ReadableStream<Uint8Array>): Promise<{ chunks: Uint8Array[]; bytes: Uint8Array }> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const step = await reader.read();
+      if (step.done) break;
+      if (step.value) {
+        chunks.push(step.value);
+        total += step.value.byteLength;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { chunks, bytes };
+}
+
+describe("streamTalkLinePcm: streaming PCM with provenance, loudness and gates", () => {
+  const pcmCalls: { text: string; language: string; sampleRate: number }[] = [];
+
+  beforeEach(() => {
+    pcmCalls.length = 0;
+  });
+
+  it("streams a RIFF header with LIST/INFO provenance before upstream EOF", async () => {
+    let releaseTail!: () => void;
+    const tailGate = new Promise<void>((resolve) => {
+      releaseTail = resolve;
+    });
+    const pcmChunk = sineInt16Pcm(0.6, 24_000, 0.12);
+
+    configureVoiceRuntimeForTests({
+      // Named mock PCM streamer: pauses before yielding the second chunk so header-before-EOF is observable.
+      pcmStreamer: async (req) => {
+        pcmCalls.push({ text: req.text, language: req.language, sampleRate: req.sampleRate });
+        return {
+          sampleRate: 24_000,
+          ttfbMs: 12,
+          requestId: "req-stream-1",
+          stream: {
+            async *[Symbol.asyncIterator]() {
+              yield pcmChunk.subarray(0, pcmChunk.byteLength / 2);
+              await tailGate;
+              yield pcmChunk.subarray(pcmChunk.byteLength / 2);
+            },
+          },
+        };
+      },
+      previewCache: {
+        async read(key: string) {
+          return byteStore.get(key) ?? null;
+        },
+        async write(key: string, bytes: Uint8Array) {
+          byteStore.set(key, bytes);
+        },
+      } as never,
+    });
+
+    const out = await streamTalkLinePcm(actor, { ...request, segment: 0 });
+    expect(out.aiLabel).toBe(true);
+    expect(out.mime).toBe("audio/wav");
+    expect(out.cached).toBe(false);
+    expect(out.sampleRate).toBe(24_000);
+    expect(out.segmentCount).toBe(2);
+    expect(out.gapAfterMs).toBe(SENTENCE_GAP_MS);
+    expect(out.headers["x-ai-generated"]).toBe("true");
+    expect(out.headers["x-ai-disclosure"]).toBe("AI_REPRESENTATION");
+    expect(out.headers["x-ai-generator"]).toMatch(/^posthumous-tts\/fish_audio\//);
+    expect(out.headers["x-ai-generated-at"]).toBeTruthy();
+    expect(out.headers["content-credentials"]).toContain("trainedAlgorithmicMedia");
+
+    // First chunk must arrive immediately with RIFF/WAVE + LIST/INFO provenance while upstream is still paused.
+    const reader = out.stream.getReader();
+    const first = await reader.read();
+    expect(first.done).toBe(false);
+    const headerBytes = first.value!;
+    expect(String.fromCharCode(...headerBytes.subarray(0, 4))).toBe("RIFF");
+    expect(new DataView(headerBytes.buffer, headerBytes.byteOffset, headerBytes.byteLength).getUint32(4, true)).toBe(
+      WAV_STREAM_PLACEHOLDER_SIZE,
+    );
+    const tags = readWavInfoTags(headerBytes);
+    expect(tags.ICMT).toContain("AI_REPRESENTATION");
+    expect(tags.ISFT).toMatch(/^posthumous-tts\/fish_audio\//);
+    // Nothing cached yet before EOF.
+    expect(byteStore.size).toBe(0);
+
+    // Unblock upstream and drain the remainder of the stream.
+    releaseTail();
+    while (!(await reader.read()).done) {
+      // drain
+    }
+    reader.releaseLock();
+    const settled = await out.done;
+    expect(settled.completed).toBe(true);
+    expect(settled.durationMs).toBeGreaterThan(400);
+    expect(byteStore.size).toBe(1);
+  });
+
+  it("normalises quiet 24 kHz PCM to ~-16 LUFS and caches a finalised WAV on clean EOF", async () => {
+    // Quiet -32 dBFS 440 Hz tone (1.5 s) split across odd-byte chunk boundaries.
+    const quietPcm = sineInt16Pcm(1.5, 24_000, 0.025);
+
+    configureVoiceRuntimeForTests({
+      pcmStreamer: async (req) => {
+        pcmCalls.push({ text: req.text, language: req.language, sampleRate: req.sampleRate });
+        return {
+          sampleRate: 24_000,
+          ttfbMs: 8,
+          requestId: "req-stream-2",
+          stream: {
+            async *[Symbol.asyncIterator]() {
+              // Deliberately split on odd byte boundaries to exercise odd-byte carry end-to-end.
+              yield quietPcm.subarray(0, 9_501);
+              yield quietPcm.subarray(9_501, 27_333);
+              yield quietPcm.subarray(27_333);
+            },
+          },
+        };
+      },
+      previewCache: {
+        async read(key: string) {
+          return byteStore.get(key) ?? null;
+        },
+        async write(key: string, bytes: Uint8Array) {
+          byteStore.set(key, bytes);
+        },
+      } as never,
+    });
+
+    const first = await streamTalkLinePcm(actor, { ...request, segment: 0 });
+    await drainReadable(first.stream);
+    const firstDone = await first.done;
+    expect(firstDone.completed).toBe(true);
+    expect(pcmCalls).toHaveLength(1);
+    expect(byteStore.size).toBe(1);
+
+    // The cached WAV must have finalised (non-placeholder) RIFF and data sizes, LIST/INFO tags, and ~-16 LUFS loudness.
+    const cachedWav = Array.from(byteStore.values())[0]!;
+    const cachedView = new DataView(cachedWav.buffer, cachedWav.byteOffset, cachedWav.byteLength);
+    expect(cachedView.getUint32(4, true)).toBe(cachedWav.byteLength - 8);
+    const cachedTags = readWavInfoTags(cachedWav);
+    expect(cachedTags.ICMT).toContain("AI_REPRESENTATION");
+    expect(cachedTags.ISFT).toMatch(/^posthumous-tts\/fish_audio\//);
+
+    const parsed = parseWav(cachedWav, { minMs: 500 });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      const loudness = measureLoudness(parsed.wav.samples, parsed.wav.sampleRate);
+      expect(loudness.integratedLufs).toBeGreaterThan(-18.5);
+      expect(loudness.integratedLufs).toBeLessThan(-13.5);
+      expect(loudness.truePeakDbtp).toBeLessThanOrEqual(-0.9);
+    }
+
+    // Second request hits the cache in a single chunk without invoking Fish again.
+    const second = await streamTalkLinePcm(actor, { ...request, segment: 0 });
+    expect(second.cached).toBe(true);
+    const { chunks, bytes } = await drainReadable(second.stream);
+    expect(chunks).toHaveLength(1);
+    expect(Array.from(bytes)).toEqual(Array.from(cachedWav));
+    expect(pcmCalls).toHaveLength(1);
+  });
+
+  it("enforces all gate, SPEAK-only, ABAC, replica and quota checks before streaming", async () => {
+    configureVoiceRuntimeForTests({
+      pcmStreamer: async (req) => {
+        pcmCalls.push({ text: req.text, language: req.language, sampleRate: req.sampleRate });
+        return {
+          sampleRate: 24_000,
+          ttfbMs: 5,
+          requestId: "req-stream-gate",
+          stream: {
+            async *[Symbol.asyncIterator]() {
+              yield sineInt16Pcm(0.5, 24_000, 0.1);
+            },
+          },
+        };
+      },
+      previewCache: {
+        async read() {
+          return null;
+        },
+        async write() {
+          return;
+        },
+      } as never,
+    });
+
+    gate.state = "closed";
+    await expect(streamTalkLinePcm(actor, request)).rejects.toMatchObject({ message: "talk_closed" });
+
+    gate.state = "unpublished";
+    await expect(streamTalkLinePcm(actor, request)).rejects.toMatchObject({ message: "talk_unpublished" });
+    gate.state = "open";
+
+    abac.deny = "consent_required";
+    await expect(streamTalkLinePcm(actor, request)).rejects.toMatchObject({ message: "voice_not_permitted" });
+    abac.deny = null;
+
+    fake.rows.turns = [turnRow([utterance(DISPLAY)], plan([{ text: DISPLAY, voice: "TEXT_ONLY", speakText: null, caption: null }]))];
+    await expect(streamTalkLinePcm(actor, request)).rejects.toMatchObject({ message: "line_not_speakable" });
+    freshState();
+
+    fake.rows.replicas = [];
+    await expect(streamTalkLinePcm(actor, request)).rejects.toMatchObject({ message: "voice_unavailable" });
+    freshState();
+
+    fake.rows.speech_usage = [{ units: "599", unit_kind: "audio_seconds", feature: "tts", created_at: new Date() }];
+    await expect(streamTalkLinePcm(actor, request)).rejects.toMatchObject({ message: "voice_quota_exceeded" });
+    freshState();
+
+    await expect(streamTalkLinePcm(actor, { ...request, segment: 9 })).rejects.toMatchObject({ message: "segment_not_found" });
+    expect(pcmCalls).toHaveLength(0);
+  });
+
+  it("reserves estimated seconds upfront and appends positive duration overrun after EOF", async () => {
+    // Segment 0 is 5 words -> estimated 2 seconds. Stream 5 seconds of PCM so an overrun of 3 seconds is appended.
+    const longPcm = sineInt16Pcm(5.0, 24_000, 0.1);
+    let usageAtOpen = -1;
+
+    configureVoiceRuntimeForTests({
+      pcmStreamer: async (req) => {
+        usageAtOpen = fake.inserted.filter((row) => row.table === "speech_usage").length;
+        pcmCalls.push({ text: req.text, language: req.language, sampleRate: req.sampleRate });
+        return {
+          sampleRate: 24_000,
+          ttfbMs: 5,
+          requestId: "req-stream-quota",
+          stream: {
+            async *[Symbol.asyncIterator]() {
+              yield longPcm;
+            },
+          },
+        };
+      },
+      previewCache: {
+        async read() {
+          return null;
+        },
+        async write() {
+          return;
+        },
+      } as never,
+    });
+
+    const out = await streamTalkLinePcm(actor, { ...request, segment: 0 });
+    expect(usageAtOpen).toBe(1);
+    await drainReadable(out.stream);
+    await out.done;
+
+    const usageRows = fake.inserted.filter((row) => row.table === "speech_usage");
+    expect(usageRows).toHaveLength(2);
+    const totalRecorded = usageRows.reduce((sum, row) => sum + Number(row.values.units), 0);
+    expect(totalRecorded).toBe(5);
+  });
+
+  it("does not cache partial audio when the reader cancels before EOF", async () => {
+    const pcmChunk = sineInt16Pcm(1.0, 24_000, 0.1);
+    configureVoiceRuntimeForTests({
+      pcmStreamer: async () => ({
+        sampleRate: 24_000,
+        ttfbMs: 5,
+        requestId: "req-stream-cancel",
+        stream: {
+          async *[Symbol.asyncIterator]() {
+            yield pcmChunk.subarray(0, pcmChunk.byteLength / 2);
+            yield pcmChunk.subarray(pcmChunk.byteLength / 2);
+          },
+        },
+      }),
+      previewCache: {
+        async read(key: string) {
+          return byteStore.get(key) ?? null;
+        },
+        async write(key: string, bytes: Uint8Array) {
+          byteStore.set(key, bytes);
+        },
+      } as never,
+    });
+
+    const out = await streamTalkLinePcm(actor, { ...request, segment: 0 });
+    const reader = out.stream.getReader();
+    await reader.read(); // read header only
+    await reader.cancel();
+    const settled = await out.done;
+    expect(settled.completed).toBe(false);
+    expect(byteStore.size).toBe(0);
   });
 });

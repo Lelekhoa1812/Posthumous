@@ -8,7 +8,7 @@ import { mapPgError } from "./pg-errors";
 import { getTalkGate, loadSession } from "./talk";
 import { activeFishVoice } from "./talk-voice-access";
 import { matchSpeech, parseStoredSpeech } from "./talk-view";
-import { speakMemorialSpoken } from "./voice";
+import { speakMemorialSpoken, streamMemorialSpokenPcm } from "./voice";
 import type { ServiceActor } from "./types";
 
 /** Speech rate used for the quota estimate. The person's own rate is not stored yet, so every line uses this one. */
@@ -23,6 +23,20 @@ export type TalkLineAudio = {
   durationMs: number;
   segmentCount: number;
   gapAfterMs: number;
+};
+
+export type TalkLinePcmStream = {
+  stream: ReadableStream<Uint8Array>;
+  mime: "audio/wav";
+  aiLabel: true;
+  /** Provenance headers for this stream (ADR 0007, provenance amendment). The leading WAV header carries the same disclosure in LIST/INFO. */
+  headers: Record<string, string>;
+  sampleRate: number;
+  segmentCount: number;
+  gapAfterMs: number;
+  cached: boolean;
+  /** Resolves once the stream finishes and any overrun seconds delta has been recorded. Never rejects. */
+  done: Promise<{ durationMs: number; completed: boolean }>;
 };
 
 /** Text of one segment, for the quota estimate. An unknown segment estimates as empty; synthesis then refuses it. */
@@ -109,15 +123,7 @@ function rethrow(err: unknown): never {
   throw mapPgError(err);
 }
 
-/**
- * Audio for one SPEAK line of a committed turn.
- * The text comes from the stored speech plan of that turn, never from the request. The request names the session, the turn and the line index.
- * Refusal codes: talk_closed, talk_unpublished (gate); turn_unknown (no committed turn for this session);
- * line_not_found; line_not_speakable (the listener's view of the line is text-only);
- * voice_not_permitted (ABAC); voice_unavailable (not exactly one active Fish voice); voice_quota_exceeded (daily allowance).
- * Audio is always labelled AI and is never a free-text endpoint.
- */
-export async function speakTalkLine(actor: ServiceActor, input: unknown): Promise<TalkLineAudio> {
+async function prepareTalkLineSpeech(actor: ServiceActor, input: unknown) {
   const request = TalkLineAudioRequestSchema.parse(input);
   const session = await loadSession(actor, request.sessionId);
   const gate = await getTalkGate(actor, { subjectId: session.subject_id });
@@ -173,6 +179,20 @@ export async function speakTalkLine(actor: ServiceActor, input: unknown): Promis
     return active;
   }).catch(rethrow);
 
+  return { request, session, language: listened.language, spoken, estimate, voice };
+}
+
+/**
+ * Audio for one SPEAK line of a committed turn.
+ * The text comes from the stored speech plan of that turn, never from the request. The request names the session, the turn and the line index.
+ * Refusal codes: talk_closed, talk_unpublished (gate); turn_unknown (no committed turn for this session);
+ * line_not_found; line_not_speakable (the listener's view of the line is text-only);
+ * voice_not_permitted (ABAC); voice_unavailable (not exactly one active Fish voice); voice_quota_exceeded (daily allowance).
+ * Audio is always labelled AI and is never a free-text endpoint.
+ */
+export async function speakTalkLine(actor: ServiceActor, input: unknown): Promise<TalkLineAudio> {
+  const { request, session, language, spoken, estimate, voice } = await prepareTalkLineSpeech(actor, input);
+
   const audio = await speakMemorialSpoken(actor, {
     workspaceId: voice.workspaceId,
     subjectId: session.subject_id,
@@ -180,7 +200,7 @@ export async function speakTalkLine(actor: ServiceActor, input: unknown): Promis
     ref: voice.ref,
     fishModel: voice.fishModel,
     spoken,
-    language: listened.language,
+    language,
     ...(request.segment === undefined ? {} : { segment: request.segment }),
   });
 
@@ -207,6 +227,61 @@ export async function speakTalkLine(actor: ServiceActor, input: unknown): Promis
     durationMs,
     segmentCount: audio.segmentCount,
     gapAfterMs: audio.gapAfterMs,
+  };
+}
+
+/**
+ * Streaming PCM WAV audio for one SPEAK line (or segment) of a committed turn.
+ * Enforces the identical gate, committed-turn SPEAK-only rule, ABAC permission, active Fish voice check and
+ * concurrency-safe daily quota reservation as `speakTalkLine`, then streams normalised 24 kHz PCM behind a
+ * `LIST/INFO`-tagged RIFF/WAVE header. Any positive actual-vs-estimate duration overrun is appended once the stream settles.
+ */
+export async function streamTalkLinePcm(
+  actor: ServiceActor,
+  input: unknown,
+  opts?: { signal?: AbortSignal },
+): Promise<TalkLinePcmStream> {
+  const { request, session, language, spoken, estimate, voice } = await prepareTalkLineSpeech(actor, input);
+
+  const streamed = await streamMemorialSpokenPcm(actor, {
+    workspaceId: voice.workspaceId,
+    subjectId: session.subject_id,
+    replicaId: voice.replicaId,
+    ref: voice.ref,
+    fishModel: voice.fishModel,
+    spoken,
+    language,
+    ...(request.segment === undefined ? {} : { segment: request.segment }),
+    ...(opts?.signal ? { signal: opts.signal } : {}),
+  });
+
+  const done = streamed.done.then(async (result) => {
+    const durationMs = result.durationMs > 0 ? result.durationMs : estimate * 1000;
+    const actualSeconds = Math.ceil(durationMs / 1000);
+    if (actualSeconds > estimate) {
+      await withActor(actor, (tx) =>
+        recordSpeechSeconds(tx, {
+          workspaceId: voice.workspaceId,
+          accountId: actor.accountId,
+          provider: voice.ref.provider,
+          keyFp: voice.ref.keyFp,
+          seconds: actualSeconds - estimate,
+        }),
+      ).catch(() => undefined);
+    }
+    return { durationMs, completed: result.completed };
+  });
+
+  return {
+    stream: streamed.stream,
+    mime: streamed.mime,
+    aiLabel: true,
+    headers: streamed.headers,
+    sampleRate: streamed.sampleRate,
+    segmentCount: streamed.segmentCount,
+    gapAfterMs: streamed.gapAfterMs,
+    cached: streamed.cached,
+    done,
   };
 }
 

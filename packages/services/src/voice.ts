@@ -52,19 +52,31 @@ import {
   voiceSpeechCacheObjectKey,
 } from "@posthumous/storage";
 import {
+  AI_DISCLOSURE,
+  CLAUSE_GAP_MS,
+  FISH_PCM_DEFAULT_SAMPLE_RATE,
   HELD_OUT_MIN_MS,
   MIN_CLONE_SPEECH_MS,
   MIN_SAMPLE_SPEECH_MS,
   PHONE_MIN_SAMPLE_RATE,
   RedisKeyStateStore,
+  SENTENCE_GAP_MS,
+  StreamingLoudnessNormaliser,
   VI_TONE_CARRIER_PROBES,
+  VoiceError,
+  aiProvenanceHeaders,
   analyseSpeech,
+  assertMemorialFishModel,
   cloneRoundTripThresholds,
   createCloner,
   createSynthesiser,
   createTranscriber,
   encodeWav,
+  finaliseStreamedWav,
   fishPaidAllowed,
+  fishTtsPcmStream,
+  isMemorialSlot,
+  keysFor,
   memorialFishModels,
   chooseFishModel,
   evaluateClone,
@@ -78,6 +90,7 @@ import {
   normaliseLoudness,
   parseVoiceRef,
   parseWav,
+  readWavInfoTags,
   renderPlaybackWav,
   referenceClean,
   replicaLabelPrefix,
@@ -92,15 +105,19 @@ import {
   tagSynthesisedAudio,
   trainingReferenceWavs,
   voiceSettings,
+  wavStreamHeaderWithAiProvenance,
+  wavWithAiProvenance,
   type CutCandidate,
   type FetchLike,
   type FishMemorialModel,
   type FishModelCandidate,
   type FishSample,
+  type FishTtsPcmStreamResult,
   type KeyStateStore,
   type SampleMetrics,
   type SpeakerSpan,
   type SpeakerVerifier,
+  type SpeechBoundary,
   type Synthesiser,
   type UsageEvent,
   type UsageSink,
@@ -155,6 +172,17 @@ const PREVIEW_TEXT: Record<"en" | "vi", Record<CalmPreviewId, string>> = {
 
 // ---------- runtime ----------
 
+export type MemorialPcmStreamRequest = {
+  ref: VoiceRef;
+  text: string;
+  language: "en" | "vi";
+  model: string;
+  sampleRate: number;
+  signal?: AbortSignal;
+};
+
+export type MemorialPcmStreamer = (req: MemorialPcmStreamRequest) => Promise<FishTtsPcmStreamResult>;
+
 type VoiceRuntime = {
   state?: KeyStateStore;
   env?: Record<string, string | undefined>;
@@ -165,6 +193,8 @@ type VoiceRuntime = {
   playbackSecret?: string;
   /** Tests inject a named mock synthesiser. Production rejects it. */
   synthesiser?: Synthesiser;
+  /** Tests inject a named mock PCM streamer. Production rejects it. */
+  pcmStreamer?: MemorialPcmStreamer;
   /** Tests inject a named test double for the activation Fish probe. Production rejects it and probes Fish for real. */
   fishModelProbe?: FishModelProbeRunner;
 };
@@ -1480,27 +1510,22 @@ export async function previewVoice(
   }
 }
 
-/**
- * Speaks one spoken-form string in a replica's Fish voice, through the same audio cache the preview uses.
- * Callers decide what text is allowed. The talk service passes only the server speech string of a committed line (ADR 0011 §2).
- */
-export async function speakMemorialSpoken(
-  actor: ServiceActor,
-  input: {
-    workspaceId: string;
-    subjectId: string;
-    replicaId: string;
-    ref: VoiceRef;
-    spoken: string;
-    language: "en" | "vi";
-    segment?: number;
-    /** The replica's recorded Fish model; null means the default (the free model unless paid use is on). */
-    fishModel?: string | null;
-  },
-): Promise<{ bytes: Uint8Array; mime: "audio/wav"; headers: Record<string, string>; durationMs: number; cacheHit: boolean; segmentCount: number; gapAfterMs: number }> {
-  if (process.env.NODE_ENV === "production" && runtime.synthesiser) throw new Error("mock adapters are rejected");
-  if (input.ref.provider !== "fish_audio") throw new ServiceError("conflict", "voice_unavailable");
-  const fishModel = resolveFishModel(input.fishModel, fishPaidAllowed(voiceDeps(actor, input.workspaceId).env ?? process.env));
+type MemorialSpokenInput = {
+  workspaceId: string;
+  subjectId: string;
+  replicaId: string;
+  ref: VoiceRef;
+  spoken: string;
+  language: "en" | "vi";
+  segment?: number;
+  /** The replica's recorded Fish model; null means the default (the free model unless paid use is on). */
+  fishModel?: string | null;
+};
+
+function resolveMemorialSpeechPlan(actor: ServiceActor, input: MemorialSpokenInput) {
+  const deps = voiceDeps(actor, input.workspaceId);
+  const env = deps.env ?? process.env;
+  const fishModel = resolveFishModel(input.fishModel, fishPaidAllowed(env));
   const cacheSettings = { ...memorialFishPlayback(1, fishModel), format: "wav" as const, normalize: false, sampleRate: null };
   const allChunks = splitSpeechChunks(input.spoken);
   // A segment is one or more whole sentences, playable on its own; without one the whole line is rendered.
@@ -1517,9 +1542,61 @@ export async function speakMemorialSpoken(
   });
   const objectKey = voiceSpeechCacheObjectKey(input.workspaceId, input.subjectId, digest, "wav");
   const cache = runtime.previewCache ?? objectByteCache(4_000_000);
+  return {
+    deps,
+    env,
+    fishModel,
+    speechChunks,
+    objectKey,
+    cache,
+    segmentCount: segments.length,
+    gapAfterMs: picked ? picked.gapAfterMs : 0,
+  };
+}
+
+function singleChunkStream(bytes: Uint8Array): ReadableStream<Uint8Array> {
+  let sent = false;
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (!sent) {
+        sent = true;
+        controller.enqueue(bytes);
+      } else {
+        controller.close();
+      }
+    },
+  });
+}
+
+function hasAiProvenanceTags(bytes: Uint8Array): boolean {
+  try {
+    const tags = readWavInfoTags(bytes);
+    return Boolean(tags.ICMT && tags.ICMT.includes(AI_DISCLOSURE) && tags.ISFT);
+  } catch {
+    return false;
+  }
+}
+
+function boundaryGapMs(boundary: SpeechBoundary | null): number {
+  if (boundary === "sentence") return SENTENCE_GAP_MS;
+  if (boundary === "clause") return CLAUSE_GAP_MS;
+  return 0;
+}
+
+/**
+ * Speaks one spoken-form string in a replica's Fish voice, through the same audio cache the preview uses.
+ * Callers decide what text is allowed. The talk service passes only the server speech string of a committed line (ADR 0011 §2).
+ */
+export async function speakMemorialSpoken(
+  actor: ServiceActor,
+  input: MemorialSpokenInput,
+): Promise<{ bytes: Uint8Array; mime: "audio/wav"; headers: Record<string, string>; durationMs: number; cacheHit: boolean; segmentCount: number; gapAfterMs: number }> {
+  if (process.env.NODE_ENV === "production" && runtime.synthesiser) throw new Error("mock adapters are rejected");
+  if (input.ref.provider !== "fish_audio") throw new ServiceError("conflict", "voice_unavailable");
+  const { deps, fishModel, speechChunks, objectKey, cache, segmentCount, gapAfterMs } = resolveMemorialSpeechPlan(actor, input);
   try {
     const stored = await readThroughByteCache(cache, objectKey, "audio/wav", async () => {
-      const synth = runtime.synthesiser ?? createSynthesiser(voiceDeps(actor, input.workspaceId));
+      const synth = runtime.synthesiser ?? createSynthesiser(deps);
       const chunks: Uint8Array[] = [];
       for (const chunk of speechChunks) {
         const out = await synth.speak(input.ref, chunk.text, {
@@ -1547,8 +1624,216 @@ export async function speakMemorialSpoken(
       headers: tagged.headers,
       durationMs: parsed.ok ? parsed.wav.durationMs : 0,
       cacheHit: stored.hit,
-      segmentCount: segments.length,
-      gapAfterMs: picked ? picked.gapAfterMs : 0,
+      segmentCount,
+      gapAfterMs,
+    };
+  } catch (e) {
+    throw mapVoiceError(e);
+  }
+}
+
+export type MemorialPcmStream = {
+  stream: ReadableStream<Uint8Array>;
+  mime: "audio/wav";
+  headers: Record<string, string>;
+  sampleRate: number;
+  segmentCount: number;
+  gapAfterMs: number;
+  cached: boolean;
+  /** Resolves once the stream finishes (or is cancelled) and any cache write settles. Never rejects. */
+  done: Promise<{ durationMs: number; completed: boolean }>;
+};
+
+/**
+ * Streams one spoken-form string in a replica's Fish voice as a streaming RIFF/WAVE PCM stream with AI provenance
+ * in both HTTP headers and the leading `LIST/INFO` chunk (ADR 0007). Checks the shared speech byte cache first;
+ * on a miss, pipes raw 24 kHz Int16 LE PCM from Fish through `StreamingLoudnessNormaliser`, tees every emitted byte,
+ * and writes the finalised WAV to the cache asynchronously on clean EOF.
+ */
+export async function streamMemorialSpokenPcm(
+  actor: ServiceActor,
+  input: MemorialSpokenInput & { signal?: AbortSignal },
+): Promise<MemorialPcmStream> {
+  if (process.env.NODE_ENV === "production" && (runtime.synthesiser || runtime.pcmStreamer)) {
+    throw new Error("mock adapters are rejected");
+  }
+  if (input.ref.provider !== "fish_audio") throw new ServiceError("conflict", "voice_unavailable");
+  const { deps, env, fishModel, speechChunks, objectKey, cache, segmentCount, gapAfterMs } = resolveMemorialSpeechPlan(actor, input);
+  if (speechChunks.length === 0) throw new ServiceError("invalid", "voice_invalid_request");
+
+  const provenance = { generator: { provider: "fish_audio" as const, model: fishModel }, generatedAt: new Date() };
+  const headers = aiProvenanceHeaders(provenance);
+
+  try {
+    const cachedRaw = await cache.read(objectKey);
+    if (cachedRaw && cachedRaw.byteLength >= 64) {
+      // Cached clips written by the whole-clip path omit LIST/INFO; ensure provenance is always present in the container.
+      const bytes = hasAiProvenanceTags(cachedRaw) ? cachedRaw : wavWithAiProvenance(cachedRaw, provenance);
+      const parsed = parseWav(bytes, { minMs: 1 });
+      const sampleRate = parsed.ok ? parsed.wav.sampleRate : FISH_PCM_DEFAULT_SAMPLE_RATE;
+      const durationMs = parsed.ok ? Math.round(parsed.wav.durationMs) : 0;
+      return {
+        stream: singleChunkStream(bytes),
+        mime: "audio/wav",
+        headers,
+        sampleRate,
+        segmentCount,
+        gapAfterMs,
+        cached: true,
+        done: Promise.resolve({ durationMs, completed: true }),
+      };
+    }
+
+    const openChunkStream = async (chunkText: string, signal: AbortSignal): Promise<FishTtsPcmStreamResult> => {
+      if (runtime.pcmStreamer) {
+        return runtime.pcmStreamer({
+          ref: input.ref,
+          text: chunkText,
+          language: input.language,
+          model: fishModel,
+          sampleRate: FISH_PCM_DEFAULT_SAMPLE_RATE,
+          signal,
+        });
+      }
+      assertMemorialFishModel(fishModel, env);
+      const key = keysFor("fish_audio", "any", deps).find((k) => k.fp === input.ref.keyFp);
+      if (!key) throw new VoiceError("not_configured", "the account that holds this voice is not configured");
+      if (!isMemorialSlot(key.slot, env.FISH_AUDIO_MEMORIAL_KEY_INDEXES)) {
+        throw new VoiceError("not_configured", "this fish key is bench-only");
+      }
+      const settings = voiceSettings(env);
+      const playback = memorialFishPlayback(1, fishModel);
+      return fishTtsPcmStream({
+        key,
+        voiceId: input.ref.voiceId,
+        text: chunkText,
+        model: fishModel,
+        sampleRate: FISH_PCM_DEFAULT_SAMPLE_RATE,
+        latency: playback.latency,
+        chunkLength: playback.chunkLength ?? undefined,
+        normalize: false,
+        normalizeLoudness: false,
+        pool: deps,
+        maxInflight: settings.fishMaxInflight,
+        signal,
+        fetchImpl: deps.fetchImpl,
+      });
+    };
+
+    const abortController = new AbortController();
+    const onCallerAbort = () => abortController.abort();
+    if (input.signal) {
+      if (input.signal.aborted) abortController.abort();
+      else input.signal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+
+    let firstOpened: FishTtsPcmStreamResult;
+    try {
+      firstOpened = await openChunkStream(speechChunks[0]!.text, abortController.signal);
+    } catch (err) {
+      input.signal?.removeEventListener("abort", onCallerAbort);
+      throw err;
+    }
+
+    const sampleRate = firstOpened.sampleRate;
+    const header = wavStreamHeaderWithAiProvenance(sampleRate, provenance);
+    const normaliser = new StreamingLoudnessNormaliser({ sampleRate });
+    const teeParts: Uint8Array[] = [];
+    let pcmBytesOut = 0;
+    let cleanEof = false;
+    let cacheWrite: Promise<void> = Promise.resolve();
+    let resolveDone!: (value: { durationMs: number; completed: boolean }) => void;
+    let doneSettled = false;
+    const done = new Promise<{ durationMs: number; completed: boolean }>((resolve) => {
+      resolveDone = resolve;
+    });
+    const finishDone = (completed: boolean) => {
+      if (doneSettled) return;
+      doneSettled = true;
+      const durationMs = Math.round((pcmBytesOut / 2 / sampleRate) * 1000);
+      resolveDone({ durationMs, completed });
+    };
+
+    const generator = (async function* (): AsyncGenerator<Uint8Array, void, void> {
+      try {
+        teeParts.push(header);
+        yield header;
+
+        for (let idx = 0; idx < speechChunks.length; idx += 1) {
+          if (abortController.signal.aborted) return;
+          if (idx > 0) {
+            const gapMs = boundaryGapMs(speechChunks[idx - 1]?.after ?? "sentence");
+            if (gapMs > 0) {
+              const gapSamples = Math.round((gapMs / 1000) * sampleRate);
+              const normGap = normaliser.push(new Uint8Array(gapSamples * 2));
+              if (normGap.byteLength > 0) {
+                teeParts.push(normGap);
+                pcmBytesOut += normGap.byteLength;
+                yield normGap;
+              }
+            }
+          }
+          const opened = idx === 0 ? firstOpened : await openChunkStream(speechChunks[idx]!.text, abortController.signal);
+          for await (const pcmChunk of opened.stream) {
+            if (abortController.signal.aborted) return;
+            if (pcmChunk.byteLength === 0) continue;
+            const normalised = normaliser.push(pcmChunk);
+            if (normalised.byteLength > 0) {
+              teeParts.push(normalised);
+              pcmBytesOut += normalised.byteLength;
+              yield normalised;
+            }
+          }
+        }
+
+        if (abortController.signal.aborted) return;
+        const tail = normaliser.flush();
+        if (tail.byteLength > 0) {
+          teeParts.push(tail);
+          pcmBytesOut += tail.byteLength;
+          yield tail;
+        }
+        cleanEof = true;
+        // Patch RIFF/data sizes from the teed bytes and persist to cache without delaying stream close.
+        const finalised = finaliseStreamedWav(concatBytes(teeParts));
+        cacheWrite = cache.write(objectKey, finalised, "audio/wav").catch(() => undefined);
+      } finally {
+        input.signal?.removeEventListener("abort", onCallerAbort);
+      }
+    })();
+
+    const stream = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const step = await generator.next();
+          if (step.done) {
+            controller.close();
+            void cacheWrite.finally(() => finishDone(cleanEof));
+            return;
+          }
+          controller.enqueue(step.value);
+        } catch (err) {
+          finishDone(false);
+          controller.error(mapVoiceError(err));
+        }
+      },
+      async cancel() {
+        abortController.abort();
+        input.signal?.removeEventListener("abort", onCallerAbort);
+        await generator.return().catch(() => undefined);
+        finishDone(false);
+      },
+    });
+
+    return {
+      stream,
+      mime: "audio/wav",
+      headers,
+      sampleRate,
+      segmentCount,
+      gapAfterMs,
+      cached: false,
+      done,
     };
   } catch (e) {
     throw mapVoiceError(e);

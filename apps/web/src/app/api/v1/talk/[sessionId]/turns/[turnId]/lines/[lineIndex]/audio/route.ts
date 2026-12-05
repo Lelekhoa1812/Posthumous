@@ -1,4 +1,4 @@
-import { ServiceError, speakTalkLine } from "@posthumous/services";
+import { ServiceError, speakTalkLine, streamTalkLinePcm } from "@posthumous/services";
 import { handle, problem } from "@/lib/api";
 import { NextResponse } from "next/server";
 
@@ -8,6 +8,10 @@ export const maxDuration = 60;
 /**
  * Audio for one SPEAK line of a committed talk turn. The text is taken from the stored speech plan, never from the URL.
  * Every response is private and uncached, and is marked as AI voice.
+ *
+ * `?segment=n` returns one sentence group so the first can play while the next is synthesised.
+ * `?stream=pcm` returns a streaming RIFF/WAVE response carrying `LIST/INFO` AI provenance before byte 0 of audio,
+ * loudness-normalised on the fly to -16 LUFS / <= -1.0 dBTP (unblocks T6).
  */
 export async function GET(
   request: Request,
@@ -16,10 +20,29 @@ export async function GET(
   const { sessionId, turnId, lineIndex } = await ctx.params;
   return handle(request, async (actor) => {
     try {
-      // `?segment=n` returns one sentence group so the first can play while the next is synthesised.
-      const raw = new URL(request.url).searchParams.get("segment");
+      const searchParams = new URL(request.url).searchParams;
+      const raw = searchParams.get("segment");
       const segment = raw === null ? undefined : /^\d{1,2}$/.test(raw) ? Number(raw) : Number.NaN;
-      const audio = await speakTalkLine(actor, { sessionId, turnId, lineIndex: Number(lineIndex), ...(segment === undefined ? {} : { segment }) });
+      const streamMode = searchParams.get("stream");
+      const payload = { sessionId, turnId, lineIndex: Number(lineIndex), ...(segment === undefined ? {} : { segment }) };
+
+      if (streamMode === "pcm") {
+        const streamed = await streamTalkLinePcm(actor, payload, { signal: request.signal });
+        return new NextResponse(streamed.stream as BodyInit, {
+          status: 200,
+          headers: {
+            "content-type": streamed.mime,
+            "cache-control": "private, no-store",
+            "x-ai-voice": "1",
+            "x-audio-stream": "pcm",
+            ...streamed.headers,
+            "x-segment-count": String(streamed.segmentCount),
+            "x-gap-after-ms": String(streamed.gapAfterMs),
+          },
+        });
+      }
+
+      const audio = await speakTalkLine(actor, payload);
       return new NextResponse(audio.bytes as BodyInit, {
         status: 200,
         headers: {
