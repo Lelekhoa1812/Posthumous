@@ -8,6 +8,7 @@ import { peopleMessages } from "@/lib/i18n/people";
 import { stepUpMessages } from "@/lib/i18n/step-up";
 import { storiesCopy } from "@/lib/i18n/stories";
 import { talkCopy } from "@/lib/i18n/talk";
+import { usageMessages } from "@/lib/i18n/usage";
 
 const WEB_ROOT = resolve(import.meta.dirname, "../..");
 
@@ -119,6 +120,7 @@ const TARGET_COMPONENTS = [
   { name: "TalkRoom", path: "src/components/talk/talk-room.tsx" },
   { name: "ExportStudio", path: "src/components/exports/export-studio.tsx" },
   { name: "ErasurePanel", path: "src/components/exports/erasure-panel.tsx" },
+  { name: "UsageSummary", path: "src/components/exports/usage-summary.tsx" },
   { name: "StepUpDialog", path: "src/components/step-up/step-up-dialog.tsx" },
   { name: "PeopleStudio", path: "src/components/people/people-studio.tsx" },
   { name: "VoiceStudio", path: "src/components/voice/voice-studio.tsx" },
@@ -218,6 +220,7 @@ describe("UX-5 automated accessibility audit", () => {
       "src/components/app/page.module.css",
       "src/components/people/people.module.css",
       "src/components/exports/erasure.module.css",
+      "src/components/exports/usage.module.css",
       "src/components/talk/talk.module.css",
       "src/components/voice/voice.module.css",
     ];
@@ -348,6 +351,8 @@ describe("UX-5 automated accessibility audit", () => {
         { name: "talk:vi", data: talkCopy("vi") },
         { name: "erasure:en-AU", data: erasureMessages("en-AU") },
         { name: "erasure:vi-VN", data: erasureMessages("vi-VN") },
+        { name: "usage:en-AU", data: usageMessages("en-AU") },
+        { name: "usage:vi-VN", data: usageMessages("vi-VN") },
       ];
 
       for (const bundle of bundles) {

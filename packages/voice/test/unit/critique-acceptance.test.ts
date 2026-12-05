@@ -20,7 +20,12 @@ const CACHE = process.env.VOICE_CRITIC_CACHE ?? "/tmp/posthumous-voice-critic";
 const ONNX = path.join(DATA, "ecapa/ecapa-tdnn.onnx");
 // Local bench audio and the critic cache are gitignored. Without them this file skips.
 const HAS_BENCH =
-  existsSync(path.join(DATA, "clips/train")) && existsSync(path.join(DATA, "clips/heldout")) && existsSync(ONNX) && existsSync(CACHE);
+  existsSync(path.join(DATA, "clips/train")) &&
+  existsSync(path.join(DATA, "clips/heldout")) &&
+  existsSync(ONNX) &&
+  existsSync(path.join(CACHE, "en-warm-wav.wav")) &&
+  existsSync(path.join(CACHE, "en-gate-mp3.mp3")) &&
+  existsSync(path.join(CACHE, "vi-tone-1.wav"));
 const benchDescribe = HAS_BENCH ? describe : describe.skip;
 const LIMITS = { minMs: 200, maxMs: 60 * 60 * 1000, minRate: 8000, maxRate: 96000, maxChannels: 1 as const };
 

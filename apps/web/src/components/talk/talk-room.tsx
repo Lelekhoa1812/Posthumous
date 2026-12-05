@@ -6,9 +6,17 @@ import { Monogram } from "@/components/app/monogram";
 import { TALK_TERMINAL_CODES, talkCopy, type TalkLocale } from "@/lib/i18n/talk";
 import { exchangesFromRestored, type Exchange } from "@/lib/talk/restored-exchanges";
 import { talkLatency } from "@/lib/talk/latency";
+import { createConversationMetricsTracker } from "@/lib/talk/conversation-metrics";
+import type { TurnEndReason } from "@/lib/talk/endpoint";
 import { HOLD_MAX_MS, isBackchannelOrNonSpeech, isDecisiveInterruption } from "@/lib/talk/false-barge-in";
 import { heardAtBargeIn, type HeardReport } from "@/lib/talk/heard";
-import { createPcmStreamPlayer, PCM_DEFAULT_SAMPLE_RATE, type PcmStreamPlayer } from "@/lib/talk/stream-player";
+import { buildTalkMetricsPayload, hasFlushableMetrics } from "@/lib/talk/metrics-payload";
+import {
+  createPcmStreamPlayer,
+  PCM_DEFAULT_SAMPLE_RATE,
+  PcmStreamPlayerError,
+  type PcmStreamPlayer,
+} from "@/lib/talk/stream-player";
 import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
 import { useThinkingCue } from "./use-thinking-cue";
@@ -16,7 +24,7 @@ import { useThinkingCue } from "./use-thinking-cue";
 type Phase = "opening" | "open-failed" | "ready" | "listening" | "thinking" | "closed" | "goodbye";
 
 /** One ready sentence group of a SPEAK line: its audio, how many groups the line has, and the pause to leave after it. */
-type ClipReady = { url: string; segmentCount: number; gapAfterMs: number };
+type ClipReady = { url: string; segmentCount: number; gapAfterMs: number; provenanceVerified: boolean };
 /** One sentence group of a SPEAK line: its audio, or the stable error code that refused it. */
 type ClipResult = ClipReady | { code: string };
 /** A reply blocked by browser autoplay policy, ready to resume from the exact line and segment on user tap. */
@@ -162,6 +170,17 @@ type StreamedLineEvent = {
   line: TalkLine;
 };
 
+/** Per-turn handles for once-only stage marking inside `ConversationMetricsTracker`. */
+type TurnMetricHandle = {
+  turnIndex: number;
+  firstLineMarked: boolean;
+  firstAudioMarked: boolean;
+};
+
+function monotonicMs(): number {
+  return typeof performance !== "undefined" ? performance.now() : Date.now();
+}
+
 /** Bounded wait when resuming a suspended AudioContext before falling back to <audio> autoplay recovery. */
 const AUDIO_CONTEXT_RESUME_TIMEOUT_MS = 250;
 
@@ -261,6 +280,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const stopTimer = useRef<number | null>(null);
   /** The unsent draft and its request id. Kept until the server accepts it, so a retry is the same turn. */
   const unsent = useRef<{ text: string; requestId: string } | null>(null);
+  /** Strictly metadata-only voice-loop KPI tracker scoped to the active talk session (Invariant 7). */
+  const metricsRef = useRef(createConversationMetricsTracker());
+  const turnMetricsRef = useRef(new Map<string, TurnMetricHandle>());
+  const pendingSpokenTurnRef = useRef<{ speechEndMs: number; sttCommitMs?: number; endReason?: TurnEndReason } | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>("opening");
@@ -286,7 +309,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   /** What was heard of the last barge-in answer. Sent once, with the next turn, then cleared. */
   const pendingHeard = useRef<(HeardReport & { turnRequestId: string }) | null>(null);
   /** A barge-in waiting for its transcript, with the voice paused. */
-  const held = useRef<{ requestId: string; heard: HeardReport; unheard: number[]; timer: number; resumePcm: PcmResume | null } | null>(null);
+  const held = useRef<{
+    requestId: string;
+    heard: HeardReport;
+    unheard: number[];
+    timer: number;
+    resumePcm: PcmResume | null;
+    onsetMs: number;
+  } | null>(null);
   const roomClosed = phase === "goodbye" || phase === "closed";
   /** Short spoken cue when no answer audio has started after a wait. Catalogue words only, AI-labelled (mission C8). */
   const cue = useThinkingCue({ sessionId, locale, wanted: () => voiceWanted.current });
@@ -305,17 +335,44 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     onTranscript: (text) => {
       // A paused voice resumes when the "interruption" held no words or was only a backchannel; a real one stands and is answered.
       if (held.current && isBackchannelOrNonSpeech(text, locale)) {
+        pendingSpokenTurnRef.current = null;
         resumeVoice();
         return;
+      }
+      const sttCommitMs = monotonicMs();
+      if (pendingSpokenTurnRef.current) {
+        pendingSpokenTurnRef.current.sttCommitMs = sttCommitMs;
+      } else {
+        pendingSpokenTurnRef.current = { speechEndMs: sttCommitMs, sttCommitMs };
       }
       confirmBargeIn();
       void ask(text, newId());
     },
+    onTurnEnded: ({ decisionLagMs, reason }) => {
+      pendingSpokenTurnRef.current = {
+        speechEndMs: Math.max(0, monotonicMs() - decisionLagMs),
+        endReason: reason,
+      };
+    },
+    onPrefetchDispatched: () => {
+      metricsRef.current.recordPrefetchDispatch();
+    },
+    onPrefetchAborted: () => {
+      metricsRef.current.recordPrefetchAbort();
+    },
     onBargeIn: () => bargeIn(),
     // A possible interruption lowers the voice at once, as a person yields; a backchannel brings it back.
-    onBargeInDuck: () => setDucked(true),
-    onBargeInCleared: () => setDucked(false),
+    onBargeInDuck: () => {
+      metricsRef.current.recordBackchannelHold();
+      setDucked(true);
+    },
+    onBargeInCleared: () => {
+      metricsRef.current.recordBackchannelResume();
+      metricsRef.current.recordFalseBargeInSuppressed();
+      setDucked(false);
+    },
     onMissed: () => {
+      pendingSpokenTurnRef.current = null;
       if (held.current) {
         resumeVoice();
         return;
@@ -364,6 +421,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           failOpen(body?.error ?? "network");
           return;
         }
+        metricsRef.current.reset();
+        turnMetricsRef.current.clear();
+        pendingSpokenTurnRef.current = null;
         setSessionId(body.sessionId);
         setVoiceAvailable(body.voiceAvailable === true);
         // The committed turns of a reused session, so a reload shows the conversation so far. They are not played.
@@ -377,10 +437,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }, [subjectId, locale, attempt]);
 
   const stopVoiceRef = useRef<() => void>(() => undefined);
+  const flushMetricsRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     const clipMap = clips.current;
-    const onPageHide = () => stopVoiceRef.current();
+    const onPageHide = () => {
+      stopVoiceRef.current();
+      flushMetricsRef.current();
+    };
     discardAudio.current = false;
     window.addEventListener("pagehide", onPageHide);
     return () => {
@@ -545,8 +609,42 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     stopWait.current = null;
     setSpeaking(null);
   }
+  /**
+   * Best-effort flush of strictly metadata-only voice-loop KPIs (Invariant 7).
+   * Uses `navigator.sendBeacon` with an `application/json` Blob or falls back to `fetch(..., { keepalive: true })`,
+   * sends only when at least one turn or voice-loop event occurred, and silently ignores all failures.
+   */
+  function flushMetrics(targetSessionId: string) {
+    try {
+      const snapshot = metricsRef.current.snapshot();
+      if (!hasFlushableMetrics(snapshot)) return;
+      const payload = buildTalkMetricsPayload(snapshot, locale);
+      metricsRef.current.reset();
+      turnMetricsRef.current.clear();
+      const url = `/api/v1/talk/${targetSessionId}/metrics`;
+      const body = JSON.stringify(payload);
+      if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+        const sent = navigator.sendBeacon(url, new Blob([body], { type: "application/json" }));
+        if (sent) return;
+      }
+      if (typeof fetch === "function") {
+        void fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body,
+          keepalive: true,
+        }).catch(() => undefined);
+      }
+    } catch {
+      // Best-effort telemetry must never disrupt the conversation room.
+    }
+  }
+
   useEffect(() => {
     stopVoiceRef.current = stopVoice;
+    flushMetricsRef.current = () => {
+      if (sessionId) flushMetrics(sessionId);
+    };
   });
 
   function toggleVoice() {
@@ -566,6 +664,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
    * transcript held no words or only a backchannel (resumeVoice), so a cough does not end an answer (mission T3).
    */
   function bargeIn() {
+    const onsetMs = monotonicMs();
     cue.stop();
     const run = playback.current;
     if (!run) {
@@ -600,6 +699,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           segment: run.playing.segment,
           lastFinished: run.lastFinished,
         },
+        onsetMs,
       };
       return;
     }
@@ -621,6 +721,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       unheard: result.unheard,
       timer: window.setTimeout(confirmBargeIn, HOLD_MAX_MS),
       resumePcm: null,
+      onsetMs,
     };
   }
 
@@ -632,6 +733,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     held.current = null;
     setPausedForHold(false);
     stopVoice();
+    metricsRef.current.recordDecisiveBargeIn(Math.max(0, monotonicMs() - hold.onsetMs));
     pendingHeard.current = { turnRequestId: hold.requestId, ...hold.heard };
     setInterrupted((prev) => {
       const next = { ...prev };
@@ -648,6 +750,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     held.current = null;
     setPausedForHold(false);
     setDucked(false);
+    metricsRef.current.recordBackchannelResume();
+    metricsRef.current.recordFalseBargeInSuppressed();
     if (hold.resumePcm) {
       void playAnswer(hold.requestId, hold.resumePcm.view, {
         position: hold.resumePcm.position,
@@ -681,9 +785,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         }
         const segmentCount = Math.max(1, Number(response.headers.get("x-segment-count")) || 1);
         const gapAfterMs = Math.min(1000, Math.max(0, Number(response.headers.get("x-gap-after-ms")) || 0));
+        const provenanceVerified =
+          response.headers.get("x-ai-voice") === "1" && response.headers.get("x-ai-generated") === "true";
         const url = URL.createObjectURL(await response.blob());
         objectUrls.current.push(url);
-        return { url, segmentCount, gapAfterMs };
+        return { url, segmentCount, gapAfterMs, provenanceVerified };
       } catch {
         clips.current.delete(key);
         return { code: "network" };
@@ -797,13 +903,24 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           input.state.playing = { index: input.index, segment: input.segment, position: input.position };
           setSpeaking({ requestId: input.requestId, index: input.index, segment: input.segment });
           talkLatency().mark(input.requestId, "firstAudio");
+          const turnMetric = turnMetricsRef.current.get(input.requestId);
+          if (turnMetric && !turnMetric.firstAudioMarked) {
+            turnMetric.firstAudioMarked = true;
+            metricsRef.current.markFirstAudio(turnMetric.turnIndex, monotonicMs(), {
+              transport: "pcm_stream",
+              provenanceVerified: true,
+            });
+          }
         },
       });
       if (input.run !== voiceRun.current || result.aborted) {
         return { kind: "aborted" };
       }
       return { kind: "played", segmentCount, gapAfterMs };
-    } catch {
+    } catch (err) {
+      if (err instanceof PcmStreamPlayerError && err.reason === "missing_ai_provenance") {
+        metricsRef.current.recordProvenanceRejected();
+      }
       if (input.run !== voiceRun.current) return { kind: "aborted" };
       return firstAudioStarted ? { kind: "failed_after_start" } : { kind: "fallback" };
     } finally {
@@ -946,6 +1063,17 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         try {
           await player.play();
           talkLatency().mark(requestId, "firstAudio");
+          const turnMetric = turnMetricsRef.current.get(requestId);
+          if (turnMetric && !turnMetric.firstAudioMarked) {
+            turnMetric.firstAudioMarked = true;
+            metricsRef.current.markFirstAudio(turnMetric.turnIndex, monotonicMs(), {
+              transport: "blob_fallback",
+              provenanceVerified: clip.provenanceVerified,
+            });
+            if (!clip.provenanceVerified) {
+              metricsRef.current.recordProvenanceRejected();
+            }
+          }
         } catch (error) {
           if (run !== voiceRun.current) return;
           stopWait.current?.();
@@ -1055,6 +1183,30 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     // What the listener heard of the last answer they spoke over. Sent with this turn, then cleared once accepted.
     const heard = pendingHeard.current;
     talkLatency().sent(requestId);
+    if (!turnMetricsRef.current.has(requestId)) {
+      const spoken = pendingSpokenTurnRef.current;
+      pendingSpokenTurnRef.current = null;
+      const now = monotonicMs();
+      const turnIndex = metricsRef.current.beginTurn(
+        spoken
+          ? {
+              locale,
+              speechEndMs: spoken.speechEndMs,
+              sttCommitMs: spoken.sttCommitMs ?? now,
+              endReason: spoken.endReason,
+            }
+          : {
+              locale,
+              speechEndMs: now,
+              sttCommitMs: now,
+            },
+      );
+      turnMetricsRef.current.set(requestId, {
+        turnIndex,
+        firstLineMarked: false,
+        firstAudioMarked: false,
+      });
+    }
     try {
       const response = await fetch(`/api/v1/talk/${sessionId}/turns`, {
         method: "POST",
@@ -1093,6 +1245,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             } else if (item.event === "line") {
               const streamed = parseLineEvent(item.data);
               if (!streamed) continue;
+              const turnMetric = turnMetricsRef.current.get(requestId);
+              if (turnMetric && !turnMetric.firstLineMarked) {
+                turnMetric.firstLineMarked = true;
+                metricsRef.current.markFirstLineSse(turnMetric.turnIndex, monotonicMs());
+              }
               streamedLines.set(streamed.index, streamed.line);
               const orderedLines = [...streamedLines.entries()]
                 .sort((a, b) => a[0] - b[0])
@@ -1137,6 +1294,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               }
             } else if (item.event === "answer") {
               talkLatency().mark(requestId, "answer");
+              const turnMetric = turnMetricsRef.current.get(requestId);
+              if (turnMetric && !turnMetric.firstLineMarked) {
+                turnMetric.firstLineMarked = true;
+                metricsRef.current.markFirstLineSse(turnMetric.turnIndex, monotonicMs());
+              }
               view = JSON.parse(item.data) as TalkAnswerView;
               resolveFullAnswer(view);
             } else if (item.event === "error") {
@@ -1234,6 +1396,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   function restart() {
     pendingHeard.current = null;
+    pendingSpokenTurnRef.current = null;
+    turnMetricsRef.current.clear();
+    metricsRef.current.reset();
     setSessionId(null);
     setAttempt((value) => value + 1);
   }
@@ -1341,6 +1506,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     stopVoice();
     await stopTurn();
     stopRecorder();
+    flushMetrics(sessionId);
     try {
       const response = await fetch(`/api/v1/talk/${sessionId}/goodbye`, { method: "POST" });
       if (!response.ok) throw new Error("goodbye_failed");

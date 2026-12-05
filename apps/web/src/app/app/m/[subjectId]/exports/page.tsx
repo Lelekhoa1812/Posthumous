@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import pageStyles from "@/components/app/page.module.css";
 import { ErasurePanel } from "@/components/exports/erasure-panel";
 import { ExportStudio } from "@/components/exports/export-studio";
+import { UsageSummary } from "@/components/exports/usage-summary";
 import { requireActor } from "@/lib/auth/server";
 import { LOCALE_COOKIE, readLocaleCookie } from "@/lib/i18n/locale";
 import { loadMemorial } from "@/lib/memorial-data";
@@ -46,6 +47,7 @@ export default async function ExportsPage({ params }: { params: Promise<{ subjec
           </p>
         </div>
       </header>
+      <UsageSummary subjectId={subjectId} />
       <ExportStudio subjectId={subjectId} initialExports={initialExports} initialError={initialError} />
       <ErasurePanel subjectId={subjectId} subjectName={memorial.displayName} />
     </div>

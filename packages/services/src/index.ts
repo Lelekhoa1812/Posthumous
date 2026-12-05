@@ -167,3 +167,10 @@ export {
   type RequestSubjectErasureInput,
   type RequestSubjectErasureResult,
 } from "./erasure";
+export {
+  GetMemorialUsageSummarySchema,
+  MemorialUsageSummarySchema,
+  getMemorialUsageSummary,
+  type GetMemorialUsageSummaryInput,
+  type MemorialUsageSummary,
+} from "./usage";
