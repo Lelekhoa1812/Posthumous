@@ -211,8 +211,9 @@ describe.skipIf(!runIntegration)("subject export hardening (0033, test branch)",
   });
 
   it("stops requests and downloads once the export consent has expired (finding 5)", async () => {
-    const ready = (await services.listExports({ accountId: self }, subjectId)).find((e) => e.state === "READY");
-    const built = await services.getExport({ accountId: self }, subjectId, ready!.id);
+    const fresh = await services.requestExport({ accountId: self }, subjectId);
+    await markFixtureReady(fresh.export.id);
+    const built = await services.getExport({ accountId: self }, subjectId, fresh.export.id);
     expect(built.state).toBe("READY");
 
     await db.withOwner((tx) =>

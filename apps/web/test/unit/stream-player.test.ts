@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   PcmInt16Decoder,
+  PcmStreamPlayerError,
   PlayedTimeTracker,
   StreamResampler,
   computePlayedMs,
+  createPcmStreamPlayer,
   parseStreamingWavHeader,
 } from "@/lib/talk/stream-player";
 
@@ -268,5 +270,259 @@ describe("StreamResampler and PlayedTimeTracker", () => {
     const stoppedMs = tracker.onStop(6_000);
     expect(stoppedMs).toBe(250);
     expect(tracker.currentPlayedMs(9_999)).toBe(250);
+  });
+
+  it("maintains exact phase continuity across fragmented chunks for 24 kHz -> 44.1 kHz sine resampling with zero boundary click", () => {
+    const fromRate = 24_000;
+    const toRate = 44_100;
+    const freqHz = 440;
+    const totalInputSamples = 4_800; // 200 ms at 24 kHz
+
+    const sine = new Float32Array(totalInputSamples);
+    for (let n = 0; n < totalInputSamples; n += 1) {
+      sine[n] = Math.sin((2 * Math.PI * freqHz * n) / fromRate);
+    }
+
+    // Continuous single-shot baseline.
+    const baselineResampler = new StreamResampler(fromRate, toRate);
+    const baseline = baselineResampler.process(sine);
+
+    // Fragmented streaming chunks across irregular, prime, and single-sample boundaries.
+    const streamResampler = new StreamResampler(fromRate, toRate);
+    const chunkSizes = [1, 2, 3, 7, 13, 29, 31, 64, 113, 147, 257, 509];
+    const pieces: Float32Array[] = [];
+    let offset = 0;
+    let sizeIdx = 0;
+    while (offset < sine.length) {
+      const len = Math.min(chunkSizes[sizeIdx % chunkSizes.length]!, sine.length - offset);
+      pieces.push(streamResampler.process(sine.subarray(offset, offset + len)));
+      offset += len;
+      sizeIdx += 1;
+    }
+
+    const totalOut = pieces.reduce((sum, p) => sum + p.length, 0);
+    const streamed = new Float32Array(totalOut);
+    let writePos = 0;
+    for (const piece of pieces) {
+      streamed.set(piece, writePos);
+      writePos += piece.length;
+    }
+
+    // Exact output sample count and sample-for-sample identity with the continuous baseline.
+    expect(streamed.length).toBe(baseline.length);
+    let maxAbsError = 0;
+    for (let i = 0; i < baseline.length; i += 1) {
+      const err = Math.abs(streamed[i]! - baseline[i]!);
+      if (err > maxAbsError) maxAbsError = err;
+    }
+    expect(maxAbsError).toBeLessThan(1e-6);
+
+    // Max sample-to-sample jump across the entire fragmented stream matches continuous sine slope.
+    let baselineMaxJump = 0;
+    let streamedMaxJump = 0;
+    for (let i = 1; i < baseline.length; i += 1) {
+      const bJump = Math.abs(baseline[i]! - baseline[i - 1]!);
+      const sJump = Math.abs(streamed[i]! - streamed[i - 1]!);
+      if (bJump > baselineMaxJump) baselineMaxJump = bJump;
+      if (sJump > streamedMaxJump) streamedMaxJump = sJump;
+    }
+    const theoreticalMaxJump = (2 * Math.PI * freqHz) / toRate;
+    expect(streamedMaxJump).toBeCloseTo(baselineMaxJump, 6);
+    expect(streamedMaxJump).toBeLessThanOrEqual(theoreticalMaxJump + 1e-4);
+
+    // reset() clears fractional phase and trailing sample cleanly for the next utterance.
+    streamResampler.reset();
+    const restarted = streamResampler.process(sine.subarray(0, 120));
+    const fresh = new StreamResampler(fromRate, toRate).process(sine.subarray(0, 120));
+    expect(restarted.length).toBe(fresh.length);
+    for (let i = 0; i < fresh.length; i += 1) {
+      expect(restarted[i]).toBeCloseTo(fresh[i]!, 6);
+    }
+  });
+});
+
+class MockGainParam {
+  value = 1;
+  cancelScheduledValues(): void {}
+  setValueAtTime(v: number): void {
+    this.value = v;
+  }
+  linearRampToValueAtTime(v: number): void {
+    this.value = v;
+  }
+  setTargetAtTime(v: number): void {
+    this.value = v;
+  }
+}
+
+class MockGainNode {
+  readonly gain = new MockGainParam();
+  connect(dest: unknown): unknown {
+    return dest;
+  }
+  disconnect(): void {}
+}
+
+class MockWorkletPort {
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  pushedSamples = 0;
+  postMessage(message: { type: string; samples?: Float32Array }): void {
+    if (message.type === "push" && message.samples) {
+      this.pushedSamples += message.samples.length;
+    } else if (message.type === "end") {
+      queueMicrotask(() => {
+        this.onmessage?.({
+          data: { type: "ended", playedSamples: this.pushedSamples, underrunCount: 0 },
+        } as MessageEvent);
+      });
+    } else if (message.type === "flush") {
+      this.onmessage?.({
+        data: { type: "flushed", playedSamples: this.pushedSamples, underrunCount: 0 },
+      } as MessageEvent);
+    }
+  }
+}
+
+class MockWorkletNode {
+  readonly port = new MockWorkletPort();
+  connect(dest: unknown): unknown {
+    return dest;
+  }
+  disconnect(): void {}
+}
+
+class MockSafariAudioContext {
+  readonly sampleRate: number;
+  currentTime = 0;
+  state: AudioContextState | "interrupted";
+  resumeCalls = 0;
+  private readonly onResume: () => Promise<void>;
+  readonly destination = { kind: "mock-destination" };
+  readonly audioWorklet = {
+    addModule: async () => undefined,
+  };
+
+  constructor(opts: {
+    sampleRate?: number;
+    initialState?: AudioContextState | "interrupted";
+    onResume?: () => Promise<void>;
+  } = {}) {
+    this.sampleRate = opts.sampleRate ?? 44_100;
+    this.state = opts.initialState ?? "suspended";
+    this.onResume =
+      opts.onResume ??
+      (async () => {
+        this.state = "running";
+      });
+  }
+
+  createGain(): MockGainNode {
+    return new MockGainNode();
+  }
+
+  async resume(): Promise<void> {
+    this.resumeCalls += 1;
+    await this.onResume();
+  }
+
+  async close(): Promise<void> {
+    this.state = "closed";
+  }
+}
+
+function streamOf(bytes: Uint8Array): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  });
+}
+
+describe("PcmStreamPlayer: Safari/iOS AudioContext resume and lifecycle hardening", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("resumes a suspended or iOS-interrupted AudioContext cleanly before streaming 24 kHz -> 44.1 kHz playback", async () => {
+    vi.stubGlobal("AudioContext", MockSafariAudioContext);
+    vi.stubGlobal("AudioWorkletNode", MockWorkletNode);
+
+    for (const initialState of ["suspended", "interrupted"] as const) {
+      const ctx = new MockSafariAudioContext({ sampleRate: 44_100, initialState });
+      const player = await createPcmStreamPlayer({ audioContext: ctx as unknown as AudioContext });
+      const pcm = new Uint8Array(480 * 2); // 20 ms at 24 kHz
+      const wav = buildStreamingWav({ sampleRate: 24_000, pcmPayload: pcm });
+
+      const result = await player.playStream(streamOf(wav));
+      expect(ctx.resumeCalls).toBe(1);
+      expect(ctx.state).toBe("running");
+      expect(result.aborted).toBe(false);
+      expect(result.header.provenance.icmt).toContain("AI_REPRESENTATION");
+      await player.dispose();
+    }
+  });
+
+  it("rejects with context_suspended and cancels the stream body when resume fails to reach running state", async () => {
+    vi.stubGlobal("AudioContext", MockSafariAudioContext);
+    vi.stubGlobal("AudioWorkletNode", MockWorkletNode);
+
+    const ctx = new MockSafariAudioContext({
+      sampleRate: 44_100,
+      initialState: "suspended",
+      onResume: async () => {
+        // Simulates Safari autoplay policy refusing to transition out of suspended.
+      },
+    });
+    const player = await createPcmStreamPlayer({ audioContext: ctx as unknown as AudioContext });
+
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled = true;
+      },
+    });
+
+    await expect(player.playStream(body)).rejects.toMatchObject({
+      name: "PcmStreamPlayerError",
+      reason: "context_suspended",
+    } satisfies Partial<PcmStreamPlayerError>);
+    expect(ctx.resumeCalls).toBe(1);
+    expect(cancelled).toBe(true);
+    await player.dispose();
+  });
+
+  it("falls back to default device sample rate when AudioContext rejects a 24 kHz constructor option", async () => {
+    class MockRateConstrainedAudioContext extends MockSafariAudioContext {
+      constructor(options?: AudioContextOptions) {
+        if (options?.sampleRate === 24_000) {
+          throw new RangeError("Hardware does not support 24000 Hz");
+        }
+        super({ sampleRate: 48_000, initialState: "running" });
+      }
+    }
+    vi.stubGlobal("AudioContext", MockRateConstrainedAudioContext);
+    vi.stubGlobal("AudioWorkletNode", MockWorkletNode);
+
+    const player = await createPcmStreamPlayer();
+    const wav = buildStreamingWav({ sampleRate: 24_000, pcmPayload: new Uint8Array(240 * 2) });
+    const result = await player.playStream(streamOf(wav));
+    expect(result.aborted).toBe(false);
+    await player.dispose();
+  });
+
+  it("resolves bargeInStop cleanly when interrupted immediately by stopImmediate", async () => {
+    vi.stubGlobal("AudioContext", MockSafariAudioContext);
+    vi.stubGlobal("AudioWorkletNode", MockWorkletNode);
+
+    const ctx = new MockSafariAudioContext({ sampleRate: 24_000, initialState: "running" });
+    const player = await createPcmStreamPlayer({ audioContext: ctx as unknown as AudioContext });
+
+    const bargeInPromise = player.bargeInStop();
+    player.stopImmediate();
+    const res = await bargeInPromise;
+    expect(res.playedMs).toBe(0);
+    await player.dispose();
   });
 });

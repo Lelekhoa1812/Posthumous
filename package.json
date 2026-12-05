@@ -18,7 +18,8 @@
     "eval": "pnpm --filter @posthumous/evaluation eval --",
     "probe:providers": "node scripts/probe/providers.mjs",
     "probe:fish-paid": "node scripts/probe/fish-paid.mjs",
-    "smoke": "node scripts/ops/smoke.mjs"
+    "smoke": "node scripts/ops/smoke.mjs",
+    "ops:restore-drill": "node scripts/ops/restore-drill.mjs"
   },
   "devDependencies": {
     "playwright": "1.65.1",

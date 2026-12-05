@@ -5,6 +5,7 @@ import { ServiceError } from "../../src/errors";
 
 const testUrl = process.env.NEON_POSTGRES_URL_TEST;
 const runIntegration = Boolean(testUrl);
+const hasStorage = Boolean(process.env.AWS_ENDPOINT_URL_S3);
 const live = process.env.STORIES_LIVE === "1";
 
 if (runIntegration && testUrl) {
@@ -12,6 +13,8 @@ if (runIntegration && testUrl) {
   process.env.NEON_POSTGRES_URL = testUrl;
   delete process.env.NEON_POSTGRES_URL_DIRECT;
 }
+// CI holds only Neon test + Upstash secrets; locally a missing storage endpoint is a hard failure.
+if (runIntegration && !hasStorage && !process.env.CI) throw new Error("AWS_ENDPOINT_URL_S3 required");
 
 const run = randomUUID().slice(0, 8);
 let dims = 2048;
@@ -74,7 +77,7 @@ async function storiesFixtureVectors(inputs: string[]): Promise<number[][]> {
   });
 }
 
-describe.skipIf(!runIntegration)("keeper stories on the test branch", () => {
+describe.skipIf(!runIntegration || !hasStorage)("keeper stories on the test branch", () => {
   let services: typeof import("../../src/index");
   let db: typeof import("@posthumous/db");
   let storage: typeof import("@posthumous/storage");

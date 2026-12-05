@@ -19,6 +19,8 @@ export const DUCK_RAMP_MS = 60;
 export const DUCK_TIME_CONSTANT_S = DUCK_RAMP_MS / 3_000;
 /** Anti-click linear fade-out window on barge-in before flushing the worklet ring buffer (ms). */
 export const BARGE_IN_FADE_MS = 15;
+/** Bounded wait for Safari/iOS AudioContext.resume() before failing over to fallback playback (ms). */
+export const AUDIO_CONTEXT_RESUME_TIMEOUT_MS = 1_000;
 
 const AI_DISCLOSURE_MARKER = "AI_REPRESENTATION";
 const PLACEHOLDER_SIZE_FLOOR = 0xffff_0000;
@@ -255,21 +257,53 @@ export class PcmInt16Decoder {
   }
 }
 
+function gcd(a: number, b: number): number {
+  let x = Math.abs(Math.trunc(a));
+  let y = Math.abs(Math.trunc(b));
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x || 1;
+}
+
 /**
  * Stateful phase-continuous linear resampler for mismatched WAV and AudioContext sample rates.
+ *
+ * Uses exact rational integer phase accumulation (`fromRate / toRate` reduced by GCD) for integer
+ * sample rates so arbitrarily fragmented network chunks remain bit-for-bit phase-continuous with
+ * zero cumulative floating-point drift at non-integer ratios such as 24 kHz -> 44.1 kHz.
  * Returns the input chunk unchanged when `fromRate === toRate`.
  */
 export class StreamResampler {
   private readonly ratio: number;
+  private readonly useExactRational: boolean;
+  private readonly stepNum: number;
+  private readonly stepDen: number;
   private hasPrev = false;
   private prevSample = 0;
-  private phase = 0;
+  private phaseInt = 0;
+  private phaseFracNum = 0;
+  private phaseFloat = 0;
 
   constructor(
     readonly fromRate: number,
     readonly toRate: number,
   ) {
+    if (!Number.isFinite(fromRate) || fromRate <= 0 || !Number.isFinite(toRate) || toRate <= 0) {
+      throw new RangeError("StreamResampler requires finite positive sample rates");
+    }
     this.ratio = fromRate / toRate;
+    this.useExactRational = Number.isInteger(fromRate) && Number.isInteger(toRate);
+    if (this.useExactRational) {
+      const divisor = gcd(fromRate, toRate);
+      this.stepNum = fromRate / divisor;
+      this.stepDen = toRate / divisor;
+    } else {
+      this.stepNum = 1;
+      this.stepDen = 1;
+    }
   }
 
   process(input: Float32Array): Float32Array {
@@ -278,40 +312,92 @@ export class StreamResampler {
     // Prepend previous chunk's final sample so interpolation across chunk boundaries stays continuous.
     const startOffset = this.hasPrev ? 1 : 0;
     const len = input.length + startOffset;
-    const at = (index: number): number => {
-      if (this.hasPrev && index === 0) return this.prevSample;
-      return input[index - startOffset] ?? 0;
-    };
-
     const maxIndex = len - 1;
-    const estimated = Math.max(0, Math.ceil((maxIndex - this.phase) / this.ratio) + 1);
+    const prev = this.prevSample;
+    const hasPrev = this.hasPrev;
+
+    if (this.useExactRational) {
+      const stepNum = this.stepNum;
+      const stepDen = this.stepDen;
+      let pInt = this.phaseInt;
+      let pFrac = this.phaseFracNum;
+
+      if (pInt > maxIndex || (pInt === maxIndex && pFrac > 0)) {
+        this.phaseInt = pInt - maxIndex;
+        this.prevSample = input[input.length - 1] ?? 0;
+        this.hasPrev = true;
+        return new Float32Array(0);
+      }
+
+      const startNum = pInt * stepDen + pFrac;
+      const maxNum = maxIndex * stepDen;
+      const count = Math.floor((maxNum - startNum) / stepNum) + 1;
+      const out = new Float32Array(count);
+      const invStepDen = 1 / stepDen;
+
+      for (let written = 0; written < count; written += 1) {
+        const s0 = hasPrev && pInt === 0 ? prev : (input[pInt - startOffset] ?? 0);
+        if (pFrac === 0) {
+          out[written] = s0;
+        } else {
+          const i1 = pInt + 1;
+          const s1 = hasPrev && i1 === 0 ? prev : (input[i1 - startOffset] ?? 0);
+          out[written] = s0 + (s1 - s0) * (pFrac * invStepDen);
+        }
+
+        const nextFrac = pFrac + stepNum;
+        if (nextFrac >= stepDen) {
+          pInt += Math.floor(nextFrac / stepDen);
+          pFrac = nextFrac % stepDen;
+        } else {
+          pFrac = nextFrac;
+        }
+      }
+
+      // Shift phase relative to the next chunk (where current final sample becomes index 0).
+      this.phaseInt = pInt - maxIndex;
+      this.phaseFracNum = pFrac;
+      this.prevSample = input[input.length - 1] ?? 0;
+      this.hasPrev = true;
+      return out;
+    }
+
+    const startPhase = this.phaseFloat;
+    if (startPhase > maxIndex) {
+      this.phaseFloat = startPhase - maxIndex;
+      this.prevSample = input[input.length - 1] ?? 0;
+      this.hasPrev = true;
+      return new Float32Array(0);
+    }
+
+    const estimated = Math.max(0, Math.floor((maxIndex - startPhase) / this.ratio) + 2);
     const out = new Float32Array(estimated);
     let written = 0;
-    let pos = this.phase;
+    let pos = startPhase;
 
-    while (pos <= maxIndex) {
+    while (pos <= maxIndex && written < out.length) {
       const i0 = Math.floor(pos);
       const i1 = Math.min(maxIndex, i0 + 1);
       const frac = pos - i0;
-      const s0 = at(i0);
-      const s1 = at(i1);
+      const s0 = hasPrev && i0 === 0 ? prev : (input[i0 - startOffset] ?? 0);
+      const s1 = hasPrev && i1 === 0 ? prev : (input[i1 - startOffset] ?? 0);
       out[written] = s0 + (s1 - s0) * frac;
       written += 1;
-      pos += this.ratio;
+      pos = startPhase + written * this.ratio;
     }
 
-    // Shift phase relative to the next chunk (where current last sample becomes index 0).
-    this.phase = pos - maxIndex;
+    this.phaseFloat = pos - maxIndex;
     this.prevSample = input[input.length - 1] ?? 0;
     this.hasPrev = true;
-
     return written === out.length ? out : out.subarray(0, written).slice();
   }
 
   reset(): void {
     this.hasPrev = false;
     this.prevSample = 0;
-    this.phase = 0;
+    this.phaseInt = 0;
+    this.phaseFracNum = 0;
+    this.phaseFloat = 0;
   }
 }
 
@@ -381,7 +467,7 @@ export class PlayedTimeTracker {
 
 export class PcmStreamPlayerError extends Error {
   constructor(
-    public readonly reason: StreamingWavHeaderErrorReason | "worklet_unavailable" | "disposed",
+    public readonly reason: StreamingWavHeaderErrorReason | "worklet_unavailable" | "context_suspended" | "disposed",
     message: string,
   ) {
     super(message);
@@ -415,9 +501,9 @@ export type PcmStreamPlayResult = {
 };
 
 type WorkletMessage =
-  | { type: "progress"; playedSamples: number; bufferedSamples: number; underrunCount: number }
-  | { type: "ended"; playedSamples: number; underrunCount: number }
-  | { type: "flushed"; playedSamples: number };
+  | { type: "progress"; playedSamples: number; bufferedSamples: number; underrunCount: number; droppedSamples?: number }
+  | { type: "ended"; playedSamples: number; underrunCount: number; droppedSamples?: number }
+  | { type: "flushed"; playedSamples: number; underrunCount?: number; droppedSamples?: number };
 
 const loadedWorkletContexts = new WeakSet<BaseAudioContext>();
 
@@ -451,7 +537,10 @@ export class PcmStreamPlayer {
   private disposed = false;
   private activeAbort: AbortController | null = null;
   private activeFinish: ((result: { aborted: boolean; underrunCount: number }) => void) | null = null;
+  private activeDecoder: PcmInt16Decoder | null = null;
+  private activeResampler: StreamResampler | null = null;
   private fadeTimer: ReturnType<typeof setTimeout> | null = null;
+  private fadeResolve: (() => void) | null = null;
   private lastUnderrunCount = 0;
 
   private constructor(
@@ -483,6 +572,9 @@ export class PcmStreamPlayer {
         this.activeFinish = null;
         finish?.({ aborted: false, underrunCount: msg.underrunCount });
       } else if (msg.type === "flushed") {
+        if (typeof msg.underrunCount === "number") {
+          this.lastUnderrunCount = msg.underrunCount;
+        }
         this.tracker.onStop(msg.playedSamples);
       }
     };
@@ -490,12 +582,26 @@ export class PcmStreamPlayer {
 
   /** Initialises the AudioContext, loads the worklet module once per context, and wires the output graph. */
   static async create(options: PcmStreamPlayerOptions = {}): Promise<PcmStreamPlayer> {
-    if (typeof AudioContext === "undefined" || typeof AudioWorkletNode === "undefined") {
+    const AudioCtxCtor =
+      typeof AudioContext !== "undefined"
+        ? AudioContext
+        : (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtxCtor || typeof AudioWorkletNode === "undefined") {
       throw new PcmStreamPlayerError("worklet_unavailable", "AudioWorklet is not supported in this environment");
     }
 
     const ownsContext = !options.audioContext;
-    const ctx = options.audioContext ?? new AudioContext({ sampleRate: PCM_DEFAULT_SAMPLE_RATE });
+    let ctx: AudioContext;
+    if (options.audioContext) {
+      ctx = options.audioContext;
+    } else {
+      // Safari/iOS hardware may reject a custom 24 kHz rate; fall back to the native output rate and resample.
+      try {
+        ctx = new AudioCtxCtor({ sampleRate: PCM_DEFAULT_SAMPLE_RATE });
+      } catch {
+        ctx = new AudioCtxCtor();
+      }
+    }
     if (!ctx.audioWorklet) {
       if (ownsContext) await ctx.close().catch(() => undefined);
       throw new PcmStreamPlayerError("worklet_unavailable", "AudioContext.audioWorklet is unavailable");
@@ -536,6 +642,41 @@ export class PcmStreamPlayer {
   }
 
   /**
+   * Resumes a suspended or iOS-Safari `"interrupted"` AudioContext with a bounded wait so autoplay
+   * policies never hang streaming playback indefinitely.
+   */
+  private async ensureContextRunning(timeoutMs = AUDIO_CONTEXT_RESUME_TIMEOUT_MS): Promise<boolean> {
+    const state = this.ctx.state as string;
+    if (state === "running") return true;
+    if (state === "closed" || this.disposed) return false;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      await Promise.race([
+        this.ctx.resume(),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+        }),
+      ]);
+    } catch {
+      return false;
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+    return !this.disposed && (this.ctx.state as string) === "running";
+  }
+
+  private clearFadeTimer(): void {
+    if (this.fadeTimer !== null) {
+      clearTimeout(this.fadeTimer);
+      this.fadeTimer = null;
+    }
+    const resolve = this.fadeResolve;
+    this.fadeResolve = null;
+    resolve?.();
+  }
+
+  /**
    * Plays a streaming RIFF/WAVE PCM body with verified `LIST/INFO` AI provenance.
    * Resolves once the worklet finishes draining the stream or playback is stopped/aborted.
    */
@@ -546,8 +687,16 @@ export class PcmStreamPlayer {
 
     // Stop any prior active stream cleanly before starting the next line or segment.
     this.stopImmediate();
-    if (this.ctx.state === "suspended") {
-      await this.ctx.resume().catch(() => undefined);
+    const running = await this.ensureContextRunning();
+    if (!running) {
+      await body.cancel().catch(() => undefined);
+      if (this.disposed) {
+        throw new PcmStreamPlayerError("disposed", "PcmStreamPlayer has been disposed");
+      }
+      throw new PcmStreamPlayerError(
+        "context_suspended",
+        "AudioContext remained suspended or interrupted after resume attempt",
+      );
     }
     if (this.audioEl && this.audioEl.paused) {
       void this.audioEl.play().catch(() => undefined);
@@ -620,6 +769,8 @@ export class PcmStreamPlayer {
           opts.onHeader?.(header);
           decoder = new PcmInt16Decoder(header.channels);
           resampler = new StreamResampler(header.sampleRate, this.ctx.sampleRate);
+          this.activeDecoder = decoder;
+          this.activeResampler = resampler;
 
           const trailingPcm = headerBuf.subarray(header.dataOffset);
           headerBuf = new Uint8Array(0);
@@ -658,13 +809,19 @@ export class PcmStreamPlayer {
       if (this.activeAbort === abortController) {
         this.activeAbort = null;
       }
+      if (this.activeDecoder === decoder) {
+        this.activeDecoder = null;
+      }
+      if (this.activeResampler === resampler) {
+        this.activeResampler = null;
+      }
       reader.releaseLock();
     }
   }
 
   /** Smoothly ducks playback volume over 60 ms using exponential `setTargetAtTime`. */
   duck(targetGain = 0.15): void {
-    if (this.disposed) return;
+    if (this.disposed || this.ctx.state === "closed") return;
     const clamped = Math.max(0, Math.min(1, targetGain));
     const now = this.ctx.currentTime;
     this.gainNode.gain.cancelScheduledValues(now);
@@ -673,7 +830,7 @@ export class PcmStreamPlayer {
 
   /** Smoothly restores full playback volume over 60 ms using `setTargetAtTime`. */
   unduck(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.ctx.state === "closed") return;
     const now = this.ctx.currentTime;
     this.gainNode.gain.cancelScheduledValues(now);
     this.gainNode.gain.setTargetAtTime(1, now, DUCK_TIME_CONSTANT_S);
@@ -687,11 +844,11 @@ export class PcmStreamPlayer {
     const playedMs = this.tracker.currentPlayedMs(monotonicNowMs());
     this.tracker.onStop();
     this.activeAbort?.abort();
-
-    if (this.fadeTimer !== null) {
-      clearTimeout(this.fadeTimer);
-      this.fadeTimer = null;
-    }
+    this.activeDecoder?.reset();
+    this.activeDecoder = null;
+    this.activeResampler?.reset();
+    this.activeResampler = null;
+    this.clearFadeTimer();
 
     if (!this.disposed) {
       const now = this.ctx.currentTime;
@@ -701,8 +858,10 @@ export class PcmStreamPlayer {
       this.gainNode.gain.linearRampToValueAtTime(0, now + BARGE_IN_FADE_MS / 1000);
 
       await new Promise<void>((resolve) => {
+        this.fadeResolve = resolve;
         this.fadeTimer = setTimeout(() => {
           this.fadeTimer = null;
+          this.fadeResolve = null;
           if (!this.disposed) {
             this.workletNode.port.postMessage({ type: "flush" });
             this.gainNode.gain.cancelScheduledValues(this.ctx.currentTime);
@@ -720,13 +879,14 @@ export class PcmStreamPlayer {
     return { playedMs };
   }
 
-  /** Immediately flushes buffered audio without waiting for a fade window. */
+  /** Immediately flushes buffered audio and resets stateful decoder/resampler without waiting for a fade window. */
   stopImmediate(): void {
-    if (this.fadeTimer !== null) {
-      clearTimeout(this.fadeTimer);
-      this.fadeTimer = null;
-    }
+    this.clearFadeTimer();
     this.activeAbort?.abort();
+    this.activeDecoder?.reset();
+    this.activeDecoder = null;
+    this.activeResampler?.reset();
+    this.activeResampler = null;
     this.tracker.onStop();
     if (!this.disposed) {
       this.workletNode.port.postMessage({ type: "flush" });

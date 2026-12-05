@@ -136,6 +136,10 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
   const lastT = useRef(0);
   const agentSpeaking = useRef(false);
   const muted = useRef(false);
+  /** True while the browser tab is hidden; pauses VAD capture and aborts speculative prefetch. */
+  const hiddenRef = useRef(typeof document !== "undefined" && document.visibilityState === "hidden");
+  /** Active microphone MediaStream owned by the hands-free effect so visibility changes can mute tracks cleanly. */
+  const streamRef = useRef<MediaStream | null>(null);
   /** Incremented on every start and stop, so a transcription that finishes after a stop is dropped. */
   const generation = useRef(0);
   const queue = useRef<Promise<void>>(Promise.resolve());
@@ -213,6 +217,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
   const openScribe = useCallback(
     async (gen: number, force = false): Promise<void> => {
       if (gen !== generation.current) return;
+      if (hiddenRef.current) return;
       const { enabled, sessionId, locale, realtime } = latest.current;
       if (!enabled || !sessionId || !realtimeWanted({ realtime })) return;
       if (scribeOpeningRef.current) return;
@@ -230,6 +235,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
         }
         if (
           gen !== generation.current ||
+          hiddenRef.current ||
           !latest.current.enabled ||
           latest.current.sessionId !== sessionId ||
           latest.current.locale !== locale ||
@@ -484,6 +490,8 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
       const tMs = (sampleCount.current / VAD_SAMPLE_RATE) * 1000;
       sampleCount.current += frame.samples.length;
       lastT.current = tMs;
+      // Never buffer or process stray room audio while the tab is hidden.
+      if (hiddenRef.current) return;
       const item: Frame = { tMs, samples: frame.samples };
       history.current.push(item);
       while (history.current.length > 0 && tMs - history.current[0]!.tMs > HISTORY_MS) history.current.shift();
@@ -540,15 +548,22 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
         stopStream();
         return;
       }
+      hiddenRef.current = typeof document !== "undefined" && document.visibilityState === "hidden";
+      streamRef.current = stream;
+      if (hiddenRef.current) {
+        for (const track of stream.getAudioTracks()) track.enabled = false;
+      }
       try {
         detector = await createVoiceDetector(stream, handleFrame);
         if (cancelled || gen !== generation.current) {
           await detector.destroy().catch(() => undefined);
+          streamRef.current = null;
           stopStream();
           return;
         }
         await detector.start();
       } catch {
+        streamRef.current = null;
         stopStream();
         if (!cancelled && gen === generation.current) latest.current.onFailed("detector");
         return;
@@ -567,6 +582,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
       resetPrefetch();
       closeScribe();
       void detector?.destroy().catch(() => undefined);
+      streamRef.current = null;
       stopStream();
       stream = null;
       endpointer.current = null;
@@ -577,6 +593,69 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
       setStatus(IDLE);
     };
   }, [options.enabled, options.sessionId, options.noiseSuppression, closeScribe, handleFrame, resetMachine, resetPrefetch]);
+
+  // Guard against background-tab mic capture: mute VAD tracks, discard partial utterances, and abort
+  // speculative prefetch whenever the tab becomes hidden; restore cleanly when visible again.
+  useEffect(() => {
+    if (typeof document === "undefined" || !options.enabled || !options.sessionId) {
+      hiddenRef.current = typeof document !== "undefined" && document.visibilityState === "hidden";
+      return;
+    }
+
+    const pauseForHiddenTab = () => {
+      for (const track of streamRef.current?.getAudioTracks() ?? []) {
+        track.enabled = false;
+      }
+      resetPrefetch();
+      history.current = [];
+      recording.current = null;
+      setHearing(false);
+      setPartial("");
+      closeScribe();
+      if (endpointer.current) {
+        const fresh = createEndpointer();
+        if (agentSpeaking.current) fresh.push({ type: "agentSpeakingStart", tMs: lastT.current });
+        endpointer.current = fresh;
+      }
+    };
+
+    const onVisibilityChange = () => {
+      const isHidden = document.visibilityState === "hidden";
+      if (hiddenRef.current === isHidden) return;
+      hiddenRef.current = isHidden;
+
+      if (isHidden) {
+        pauseForHiddenTab();
+        return;
+      }
+
+      if (!latest.current.enabled || !latest.current.sessionId) return;
+      for (const track of streamRef.current?.getAudioTracks() ?? []) {
+        track.enabled = true;
+      }
+      history.current = [];
+      if (endpointer.current) {
+        const fresh = createEndpointer();
+        if (agentSpeaking.current) fresh.push({ type: "agentSpeakingStart", tMs: lastT.current });
+        endpointer.current = fresh;
+      }
+      if (realtimeWanted(latest.current) && !scribeRef.current) {
+        scribeCooldownUntilRef.current = 0;
+        void openScribe(generation.current, true);
+      }
+    };
+
+    const initiallyHidden = document.visibilityState === "hidden";
+    hiddenRef.current = initiallyHidden;
+    if (initiallyHidden) {
+      pauseForHiddenTab();
+    }
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [options.enabled, options.sessionId, closeScribe, openScribe, resetPrefetch, setHearing, setPartial]);
 
   // Keep a warm Scribe v2 Realtime WebSocket open while hands-free is active, and close it on stop/unmount/pagehide.
   useEffect(() => {

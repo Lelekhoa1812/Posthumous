@@ -8,6 +8,8 @@ export const THINKING_CUE_AFTER_MS = 700;
 const CUE_COUNT = 2;
 /** A cue that has not finished in this long is dropped so the answer is never held up by it. */
 const CUE_MAX_WAIT_MS = 2500;
+/** Bounded wait when resuming a suspended or iOS-interrupted AudioContext before cue playback. */
+const CUE_RESUME_TIMEOUT_MS = 300;
 /** Cue volume while a possible interruption is being confirmed. Matches the memorial voice duck level. */
 const DUCK_VOLUME = 0.25;
 /** Smooth volume glide duration when ducking or restoring the cue. */
@@ -31,9 +33,16 @@ export type ThinkingCue = {
  * position, AI-labelled and quota-counted like any other voice. Clips are fetched on the first turn and kept for the page
  * life. Nothing here is ever shown or sent as text. Any failure is silent: no cue is better than a wrong one.
  */
-export function useThinkingCue(input: { sessionId: string | null; locale: "en" | "vi"; wanted: () => boolean }): ThinkingCue {
-  const { sessionId, locale, wanted } = input;
+export function useThinkingCue(input: {
+  sessionId: string | null;
+  locale: "en" | "vi";
+  wanted: () => boolean;
+  /** Optional shared AudioContext getter so suspended/interrupted Safari contexts are resumed cleanly before playback. */
+  audioContext?: () => AudioContext | null;
+}): ThinkingCue {
+  const { sessionId, locale, wanted, audioContext } = input;
   const [playing, setPlaying] = useState(false);
+  const mounted = useRef(true);
   const player = useRef<HTMLAudioElement | null>(null);
   const timer = useRef<number | null>(null);
   const ramp = useRef<number | null>(null);
@@ -48,6 +57,10 @@ export function useThinkingCue(input: { sessionId: string | null; locale: "en" |
       cancelAnimationFrame(ramp.current);
     }
     ramp.current = null;
+  }
+
+  function safeSetPlaying(next: boolean) {
+    if (mounted.current) setPlaying(next);
   }
 
   function duck(ducked: boolean) {
@@ -66,6 +79,10 @@ export function useThinkingCue(input: { sessionId: string | null; locale: "en" |
     }
     const startTime = performance.now();
     const step = (now: number) => {
+      if (!mounted.current || player.current !== element) {
+        ramp.current = null;
+        return;
+      }
       const progress = Math.min(1, Math.max(0, (now - startTime) / DUCK_RAMP_MS));
       element.volume = startVolume + (target - startVolume) * progress;
       if (progress < 1) {
@@ -79,15 +96,27 @@ export function useThinkingCue(input: { sessionId: string | null; locale: "en" |
   }
 
   useEffect(() => {
+    mounted.current = true;
     const keptUrls = urls.current;
     const keptClips = clips.current;
     return () => {
-      if (timer.current !== null) window.clearTimeout(timer.current);
+      mounted.current = false;
+      token.current += 1;
+      if (timer.current !== null) {
+        window.clearTimeout(timer.current);
+        timer.current = null;
+      }
       if (ramp.current !== null && typeof cancelAnimationFrame === "function") {
         cancelAnimationFrame(ramp.current);
         ramp.current = null;
       }
-      player.current?.pause();
+      const pending = finish.current;
+      finish.current = null;
+      pending?.();
+      if (player.current) {
+        player.current.pause();
+        player.current.src = "";
+      }
       for (const url of keptUrls) URL.revokeObjectURL(url);
       keptUrls.length = 0;
       keptClips.clear();
@@ -96,6 +125,22 @@ export function useThinkingCue(input: { sessionId: string | null; locale: "en" |
 
   // A new session or language is a different voice and different words.
   useEffect(() => {
+    token.current += 1;
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+    if (ramp.current !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(ramp.current);
+      ramp.current = null;
+    }
+    if (player.current) {
+      player.current.pause();
+      player.current.volume = 1;
+    }
+    const pending = finish.current;
+    finish.current = null;
+    pending?.();
     clips.current.clear();
   }, [sessionId, locale]);
 
@@ -111,6 +156,11 @@ export function useThinkingCue(input: { sessionId: string | null; locale: "en" |
           return null;
         }
         const url = URL.createObjectURL(await response.blob());
+        if (!mounted.current) {
+          URL.revokeObjectURL(url);
+          clips.current.delete(key);
+          return null;
+        }
         urls.current.push(url);
         return url;
       } catch {
@@ -131,12 +181,37 @@ export function useThinkingCue(input: { sessionId: string | null; locale: "en" |
     cancelRamp();
     if (player.current) {
       player.current.pause();
+      try {
+        player.current.currentTime = 0;
+      } catch {
+        // Ignore when audio metadata is not yet loaded.
+      }
       player.current.volume = 1;
     }
     const pending = finish.current;
     finish.current = null;
     pending?.();
-    setPlaying(false);
+    safeSetPlaying(false);
+  }
+
+  async function tryResumeOptionalContext(): Promise<void> {
+    const ctx = audioContext?.();
+    if (!ctx) return;
+    const state = ctx.state as string;
+    if (state === "running" || state === "closed") return;
+    let resumeTimer: number | null = null;
+    try {
+      await Promise.race([
+        ctx.resume(),
+        new Promise<void>((resolve) => {
+          resumeTimer = window.setTimeout(resolve, CUE_RESUME_TIMEOUT_MS);
+        }),
+      ]);
+    } catch {
+      // Cue playback remains best-effort; silent skip is preferred over erroring.
+    } finally {
+      if (resumeTimer !== null) window.clearTimeout(resumeTimer);
+    }
   }
 
   function begin() {
@@ -150,24 +225,46 @@ export function useThinkingCue(input: { sessionId: string | null; locale: "en" |
       timer.current = null;
       void (async () => {
         const url = await clip;
-        if (!url || mine !== token.current || !wanted()) return;
-        const element = player.current ?? new Audio();
-        player.current = element;
+        if (!url || !mounted.current || mine !== token.current || !wanted()) return;
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+        await tryResumeOptionalContext();
+        if (!mounted.current || mine !== token.current || !wanted()) return;
+
+        let element = player.current;
+        if (!element) {
+          element = new Audio();
+          element.preload = "auto";
+          element.setAttribute("playsinline", "true");
+          player.current = element;
+        }
         cancelRamp();
         element.volume = 1;
-        element.src = url;
+        if (element.src !== url) {
+          element.src = url;
+        }
+        try {
+          element.currentTime = 0;
+        } catch {
+          // Ignore before metadata loads on fresh sources.
+        }
+
         let settled = false;
+        let done: () => void = () => undefined;
         const ended = new Promise<void>((resolve) => {
           const onEnd = () => {
-            finish.current?.();
+            if (mine === token.current && finish.current) {
+              finish.current();
+            } else {
+              done();
+            }
           };
-          const done = () => {
+          done = () => {
             if (settled) return;
             settled = true;
             element.removeEventListener("ended", onEnd);
             element.removeEventListener("error", onEnd);
             if (finish.current === done) finish.current = null;
-            setPlaying(false);
+            if (mine === token.current) safeSetPlaying(false);
             resolve();
           };
           element.addEventListener("ended", onEnd);
@@ -177,15 +274,25 @@ export function useThinkingCue(input: { sessionId: string | null; locale: "en" |
         try {
           await element.play();
         } catch {
-          finish.current?.();
+          if (mine === token.current && finish.current) {
+            finish.current();
+          } else {
+            done();
+          }
           return;
         }
-        if (settled || mine !== token.current) {
-          element.pause();
-          finish.current?.();
+        if (settled || !mounted.current || mine !== token.current) {
+          // Only touch the shared audio element if no newer begin() has already claimed it.
+          if (mine === token.current) {
+            element.pause();
+            if (finish.current) finish.current();
+            else done();
+          } else {
+            done();
+          }
           return;
         }
-        setPlaying(true);
+        safeSetPlaying(true);
         await ended;
       })();
     }, THINKING_CUE_AFTER_MS);

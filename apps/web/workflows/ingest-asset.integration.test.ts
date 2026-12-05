@@ -162,6 +162,8 @@ describe("maintenance", () => {
           aggregate_id: aggregateId,
           event_type: "fixture.epoch",
           payload: { epoch: 1 },
+          // Stamp before any shared test-branch backlog so app.drain_outbox picks this row on its first batch.
+          created_at: new Date("2020-01-01T00:00:00.000Z"),
         })
         .execute(),
     );

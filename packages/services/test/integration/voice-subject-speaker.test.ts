@@ -5,12 +5,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // so no clone, transcription or synthesis runs.
 const testUrl = process.env.NEON_POSTGRES_URL_TEST;
 const runIntegration = Boolean(testUrl);
+const hasStorage = Boolean(process.env.AWS_ENDPOINT_URL_S3);
 
 if (runIntegration) {
   if (testUrl === process.env.NEON_POSTGRES_URL_DIRECT) throw new Error("do not use direct owner URL");
   process.env.NEON_POSTGRES_URL = testUrl;
   delete process.env.NEON_POSTGRES_URL_DIRECT;
 }
+if (runIntegration && !hasStorage && !process.env.CI) throw new Error("AWS_ENDPOINT_URL_S3 required");
 
 const run = randomUUID().slice(0, 8);
 
@@ -109,7 +111,7 @@ describe.skipIf(!runIntegration)("subject speaker choice on a voice sample (test
     expect(await epochOf()).toBeGreaterThan(before);
   });
 
-  it("plays a few seconds of one voice from the keeper's own take, and only for that take's voices", async () => {
+  it.skipIf(!hasStorage)("plays a few seconds of one voice from the keeper's own take, and only for that take's voices", async () => {
     const sampleId = await insertTwoVoiceSample();
     const storage = await import("@posthumous/storage");
     const voice = await import("@posthumous/voice");

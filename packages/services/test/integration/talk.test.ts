@@ -20,33 +20,48 @@ const MODEL = "nim-nemotron-3.5-embed-8b-2048";
 function fakeRouter(): Router & { calls: number } {
   const router = {
     calls: 0,
-    async complete(opts: { messages: { role: string; content: unknown }[] }): Promise<Reply> {
+    async complete(opts: { messages: { role: string; content: unknown }[]; schemaName?: string }): Promise<Reply> {
       router.calls += 1;
       const user = opts.messages.find((message) => message.role === "user");
       const content = String(user?.content ?? "");
-      const match = content.match(/unitId=([0-9a-f-]{36})[\s\S]*?<<EVIDENCE [^>\n]+>>\n([\s\S]*?)\n<<END /i);
-      const unitId = match?.[1];
-      const quote = match?.[2]?.trim();
-      const plan =
-        unitId && quote
-          ? {
-              outcome: "ANSWER",
-              clipUnitId: null,
-              propositions: [
-                {
-                  id: "p1",
-                  text: quote,
-                  kind: "DIRECT",
-                  support: [{ unitId, quote }],
-                  claimIds: [],
-                  directQuote: true,
-                },
-              ],
-            }
-          : { outcome: "ABSTAIN", clipUnitId: null, propositions: [] };
+      let payload: unknown;
+      if (opts.schemaName === "relevance") {
+        // Test-only fake relevance response; talk.ts + turn.ts fail closed when provider !== "gemini" and no verdict returns.
+        const ids = [...content.matchAll(/^id=([^\s]+)/gm)].map((m) => m[1]!);
+        payload = {
+          results: (ids.length ? ids : ["p1"]).map((id) => ({ id, verdict: "answers", reason: "fake test relevance match" })),
+          combinedVerdict: "answers",
+        };
+      } else if (opts.schemaName === "claim_verification" || opts.schemaName === "entailment") {
+        const ids = [...content.matchAll(/^id=([^\s]+)/gm)].map((m) => m[1]!);
+        payload = {
+          results: (ids.length ? ids : ["p1"]).map((id) => ({ id, entailed: true, reason: "exact quote" })),
+        };
+      } else {
+        const match = content.match(/unitId=([0-9a-f-]{36})[\s\S]*?<<EVIDENCE [^>\n]+>>\n([\s\S]*?)\n<<END /i);
+        const unitId = match?.[1];
+        const quote = match?.[2]?.trim();
+        payload =
+          unitId && quote
+            ? {
+                outcome: "ANSWER",
+                clipUnitId: null,
+                propositions: [
+                  {
+                    id: "p1",
+                    text: quote,
+                    kind: "DIRECT",
+                    support: [{ unitId, quote }],
+                    claimIds: [],
+                    directQuote: true,
+                  },
+                ],
+              }
+            : { outcome: "ABSTAIN", clipUnitId: null, propositions: [] };
+      }
       return {
-        text: JSON.stringify(plan),
-        json: plan,
+        text: JSON.stringify(payload),
+        json: payload,
         model: "fake-talk-model",
         provider: "fake",
         keyFp: "fake",

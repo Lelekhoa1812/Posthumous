@@ -26,6 +26,27 @@ describe.skipIf(!testUrl)("voice reconciler (test branch)", () => {
     db = await import("@posthumous/db");
     services = await import("../../src/index");
     services.configureVoiceRuntimeForTests({ state: new voice.MemoryKeyStateStore(), env: {} });
+    // Clear abandoned fixture rows older than 5 minutes so global limit=50 queue is never starved by prior interrupted test runs.
+    await db.withOwner(async (tx) => {
+      await db.sql`
+        update replicas r
+        set state = 'FAILED', failure_code = 'test_cleanup'
+        from subjects s
+        where s.id = r.subject_id
+          and s.is_fixture = true
+          and r.state in ('PROVISIONING', 'VALIDATING')
+          and r.updated_at < now() - interval '5 minutes'
+      `.execute(tx);
+      await db.sql`
+        update replicas r
+        set state = 'DELETED', opaque_provider_ref = null
+        from subjects s
+        where s.id = r.subject_id
+          and s.is_fixture = true
+          and r.state = 'DELETING'
+          and r.updated_at < now() - interval '5 minutes'
+      `.execute(tx);
+    });
     owner = await helpers.fixtureAccount(helpers.fixtureIdent("reconcile-owner", run));
     helpers.installStepUpMock();
     await helpers.grantStepUp(owner);
@@ -47,6 +68,24 @@ describe.skipIf(!testUrl)("voice reconciler (test branch)", () => {
   });
 
   afterAll(async () => {
+    if (db && workspaceId) {
+      await db
+        .withOwner(async (tx) => {
+          await tx
+            .updateTable("replicas")
+            .set({ state: "FAILED", failure_code: "test_cleanup" })
+            .where("workspace_id", "=", workspaceId)
+            .where("state", "in", ["PROVISIONING", "VALIDATING"])
+            .execute();
+          await tx
+            .updateTable("replicas")
+            .set({ state: "DELETED", opaque_provider_ref: null })
+            .where("workspace_id", "=", workspaceId)
+            .where("state", "=", "DELETING")
+            .execute();
+        })
+        .catch(() => undefined);
+    }
     services?.configureVoiceRuntimeForTests({});
     await db?.closeDb();
   });
@@ -106,13 +145,13 @@ describe.skipIf(!testUrl)("voice reconciler (test branch)", () => {
     await services.reconcileVoiceReplicas({ limit: 50 });
     expect((await read(id)).state).toBe("PROVISIONING");
     await reconcileUntil(id, (s) => s !== "PROVISIONING");
-  });
+  }, 120_000);
 
   it("fails an interrupted build so the family can try again", async () => {
     const id = await replicaIn("PROVISIONING");
     const row = await reconcileUntil(id, (s) => s !== "PROVISIONING");
     expect(row).toMatchObject({ state: "FAILED", failure_code: "build_interrupted", opaque_provider_ref: null });
-  });
+  }, 120_000);
 
   it("hands a voice the provider still holds to the deletion loop, which keeps it until removal succeeds", async () => {
     const ref = "fish_audio:000000000000:fixture-orphan";
@@ -123,7 +162,7 @@ describe.skipIf(!testUrl)("voice reconciler (test branch)", () => {
     expect(again.held).toBeGreaterThan(0);
     expect((await read(id)).state).toBe("DELETING");
     await db.withOwner((tx) => tx.updateTable("replicas").set({ state: "DELETED", opaque_provider_ref: null }).where("id", "=", id).execute());
-  });
+  }, 120_000);
 
   it("finishes a deletion that has no provider voice left", async () => {
     const id = await replicaIn("DELETING");
@@ -138,5 +177,5 @@ describe.skipIf(!testUrl)("voice reconciler (test branch)", () => {
         .execute(),
     );
     expect(events.map((e) => (e.payload as { to: string }).to)).toContain("DELETED");
-  });
+  }, 120_000);
 });

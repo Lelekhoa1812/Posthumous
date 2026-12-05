@@ -23,6 +23,7 @@ describe.skipIf(!runIntegration)("idiolect persona_versions integration", () => 
   let migrate: typeof import("@posthumous/db/migrate").migrate;
   let buildPersonaVersion: typeof import("../../src/idiolect").buildPersonaVersion;
   let approvePersonaVersion: typeof import("../../src/idiolect").approvePersonaVersion;
+  let languageSpansFor: typeof import("../../src/idiolect").languageSpansFor;
 
   let owner: string;
   let ws: string;
@@ -41,7 +42,7 @@ describe.skipIf(!runIntegration)("idiolect persona_versions integration", () => 
     ({ closeDb, sql, withActor, withOwner, resolveAccount } = db);
     ({ migrate } = await import("@posthumous/db/migrate"));
     await migrate({ log: () => {} });
-    ({ buildPersonaVersion, approvePersonaVersion } = await import("../../src/idiolect"));
+    ({ buildPersonaVersion, approvePersonaVersion, languageSpansFor } = await import("../../src/idiolect"));
 
     owner = await resolveAccount(ident("owner"));
     ws = await withActor({ accountId: owner }, async (tx) => {
@@ -112,6 +113,7 @@ describe.skipIf(!runIntegration)("idiolect persona_versions integration", () => 
             char_start: 0,
             char_end: lines[i]!.length,
             native_text: lines[i]!,
+            language_spans: sql`${JSON.stringify(languageSpansFor("en", lines[i]!.length))}::jsonb`,
             attribution_state: "CONFIRMED",
             authored_by_subject: true,
             review_state: "APPROVED",
