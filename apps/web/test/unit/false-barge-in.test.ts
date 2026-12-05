@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isBackchannelOrNonSpeech, isNonSpeechTranscript } from "../../src/lib/talk/false-barge-in";
+import { isBackchannelOrNonSpeech, isDecisiveInterruption, isNonSpeechTranscript } from "../../src/lib/talk/false-barge-in";
 
 const EN_BACKCHANNELS = [
   "yeah",
@@ -155,6 +155,105 @@ describe("false barge-in transcript check", () => {
     expect(VI_INTERRUPTIONS.length).toBeGreaterThanOrEqual(10);
     for (const sample of VI_INTERRUPTIONS) {
       expect(isBackchannelOrNonSpeech(sample, "vi"), `VI interruption: ${sample}`).toBe(false);
+    }
+  });
+});
+
+describe("isDecisiveInterruption for fast partial barge-in confirmation", () => {
+  it("returns false for empty text, non-speech and bracketed events", () => {
+    for (const sample of ["", "   ", "...", "?", "(coughs)", "[laughter] (door closes)", "[inaudible?]"]) {
+      expect(isDecisiveInterruption(sample, "en"), `EN non-speech: ${sample}`).toBe(false);
+      expect(isDecisiveInterruption(sample, "vi"), `VI non-speech: ${sample}`).toBe(false);
+    }
+  });
+
+  it("returns false for pure English and Vietnamese backchannels", () => {
+    for (const sample of EN_BACKCHANNELS) {
+      expect(isDecisiveInterruption(sample, "en"), `EN backchannel: ${sample}`).toBe(false);
+      expect(isDecisiveInterruption(sample), `default locale EN backchannel: ${sample}`).toBe(false);
+    }
+    for (const sample of VI_BACKCHANNELS) {
+      expect(isDecisiveInterruption(sample, "vi"), `VI backchannel: ${sample}`).toBe(false);
+      expect(isDecisiveInterruption(sample), `default locale VI backchannel: ${sample}`).toBe(false);
+    }
+  });
+
+  it("returns false for a single non-stop content word or repeated backchannels", () => {
+    expect(isDecisiveInterruption("tell", "en")).toBe(false);
+    expect(isDecisiveInterruption("yeah tell", "en")).toBe(false);
+    expect(isDecisiveInterruption("yeah okay right", "en")).toBe(false);
+    expect(isDecisiveInterruption("trời", "vi")).toBe(false);
+    expect(isDecisiveInterruption("dạ đúng rồi ạ", "vi")).toBe(false);
+  });
+
+  it("returns true immediately for explicit English stop and question tokens and question marks", () => {
+    const samples = [
+      "stop",
+      "wait",
+      "hold",
+      "hold on",
+      "no",
+      "what",
+      "what's that",
+      "why",
+      "who",
+      "when",
+      "where",
+      "how",
+      "okay, wait",
+      "really?",
+      "yeah?",
+    ];
+    for (const sample of samples) {
+      expect(isDecisiveInterruption(sample, "en"), `EN stop/question: ${sample}`).toBe(true);
+    }
+  });
+
+  it("returns true immediately for explicit Vietnamese stop and question tokens and question marks", () => {
+    const samples = [
+      "dừng",
+      "dừng lại",
+      "khoan",
+      "đợi",
+      "không",
+      "sao",
+      "gì",
+      "ai",
+      "đâu",
+      "dạ không",
+      "ừ, khoan",
+      "vậy à?",
+      "thế à?",
+      "dừng".normalize("NFD"),
+      "không".normalize("NFD"),
+    ];
+    for (const sample of samples) {
+      expect(isDecisiveInterruption(sample, "vi"), `VI stop/question: ${sample}`).toBe(true);
+    }
+  });
+
+  it("returns true for multi-word real questions with at least two non-backchannel content words", () => {
+    const enSamples = [
+      "tell me",
+      "tell me about Melbourne",
+      "yeah tell me",
+      "I see, explain that",
+      "yeah I wanted to ask",
+      "can you repeat",
+    ];
+    for (const sample of enSamples) {
+      expect(isDecisiveInterruption(sample, "en"), `EN multi-word: ${sample}`).toBe(true);
+    }
+
+    const viSamples = [
+      "kể về Hà Nội",
+      "kể tiếp đi",
+      "dạ kể về Melbourne",
+      "đúng rồi, nói thêm",
+      "ừ nhưng mà",
+    ];
+    for (const sample of viSamples) {
+      expect(isDecisiveInterruption(sample, "vi"), `VI multi-word: ${sample}`).toBe(true);
     }
   });
 });

@@ -1,5 +1,6 @@
 import { ButtonLink } from "@/components/ui/button";
 import { peopleMessages } from "@/lib/i18n/people";
+import { storiesCopy } from "@/lib/i18n/stories";
 import { readLocaleCookie, LOCALE_COOKIE } from "@/lib/i18n/locale";
 import { cookies } from "next/headers";
 import { OpenMemorialButton } from "@/components/app/open-memorial-button";
@@ -22,11 +23,14 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
     await ensureListenerDisclosure(subjectId, `/app/m/${subjectId}/people/disclosure`);
   }
   const [voice, { t }] = await Promise.all([loadVoice(subjectId), serverCopy()]);
-  const peopleCopy = peopleMessages(readLocaleCookie((await cookies()).get(LOCALE_COOKIE)?.value));
+  const locale = readLocaleCookie((await cookies()).get(LOCALE_COOKIE)?.value);
+  const peopleCopy = peopleMessages(locale);
+  const storyCopy = storiesCopy(locale);
   const opened = memorial.lifecycleState === "ACTIVE_MEMORIAL" || !memorial.deceasedAttested;
   const voiceDone = memorial.voiceState === "APPROVED" || memorial.voiceState === "ACTIVE";
   const gathered = voice && voice.acceptedSpeechMs > 0 ? t.gatheredSoFar.replace("{time}", speechInWords(t, voice.acceptedSpeechMs)) : null;
   const voiceHref = `/app/m/${subjectId}/voice`;
+  const storiesHref = `/app/m/${subjectId}/stories`;
   const talkHref = `/app/m/${subjectId}/talk`;
 
   const steps: Step[] = [];
@@ -39,7 +43,7 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
     body: voiceDone ? t.stepVoiceDone : gathered ? `${t.stepVoiceTodo} ${gathered}` : t.stepVoiceTodo,
     done: voiceDone,
   });
-  steps.push({ key: "stories", title: t.stepStories, body: t.stepStoriesTodo, done: false, later: true });
+  steps.push({ key: "stories", title: t.stepStories, body: storyCopy.listLead, done: false });
   steps.push({ key: "talk", title: t.stepTalk, body: t.stepTalkTodo, done: false, later: true });
 
   const next = memorial.canManage ? steps.find((s) => !s.done && !s.later) : undefined;
@@ -52,6 +56,8 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
     heroAction = <OpenMemorialButton subjectId={subjectId} />;
   } else if (next?.key === "voice") {
     heroAction = <ButtonLink href={voiceHref}>{t.voiceAction}</ButtonLink>;
+  } else if (next?.key === "stories") {
+    heroAction = <ButtonLink href={storiesHref}>{storyCopy.add}</ButtonLink>;
   } else if (voiceDone) {
     heroAction = <ButtonLink href={talkHref}>{t.talkAction}</ButtonLink>;
   }
@@ -76,11 +82,17 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
       </header>
 
       {memorial.canManage ? (
-        <p className={styles.muted}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--ph-space-3)" }}>
           <ButtonLink href={`/app/m/${subjectId}/people`} variant="secondary">
             {peopleCopy.peopleNav}
           </ButtonLink>
-        </p>
+          <ButtonLink href={storiesHref} variant="secondary">
+            {storyCopy.listTitle}
+          </ButtonLink>
+          <ButtonLink href={`/app/m/${subjectId}/exports`} variant="secondary">
+            {locale === "vi-VN" ? "Lưu trữ xuất" : "Exports"}
+          </ButtonLink>
+        </div>
       ) : null}
 
       {memorial.canManage ? (

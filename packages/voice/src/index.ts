@@ -114,6 +114,16 @@ export {
   type FishTtsPcmStreamOptions,
   type FishTtsPcmStreamResult,
 } from "./providers/fish";
+export {
+  FISH_WS_DEFAULT_MIN_CHUNK_LENGTH,
+  FISH_WS_LIVE_URL,
+  fishTtsLiveWs,
+  type FishTtsLiveWsOptions,
+  type FishTtsLiveWsResult,
+  type FishWebSocketCtor,
+  type FishWebSocketEvent,
+  type FishWebSocketLike,
+} from "./providers/fish-ws";
 export { chooseFishModel, medianMs, resolveFishModel, type FishModelCandidate } from "./fish-model";
 export { elevenSubscription, type ElevenCapability } from "./providers/elevenlabs";
 export {

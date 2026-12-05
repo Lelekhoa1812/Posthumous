@@ -99,6 +99,23 @@ export {
   type TalkTranscribeToken,
   type TalkTranscribeTokenIssuer,
 } from "./talk-transcribe";
+export {
+  TALK_PREFETCH_MAX_ENTRIES,
+  TALK_PREFETCH_MIN_WORDS,
+  TALK_PREFETCH_MAX_CHARS,
+  TALK_PREFETCH_TTL_MS,
+  TalkPrefetchRequestSchema,
+  clearPrefetchCacheForTests,
+  configureTalkPrefetchForTests,
+  consumePrefetchedTalkContext,
+  normalisePrefetchText,
+  prefetchCacheKey,
+  prefetchTalkContext,
+  type PrefetchedTalkContext,
+  type TalkPrefetchRequest,
+  type TalkPrefetchResponse,
+  type TalkPrefetchTestRuntime,
+} from "./talk-prefetch";
 export { encodeHeartbeat, encodeSse, TALK_HEARTBEAT_MS, TALK_MAX_DURATION_S } from "./talk-sse";
 export type { TalkGate } from "@posthumous/contracts";
 export {

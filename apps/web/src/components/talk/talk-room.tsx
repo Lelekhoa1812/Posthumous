@@ -6,8 +6,9 @@ import { Monogram } from "@/components/app/monogram";
 import { TALK_TERMINAL_CODES, talkCopy, type TalkLocale } from "@/lib/i18n/talk";
 import { exchangesFromRestored, type Exchange } from "@/lib/talk/restored-exchanges";
 import { talkLatency } from "@/lib/talk/latency";
-import { HOLD_MAX_MS, isBackchannelOrNonSpeech } from "@/lib/talk/false-barge-in";
+import { HOLD_MAX_MS, isBackchannelOrNonSpeech, isDecisiveInterruption } from "@/lib/talk/false-barge-in";
 import { heardAtBargeIn, type HeardReport } from "@/lib/talk/heard";
+import { createPcmStreamPlayer, PCM_DEFAULT_SAMPLE_RATE, type PcmStreamPlayer } from "@/lib/talk/stream-player";
 import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
 import { useThinkingCue } from "./use-thinking-cue";
@@ -122,10 +123,31 @@ function setHandsFreePref(value: boolean, persist: boolean) {
 /** One answer's playback as the room knows it: which group is on the speaker, and the last line that played to its end. */
 type Playback = {
   requestId: string;
+  view: TalkAnswerView;
   lines: TalkAnswerView["lines"];
-  playing: { index: number; segment: number } | null;
+  playing: { index: number; segment: number; position: number } | null;
+  lastFinished: number | null;
+  mode: "pcm" | "audio";
+};
+
+/** Resume coordinates for a false barge-in that interrupted a streaming PCM playback. */
+type PcmResume = {
+  view: TalkAnswerView;
+  position: number;
+  segment: number;
   lastFinished: number | null;
 };
+
+/** Outcome of attempting to stream a single sentence segment as PCM via AudioWorklet. */
+type PcmSegmentOutcome =
+  | { kind: "played"; segmentCount: number; gapAfterMs: number }
+  | { kind: "aborted" }
+  | { kind: "fallback" }
+  | { kind: "quota" }
+  | { kind: "failed_after_start" };
+
+/** Bounded wait when resuming a suspended AudioContext before falling back to <audio> autoplay recovery. */
+const AUDIO_CONTEXT_RESUME_TIMEOUT_MS = 250;
 
 type Props = {
   subjectId: string;
@@ -180,8 +202,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const sheetSeq = useRef(0);
   const holding = useRef(false);
   const discardAudio = useRef(false);
-  /** One audio element for every reply. Each playback run has a number; stopping bumps it so a stale run goes quiet. */
+  /** One audio element for blob fallback playback. Each playback run has a number; stopping bumps it so a stale run goes quiet. */
   const audioPlayer = useRef<HTMLAudioElement | null>(null);
+  /** Lazily initialised AudioWorklet PCM player reused across turns in this room. */
+  const pcmPlayer = useRef<PcmStreamPlayer | null>(null);
+  const pcmAudioContext = useRef<AudioContext | null>(null);
+  const pcmPlayerInit = useRef<Promise<PcmStreamPlayer | null> | null>(null);
+  const pcmDisabled = useRef(false);
+  const pcmFetchAbort = useRef<AbortController | null>(null);
   const volumeRamp = useRef<number | null>(null);
   const voiceRun = useRef(0);
   const voiceWanted = useRef(false);
@@ -219,7 +247,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   /** What was heard of the last barge-in answer. Sent once, with the next turn, then cleared. */
   const pendingHeard = useRef<(HeardReport & { turnRequestId: string }) | null>(null);
   /** A barge-in waiting for its transcript, with the voice paused. */
-  const held = useRef<{ requestId: string; heard: HeardReport; unheard: number[]; timer: number } | null>(null);
+  const held = useRef<{ requestId: string; heard: HeardReport; unheard: number[]; timer: number; resumePcm: PcmResume | null } | null>(null);
   const roomClosed = phase === "goodbye" || phase === "closed";
   /** Short spoken cue when no answer audio has started after a wait. Catalogue words only, AI-labelled (mission C8). */
   const cue = useThinkingCue({ sessionId, locale, wanted: () => voiceWanted.current });
@@ -228,6 +256,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     sessionId,
     locale,
     agentSpeaking: (speaking !== null && !pausedForHold) || cue.playing,
+    onPartialTranscript: (partial) => {
+      // Confirm a held barge-in as soon as a live partial clearly signals a real interruption,
+      // rather than waiting for end-of-turn commit or HOLD_MAX_MS.
+      if (held.current !== null && isDecisiveInterruption(partial, locale)) {
+        confirmBargeIn();
+      }
+    },
     onTranscript: (text) => {
       // A paused voice resumes when the "interruption" held no words or was only a backchannel; a real one stands and is answered.
       if (held.current && isBackchannelOrNonSpeech(text, locale)) {
@@ -311,6 +346,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       streamRef.current?.getTracks().forEach((track) => track.stop());
       if (stopTimer.current) window.clearTimeout(stopTimer.current);
       stopVoice();
+      const activePcm = pcmPlayer.current;
+      pcmPlayer.current = null;
+      const activeCtx = pcmAudioContext.current;
+      pcmAudioContext.current = null;
+      void (async () => {
+        await activePcm?.dispose().catch(() => undefined);
+        if (activeCtx && activeCtx.state !== "closed") {
+          await activeCtx.close().catch(() => undefined);
+        }
+      })();
       objectUrls.current.forEach((url) => URL.revokeObjectURL(url));
       objectUrls.current = [];
       clips.current.clear();
@@ -325,10 +370,83 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (phase === "goodbye") backRef.current?.focus();
   }, [phase]);
 
+  /** True when this browser supports AudioWorklet PCM streaming and it has not failed initialisation. */
+  function canUsePcmStream(): boolean {
+    return (
+      !pcmDisabled.current &&
+      typeof window !== "undefined" &&
+      typeof AudioWorkletNode !== "undefined" &&
+      typeof AudioContext !== "undefined"
+    );
+  }
+
+  /** Lazily creates and caches a single AudioWorklet PCM stream player for the room. */
+  async function ensurePcmPlayer(): Promise<PcmStreamPlayer | null> {
+    if (!canUsePcmStream()) return null;
+    if (pcmPlayer.current) return pcmPlayer.current;
+    if (pcmPlayerInit.current) return pcmPlayerInit.current;
+    const pending = (async (): Promise<PcmStreamPlayer | null> => {
+      let ctx: AudioContext | null = null;
+      try {
+        try {
+          ctx = new AudioContext({ sampleRate: PCM_DEFAULT_SAMPLE_RATE });
+        } catch {
+          ctx = new AudioContext();
+        }
+        const created = await createPcmStreamPlayer({ audioContext: ctx });
+        if (discardAudio.current) {
+          await created.dispose().catch(() => undefined);
+          if (ctx.state !== "closed") await ctx.close().catch(() => undefined);
+          return null;
+        }
+        pcmAudioContext.current = ctx;
+        pcmPlayer.current = created;
+        return created;
+      } catch {
+        if (ctx && ctx.state !== "closed") await ctx.close().catch(() => undefined);
+        pcmDisabled.current = true;
+        return null;
+      }
+    })();
+    pcmPlayerInit.current = pending;
+    void pending.finally(() => {
+      if (pcmPlayerInit.current === pending) pcmPlayerInit.current = null;
+    });
+    return pending;
+  }
+
+  /**
+   * Ensures the PCM AudioContext is running before starting a stream. When browser autoplay policy keeps
+   * `resume()` pending without a user gesture, the bounded wait returns false so playback falls back cleanly
+   * to `<audio>` and surfaces the existing tap-to-play recovery control.
+   */
+  async function ensureAudioContextRunning(ctx: AudioContext): Promise<boolean> {
+    if (ctx.state === "running") return true;
+    if (ctx.state === "closed") return false;
+    let timer: number | null = null;
+    try {
+      await Promise.race([
+        ctx.resume(),
+        new Promise<void>((resolve) => {
+          timer = window.setTimeout(resolve, AUDIO_CONTEXT_RESUME_TIMEOUT_MS);
+        }),
+      ]);
+    } catch {
+      return false;
+    } finally {
+      if (timer !== null) window.clearTimeout(timer);
+    }
+    return (ctx.state as AudioContextState) === "running";
+  }
+
   /** Lowers or restores the memorial's voice and any playing thinking cue while a possible interruption is being confirmed. */
   function setDucked(ducked: boolean) {
     const target = ducked ? DUCK_VOLUME : 1;
     if (audioPlayer.current) rampAudioVolume(audioPlayer.current, target, volumeRamp);
+    if (pcmPlayer.current) {
+      if (ducked) pcmPlayer.current.duck(DUCK_VOLUME);
+      else pcmPlayer.current.unduck();
+    }
     cue.duck(ducked);
   }
 
@@ -343,6 +461,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     setBlockedPlayback(null);
     voiceRun.current += 1;
     playback.current = null;
+    pcmFetchAbort.current?.abort();
+    pcmFetchAbort.current = null;
+    pcmPlayer.current?.stopImmediate();
     cancelVolumeRamp(volumeRamp);
     if (audioPlayer.current) {
       audioPlayer.current.pause();
@@ -364,22 +485,55 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   /**
-   * The user spoke over the memorial's voice. Playback stops. What was heard is recorded for the next turn, and the
-   * line playing and every line after it are marked as cut. Lines that finished playing are not marked.
-   */
-  /**
-   * The user spoke over the memorial's voice. The voice pauses where it is; what was heard is worked out now. The
-   * interruption stands when the transcript has words (confirmBargeIn) or after HOLD_MAX_MS, and the voice resumes
-   * when it had none (resumeVoice), so a cough does not end an answer (mission T3).
+   * The user spoke over the memorial's voice. Playback pauses (or fades and flushes for PCM streaming) where it is;
+   * what was heard is worked out now from exact `playedMs`. The interruption stands as soon as a live partial or final
+   * transcript signals a real interruption (confirmBargeIn) or after HOLD_MAX_MS, and the voice resumes when the
+   * transcript held no words or only a backchannel (resumeVoice), so a cough does not end an answer (mission T3).
    */
   function bargeIn() {
     cue.stop();
     const run = playback.current;
+    if (!run) {
+      stopVoice();
+      return;
+    }
+
+    if (run.mode === "pcm") {
+      const pcm = pcmPlayer.current;
+      const playing =
+        run.playing && pcm ? { index: run.playing.index, segment: run.playing.segment, playedMs: pcm.getPlayedMs() } : null;
+      const result = heardAtBargeIn({ lines: run.lines, playing, lastFinished: run.lastFinished });
+      if (!result.cut || !run.playing || !pcm) {
+        stopVoice();
+        return;
+      }
+      // Invalidate the active playback loop before flushing so the aborted stream does not advance to the next segment.
+      voiceRun.current += 1;
+      void pcm.bargeInStop();
+      pcmFetchAbort.current?.abort();
+      pcmFetchAbort.current = null;
+      setPausedForHold(true);
+      if (held.current) window.clearTimeout(held.current.timer);
+      held.current = {
+        requestId: run.requestId,
+        heard: result.heard,
+        unheard: result.unheard,
+        timer: window.setTimeout(confirmBargeIn, HOLD_MAX_MS),
+        resumePcm: {
+          view: run.view,
+          position: run.playing.position,
+          segment: run.playing.segment,
+          lastFinished: run.lastFinished,
+        },
+      };
+      return;
+    }
+
     const audio = audioPlayer.current;
     const playing =
-      run?.playing && audio ? { index: run.playing.index, segment: run.playing.segment, playedMs: Math.round(audio.currentTime * 1000) } : null;
-    const result = run ? heardAtBargeIn({ lines: run.lines, playing, lastFinished: run.lastFinished }) : null;
-    if (!run || !result?.cut || !audio || audio.paused) {
+      run.playing && audio ? { index: run.playing.index, segment: run.playing.segment, playedMs: Math.round(audio.currentTime * 1000) } : null;
+    const result = heardAtBargeIn({ lines: run.lines, playing, lastFinished: run.lastFinished });
+    if (!result.cut || !audio || audio.paused) {
       stopVoice();
       return;
     }
@@ -391,6 +545,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       heard: result.heard,
       unheard: result.unheard,
       timer: window.setTimeout(confirmBargeIn, HOLD_MAX_MS),
+      resumePcm: null,
     };
   }
 
@@ -418,6 +573,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     held.current = null;
     setPausedForHold(false);
     setDucked(false);
+    if (hold.resumePcm) {
+      void playAnswer(hold.requestId, hold.resumePcm.view, {
+        position: hold.resumePcm.position,
+        segment: hold.resumePcm.segment,
+        lastFinished: hold.resumePcm.lastFinished,
+      });
+      return;
+    }
     void audioPlayer.current?.play().catch(() => stopVoice());
   }
 
@@ -471,13 +634,86 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   /**
-   * Plays the SPEAK lines of one committed answer in order, sentence group by sentence group. While one group plays,
-   * the next is fetched, so speech starts after the first sentence is ready, not the whole line. Text stays on screen.
+   * Attempts to stream one sentence group as verified RIFF/WAVE PCM through the room's AudioWorklet player.
+   * Returns `fallback` if AudioWorklet is unavailable, autoplay blocks the AudioContext, or streaming fails
+   * before playback starts, so the caller can fall back transparently to `<audio>` without dropping the line.
+   */
+  async function tryPlaySegmentPcm(input: {
+    run: number;
+    requestId: string;
+    turnId: string;
+    index: number;
+    position: number;
+    segment: number;
+    state: Playback;
+  }): Promise<PcmSegmentOutcome> {
+    const pcm = await ensurePcmPlayer();
+    if (input.run !== voiceRun.current) return { kind: "aborted" };
+    const ctx = pcmAudioContext.current;
+    if (!pcm || !ctx) return { kind: "fallback" };
+    const running = await ensureAudioContextRunning(ctx);
+    if (input.run !== voiceRun.current) return { kind: "aborted" };
+    if (!running) return { kind: "fallback" };
+
+    const controller = new AbortController();
+    pcmFetchAbort.current = controller;
+    let firstAudioStarted = false;
+    try {
+      const response = await fetch(
+        `/api/v1/talk/${sessionId}/turns/${input.turnId}/lines/${input.index}/audio?segment=${input.segment}&stream=pcm`,
+        { signal: controller.signal },
+      );
+      if (input.run !== voiceRun.current) {
+        await response.body?.cancel().catch(() => undefined);
+        return { kind: "aborted" };
+      }
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: string } | null;
+        if (response.status === 429 || body?.error === "voice_quota_exceeded") {
+          return { kind: "quota" };
+        }
+        return { kind: "fallback" };
+      }
+      if (!response.body) {
+        return { kind: "fallback" };
+      }
+
+      const segmentCount = Math.max(1, Number(response.headers.get("x-segment-count")) || 1);
+      const gapAfterMs = Math.min(1000, Math.max(0, Number(response.headers.get("x-gap-after-ms")) || 0));
+
+      const result = await pcm.playStream(response.body, {
+        onFirstAudio: () => {
+          if (input.run !== voiceRun.current) return;
+          firstAudioStarted = true;
+          input.state.mode = "pcm";
+          input.state.playing = { index: input.index, segment: input.segment, position: input.position };
+          setSpeaking({ requestId: input.requestId, index: input.index, segment: input.segment });
+          talkLatency().mark(input.requestId, "firstAudio");
+        },
+      });
+      if (input.run !== voiceRun.current || result.aborted) {
+        return { kind: "aborted" };
+      }
+      return { kind: "played", segmentCount, gapAfterMs };
+    } catch {
+      if (input.run !== voiceRun.current) return { kind: "aborted" };
+      return firstAudioStarted ? { kind: "failed_after_start" } : { kind: "fallback" };
+    } finally {
+      if (pcmFetchAbort.current === controller) {
+        pcmFetchAbort.current = null;
+      }
+    }
+  }
+
+  /**
+   * Plays the SPEAK lines of one committed answer in order, sentence group by sentence group. Prefers streaming PCM
+   * via AudioWorklet (`?stream=pcm`) when available and falls back transparently to blob `<audio>` playback without
+   * breaking autoplay recovery. The visible AI voice label remains rendered throughout playback (ADR 0007).
    */
   async function playAnswer(
     requestId: string,
     view: TalkAnswerView,
-    resume?: { position: number; segment: number; clip: ClipReady },
+    resume?: { position: number; segment: number; clip?: ClipReady; lastFinished?: number | null },
   ) {
     if (!sessionId || !voiceWanted.current || view.safety === "CRISIS") return;
     const speakable: number[] = [];
@@ -487,23 +723,66 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (speakable.length === 0) return;
     setBlockedPlayback(null);
     const run = ++voiceRun.current;
-    const player = audioPlayer.current ?? new Audio();
-    audioPlayer.current = player;
-    cancelVolumeRamp(volumeRamp);
-    player.volume = 1;
-    const state: Playback = { requestId, lines: view.lines, playing: null, lastFinished: null };
+    const state: Playback = {
+      requestId,
+      view,
+      lines: view.lines,
+      playing: null,
+      lastFinished: resume?.lastFinished ?? null,
+      mode: "audio",
+    };
     playback.current = state;
     const startPosition = resume?.position ?? 0;
     for (let position = startPosition; position < speakable.length; position += 1) {
       const index = speakable[position]!;
       const nextLine = speakable[position + 1];
       const isResumeLine = resume !== undefined && position === resume.position;
-      let count = isResumeLine ? resume.clip.segmentCount : 1;
       const firstSegment = isResumeLine ? resume.segment : 0;
+      let count = isResumeLine && resume.clip ? resume.clip.segmentCount : firstSegment + 1;
       for (let segment = firstSegment; segment < count; segment += 1) {
+        const useResumedBlobClip = isResumeLine && segment === resume.segment && resume.clip !== undefined;
+
+        if (!useResumedBlobClip && canUsePcmStream()) {
+          const pcmOutcome = await tryPlaySegmentPcm({
+            run,
+            requestId,
+            turnId: view.turnId,
+            index,
+            position,
+            segment,
+            state,
+          });
+          if (run !== voiceRun.current || pcmOutcome.kind === "aborted") return;
+          if (pcmOutcome.kind === "played") {
+            count = pcmOutcome.segmentCount;
+            state.playing = null;
+            if (segment + 1 >= count) state.lastFinished = index;
+            if (segment + 1 < count) await pause(pcmOutcome.gapAfterMs);
+            if (run !== voiceRun.current) return;
+            continue;
+          }
+          if (pcmOutcome.kind === "quota") {
+            if (playback.current === state) playback.current = null;
+            setSpeaking(null);
+            setNote(copy.voiceQuota);
+            return;
+          }
+          if (pcmOutcome.kind === "failed_after_start") {
+            if (playback.current === state) playback.current = null;
+            setSpeaking(null);
+            setNote(copy.voiceFailed);
+            return;
+          }
+        }
+
+        const player = audioPlayer.current ?? new Audio();
+        audioPlayer.current = player;
+        cancelVolumeRamp(volumeRamp);
+        player.volume = 1;
+        state.mode = "audio";
+
         // When resuming from a tap after autoplay was blocked, reuse the ready clip synchronously so play() keeps the user gesture.
-        const clip: ClipResult =
-          isResumeLine && segment === resume.segment ? resume.clip : await clipFor(view.turnId, index, segment);
+        const clip: ClipResult = useResumedBlobClip ? resume.clip! : await clipFor(view.turnId, index, segment);
         if (run !== voiceRun.current) return;
         if (!("url" in clip)) {
           if (playback.current === state) playback.current = null;
@@ -512,9 +791,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           return;
         }
         count = clip.segmentCount;
-        // Fetch what plays next while this group plays.
-        if (segment + 1 < count) void clipFor(view.turnId, index, segment + 1);
-        else if (nextLine !== undefined) void clipFor(view.turnId, nextLine, 0);
+        // Fetch what plays next while this group plays when running on the blob path.
+        if (!canUsePcmStream()) {
+          if (segment + 1 < count) void clipFor(view.turnId, index, segment + 1);
+          else if (nextLine !== undefined) void clipFor(view.turnId, nextLine, 0);
+        }
         player.src = clip.url;
         const ended = new Promise<void>((resolve) => {
           const done = () => {
@@ -527,7 +808,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           stopWait.current = done;
         });
         setSpeaking({ requestId, index, segment });
-        state.playing = { index, segment };
+        state.playing = { index, segment, position };
         try {
           await player.play();
           talkLatency().mark(requestId, "firstAudio");
@@ -565,6 +846,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (!blocked) return;
     setBlockedPlayback(null);
     setNote("");
+    // Unlock the Web Audio context inside the tap gesture so subsequent segments can stream PCM.
+    if (pcmAudioContext.current?.state === "suspended") {
+      void pcmAudioContext.current.resume().catch(() => undefined);
+    }
     void playAnswer(blocked.requestId, blocked.view, {
       position: blocked.startPosition,
       segment: blocked.startSegment,
@@ -594,6 +879,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     // A typed question while the voice is paused on a barge-in is a real interruption: keep what was heard.
     if (held.current) confirmBargeIn();
     stopVoice();
+    // Lazily initialise the AudioWorklet player inside the ask flow so the AudioContext is ready before audio arrives.
+    if (voiceWanted.current && canUsePcmStream()) {
+      void ensurePcmPlayer();
+    }
     setIssue(null);
     setNote("");
     setPhase("thinking");
@@ -672,10 +961,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         ),
       );
       setPhase("ready");
-      // Start fetching segment 0 before waiting on a playing cue so synthesis overlaps with the cue's final syllables.
+      // Warm up the AudioWorklet player (or prefetch blob segment 0 when falling back) while a playing cue finishes.
       if (sessionId && voiceWanted.current && answered.safety !== "CRISIS") {
-        const firstIndex = answered.lines.findIndex((line) => line.voice === "SPEAK");
-        if (firstIndex >= 0) void clipFor(answered.turnId, firstIndex, 0);
+        if (canUsePcmStream()) {
+          void ensurePcmPlayer();
+        } else {
+          const firstIndex = answered.lines.findIndex((line) => line.voice === "SPEAK");
+          if (firstIndex >= 0) void clipFor(answered.turnId, firstIndex, 0);
+        }
       }
       // A cue already speaking finishes first; one not yet started is dropped. If the listener spoke over it, the run number
       // has moved on and the answer stays as text.
@@ -970,6 +1263,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             </span>
           ) : null}
         </div>
+      ) : null}
+      {!ended && sessionId && handsFreeOn && hands.hearing && hands.partialTranscript.trim() ? (
+        <p className={styles.note} aria-live="polite">
+          {hands.partialTranscript}
+        </p>
       ) : null}
       {lastAnswered && lastAnswered.suggestions.length > 0 && !ended ? (
         <ul className={styles.chips} aria-label={copy.suggestions}>

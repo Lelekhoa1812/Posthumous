@@ -73,12 +73,63 @@ const VI_SINGLE = new Set(["ừ", "ừm", "ừh", "ờ", "dạ", "vâng", "ạ",
 /** Two-syllable Vietnamese backchannel phrases. */
 const VI_PHRASES = new Set(["đúng rồi", "vậy à", "thế à", "hay quá", "trời ơi"]);
 
+function stripNonSpeechEvents(text: string): string {
+  return text.normalize("NFC").replace(/\([^)]*\)|\[[^\]]*\]/gu, " ");
+}
+
+function tokeniseTranscript(withoutEvents: string): string[] {
+  return withoutEvents
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}'-]+/gu, " ")
+    .split(/\s+/u)
+    .map((token) => token.replace(/^['-]+|['-]+$/gu, ""))
+    .filter((token) => token.length > 0);
+}
+
+function hasStopOrQuestionToken(tokens: readonly string[]): boolean {
+  for (const token of tokens) {
+    if (STOP_OR_QUESTION_TOKENS.has(token)) return true;
+    for (const part of token.split(/['-]+/u)) {
+      if (STOP_OR_QUESTION_TOKENS.has(part)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Counts words that are not part of known English or Vietnamese backchannel phrases/tokens.
+ * Used for live partial transcripts so repeated backchannels or partial multi-word phrases
+ * (such as the first syllable of "trời ơi") do not prematurely confirm an interruption.
+ */
+function countNonBackchannelWords(tokens: readonly string[], locale?: "en" | "vi"): number {
+  const isPhrase = (pair: string): boolean =>
+    locale === "vi" ? VI_PHRASES.has(pair) || EN_PHRASES.has(pair) : EN_PHRASES.has(pair) || VI_PHRASES.has(pair);
+  const isSingle = (token: string): boolean =>
+    locale === "vi" ? VI_SINGLE.has(token) || EN_SINGLE.has(token) : EN_SINGLE.has(token) || VI_SINGLE.has(token);
+
+  let contentWords = 0;
+  let i = 0;
+  while (i < tokens.length) {
+    if (i + 1 < tokens.length && isPhrase(`${tokens[i]} ${tokens[i + 1]}`)) {
+      i += 2;
+      continue;
+    }
+    if (isSingle(tokens[i]!)) {
+      i += 1;
+      continue;
+    }
+    contentWords += 1;
+    i += 1;
+  }
+  return contentWords;
+}
+
 /**
  * True when a transcript holds no spoken words: empty, punctuation only, or only bracketed sound events such as
  * "(coughs)" or "[laughter]" that transcribers emit for non-speech audio.
  */
 export function isNonSpeechTranscript(text: string): boolean {
-  const withoutEvents = text.normalize("NFC").replace(/\([^)]*\)|\[[^\]]*\]/gu, " ");
+  const withoutEvents = stripNonSpeechEvents(text);
   return !/\p{L}/u.test(withoutEvents);
 }
 
@@ -109,27 +160,40 @@ function matchesViBackchannel(tokens: string[]): boolean {
  * Strictly returns false when any question mark or stop/question token is present.
  */
 export function isBackchannelOrNonSpeech(text: string, locale?: "en" | "vi"): boolean {
-  const withoutEvents = text.normalize("NFC").replace(/\([^)]*\)|\[[^\]]*\]/gu, " ");
+  const withoutEvents = stripNonSpeechEvents(text);
   if (withoutEvents.includes("?")) return false;
   if (!/\p{L}/u.test(withoutEvents)) return true;
 
-  const tokens = withoutEvents
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}'-]+/gu, " ")
-    .split(/\s+/u)
-    .map((token) => token.replace(/^['-]+|['-]+$/gu, ""))
-    .filter((token) => token.length > 0);
-
+  const tokens = tokeniseTranscript(withoutEvents);
   if (tokens.length === 0) return true;
-
-  for (const token of tokens) {
-    if (STOP_OR_QUESTION_TOKENS.has(token)) return false;
-    for (const part of token.split(/['-]+/u)) {
-      if (STOP_OR_QUESTION_TOKENS.has(part)) return false;
-    }
-  }
+  if (hasStopOrQuestionToken(tokens)) return false;
 
   return locale === "vi"
     ? matchesViBackchannel(tokens) || matchesEnBackchannel(tokens)
     : matchesEnBackchannel(tokens) || matchesViBackchannel(tokens);
+}
+
+/**
+ * Fast partial-transcript check for confirming a held barge-in without waiting for end-of-turn commit or
+ * `HOLD_MAX_MS`. Returns true as soon as the partial contains a question mark, an explicit English/Vietnamese
+ * stop or question token, or at least two non-backchannel content words; returns false for empty text,
+ * non-speech events, or pure backchannels.
+ */
+export function isDecisiveInterruption(text: string, locale?: "en" | "vi"): boolean {
+  const withoutEvents = stripNonSpeechEvents(text);
+  if (!/\p{L}/u.test(withoutEvents)) return false;
+
+  const tokens = tokeniseTranscript(withoutEvents);
+  if (tokens.length === 0) return false;
+
+  if (withoutEvents.includes("?")) return true;
+  if (hasStopOrQuestionToken(tokens)) return true;
+
+  const isPureBackchannel =
+    locale === "vi"
+      ? matchesViBackchannel(tokens) || matchesEnBackchannel(tokens)
+      : matchesEnBackchannel(tokens) || matchesViBackchannel(tokens);
+  if (isPureBackchannel) return false;
+
+  return countNonBackchannelWords(tokens, locale) >= 2;
 }

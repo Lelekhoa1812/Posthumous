@@ -3,11 +3,14 @@
 import {
   HEIR_ATTESTATION_VERSION,
   HEIR_RELATIONSHIPS,
+  HEIR_REVOKE_REASONS,
   TONE_PREVIEW_IDS,
   VOICE_PREVIEW_IDS,
   VOICE_TERMS_VERSION,
   activationGaps,
+  type HeirAttestationDto,
   type HeirRelationship,
+  type HeirRevokeReason,
   type VoiceLanguage,
   type VoiceOverview,
   type VoicePreviewId,
@@ -17,6 +20,7 @@ import {
 import { AudioLines, Pause, Play, RefreshCw, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { StepUpDialog } from "@/components/step-up/step-up-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { StatusPill } from "@/components/ui/status-pill";
@@ -61,8 +65,14 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
   const [lastTake, setLastTake] = useState<VoiceSampleDto | null>(null);
   const [termsOpen, setTermsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [stepUpRetry, setStepUpRetry] = useState<{ run: () => Promise<void> } | null>(null);
 
   const say = (code: string) => setError(code === "offline" ? t.errOffline : reasonText(locale, code));
+
+  function requireStepUp(run: () => Promise<void>) {
+    setError(null);
+    setStepUpRetry({ run });
+  }
 
   async function refresh() {
     const res = await api<VoiceOverview>(`/memorials/${subjectId}/voice`);
@@ -72,9 +82,16 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
 
   async function confirmTerms() {
     setBusy(true);
+    setError(null);
     const res = await api(`/memorials/${subjectId}/voice/terms`, { json: { termsVersion: VOICE_TERMS_VERSION } });
     setBusy(false);
-    if (!res.ok) return say(res.code);
+    if (!res.ok) {
+      if (res.code === "step_up_required") {
+        requireStepUp(confirmTerms);
+        return;
+      }
+      return say(res.code);
+    }
     setTermsOpen(false);
     await refresh();
   }
@@ -93,12 +110,42 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
       return say("offline");
     }
     const body = (await res.json().catch(() => null)) as (VoiceSampleDto & { error?: string }) | null;
+    if (!res.ok && body?.error === "step_up_required") {
+      requireStepUp(() => upload(bytes, source));
+      return;
+    }
     if (body && "verdict" in body) {
       setLastTake(body);
       if (body.status === "ACCEPTED") await refresh();
       return;
     }
     say((body as { error?: string } | null)?.error ?? "error");
+  }
+
+  async function deleteSample(id: string) {
+    setError(null);
+    const res = await api(`/voice/samples/${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      if (res.code === "step_up_required") {
+        requireStepUp(() => deleteSample(id));
+        return;
+      }
+      return say(res.code);
+    }
+    await refresh();
+  }
+
+  async function chooseSpeaker(id: string, speaker: string | null) {
+    setError(null);
+    const res = await api(`/voice/samples/${id}`, { method: "PATCH", json: { speaker } });
+    if (!res.ok) {
+      if (res.code === "step_up_required") {
+        requireStepUp(() => chooseSpeaker(id, speaker));
+        return;
+      }
+      return say(res.code);
+    }
+    await refresh();
   }
 
   if (!overview.canManage) {
@@ -117,28 +164,40 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
         <div>
           <Button onClick={() => setTermsOpen(true)}>{t.voiceTermsAction}</Button>
         </div>
-        <Dialog
-          open={termsOpen}
-          title={t.voiceTermsTitle}
-          onClose={() => setTermsOpen(false)}
-          footer={
-            <>
-              <Button variant="ghost" onClick={() => setTermsOpen(false)} disabled={busy}>
-                {t.termsCancel}
-              </Button>
-              <Button onClick={confirmTerms} disabled={busy}>
-                {t.voiceTermsAction}
-              </Button>
-            </>
-          }
-        >
-          <p className={styles.muted}>{t.voiceTermsBody}</p>
-          {error ? (
-            <p className={styles.error} role="alert">
-              {error}
-            </p>
-          ) : null}
-        </Dialog>
+        {!stepUpRetry ? (
+          <Dialog
+            open={termsOpen}
+            title={t.voiceTermsTitle}
+            onClose={() => setTermsOpen(false)}
+            footer={
+              <>
+                <Button variant="ghost" onClick={() => setTermsOpen(false)} disabled={busy}>
+                  {t.termsCancel}
+                </Button>
+                <Button onClick={confirmTerms} disabled={busy}>
+                  {t.voiceTermsAction}
+                </Button>
+              </>
+            }
+          >
+            <p className={styles.muted}>{t.voiceTermsBody}</p>
+            {error ? (
+              <p className={styles.error} role="alert">
+                {error}
+              </p>
+            ) : null}
+          </Dialog>
+        ) : null}
+        {stepUpRetry ? (
+          <StepUpDialog
+            onCancel={() => setStepUpRetry(null)}
+            onVerified={() => {
+              const retry = stepUpRetry.run;
+              setStepUpRetry(null);
+              void retry();
+            }}
+          />
+        ) : null}
       </section>
     );
   }
@@ -170,20 +229,7 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
       </section>
 
       {overview.samples.length > 0 ? (
-        <Takes
-          t={t}
-          samples={overview.samples}
-          onDelete={async (id) => {
-            const res = await api(`/voice/samples/${id}`, { method: "DELETE" });
-            if (!res.ok) return say(res.code);
-            await refresh();
-          }}
-          onChooseSpeaker={async (id, speaker) => {
-            const res = await api(`/voice/samples/${id}`, { method: "PATCH", json: { speaker } });
-            if (!res.ok) return say(res.code);
-            await refresh();
-          }}
-        />
+        <Takes t={t} samples={overview.samples} onDelete={deleteSample} onChooseSpeaker={chooseSpeaker} />
       ) : null}
 
       {enoughToBuild ? (
@@ -194,12 +240,26 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
           building={building}
           onBuilt={refresh}
           onError={say}
+          onStepUp={requireStepUp}
           subjectId={subjectId}
         />
       ) : null}
 
-      {overview.deceasedAttested && heirMissing ? <HeirStep t={t} subjectId={subjectId} onError={say} onDone={refresh} /> : null}
-      {overview.deceasedAttested && !heirMissing ? <p className={styles.notice}>{t.heirOnFile}</p> : null}
+      {overview.deceasedAttested && heirMissing ? (
+        <HeirStep t={t} subjectId={subjectId} onError={say} onStepUp={requireStepUp} onDone={refresh} />
+      ) : null}
+      {overview.deceasedAttested && !heirMissing ? (
+        <HeirOnFilePanel
+          t={t}
+          locale={locale}
+          subjectId={subjectId}
+          attestations={overview.heirAttestations}
+          stepUpActive={stepUpRetry !== null}
+          onError={say}
+          onStepUp={requireStepUp}
+          onDone={refresh}
+        />
+      ) : null}
 
       {overview.replicas.length > 0 ? (
         <section className={styles.section} aria-labelledby="versions-title">
@@ -207,9 +267,29 @@ export function VoiceStudio({ subjectId, memorialName, defaultLanguage, initial 
             {t.versionsTitle}
           </h2>
           {overview.replicas.map((r) => (
-            <ReplicaCard key={r.id} t={t} locale={locale} replica={r} heirMissing={heirMissing} onChanged={refresh} onError={say} />
+            <ReplicaCard
+              key={r.id}
+              t={t}
+              locale={locale}
+              replica={r}
+              heirMissing={heirMissing}
+              onChanged={refresh}
+              onError={say}
+              onStepUp={requireStepUp}
+            />
           ))}
         </section>
+      ) : null}
+
+      {stepUpRetry ? (
+        <StepUpDialog
+          onCancel={() => setStepUpRetry(null)}
+          onVerified={() => {
+            const retry = stepUpRetry.run;
+            setStepUpRetry(null);
+            void retry();
+          }}
+        />
       ) : null}
     </div>
   );
@@ -424,6 +504,7 @@ function BuildPanel({
   building,
   onBuilt,
   onError,
+  onStepUp,
   subjectId,
 }: {
   t: NavMessages;
@@ -432,6 +513,7 @@ function BuildPanel({
   building: boolean;
   onBuilt: () => Promise<void>;
   onError: (code: string) => void;
+  onStepUp: (retry: () => Promise<void>) => void;
   subjectId: string;
 }) {
   const [name, setName] = useState(memorialName.slice(0, 80));
@@ -451,7 +533,13 @@ function BuildPanel({
     setNow(at);
     const res = await api<VoiceReplicaDto>(`/memorials/${subjectId}/voice/replicas`, { json: { displayName: name.trim(), language } });
     setStarted(null);
-    if (!res.ok) onError(res.code);
+    if (!res.ok) {
+      if (res.code === "step_up_required") {
+        onStepUp(build);
+        return;
+      }
+      onError(res.code);
+    }
     await onBuilt();
   }
 
@@ -518,8 +606,35 @@ const HEIR_LABEL: Record<HeirRelationship, keyof NavMessages> = {
   other_heir_with_authority: "heirRelOther",
 };
 
+const HEIR_REVOKE_LABELS: Record<"en-AU" | "vi-VN", Record<HeirRevokeReason, string>> = {
+  "en-AU": {
+    other_heir_objects: "Another heir objects",
+    not_legal_heir: "Attester is not the legal heir",
+    estate_disputed: "Estate authority is disputed",
+    recorded_in_error: "Recorded in error",
+  },
+  "vi-VN": {
+    other_heir_objects: "Một người thừa kế khác phản đối",
+    not_legal_heir: "Người xác nhận không phải người thừa kế hợp pháp",
+    estate_disputed: "Thẩm quyền di sản đang có tranh chấp",
+    recorded_in_error: "Ghi nhận do nhầm lẫn",
+  },
+};
+
 /** The keeper confirms they are, or act for, the legal heir or estate before a deceased person's voice can be activated. */
-function HeirStep({ t, subjectId, onError, onDone }: { t: NavMessages; subjectId: string; onError: (code: string) => void; onDone: () => Promise<void> }) {
+function HeirStep({
+  t,
+  subjectId,
+  onError,
+  onStepUp,
+  onDone,
+}: {
+  t: NavMessages;
+  subjectId: string;
+  onError: (code: string) => void;
+  onStepUp: (retry: () => Promise<void>) => void;
+  onDone: () => Promise<void>;
+}) {
   const [relationship, setRelationship] = useState<HeirRelationship | "">("");
   const [confirmed, setConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -531,7 +646,13 @@ function HeirStep({ t, subjectId, onError, onDone }: { t: NavMessages; subjectId
       json: { relationship, statementVersion: HEIR_ATTESTATION_VERSION, confirmed: true },
     });
     setSaving(false);
-    if (!res.ok) return onError(res.code);
+    if (!res.ok) {
+      if (res.code === "step_up_required") {
+        onStepUp(submit);
+        return;
+      }
+      return onError(res.code);
+    }
     await onDone();
   }
 
@@ -565,6 +686,110 @@ function HeirStep({ t, subjectId, onError, onDone }: { t: NavMessages; subjectId
   );
 }
 
+/** Shows the active heir attestation status and lets an eligible keeper/heir withdraw it, suspending active voices. */
+function HeirOnFilePanel({
+  t,
+  locale,
+  subjectId,
+  attestations,
+  stepUpActive,
+  onError,
+  onStepUp,
+  onDone,
+}: {
+  t: NavMessages;
+  locale: "en-AU" | "vi-VN";
+  subjectId: string;
+  attestations: HeirAttestationDto[];
+  stepUpActive: boolean;
+  onError: (code: string) => void;
+  onStepUp: (retry: () => Promise<void>) => void;
+  onDone: () => Promise<void>;
+}) {
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [reason, setReason] = useState<HeirRevokeReason>("other_heir_objects");
+  const [submitting, setSubmitting] = useState(false);
+
+  const vi = locale === "vi-VN";
+  const attestedByYou = attestations.some((a) => a.attestedByYou);
+  const withdrawLabel = vi ? "Rút xác nhận người thừa kế" : "Withdraw heir attestation";
+  const withdrawingLabel = vi ? "Đang rút…" : "Withdrawing…";
+  const reasonLabel = vi ? "Lý do rút xác nhận" : "Reason for withdrawal";
+  const confirmBody = vi
+    ? "Rút xác nhận người thừa kế sẽ lập tức tạm dừng mọi giọng nói tổng hợp đang hoạt động của trang tưởng niệm này và cập nhật chu kỳ chính sách bảo mật (policy_epoch) để các quyền trước đó không thể dùng lại. Giọng nói sẽ tiếp tục tạm dừng cho đến khi có xác nhận hợp lệ mới."
+    : "Withdrawing this heir attestation immediately suspends any active synthetic voice for this memorial and bumps policy_epoch so prior authorisations cannot be reused. The voice remains suspended until an eligible heir records a new attestation.";
+  const selfAttestNote = vi
+    ? "Lưu ý: Nếu bạn là người đã ghi nhận xác nhận hiện tại, một người thừa kế khác hoặc người đại diện di sản cần thực hiện việc rút xác nhận này."
+    : "Note: Because you recorded the current attestation, another heir or estate representative must submit this withdrawal.";
+
+  async function submitWithdraw(selectedReason: HeirRevokeReason) {
+    setSubmitting(true);
+    const res = await api(`/memorials/${subjectId}/voice/heir/revoke`, {
+      json: { reason: selectedReason },
+    });
+    setSubmitting(false);
+    if (!res.ok) {
+      if (res.code === "step_up_required") {
+        onStepUp(() => submitWithdraw(selectedReason));
+        return;
+      }
+      setConfirmOpen(false);
+      onError(res.code);
+      return;
+    }
+    setConfirmOpen(false);
+    await onDone();
+  }
+
+  return (
+    <section className={styles.panel} aria-labelledby="heir-on-file-title">
+      <h2 id="heir-on-file-title" className={styles.panelTitle}>
+        {t.heirTitle}
+      </h2>
+      <p className={styles.notice}>{t.heirOnFile}</p>
+      <div>
+        <Button variant="danger" onClick={() => setConfirmOpen(true)} disabled={submitting}>
+          {withdrawLabel}
+        </Button>
+      </div>
+      {!stepUpActive ? (
+        <Dialog
+          open={confirmOpen}
+          title={withdrawLabel}
+          onClose={submitting ? () => undefined : () => setConfirmOpen(false)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setConfirmOpen(false)} disabled={submitting}>
+                {t.termsCancel}
+              </Button>
+              <Button variant="danger" onClick={() => void submitWithdraw(reason)} disabled={submitting}>
+                {submitting ? withdrawingLabel : withdrawLabel}
+              </Button>
+            </>
+          }
+        >
+          <p className={styles.muted}>{confirmBody}</p>
+          {attestedByYou ? <p className={styles.notice}>{selfAttestNote}</p> : null}
+          <label className={styles.field} style={{ marginTop: "var(--ph-space-3)" }}>
+            <span>{reasonLabel}</span>
+            <select
+              value={reason}
+              onChange={(e) => setReason(e.target.value as HeirRevokeReason)}
+              disabled={submitting}
+            >
+              {HEIR_REVOKE_REASONS.map((code) => (
+                <option key={code} value={code}>
+                  {HEIR_REVOKE_LABELS[locale][code]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </Dialog>
+      ) : null}
+    </section>
+  );
+}
+
 function ReplicaCard({
   t,
   locale,
@@ -572,6 +797,7 @@ function ReplicaCard({
   heirMissing,
   onChanged,
   onError,
+  onStepUp,
 }: {
   t: NavMessages;
   locale: "en-AU" | "vi-VN";
@@ -579,6 +805,7 @@ function ReplicaCard({
   heirMissing: boolean;
   onChanged: () => Promise<void>;
   onError: (code: string) => void;
+  onStepUp: (retry: () => Promise<void>) => void;
 }) {
   const state = replicaStateLabel(t, replica.state);
   const [pending, setPending] = useState(false);
@@ -592,7 +819,13 @@ function ReplicaCard({
     setPending(true);
     const res = await api(path, { method });
     setPending(false);
-    if (!res.ok) onError(res.code);
+    if (!res.ok) {
+      if (res.code === "step_up_required") {
+        onStepUp(() => act(path, method));
+        return;
+      }
+      onError(res.code);
+    }
     await onChanged();
   }
 
@@ -615,7 +848,15 @@ function ReplicaCard({
       {!playable && speakerNote ? <p className={styles.notice}>{speakerNote}</p> : null}
 
       {playable && replica.quality?.cut ? (
-        <CleanMinute t={t} replicaId={replica.id} accepted={Boolean(replica.quality.cut.acceptedAt)} unverified={replica.quality.cut.verification === "unverified"} onChanged={onChanged} onError={onError} />
+        <CleanMinute
+          t={t}
+          replicaId={replica.id}
+          accepted={Boolean(replica.quality.cut.acceptedAt)}
+          unverified={replica.quality.cut.verification === "unverified"}
+          onChanged={onChanged}
+          onError={onError}
+          onStepUp={onStepUp}
+        />
       ) : null}
 
       {playable ? (
@@ -634,6 +875,7 @@ function ReplicaCard({
                   label={t[PREVIEW_LABEL[id]]}
                   aiLabel={t.aiLabel}
                   onError={onError}
+                  onStepUp={onStepUp}
                   onEnded={onChanged}
                 />
               ))}
@@ -822,6 +1064,7 @@ function CleanMinute({
   unverified,
   onChanged,
   onError,
+  onStepUp,
 }: {
   t: NavMessages;
   replicaId: string;
@@ -829,6 +1072,7 @@ function CleanMinute({
   unverified: boolean;
   onChanged: () => Promise<void>;
   onError: (code: string) => void;
+  onStepUp: (retry: () => Promise<void>) => void;
 }) {
   const audio = useRef<HTMLAudioElement | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "playing" | "heard">("idle");
@@ -871,7 +1115,13 @@ function CleanMinute({
     setBusy(true);
     const res = await api(`/voice/replicas/${replicaId}/cut`, { method: "POST" });
     setBusy(false);
-    if (!res.ok) return onError(res.code);
+    if (!res.ok) {
+      if (res.code === "step_up_required") {
+        onStepUp(accept);
+        return;
+      }
+      return onError(res.code);
+    }
     await onChanged();
   }
 
@@ -905,6 +1155,7 @@ function PreviewButton({
   label,
   aiLabel,
   onError,
+  onStepUp,
   onEnded,
 }: {
   replicaId: string;
@@ -913,6 +1164,7 @@ function PreviewButton({
   label: string;
   aiLabel: string;
   onError: (code: string) => void;
+  onStepUp: (retry: () => Promise<void>) => void;
   onEnded: () => Promise<void>;
 }) {
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -936,6 +1188,10 @@ function PreviewButton({
       json: { previewId: line, language: lang, token: playback },
     });
     if (!res.ok) {
+      if (res.code === "step_up_required") {
+        onStepUp(reportEnded);
+        return;
+      }
       onError(res.code);
       return;
     }

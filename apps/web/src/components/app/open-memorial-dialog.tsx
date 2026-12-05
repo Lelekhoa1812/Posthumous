@@ -4,6 +4,7 @@ import { POSTHUMOUS_TERMS_VERSION } from "@posthumous/contracts/voice";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { StepUpDialog } from "@/components/step-up/step-up-dialog";
 import { useLocale } from "@/components/locale/locale-provider";
 import { api } from "@/lib/client-api";
 import { reasonText } from "@/lib/i18n/messages";
@@ -25,6 +26,7 @@ export function OpenMemorialDialog({
   const [includeVoice, setIncludeVoice] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stepUpOpen, setStepUpOpen] = useState(false);
 
   async function accept() {
     setPending(true);
@@ -32,10 +34,26 @@ export function OpenMemorialDialog({
     const res = await api(`/memorials/${subjectId}/open`, { json: { termsVersion: POSTHUMOUS_TERMS_VERSION, includeVoice } });
     setPending(false);
     if (!res.ok) {
+      if (res.code === "step_up_required") {
+        setStepUpOpen(true);
+        return;
+      }
       setError(res.code === "offline" ? t.errOffline : reasonText(locale, res.code));
       return;
     }
     onOpened(includeVoice);
+  }
+
+  if (open && stepUpOpen) {
+    return (
+      <StepUpDialog
+        onCancel={() => setStepUpOpen(false)}
+        onVerified={() => {
+          setStepUpOpen(false);
+          void accept();
+        }}
+      />
+    );
   }
 
   return (
