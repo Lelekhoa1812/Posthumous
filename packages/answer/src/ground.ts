@@ -316,5 +316,35 @@ export function groundFacts(input: {
     writtenOn(input.question, input.pack) ??
     (current.length === 0 ? namedBirth(input.question, input.pack) : null);
   if (replaced && replaced.propositions.length > 0) return replaced;
-  return done(current);
+  return done(presentOnly(input.question, pruneDanglingLeads(current)));
+}
+
+const DANGLING_LEAD = /^\s*["“'‘]?(he|she|they|it|that|this|those|these|him|her)\b/i;
+const DANGLING_LEAD_VI = /^(ong ay|ba ay|anh ay|chi ay|co ay|ho|no)\b/;
+
+/**
+ * A line that opens with a bare pronoun ("He had a very rough time.") has no named subject once it is cut out of its
+ * paragraph. When the answer has another line that does name its subject, the dangling one is dropped. A lone line is kept.
+ */
+export function pruneDanglingLeads(props: VerifiedProposition[]): VerifiedProposition[] {
+  if (props.length < 2) return props;
+  const dangling = (prop: VerifiedProposition) => {
+    const quote = prop.evidence[0]?.quote ?? prop.text;
+    return DANGLING_LEAD.test(quote) || DANGLING_LEAD_VI.test(fold(quote));
+  };
+  const keep = props.filter((prop) => !dangling(prop));
+  return keep.length > 0 && keep.length < props.length ? keep : props;
+}
+
+const PRESENT_QUESTION = /\b(today's|todays|right now|these days|nowadays|this decade|currently|at the moment|at present|ngay nay|hien nay|bay gio|hien tai)\b/;
+const PRESENT_EVIDENCE = /\b(current|currently|today|now|these days|nowadays|present|at the moment|hien nay|ngay nay|bay gio|hien tai|hom nay)\b/;
+
+/**
+ * A question about how things are now cannot be answered from an old record that only speaks in general terms.
+ * Keep a line only if it itself speaks about the present (including "I am not competent to analyse current X");
+ * with none left the turn abstains instead of presenting a dated opinion as a current one.
+ */
+export function presentOnly(question: string, props: VerifiedProposition[]): VerifiedProposition[] {
+  if (props.length === 0 || !PRESENT_QUESTION.test(fold(question))) return props;
+  return props.filter((prop) => PRESENT_EVIDENCE.test(fold(prop.evidence.map((item) => item.quote).join(" ") || prop.text)));
 }

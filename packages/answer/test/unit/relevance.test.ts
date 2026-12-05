@@ -130,3 +130,13 @@ describe("applyRelevance on a hedge-model plan", () => {
     expect(applyRelevance([prop], verdicts, "what did you eat").kept).toHaveLength(1);
   });
 });
+
+describe("isTagQuestion", () => {
+  it("detects a leading tag question and nothing else", async () => {
+    const { isTagQuestion } = await import("../../src/relevance");
+    expect(isTagQuestion("You called the brandy a fine toast. So you were pleased they packed it, yes?")).toBe(true);
+    expect(isTagQuestion("You loved it, right?")).toBe(true);
+    expect(isTagQuestion("Were you pleased they packed it?")).toBe(false);
+    expect(isTagQuestion("What did you say, yes or no about it?")).toBe(false);
+  });
+});

@@ -24,7 +24,7 @@ import { conflictUnitIds, includeConflictSides } from "./conflict";
 import { retrieveWithEmbedFallback } from "./embed-guard";
 import { answerEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
 import { groundFacts } from "./ground";
-import { applyRelevance, checkRelevance } from "./relevance";
+import { applyRelevance, isTagQuestion, checkRelevance } from "./relevance";
 import { chooseAnswerLanguage, evidenceLanguages, languageCaption } from "./language";
 import { planAnswer } from "./plan";
 import { extractQuery } from "./query";
@@ -628,7 +628,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     note("answer_relevance", judged.provider, judged.model);
     // The weaker hedge model's plans are fail-closed: if the relevance judge gave no verdict, the turn abstains instead of
     // falling back to topic words (both measured abstention misses on the US Borman run were hedge plans).
-    const relevant = applyRelevance(verified.propositions, judged.verdicts ? new Map(judged.verdicts) : null, lookup, { failClosed: first.provider !== null && first.provider !== "gemini" });
+    const relevant = applyRelevance(verified.propositions, judged.verdicts ? new Map(judged.verdicts) : null, lookup, { failClosed: first.provider !== null && first.provider !== "gemini", dropPartial: isTagQuestion(input.text) });
     if (relevant.kept.length === 0) {
       return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: toJudge.length === 0 ? "planner-abstain" : "relevance" });
     }
