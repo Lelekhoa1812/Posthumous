@@ -5,7 +5,7 @@
  * for it. Every metric reads only those two things, so the same code scores a unit-test script or a recorded run.
  * Definitions, scenarios and threshold justifications: docs/quality/conversation-eval.md.
  */
-import { HESITANT_END_MS, SILENCE_END_MS, type EndpointOutput } from "./endpoint";
+import { HESITANT_END_MS, SILENCE_END_MS, type EndpointOutput, type TurnEndReason } from "./endpoint";
 
 /** Frame period the browser VAD produces (16 kHz, 512-sample frames). */
 export const FRAME_MS = 32;
@@ -269,4 +269,558 @@ export function summariseRuns(runs: readonly ScenarioRun[], lateEndTargetMs: num
       survivedRate: rate(hesitations.filter(hesitationSurvived).length, hesitations.length),
     },
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Runtime voice-loop telemetry tracker (Invariant 7: strictly metadata-only — zero text, transcripts, prompts or audio)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Supported voice playback transport modes recorded in voice-loop telemetry. */
+export const VOICE_TRANSPORT_MODES = ["pcm_stream", "blob_fallback", "ws_live"] as const;
+export type VoiceTransportMode = (typeof VOICE_TRANSPORT_MODES)[number];
+
+/** Closed locale allowlist so arbitrary strings can never enter telemetry snapshots. */
+export const TELEMETRY_LOCALES = ["en", "vi"] as const;
+export type TelemetryLocale = (typeof TELEMETRY_LOCALES)[number];
+
+/** Maximum per-turn telemetry records retained in memory to keep long sessions bounded. */
+export const MAX_TELEMETRY_TURNS = 100;
+/** Maximum barge-in stop latency samples retained in memory. */
+export const MAX_TELEMETRY_EVENTS = 200;
+
+const VALID_TRANSPORTS: ReadonlySet<string> = new Set(VOICE_TRANSPORT_MODES);
+const VALID_LOCALES: ReadonlySet<string> = new Set(TELEMETRY_LOCALES);
+const VALID_END_REASONS: ReadonlySet<string> = new Set<TurnEndReason>(["silence", "max_length", "model"]);
+
+export interface LatencyDistribution {
+  n: number;
+  p50Ms: number | null;
+  p95Ms: number | null;
+  maxMs: number | null;
+}
+
+export interface TurnTtfaStages {
+  speechEndToSttCommitMs?: number;
+  sttCommitToFirstLineSseMs?: number;
+  firstLineSseToFirstAudioMs?: number;
+  ttfaMs?: number;
+}
+
+export interface TurnTelemetryInput {
+  locale?: TelemetryLocale;
+  speechEndMs: number;
+  sttCommitMs?: number;
+  firstLineSseMs?: number;
+  firstAudioMs?: number;
+  prefetchDispatched?: boolean;
+  prefetchHit?: boolean;
+  transport?: VoiceTransportMode;
+  endReason?: TurnEndReason;
+  provenanceVerified?: boolean;
+}
+
+export interface TurnTelemetryRecord {
+  turnIndex: number;
+  locale?: TelemetryLocale;
+  speechEndMs: number;
+  sttCommitMs?: number;
+  firstLineSseMs?: number;
+  firstAudioMs?: number;
+  stages: TurnTtfaStages;
+  prefetchDispatched?: boolean;
+  prefetchHit?: boolean;
+  transport?: VoiceTransportMode;
+  endReason?: TurnEndReason;
+  provenanceVerified?: boolean;
+}
+
+export interface ConversationTelemetrySnapshot {
+  schemaVersion: 1;
+  turnCount: number;
+  turns: TurnTelemetryRecord[];
+  ttfa: {
+    speechEndToSttCommit: LatencyDistribution;
+    sttCommitToFirstLineSse: LatencyDistribution;
+    firstLineSseToFirstAudio: LatencyDistribution;
+    endToEnd: LatencyDistribution;
+  };
+  prefetch: {
+    dispatchedCount: number;
+    hitCount: number;
+    missCount: number;
+    abortedCount: number;
+    hitRate: number | null;
+  };
+  transport: Record<VoiceTransportMode, number>;
+  bargeIn: {
+    decisiveCount: number;
+    stopLatency: LatencyDistribution;
+    backchannelHoldCount: number;
+    backchannelResumeCount: number;
+    falseBargeInSuppressedCount: number;
+    echoGraceSuppressedCount: number;
+    ambientNoiseSuppressedCount: number;
+  };
+  provenance: {
+    verifiedCount: number;
+    rejectedCount: number;
+  };
+}
+
+interface InternalTurnEntry {
+  turnIndex: number;
+  locale?: TelemetryLocale;
+  speechEndMs: number;
+  sttCommitMs?: number;
+  firstLineSseMs?: number;
+  firstAudioMs?: number;
+  prefetchDispatched?: boolean;
+  prefetchHit?: boolean;
+  transport?: VoiceTransportMode;
+  endReason?: TurnEndReason;
+  provenanceVerified?: boolean;
+  countedPrefetchDispatch: boolean;
+  countedPrefetchOutcome: boolean;
+  countedTransport?: VoiceTransportMode;
+  countedProvenanceVerified: boolean;
+}
+
+function roundMs(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+function finiteNonNegative(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return undefined;
+  return roundMs(value);
+}
+
+function nonNegativeDelta(from: number | undefined, to: number | undefined): number | undefined {
+  if (from === undefined || to === undefined || to < from) return undefined;
+  return roundMs(to - from);
+}
+
+function sanitiseLocale(value: unknown): TelemetryLocale | undefined {
+  return typeof value === "string" && VALID_LOCALES.has(value) ? (value as TelemetryLocale) : undefined;
+}
+
+function sanitiseTransport(value: unknown): VoiceTransportMode | undefined {
+  return typeof value === "string" && VALID_TRANSPORTS.has(value) ? (value as VoiceTransportMode) : undefined;
+}
+
+function sanitiseEndReason(value: unknown): TurnEndReason | undefined {
+  return typeof value === "string" && VALID_END_REASONS.has(value) ? (value as TurnEndReason) : undefined;
+}
+
+function sanitiseBoolean(value: unknown): boolean | undefined {
+  return typeof value === "boolean" ? value : undefined;
+}
+
+function summariseDistribution(values: readonly number[]): LatencyDistribution {
+  if (values.length === 0) {
+    return { n: 0, p50Ms: null, p95Ms: null, maxMs: null };
+  }
+  return {
+    n: values.length,
+    p50Ms: roundMs(percentile(values, 50)),
+    p95Ms: roundMs(percentile(values, 95)),
+    maxMs: roundMs(Math.max(...values)),
+  };
+}
+
+function buildStages(entry: InternalTurnEntry): TurnTtfaStages {
+  const stages: TurnTtfaStages = {};
+  const speechToStt = nonNegativeDelta(entry.speechEndMs, entry.sttCommitMs);
+  if (speechToStt !== undefined) stages.speechEndToSttCommitMs = speechToStt;
+
+  const sttToSse = nonNegativeDelta(entry.sttCommitMs, entry.firstLineSseMs);
+  if (sttToSse !== undefined) stages.sttCommitToFirstLineSseMs = sttToSse;
+
+  const sseToAudio = nonNegativeDelta(entry.firstLineSseMs, entry.firstAudioMs);
+  if (sseToAudio !== undefined) stages.firstLineSseToFirstAudioMs = sseToAudio;
+
+  const endToEnd = nonNegativeDelta(entry.speechEndMs, entry.firstAudioMs);
+  if (endToEnd !== undefined) stages.ttfaMs = endToEnd;
+
+  return stages;
+}
+
+/**
+ * Explicitly projects only allowlisted numeric, boolean and closed-enum metadata fields so no subject content,
+ * transcript, prompt or audio payload can ever leak into telemetry snapshots (Invariant 7).
+ */
+function projectTurnRecord(entry: InternalTurnEntry): TurnTelemetryRecord {
+  const record: TurnTelemetryRecord = {
+    turnIndex: entry.turnIndex,
+    speechEndMs: entry.speechEndMs,
+    stages: buildStages(entry),
+  };
+  if (entry.locale !== undefined) record.locale = entry.locale;
+  if (entry.sttCommitMs !== undefined) record.sttCommitMs = entry.sttCommitMs;
+  if (entry.firstLineSseMs !== undefined) record.firstLineSseMs = entry.firstLineSseMs;
+  if (entry.firstAudioMs !== undefined) record.firstAudioMs = entry.firstAudioMs;
+  if (entry.prefetchDispatched !== undefined) record.prefetchDispatched = entry.prefetchDispatched;
+  if (entry.prefetchHit !== undefined) record.prefetchHit = entry.prefetchHit;
+  if (entry.transport !== undefined) record.transport = entry.transport;
+  if (entry.endReason !== undefined) record.endReason = entry.endReason;
+  if (entry.provenanceVerified !== undefined) record.provenanceVerified = entry.provenanceVerified;
+  return record;
+}
+
+/**
+ * Metadata-only conversational voice-loop KPI tracker.
+ *
+ * Records end-to-end TTFA stage timestamps (`speechEndMs -> sttCommitMs -> firstLineSseMs -> firstAudioMs`),
+ * speculative prefetch dispatches/hits/aborts, audio transport mode (`pcm_stream` | `blob_fallback` | `ws_live`),
+ * backchannel hold/resume counts, decisive barge-in stop latency (`bargeInStopMs`), acoustic/echo-grace suppression
+ * counts, and ADR 0007 provenance verification/rejection counts.
+ *
+ * Strictly forbids text, transcripts, prompts, keys or audio data from entering internal state or snapshots.
+ */
+export class ConversationMetricsTracker {
+  private nextTurnIndex = 1;
+  private totalTurnCount = 0;
+  private turns: InternalTurnEntry[] = [];
+
+  private prefetchDispatchedCount = 0;
+  private prefetchHitCount = 0;
+  private prefetchMissCount = 0;
+  private prefetchAbortedCount = 0;
+
+  private transportCounts: Record<VoiceTransportMode, number> = {
+    pcm_stream: 0,
+    blob_fallback: 0,
+    ws_live: 0,
+  };
+
+  private bargeInStopLatenciesMs: number[] = [];
+  private backchannelHoldCount = 0;
+  private backchannelResumeCount = 0;
+  private falseBargeInSuppressedCount = 0;
+  private echoGraceSuppressedCount = 0;
+  private ambientNoiseSuppressedCount = 0;
+
+  private provenanceVerifiedCount = 0;
+  private provenanceRejectedCount = 0;
+
+  /** Starts tracking a spoken turn and returns its monotonic 1-based numeric turn index. */
+  beginTurn(input: TurnTelemetryInput): number {
+    const entry = this.createEntry(input);
+    return entry.turnIndex;
+  }
+
+  /** Records a complete or partial turn in one call and returns a sanitised snapshot of that turn. */
+  recordTurn(input: TurnTelemetryInput): TurnTelemetryRecord {
+    const entry = this.createEntry(input);
+    return projectTurnRecord(entry);
+  }
+
+  markSttCommit(turnIndex: number, sttCommitMs: number): void {
+    const entry = this.findTurn(turnIndex);
+    const ts = finiteNonNegative(sttCommitMs);
+    if (!entry || ts === undefined) return;
+    entry.sttCommitMs = ts;
+  }
+
+  markFirstLineSse(turnIndex: number, firstLineSseMs: number): void {
+    const entry = this.findTurn(turnIndex);
+    const ts = finiteNonNegative(firstLineSseMs);
+    if (!entry || ts === undefined) return;
+    entry.firstLineSseMs = ts;
+  }
+
+  markFirstAudio(
+    turnIndex: number,
+    firstAudioMs: number,
+    options?: { transport?: VoiceTransportMode; provenanceVerified?: boolean },
+  ): void {
+    const entry = this.findTurn(turnIndex);
+    const ts = finiteNonNegative(firstAudioMs);
+    if (!entry || ts === undefined) return;
+    entry.firstAudioMs = ts;
+
+    if (options) {
+      const transport = sanitiseTransport(options.transport);
+      if (transport !== undefined) {
+        this.applyTransport(entry, transport);
+      }
+      const verified = sanitiseBoolean(options.provenanceVerified);
+      if (verified !== undefined) {
+        this.applyProvenanceVerified(entry, verified);
+      }
+    }
+  }
+
+  markPrefetch(turnIndex: number, status: { dispatched?: boolean; hit?: boolean }): void {
+    const entry = this.findTurn(turnIndex);
+    if (!entry) return;
+    const dispatched = sanitiseBoolean(status.dispatched);
+    if (dispatched !== undefined) {
+      this.applyPrefetchDispatched(entry, dispatched);
+    }
+    const hit = sanitiseBoolean(status.hit);
+    if (hit !== undefined) {
+      this.applyPrefetchHit(entry, hit);
+    }
+  }
+
+  /** Records that a speculative `POST /prefetch` request was dispatched. */
+  recordPrefetchDispatch(turnIndex?: number): void {
+    if (turnIndex !== undefined) {
+      const entry = this.findTurn(turnIndex);
+      if (entry) {
+        this.applyPrefetchDispatched(entry, true);
+        return;
+      }
+    }
+    this.prefetchDispatchedCount += 1;
+  }
+
+  /** Records that an in-flight speculative prefetch was aborted (superseded, submitted, or cancelled). */
+  recordPrefetchAbort(): void {
+    this.prefetchAbortedCount += 1;
+  }
+
+  /** Records whether a speculative prefetch hit or missed on turn submission. */
+  recordPrefetchOutcome(hit: boolean, turnIndex?: number): void {
+    const safeHit = sanitiseBoolean(hit);
+    if (safeHit === undefined) return;
+    if (turnIndex !== undefined) {
+      const entry = this.findTurn(turnIndex);
+      if (entry) {
+        this.applyPrefetchHit(entry, safeHit);
+        return;
+      }
+    }
+    if (safeHit) {
+      this.prefetchHitCount += 1;
+    } else {
+      this.prefetchMissCount += 1;
+    }
+  }
+
+  /** Records a backchannel soft-duck / hold event while the memorial voice is playing. */
+  recordBackchannelHold(): void {
+    this.backchannelHoldCount += 1;
+  }
+
+  /** Records a clean playback resume after a confirmed backchannel or non-speech hold. */
+  recordBackchannelResume(): void {
+    this.backchannelResumeCount += 1;
+  }
+
+  /** Records a confirmed decisive barge-in and the measured stop latency (`bargeInStopMs`). */
+  recordDecisiveBargeIn(bargeInStopMs: number): void {
+    const ms = finiteNonNegative(bargeInStopMs);
+    if (ms === undefined) return;
+    this.bargeInStopLatenciesMs.push(ms);
+    if (this.bargeInStopLatenciesMs.length > MAX_TELEMETRY_EVENTS) {
+      this.bargeInStopLatenciesMs.shift();
+    }
+  }
+
+  /** Records a false barge-in suppressed by acoustic gating or non-speech/backchannel checks. */
+  recordFalseBargeInSuppressed(): void {
+    this.falseBargeInSuppressedCount += 1;
+  }
+
+  /** Records a voiced frame or burst suppressed during the post-playback echo-grace window. */
+  recordEchoGraceSuppressed(): void {
+    this.echoGraceSuppressedCount += 1;
+  }
+
+  /** Records idle ambient noise below `ONSET_RMS_FLOOR` suppressed before starting a turn. */
+  recordAmbientNoiseSuppressed(): void {
+    this.ambientNoiseSuppressedCount += 1;
+  }
+
+  /** Records a streaming audio payload rejected fail-closed due to missing ADR 0007 provenance. */
+  recordProvenanceRejected(): void {
+    this.provenanceRejectedCount += 1;
+  }
+
+  /** Returns a JSON-safe, strictly metadata-only telemetry snapshot with zero free-form text fields. */
+  snapshot(): ConversationTelemetrySnapshot {
+    const turns = this.turns.map(projectTurnRecord);
+
+    const speechToStt: number[] = [];
+    const sttToSse: number[] = [];
+    const sseToAudio: number[] = [];
+    const endToEnd: number[] = [];
+
+    for (const turn of turns) {
+      if (turn.stages.speechEndToSttCommitMs !== undefined) speechToStt.push(turn.stages.speechEndToSttCommitMs);
+      if (turn.stages.sttCommitToFirstLineSseMs !== undefined) sttToSse.push(turn.stages.sttCommitToFirstLineSseMs);
+      if (turn.stages.firstLineSseToFirstAudioMs !== undefined) sseToAudio.push(turn.stages.firstLineSseToFirstAudioMs);
+      if (turn.stages.ttfaMs !== undefined) endToEnd.push(turn.stages.ttfaMs);
+    }
+
+    const totalPrefetchOutcomes = this.prefetchHitCount + this.prefetchMissCount;
+    const hitRate = totalPrefetchOutcomes === 0 ? null : roundMs(this.prefetchHitCount / totalPrefetchOutcomes);
+
+    return {
+      schemaVersion: 1,
+      turnCount: this.totalTurnCount,
+      turns,
+      ttfa: {
+        speechEndToSttCommit: summariseDistribution(speechToStt),
+        sttCommitToFirstLineSse: summariseDistribution(sttToSse),
+        firstLineSseToFirstAudio: summariseDistribution(sseToAudio),
+        endToEnd: summariseDistribution(endToEnd),
+      },
+      prefetch: {
+        dispatchedCount: this.prefetchDispatchedCount,
+        hitCount: this.prefetchHitCount,
+        missCount: this.prefetchMissCount,
+        abortedCount: this.prefetchAbortedCount,
+        hitRate,
+      },
+      transport: {
+        pcm_stream: this.transportCounts.pcm_stream,
+        blob_fallback: this.transportCounts.blob_fallback,
+        ws_live: this.transportCounts.ws_live,
+      },
+      bargeIn: {
+        decisiveCount: this.bargeInStopLatenciesMs.length,
+        stopLatency: summariseDistribution(this.bargeInStopLatenciesMs),
+        backchannelHoldCount: this.backchannelHoldCount,
+        backchannelResumeCount: this.backchannelResumeCount,
+        falseBargeInSuppressedCount: this.falseBargeInSuppressedCount,
+        echoGraceSuppressedCount: this.echoGraceSuppressedCount,
+        ambientNoiseSuppressedCount: this.ambientNoiseSuppressedCount,
+      },
+      provenance: {
+        verifiedCount: this.provenanceVerifiedCount,
+        rejectedCount: this.provenanceRejectedCount,
+      },
+    };
+  }
+
+  /** Clears all recorded turns and counters for a fresh session. */
+  reset(): void {
+    this.nextTurnIndex = 1;
+    this.totalTurnCount = 0;
+    this.turns = [];
+    this.prefetchDispatchedCount = 0;
+    this.prefetchHitCount = 0;
+    this.prefetchMissCount = 0;
+    this.prefetchAbortedCount = 0;
+    this.transportCounts = {
+      pcm_stream: 0,
+      blob_fallback: 0,
+      ws_live: 0,
+    };
+    this.bargeInStopLatenciesMs = [];
+    this.backchannelHoldCount = 0;
+    this.backchannelResumeCount = 0;
+    this.falseBargeInSuppressedCount = 0;
+    this.echoGraceSuppressedCount = 0;
+    this.ambientNoiseSuppressedCount = 0;
+    this.provenanceVerifiedCount = 0;
+    this.provenanceRejectedCount = 0;
+  }
+
+  private createEntry(input: TurnTelemetryInput): InternalTurnEntry {
+    const entry: InternalTurnEntry = {
+      turnIndex: this.nextTurnIndex,
+      speechEndMs: finiteNonNegative(input.speechEndMs) ?? 0,
+      countedPrefetchDispatch: false,
+      countedPrefetchOutcome: false,
+      countedProvenanceVerified: false,
+    };
+    this.nextTurnIndex += 1;
+    this.totalTurnCount += 1;
+
+    const locale = sanitiseLocale(input.locale);
+    if (locale !== undefined) entry.locale = locale;
+
+    const sttCommitMs = finiteNonNegative(input.sttCommitMs);
+    if (sttCommitMs !== undefined) entry.sttCommitMs = sttCommitMs;
+
+    const firstLineSseMs = finiteNonNegative(input.firstLineSseMs);
+    if (firstLineSseMs !== undefined) entry.firstLineSseMs = firstLineSseMs;
+
+    const firstAudioMs = finiteNonNegative(input.firstAudioMs);
+    if (firstAudioMs !== undefined) entry.firstAudioMs = firstAudioMs;
+
+    const endReason = sanitiseEndReason(input.endReason);
+    if (endReason !== undefined) entry.endReason = endReason;
+
+    const prefetchDispatched = sanitiseBoolean(input.prefetchDispatched);
+    if (prefetchDispatched !== undefined) {
+      this.applyPrefetchDispatched(entry, prefetchDispatched);
+    }
+
+    const prefetchHit = sanitiseBoolean(input.prefetchHit);
+    if (prefetchHit !== undefined) {
+      this.applyPrefetchHit(entry, prefetchHit);
+    }
+
+    const transport = sanitiseTransport(input.transport);
+    if (transport !== undefined) {
+      this.applyTransport(entry, transport);
+    }
+
+    const provenanceVerified = sanitiseBoolean(input.provenanceVerified);
+    if (provenanceVerified !== undefined) {
+      this.applyProvenanceVerified(entry, provenanceVerified);
+    }
+
+    this.turns.push(entry);
+    if (this.turns.length > MAX_TELEMETRY_TURNS) {
+      this.turns.shift();
+    }
+    return entry;
+  }
+
+  private findTurn(turnIndex: number): InternalTurnEntry | undefined {
+    return this.turns.find((turn) => turn.turnIndex === turnIndex);
+  }
+
+  private applyPrefetchDispatched(entry: InternalTurnEntry, dispatched: boolean): void {
+    entry.prefetchDispatched = dispatched;
+    if (dispatched && !entry.countedPrefetchDispatch) {
+      this.prefetchDispatchedCount += 1;
+      entry.countedPrefetchDispatch = true;
+    }
+  }
+
+  private applyPrefetchHit(entry: InternalTurnEntry, hit: boolean): void {
+    if (entry.countedPrefetchOutcome) {
+      if (entry.prefetchHit === hit) return;
+      if (entry.prefetchHit === true) {
+        this.prefetchHitCount = Math.max(0, this.prefetchHitCount - 1);
+      } else if (entry.prefetchHit === false) {
+        this.prefetchMissCount = Math.max(0, this.prefetchMissCount - 1);
+      }
+    }
+    entry.prefetchHit = hit;
+    entry.countedPrefetchOutcome = true;
+    if (hit) {
+      this.prefetchHitCount += 1;
+    } else {
+      this.prefetchMissCount += 1;
+    }
+  }
+
+  private applyTransport(entry: InternalTurnEntry, transport: VoiceTransportMode): void {
+    if (entry.countedTransport === transport) return;
+    if (entry.countedTransport !== undefined) {
+      this.transportCounts[entry.countedTransport] = Math.max(0, this.transportCounts[entry.countedTransport] - 1);
+    }
+    entry.transport = transport;
+    entry.countedTransport = transport;
+    this.transportCounts[transport] += 1;
+  }
+
+  private applyProvenanceVerified(entry: InternalTurnEntry, verified: boolean): void {
+    entry.provenanceVerified = verified;
+    if (verified && !entry.countedProvenanceVerified) {
+      this.provenanceVerifiedCount += 1;
+      entry.countedProvenanceVerified = true;
+    }
+  }
+}
+
+export function createConversationMetricsTracker(): ConversationMetricsTracker {
+  return new ConversationMetricsTracker();
 }

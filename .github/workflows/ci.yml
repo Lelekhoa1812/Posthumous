@@ -31,6 +31,7 @@ jobs:
           fi
       - run: pnpm typecheck
       - run: cd apps/web && npx next typegen && npx tsc --noEmit
+      - run: cd apps/web && npx eslint src/
       - run: pnpm test
       - name: Offline conversation cassettes (E1/E5)
         run: pnpm eval -- --suite conversation

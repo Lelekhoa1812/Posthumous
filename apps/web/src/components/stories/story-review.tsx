@@ -2,7 +2,7 @@
 
 import { approveAllReady, type ReviewOutcome, type StoryReviewDesk } from "@posthumous/contracts/stories";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import forms from "@/components/app/forms.module.css";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { errorSentence, postJson } from "./client";
@@ -37,12 +37,6 @@ export function StoryReview({
   const [problem, setProblem] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<ReviewOutcome | null>(null);
   const story = desk.stories[index];
-
-  useEffect(() => {
-    const fact = story?.facts[factIndex];
-    if (!fact) return;
-    setSeen((current) => (current.includes(fact.claimId) ? current : [...current, fact.claimId]));
-  }, [story, factIndex]);
 
   if (!story) {
     return (
@@ -87,14 +81,26 @@ export function StoryReview({
   }
 
   const fact = story.facts[factIndex];
+  const seenWithCurrent = fact && !seen.includes(fact.claimId) ? [...seen, fact.claimId] : seen;
   const ids = story.facts.map((item) => item.claimId);
   const allChosen = ids.every((id) => choices[id]);
-  const canApproveAll = approveAllReady(seen, ids);
+  const canApproveAll = approveAllReady(seenWithCurrent, ids);
+
+  function moveFact(nextIndex: number) {
+    const nextFact = story.facts[nextIndex];
+    setSeen((current) => {
+      const next = [...current];
+      if (fact && !next.includes(fact.claimId)) next.push(fact.claimId);
+      if (nextFact && !next.includes(nextFact.claimId)) next.push(nextFact.claimId);
+      return next.length === current.length ? current : next;
+    });
+    setFactIndex(nextIndex);
+  }
 
   function choose(claimId: string, choice: Choice) {
     setChoices((current) => ({ ...current, [claimId]: choice }));
     setEditing(false);
-    if (factIndex < story.facts.length - 1) setFactIndex((current) => current + 1);
+    if (factIndex < story.facts.length - 1) moveFact(factIndex + 1);
   }
 
   function keepAll() {
@@ -210,12 +216,12 @@ export function StoryReview({
       )}
       <div className={styles.actions}>
         {fact && factIndex > 0 ? (
-          <Button type="button" variant="ghost" onClick={() => setFactIndex((current) => current - 1)}>
+          <Button type="button" variant="ghost" onClick={() => moveFact(factIndex - 1)}>
             {copy.previousFact}
           </Button>
         ) : null}
         {fact && factIndex < story.facts.length - 1 ? (
-          <Button type="button" variant="ghost" onClick={() => setFactIndex((current) => current + 1)}>
+          <Button type="button" variant="ghost" onClick={() => moveFact(factIndex + 1)}>
             {copy.nextFact}
           </Button>
         ) : null}

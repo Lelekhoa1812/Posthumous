@@ -2,7 +2,7 @@
 
 import { STORY_BATCH, type StoryCard, type StoryDesk } from "@posthumous/contracts/stories";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import forms from "@/components/app/forms.module.css";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { errorSentence, getJson, postJson } from "./client";
@@ -39,10 +39,57 @@ function sittingKey(subjectId: string): string {
   return `ph.story.sitting.${subjectId}`;
 }
 
+const STORAGE_EVENT = "ph-story-storage";
+
+function subscribeStorage(callback: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("storage", callback);
+  window.addEventListener(STORAGE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(STORAGE_EVENT, callback);
+  };
+}
+
+function notifyStorage(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(STORAGE_EVENT));
+  }
+}
+
+function emptySubscribe(): () => void {
+  return () => {};
+}
+
+function readDraftRaw(subjectId: string): string | null {
+  try {
+    return localStorage.getItem(draftKey(subjectId));
+  } catch {
+    return null;
+  }
+}
+
+function parseSavedDraft(raw: string | null, defaultLanguage: "en" | "vi"): { draft: Draft | null; corrupt: boolean } {
+  if (!raw) return { draft: null, corrupt: false };
+  try {
+    const saved = JSON.parse(raw) as Partial<Draft>;
+    if (saved && typeof saved.text === "string") {
+      return { draft: { ...EMPTY, language: defaultLanguage, ...saved }, corrupt: false };
+    }
+    return { draft: null, corrupt: false };
+  } catch {
+    return { draft: null, corrupt: true };
+  }
+}
+
 function readSitting(subjectId: string): number {
-  const raw = sessionStorage.getItem(sittingKey(subjectId));
-  const count = Number(raw ?? "0");
-  return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+  try {
+    const raw = sessionStorage.getItem(sittingKey(subjectId));
+    const count = Number(raw ?? "0");
+    return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+  } catch {
+    return 0;
+  }
 }
 
 function isCard(value: unknown): value is StoryCard & { replayed?: boolean } {
@@ -61,46 +108,66 @@ export function StoryComposer({
   const copy = useStoriesCopy();
   const router = useRouter();
   const baseId = useId();
-  const [draft, setDraft] = useState<Draft>({ ...EMPTY, language: defaultLanguage });
-  const [ready, setReady] = useState(false);
+  // Hydrate browser storage via useSyncExternalStore so SSR and initial client render match.
+  const ready = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
+  const savedRaw = useSyncExternalStore(
+    subscribeStorage,
+    () => readDraftRaw(subjectId),
+    () => null,
+  );
+  const sitting = useSyncExternalStore(
+    subscribeStorage,
+    () => readSitting(subjectId),
+    () => 0,
+  );
+  const parsedSaved = useMemo(() => parseSavedDraft(savedRaw, defaultLanguage), [savedRaw, defaultLanguage]);
+  const [edited, setEdited] = useState<{ subjectId: string; draft: Draft } | null>(null);
   const [mode, setMode] = useState<"edit" | "working" | "after">("edit");
   const [card, setCard] = useState<StoryCard | null>(null);
-  const [sitting, setSitting] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  useEffect(() => {
-    const raw = localStorage.getItem(draftKey(subjectId));
-    if (raw) {
-      try {
-        const saved = JSON.parse(raw) as Partial<Draft>;
-        if (saved && typeof saved.text === "string") {
-          setDraft({ ...EMPTY, language: defaultLanguage, ...saved });
-        }
-      } catch {
-        localStorage.removeItem(draftKey(subjectId));
-      }
-    }
-    setSitting(readSitting(subjectId));
-    setReady(true);
-  }, [subjectId, defaultLanguage]);
+  const activeEdited = edited?.subjectId === subjectId ? edited.draft : null;
+  const draft: Draft = activeEdited ?? parsedSaved.draft ?? { ...EMPTY, language: defaultLanguage };
 
   useEffect(() => {
-    if (!ready || mode !== "edit") return;
-    const blank = draft.text.trim() === "" && draft.title.trim() === "";
+    if (!ready || !parsedSaved.corrupt) return;
+    localStorage.removeItem(draftKey(subjectId));
+    notifyStorage();
+  }, [ready, parsedSaved.corrupt, subjectId]);
+
+  useEffect(() => {
+    if (!ready || mode !== "edit" || !activeEdited) return;
+    const blank = activeEdited.text.trim() === "" && activeEdited.title.trim() === "";
     if (blank) localStorage.removeItem(draftKey(subjectId));
-    else localStorage.setItem(draftKey(subjectId), JSON.stringify(draft));
-  }, [draft, ready, mode, subjectId]);
+    else localStorage.setItem(draftKey(subjectId), JSON.stringify(activeEdited));
+  }, [activeEdited, ready, mode, subjectId]);
 
   function patch(next: Partial<Draft>) {
-    setDraft((current) => ({ ...current, ...next }));
+    setEdited((current) => {
+      const base =
+        current?.subjectId === subjectId
+          ? current.draft
+          : parsedSaved.draft ?? { ...EMPTY, language: defaultLanguage };
+      return { subjectId, draft: { ...base, ...next } };
+    });
   }
 
-  async function follow(assetId: string) {
+  async function follow(assetId: string, submitted: Pick<Draft, "title" | "authorship" | "language"> = draft) {
     setMode("working");
     const extracted = await postJson(`/api/v1/memorials/${subjectId}/stories/${assetId}/extract`, {});
     if (!extracted.ok) {
-      setCard({ assetId, title: draft.title.trim() || null, phase: "failed", authorship: draft.authorship, language: draft.language });
+      setCard({
+        assetId,
+        title: submitted.title.trim() || null,
+        phase: "failed",
+        authorship: submitted.authorship,
+        language: submitted.language,
+      });
       setProblem(errorSentence(copy, extracted.error));
       setMode("after");
       return;
@@ -127,19 +194,20 @@ export function StoryComposer({
 
   async function save() {
     if (!draft.rights || draft.text.trim() === "") return;
+    const submitted = draft;
     setPending(true);
     setProblem(null);
     const key = crypto.randomUUID();
     const result = await postJson(
       `/api/v1/memorials/${subjectId}/stories`,
       {
-        title: draft.title.trim() || undefined,
-        text: draft.text.trim(),
-        language: draft.language,
-        authorship: draft.authorship,
-        authorRelation: draft.authorship === "CONTRIBUTOR" ? draft.authorRelation.trim() || undefined : undefined,
-        sourceDateText: draft.sourceDateText.trim() || undefined,
-        audienceId: draft.audienceId || null,
+        title: submitted.title.trim() || undefined,
+        text: submitted.text.trim(),
+        language: submitted.language,
+        authorship: submitted.authorship,
+        authorRelation: submitted.authorship === "CONTRIBUTOR" ? submitted.authorRelation.trim() || undefined : undefined,
+        sourceDateText: submitted.sourceDateText.trim() || undefined,
+        audienceId: submitted.audienceId || null,
         rightsConfirmed: true,
       },
       key,
@@ -153,17 +221,17 @@ export function StoryComposer({
     if (!result.data.replayed) {
       const next = readSitting(subjectId) + 1;
       sessionStorage.setItem(sittingKey(subjectId), String(next));
-      setSitting(next);
     }
+    notifyStorage();
     setCard(result.data);
-    await follow(result.data.assetId);
+    await follow(result.data.assetId, submitted);
   }
 
   function another() {
     setCard(null);
     setProblem(null);
     setMode("edit");
-    setDraft({ ...EMPTY, language: defaultLanguage });
+    setEdited({ subjectId, draft: { ...EMPTY, language: defaultLanguage } });
     router.refresh();
   }
 

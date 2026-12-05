@@ -10,7 +10,7 @@ export const instant = false;
 
 export default async function ListenerDisclosurePage({ params }: PageProps<"/app/m/[subjectId]/people/disclosure">) {
   const { subjectId } = await params;
-  const memorial = await loadMemorial(subjectId);
+  await loadMemorial(subjectId);
   const locale = readLocaleCookie((await cookies()).get(LOCALE_COOKIE)?.value);
   const copy = peopleMessages(locale);
 
