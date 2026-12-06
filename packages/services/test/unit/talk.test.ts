@@ -25,6 +25,8 @@ const mockDb = vi.hoisted(() => ({
   speechUpdates: 0,
   failSpeechUpdate: false,
   onSpeechUpdate: null as (() => void) | null,
+  onSql: null as ((query: string, values: unknown[]) => Promise<{ rows: unknown[] } | null>) | null,
+  onSelect: null as ((table: string) => Promise<void>) | null,
 }));
 
 const mockAnswer = vi.hoisted(() => ({
@@ -44,8 +46,14 @@ vi.mock("@posthumous/db", async (importOriginal) => {
       innerJoin: () => api,
       orderBy: () => api,
       limit: () => api,
-      executeTakeFirst: async () => mockDb.rows[table]?.[0],
-      execute: async () => mockDb.rows[table] ?? [],
+      executeTakeFirst: async () => {
+        if (mockDb.onSelect) await mockDb.onSelect(table);
+        return mockDb.rows[table]?.[0];
+      },
+      execute: async () => {
+        if (mockDb.onSelect) await mockDb.onSelect(table);
+        return mockDb.rows[table] ?? [];
+      },
     };
     return api;
   };
@@ -67,7 +75,11 @@ vi.mock("@posthumous/db", async (importOriginal) => {
   const tx = {
     selectFrom: (table: string) => selectChain(table),
     updateTable: (table: string) => updateChain(table),
-    __sql: async (query: string) => {
+    __sql: async (query: string, values: unknown[]) => {
+      if (mockDb.onSql) {
+        const custom = await mockDb.onSql(query, values);
+        if (custom) return custom;
+      }
       if (query.includes("from retrieval_units")) return { rows: mockDb.evidenceUnits };
       if (query.includes("from segments")) return { rows: mockDb.evidenceMeta };
       return { rows: [] };
@@ -75,9 +87,9 @@ vi.mock("@posthumous/db", async (importOriginal) => {
   };
   return {
     ...actual,
-    sql: (strings: TemplateStringsArray, ..._values: unknown[]) => ({
-      execute: async (execTx: { __sql?: (q: string) => Promise<{ rows: unknown[] }> }) =>
-        execTx.__sql ? execTx.__sql(strings.join("?")) : { rows: [] },
+    sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({
+      execute: async (execTx: { __sql?: (q: string, v: unknown[]) => Promise<{ rows: unknown[] }> }) =>
+        execTx.__sql ? execTx.__sql(strings.join("?"), values) : { rows: [] },
     }),
     withActor: async (_actor: unknown, fn: (t: unknown) => Promise<unknown>) => {
       mockDb.withActorCalls += 1;
@@ -484,6 +496,8 @@ describe("turn preflight consolidation and parallel post-turn resolution (L5-L6)
     mockDb.speechUpdates = 0;
     mockDb.failSpeechUpdate = false;
     mockDb.onSpeechUpdate = null;
+    mockDb.onSql = null;
+    mockDb.onSelect = null;
     mockDb.evidenceUnits = [{ id: UNIT, text: excerpt, time_from: null, source_segment_ids: [SEG] }];
     mockDb.evidenceMeta = [{ source_date_text: "1968", metadata_json: { title: "Sunday market" } }];
     mockDb.rows = {
@@ -884,6 +898,164 @@ describe("turn preflight consolidation and parallel post-turn resolution (L5-L6)
     expect(view.turnId).toBe(TURN);
     expect(view.lines[0]?.text).toBe(excerpt);
   });
+
+  it("emits line 0 SSE strictly before slower secondary evidence and suggestion visibility promises resolve (Wave 14A R3)", async () => {
+    const { runTalkTurn } = await import("../../src/talk");
+    const SEG2 = "00000000-0000-4000-8000-0000000000b5";
+    const UNIT2 = "00000000-0000-4000-8000-0000000000b3";
+    const excerpt2 = "In July we carried baskets of lotus down to the pier.";
+    const ref2 = { assetId: ASSET, segmentId: SEG2, version: 1, charStart: 0, charEnd: excerpt2.length };
+
+    mockDb.rows.segments = [
+      { id: SEG, native_text: excerpt },
+      { id: SEG2, native_text: excerpt2 },
+    ];
+    mockDb.rows.retrieval_units = [{ id: UNIT }, { id: UNIT2 }];
+
+    let secondaryEvidenceResolved = false;
+    let suggestionsResolved = false;
+    let releaseSecondaryEvidence!: () => void;
+    let releaseSuggestions!: () => void;
+    const secondaryEvidenceGate = new Promise<void>((resolve) => {
+      releaseSecondaryEvidence = () => {
+        secondaryEvidenceResolved = true;
+        resolve();
+      };
+    });
+    const suggestionsGate = new Promise<void>((resolve) => {
+      releaseSuggestions = () => {
+        suggestionsResolved = true;
+        resolve();
+      };
+    });
+
+    mockDb.onSql = async (query, values) => {
+      if (values.includes(SEG2)) {
+        await secondaryEvidenceGate;
+        if (query.includes("from retrieval_units")) {
+          return { rows: [{ id: UNIT2, text: excerpt2, time_from: null, source_segment_ids: [SEG2] }] };
+        }
+        if (query.includes("from segments")) {
+          return { rows: [{ source_date_text: "1971", metadata_json: { title: "Lotus pier" } }] };
+        }
+      }
+      return null;
+    };
+    mockDb.onSelect = async (table) => {
+      if (table === "retrieval_units" && mockDb.postTurnPhase) {
+        await suggestionsGate;
+      }
+    };
+
+    mockAnswer.nextResult = {
+      envelope: envelope({
+        mode: "MEMORIAL_TEXT",
+        disclosure: "AI_REPRESENTATION",
+        outcome: "ANSWER",
+        utterances: [
+          { text: excerpt, kind: "DIRECT", claimIds: [], evidence: [ref] },
+          { text: excerpt2, kind: "DIRECT", claimIds: [], evidence: [ref2] },
+        ],
+      }),
+      route: { kind: "MEMORIAL" },
+      timings: {},
+      suggestions: [{ text: "What else happened at the pier?", unitId: UNIT2 }],
+      lines: [
+        { text: excerpt, voice: "SPEAK", speakText: excerpt, caption: null, bridge: false },
+        { text: excerpt2, voice: "SPEAK", speakText: excerpt2, caption: null, bridge: false },
+      ],
+      cancelled: false,
+      models: {},
+    };
+
+    const timeline: string[] = [];
+    const emitted: { index: number; line: unknown }[] = [];
+    let line0Fired!: () => void;
+    const waitLine0 = new Promise<void>((resolve) => {
+      line0Fired = resolve;
+    });
+
+    const turnPromise = runTalkTurn(
+      actor,
+      SESSION,
+      { requestId: REQUEST, text: "Tell me about the river market and pier.", locale: "en" },
+      {
+        onEvent: (event) => {
+          timeline.push(`event:${event.index}:sec=${secondaryEvidenceResolved}:sug=${suggestionsResolved}`);
+          emitted.push({ index: event.index, line: event.line });
+          if (event.index === 0) line0Fired();
+        },
+      },
+    );
+
+    // Line 0 MUST emit immediately while both slower secondary DB promises are still blocked.
+    await waitLine0;
+    expect(mockDb.speechUpdates).toBe(1);
+    expect(secondaryEvidenceResolved).toBe(false);
+    expect(suggestionsResolved).toBe(false);
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]?.index).toBe(0);
+
+    let turnSettled = false;
+    void turnPromise.then(() => {
+      turnSettled = true;
+    });
+    await Promise.resolve();
+    expect(turnSettled).toBe(false);
+
+    // Now unblock secondary evidence and suggestion visibility.
+    releaseSecondaryEvidence();
+    releaseSuggestions();
+    const view = await turnPromise;
+
+    expect(timeline).toEqual([
+      "event:0:sec=false:sug=false",
+      "event:1:sec=true:sug=true",
+    ]);
+    // Exact consistency between early-emitted line 0, late-emitted line 1, and committed TalkAnswerView (zero duplicates).
+    expect(emitted).toHaveLength(2);
+    expect(emitted[0]?.line).toEqual(view.lines[0]);
+    expect(emitted[1]?.line).toEqual(view.lines[1]);
+    expect(view.suggestions).toEqual([{ text: "What else happened at the pier?", unitId: UNIT2 }]);
+  });
+
+  it("fails closed on early R3 emission when line 0 has no verified citation while secondary work is pending", async () => {
+    const { runTalkTurn } = await import("../../src/talk");
+    let suggestionsResolved = false;
+    let releaseSuggestions!: () => void;
+    const suggestionsGate = new Promise<void>((resolve) => {
+      releaseSuggestions = () => {
+        suggestionsResolved = true;
+        resolve();
+      };
+    });
+
+    // Line 0's citation fails viewer-visible resolution.
+    mockDb.evidenceUnits = [];
+    mockDb.onSelect = async (table) => {
+      if (table === "retrieval_units" && mockDb.postTurnPhase) {
+        await suggestionsGate;
+      }
+    };
+
+    const emitted: unknown[] = [];
+    const turnPromise = runTalkTurn(
+      actor,
+      SESSION,
+      { requestId: REQUEST, text: "Tell me about the Sunday market.", locale: "en" },
+      { onEvent: (event) => emitted.push(event) },
+    );
+
+    // Flush microtasks so Stage 1 finishes and checks streamability while Stage 2 is still blocked.
+    for (let i = 0; i < 8; i += 1) await Promise.resolve();
+    expect(suggestionsResolved).toBe(false);
+    expect(emitted).toHaveLength(0);
+
+    releaseSuggestions();
+    const view = await turnPromise;
+    expect(view.lines[0]?.sources).toEqual([]);
+    expect(emitted).toHaveLength(0);
+  });
 });
 
 describe("speculative retrieval prefetch consumption in runTalkTurn (T7)", () => {
@@ -976,6 +1148,8 @@ describe("speculative retrieval prefetch consumption in runTalkTurn (T7)", () =>
     mockDb.speechUpdates = 0;
     mockDb.failSpeechUpdate = false;
     mockDb.onSpeechUpdate = null;
+    mockDb.onSql = null;
+    mockDb.onSelect = null;
     mockDb.evidenceUnits = [{ id: UNIT, text: excerpt, time_from: null, source_segment_ids: [SEG] }];
     mockDb.evidenceMeta = [{ source_date_text: "1968", metadata_json: { title: "Sunday market" } }];
     mockDb.rows = {

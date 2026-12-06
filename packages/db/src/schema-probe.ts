@@ -73,3 +73,30 @@ export async function hasStepUpSessionColumns(tx: Tx): Promise<boolean> {
   });
   return present;
 }
+
+/**
+ * Transaction-safe probe for the `app.subject_consent_states(uuid)` helper introduced by migration 0045.
+ * Uses `pg_catalog.pg_proc` rather than catching PG `42883` so an active transaction is never aborted on an
+ * unmigrated database.
+ */
+export async function hasSubjectConsentStatesFn(tx: Tx): Promise<boolean> {
+  const key = "0045:subject_consent_states";
+  const now = Date.now();
+  const hit = cache.get(key);
+  if (hit && hit.expiresAt > now) return hit.present;
+
+  const res = await sql<{ count: number }>`
+    select count(*)::int as count
+    from pg_catalog.pg_proc p
+    join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'app'
+      and p.proname = 'subject_consent_states'
+  `.execute(tx);
+
+  const present = Number(res.rows[0]?.count ?? 0) >= 1;
+  cache.set(key, {
+    present,
+    expiresAt: now + (present ? PRESENT_TTL_MS : ABSENT_TTL_MS),
+  });
+  return present;
+}

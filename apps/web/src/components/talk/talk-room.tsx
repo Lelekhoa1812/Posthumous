@@ -15,6 +15,7 @@ import {
   createPcmStreamPlayer,
   PCM_DEFAULT_SAMPLE_RATE,
   PcmStreamPlayerError,
+  shouldUseMediaStreamAec,
   type PcmStreamPlayer,
 } from "@/lib/talk/stream-player";
 import styles from "./talk.module.css";
@@ -157,6 +158,8 @@ export type BargeInHoldResolution =
   | {
       kind: "hold";
       pauseAudioInPlace: boolean;
+      /** True when active PCM streaming can be suspended in place without flushing or re-fetching. */
+      pausePcmInPlace?: boolean;
       heard: HeardReport;
       unheard: number[];
       resume: { position: number; segment: number; lastFinished: number | null } | null;
@@ -249,6 +252,21 @@ export function resolveBargeInState(input: {
       : input.next?.index === result.cut.lineIndex
         ? input.next.position
         : speakablePosition(input.lines, result.cut.lineIndex);
+
+  if (input.mode === "pcm" && input.playing !== null) {
+    return {
+      kind: "hold",
+      pauseAudioInPlace: false,
+      pausePcmInPlace: true,
+      heard: result.heard,
+      unheard: result.unheard,
+      resume: {
+        position,
+        segment: result.cut.segment,
+        lastFinished: input.lastFinished,
+      },
+    };
+  }
 
   return {
     kind: "hold",
@@ -432,10 +450,21 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     heard: HeardReport;
     unheard: number[];
     timer: number;
+    pausePcmInPlace: boolean;
     resumePcm: PcmResume | null;
     onsetMs: number;
   } | null>(null);
+  /** Gate preventing the active playback loop from advancing segments if a held PCM stream drains during fade-out. */
+  const holdPromiseRef = useRef<Promise<void> | null>(null);
+  const holdReleaseRef = useRef<(() => void) | null>(null);
   const roomClosed = phase === "goodbye" || phase === "closed";
+
+  function releaseHoldGate() {
+    const release = holdReleaseRef.current;
+    holdReleaseRef.current = null;
+    holdPromiseRef.current = null;
+    release?.();
+  }
 
   function clearMissedNote() {
     if (missedNoteTimer.current !== null) {
@@ -652,7 +681,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         } catch {
           ctx = new AudioContext();
         }
-        const created = await createPcmStreamPlayer({ audioContext: ctx });
+        const created = await createPcmStreamPlayer({
+          audioContext: ctx,
+          useMediaStreamAec: shouldUseMediaStreamAec(),
+        });
         if (discardAudio.current) {
           await created.dispose().catch(() => undefined);
           if (ctx.state !== "closed") await ctx.close().catch(() => undefined);
@@ -742,6 +774,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       window.clearTimeout(held.current.timer);
       held.current = null;
     }
+    releaseHoldGate();
     setPausedForHold(false);
     setBlockedPlayback(null);
     voiceRun.current += 1;
@@ -749,7 +782,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     cancelPrefetchedPcm();
     pcmFetchAbort.current?.abort();
     pcmFetchAbort.current = null;
-    pcmPlayer.current?.stopImmediate();
+    if (pcmPlayer.current?.isPausedForHold) {
+      void pcmPlayer.current.bargeInStop();
+    } else {
+      pcmPlayer.current?.stopImmediate();
+    }
     cancelVolumeRamp(volumeRamp);
     if (audioPlayer.current) {
       audioPlayer.current.pause();
@@ -838,8 +875,18 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       return;
     }
 
+    const pausePcmInPlace = Boolean(resolution.pausePcmInPlace && pcm);
     if (resolution.pauseAudioInPlace && audio) {
       audio.pause();
+    } else if (pausePcmInPlace && pcm) {
+      // Suspend PCM playback in place (preserving buffered samples & current offset) so a backchannel
+      // resumes seamlessly from the exact paused millisecond with zero re-fetch or sentence replay.
+      void pcm.pauseForHold();
+      if (!holdPromiseRef.current) {
+        holdPromiseRef.current = new Promise<void>((resolve) => {
+          holdReleaseRef.current = resolve;
+        });
+      }
     } else {
       // Invalidate the active playback loop before stopping/flushing so an aborted stream or breath-gap pause
       // cannot advance to the next segment while waiting on the held barge-in transcript.
@@ -859,6 +906,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       heard: resolution.heard,
       unheard: resolution.unheard,
       timer: window.setTimeout(confirmBargeIn, HOLD_MAX_MS),
+      pausePcmInPlace,
       resumePcm: resolution.resume
         ? {
             view: run.view,
@@ -896,9 +944,34 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     window.clearTimeout(hold.timer);
     held.current = null;
     setPausedForHold(false);
-    setDucked(false);
+    releaseHoldGate();
     metricsRef.current.recordBackchannelResume();
     metricsRef.current.recordFalseBargeInSuppressed();
+    if (hold.pausePcmInPlace && pcmPlayer.current) {
+      const pcm = pcmPlayer.current;
+      cue.duck(false);
+      if (pcm.isPausedForHold) {
+        void pcm.resumeFromHold().then((resumed) => {
+          if (resumed) return;
+          if (playback.current === null && hold.resumePcm) {
+            void playAnswer(
+              hold.requestId,
+              hold.resumePcm.view,
+              {
+                position: hold.resumePcm.position,
+                segment: hold.resumePcm.segment,
+                lastFinished: hold.resumePcm.lastFinished,
+              },
+              hold.resumePcm.pendingAnswer,
+            );
+          }
+        });
+        return;
+      }
+      setDucked(false);
+      return;
+    }
+    setDucked(false);
     if (hold.resumePcm) {
       void playAnswer(
         hold.requestId,
@@ -1189,6 +1262,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           if (pcmOutcome.kind === "played") {
             count = pcmOutcome.segmentCount;
             state.playing = null;
+            if (holdPromiseRef.current) {
+              await holdPromiseRef.current;
+              if (run !== voiceRun.current) return;
+            }
             if (segment + 1 < count) {
               state.next = { index, segment: segment + 1, position };
               await pause(pcmOutcome.gapAfterMs);

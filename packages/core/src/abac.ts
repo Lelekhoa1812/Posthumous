@@ -339,7 +339,12 @@ function isLive(grant: LiveGrant, now: string): boolean {
 }
 
 function audienceOk(grant: LiveGrant, audienceIds: readonly string[], resourceAudience: string | null | undefined): boolean {
-  if (resourceAudience == null) return false;
+  if (resourceAudience == null) {
+    // Subject-level actions (e.g. memorial_voice, create_session) have no per-unit audience.
+    // A whole-subject grant (audienceId == null) covers the subject; an audience-scoped grant
+    // requires active membership in that audience.
+    return grant.audienceId == null || audienceIds.includes(grant.audienceId);
+  }
   if (!audienceIds.includes(resourceAudience)) return false;
   if (grant.audienceId && grant.audienceId !== resourceAudience) return false;
   if (grant.audienceId && !audienceIds.includes(grant.audienceId)) return false;

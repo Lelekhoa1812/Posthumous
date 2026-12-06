@@ -150,6 +150,7 @@ vi.mock("@posthumous/db", async (importOriginal) => {
   return {
     ...actual,
     sql: mockSql,
+    hasSubjectConsentStatesFn: async () => false,
     withActor: async (actor: { accountId: string }, fn: (tx: unknown) => unknown) => {
       mockState.withActorCalls += 1;
       return fn(createMockActorTx(actor.accountId));

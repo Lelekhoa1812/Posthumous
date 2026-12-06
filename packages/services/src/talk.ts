@@ -15,6 +15,7 @@ import {
   TALK_RESTORE_LIMIT,
   TalkAnswerViewSchema,
   TalkGateSchema,
+  TalkLineSchema,
   TalkOpenRequestSchema,
   TalkOpenResponseSchema,
   TalkRestoredTurnSchema,
@@ -60,6 +61,8 @@ import { inspectTalkAudio } from "./talk-audio";
 import { talkAccess } from "./talk-access";
 import { consumePrefetchedTalkContext, normalisePrefetchText } from "./talk-prefetch";
 import {
+  buildTalkLine,
+  matchSpeech,
   parseStoredSpeech,
   resolveCitation,
   segmentSpanInUnit,
@@ -1103,15 +1106,121 @@ export async function runTalkTurn(
       },
     );
     if (opts?.signal?.aborted || result.cancelled) throw new ServiceError("conflict", "turn_cancelled");
-    const refs = result.envelope.utterances.flatMap((item) => item.evidence);
+    const hasListeners = Boolean(opts?.onEvent || opts?.onLine);
+    const emitLine = (emittedTurnId: string, index: number, line: TalkViewLine) => {
+      const payload: TalkLinePayload = { turnId: emittedTurnId, index, line };
+      try {
+        opts?.onEvent?.({ type: "line", ...payload });
+      } catch {
+        /* a listener must not alter the committed result */
+      }
+      try {
+        opts?.onLine?.(payload);
+      } catch {
+        /* a listener must not alter the committed result */
+      }
+    };
+
+    const utterances = result.envelope.utterances;
+    const isAnswerOrPartial = result.envelope.outcome === "ANSWER" || result.envelope.outcome === "PARTIAL";
+    const earlyEligible =
+      hasListeners && result.route.kind !== "CRISIS" && isAnswerOrPartial && utterances.length > 0;
+
+    let earlyCutIndex = -1;
+    if (earlyEligible) {
+      const freshSpeech = (result.lines ?? [])
+        .filter((line) => !line.bridge)
+        .map((line): TalkSpeechLine => ({
+          text: line.text,
+          voice: line.voice,
+          speakText: line.speakText,
+          caption: line.caption,
+        }));
+      if (freshSpeech.length > 0) {
+        const previewMatched = matchSpeech(utterances, freshSpeech, validated.locale);
+        earlyCutIndex = previewMatched.findIndex((item) => item.voice === "SPEAK");
+      } else {
+        earlyCutIndex = utterances.findIndex((item) => GROUNDED_LINE_KINDS.has(item.kind));
+      }
+    }
+
+    const earlyRefs =
+      earlyCutIndex >= 0
+        ? uniqueRefs(utterances.slice(0, earlyCutIndex + 1).flatMap((item) => item.evidence))
+        : uniqueRefs(utterances.flatMap((item) => item.evidence));
+    const earlyRefKeys = new Set(earlyRefs.map((ref) => storyCitationKey(ref)));
+    const restRefs =
+      earlyCutIndex >= 0
+        ? uniqueRefs(utterances.slice(earlyCutIndex + 1).flatMap((item) => item.evidence)).filter(
+            (ref) => !earlyRefKeys.has(storyCitationKey(ref)),
+          )
+        : [];
     const suggestionUnitIds = result.suggestions.map((item) => item.unitId);
-    // Evidence resolution, suggestion visibility and speech-plan persistence are independent after
-    // commit, so run them in parallel rather than three sequential database round trips.
-    const [evidence, visibleSuggestions, speechResult] = await Promise.all([
-      loadEvidence(actor, session, refs, validated.locale),
-      visibleUnits(actor, session, suggestionUnitIds),
-      speechPlanFor(actor, session.id, result, validated.locale),
-    ]);
+
+    // Kick off first-line evidence, secondary evidence, suggestion visibility and speech persistence
+    // in parallel immediately after commit so R3 line-0 SSE can emit as soon as the first speakable
+    // line's own citations and `turns.speech` are ready without waiting on slower secondary work.
+    const earlyEvidencePromise =
+      earlyRefs.length > 0 ? loadEvidence(actor, session, earlyRefs, validated.locale) : Promise.resolve<TalkEvidence[]>([]);
+    const restEvidencePromise =
+      restRefs.length > 0 ? loadEvidence(actor, session, restRefs, validated.locale) : Promise.resolve<TalkEvidence[]>([]);
+    const visibleSuggestionsPromise = visibleUnits(actor, session, suggestionUnitIds);
+    const speechPromise = speechPlanFor(actor, session.id, result, validated.locale);
+
+    // Prevent unhandledRejection if Stage 1 aborts or rejects before Stage 2 awaits these promises.
+    restEvidencePromise.catch(() => undefined);
+    visibleSuggestionsPromise.catch(() => undefined);
+
+    const emittedIndices = new Set<number>();
+    let evidence: TalkEvidence[];
+    let visibleSuggestions: Set<string>;
+    let speechResult: SpeechPlanResult;
+
+    if (earlyCutIndex >= 0) {
+      const [earlyEvidence, resolvedSpeech] = await Promise.all([earlyEvidencePromise, speechPromise]);
+      speechResult = resolvedSpeech;
+      if (opts?.signal?.aborted) throw new ServiceError("conflict", "turn_cancelled");
+
+      if (speechResult.persisted) {
+        const matched = matchSpeech(utterances, speechResult.plan.lines, speechResult.plan.locale);
+        const firstSpeakIndex = matched.findIndex((item) => item.voice === "SPEAK");
+        if (firstSpeakIndex >= 0 && firstSpeakIndex <= earlyCutIndex) {
+          const speakCandidate = TalkLineSchema.safeParse(
+            buildTalkLine(utterances[firstSpeakIndex]!, matched[firstSpeakIndex]!, earlyEvidence),
+          );
+          // Fail closed unless the first speakable line itself is schema-valid and citation-verified.
+          if (speakCandidate.success && isLineStreamable(speakCandidate.data, speechResult.persisted)) {
+            for (let index = 0; index <= firstSpeakIndex; index += 1) {
+              if (opts?.signal?.aborted) throw new ServiceError("conflict", "turn_cancelled");
+              const parsedLine =
+                index === firstSpeakIndex
+                  ? speakCandidate
+                  : TalkLineSchema.safeParse(buildTalkLine(utterances[index]!, matched[index]!, earlyEvidence));
+              if (!parsedLine.success || !isLineStreamable(parsedLine.data, speechResult.persisted)) continue;
+              emitLine(result.envelope.turnId, index, parsedLine.data);
+              emittedIndices.add(index);
+            }
+          }
+        }
+      }
+
+      const [restEvidence, resolvedVisibleSuggestions] = await Promise.all([
+        restEvidencePromise,
+        visibleSuggestionsPromise,
+      ]);
+      evidence = [...earlyEvidence, ...restEvidence];
+      visibleSuggestions = resolvedVisibleSuggestions;
+    } else {
+      const [allEvidence, resolvedVisibleSuggestions, resolvedSpeech] = await Promise.all([
+        earlyEvidencePromise,
+        visibleSuggestionsPromise,
+        speechPromise,
+      ]);
+      evidence = allEvidence;
+      visibleSuggestions = resolvedVisibleSuggestions;
+      speechResult = resolvedSpeech;
+    }
+
     if (opts?.signal?.aborted) throw new ServiceError("conflict", "turn_cancelled");
     const visibleUnitIds = [...new Set([...visibleSuggestions, ...evidence.map((item) => item.unitId)])];
     const view = toTalkView({
@@ -1125,24 +1234,15 @@ export async function runTalkTurn(
     });
     const parsed = TalkAnswerViewSchema.safeParse(view);
     if (!parsed.success) throw new ServiceError("invalid", "invalid_view");
-    // Emit verified, citation-resolved and speech-persisted lines before returning the complete
-    // answer envelope so SSE consumers can render line 0 and start audio immediately.
-    if (speechResult.persisted && parsed.data.safety !== "CRISIS" && (opts?.onEvent || opts?.onLine)) {
+    // Emit any remaining verified, citation-resolved and speech-persisted lines not already streamed
+    // during Stage 1 before returning the complete answer envelope.
+    if (speechResult.persisted && parsed.data.safety !== "CRISIS" && hasListeners) {
       for (let index = 0; index < parsed.data.lines.length; index += 1) {
+        if (emittedIndices.has(index)) continue;
         if (opts?.signal?.aborted) throw new ServiceError("conflict", "turn_cancelled");
         const line = parsed.data.lines[index]!;
         if (!isLineStreamable(line, speechResult.persisted)) continue;
-        const payload: TalkLinePayload = { turnId: parsed.data.turnId, index, line };
-        try {
-          opts.onEvent?.({ type: "line", ...payload });
-        } catch {
-          /* a listener must not alter the committed result */
-        }
-        try {
-          opts.onLine?.(payload);
-        } catch {
-          /* a listener must not alter the committed result */
-        }
+        emitLine(parsed.data.turnId, index, line);
       }
     }
     return parsed.data;

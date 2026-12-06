@@ -228,6 +228,9 @@ const cases: Input[] = [
   { name: "lifecycle: frozen memorial refuses contributor contribute", roles: ["CONTRIBUTOR"], action: "contribute", state: "FROZEN", assigned: true, consent: archive, allow: false, reason: "subject_frozen" },
   { name: "lifecycle: deletion pending refuses reviewer review_evidence", roles: ["REVIEWER"], action: "review_evidence", state: "DELETION_PENDING", assigned: true, consent: archive, allow: false, reason: "subject_deletion_pending" },
   { name: "lifecycle: non-deceased draft refuses subject review_evidence", roles: ["SUBJECT"], action: "review_evidence", state: "DRAFT", consent: archive, allow: false, reason: "invalid_subject_state" },
+  { name: "Wave 14E: invited viewer with whole-subject MEMORIAL_VOICE grant hears voice when resourceAudience is null", roles: ["VIEWER"], action: "memorial_voice", flags: { synthetic_voice: true }, consent: voice, grant: "MEMORIAL_VOICE", grantPatch: { audienceId: null }, resourceAudience: null, audiences: [], allow: true, reason: "allow", obligations: ["disclose_ai"] },
+  { name: "Wave 14E: invited viewer with audience-scoped MEMORIAL_VOICE grant hears voice when inside that audience", roles: ["VIEWER"], action: "memorial_voice", flags: { synthetic_voice: true }, consent: voice, grant: "MEMORIAL_VOICE", grantPatch: { audienceId: AUD }, resourceAudience: null, audiences: [AUD], allow: true, reason: "allow", obligations: ["disclose_ai"] },
+  { name: "Wave 14E: invited viewer with audience-scoped MEMORIAL_VOICE grant is refused when outside that audience", roles: ["VIEWER"], action: "memorial_voice", flags: { synthetic_voice: true }, consent: voice, grant: "MEMORIAL_VOICE", grantPatch: { audienceId: AUD }, resourceAudience: null, audiences: [], allow: false, reason: "audience_required" },
 ];
 
 describe("ABAC", () => {

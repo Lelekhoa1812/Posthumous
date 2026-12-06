@@ -239,22 +239,30 @@ export function matchSpeech(
   });
 }
 
+/** Build a single listener-facing line from a committed utterance, matched speech plan, and resolved evidence. */
+export function buildTalkLine(
+  utterance: AnswerEnvelope["utterances"][number],
+  speech: MatchedSpeech,
+  evidence: readonly TalkEvidence[],
+): TalkLine {
+  const grounded = GROUNDED.has(utterance.kind);
+  const line: TalkLine = {
+    text: utterance.text,
+    language: speech.language,
+    voice: speech.voice,
+    kind: utterance.kind,
+    sources: grounded ? sourcesFor(utterance.evidence, evidence) : [],
+  };
+  if (speech.caption) line.caption = speech.caption.slice(0, 240);
+  return line;
+}
+
 /** Map a committed envelope to the listener view. Evidence that is not on the envelope is dropped. */
 export function toTalkView(input: TalkViewInput): TalkAnswerView {
   const matched = matchSpeech(input.envelope.utterances, input.speech, input.locale);
-  const lines: TalkLine[] = input.envelope.utterances.map((utterance, index) => {
-    const grounded = GROUNDED.has(utterance.kind);
-    const speech = matched[index]!;
-    const line: TalkLine = {
-      text: utterance.text,
-      language: speech.language,
-      voice: speech.voice,
-      kind: utterance.kind,
-      sources: grounded ? sourcesFor(utterance.evidence, input.evidence) : [],
-    };
-    if (speech.caption) line.caption = speech.caption.slice(0, 240);
-    return line;
-  });
+  const lines: TalkLine[] = input.envelope.utterances.map((utterance, index) =>
+    buildTalkLine(utterance, matched[index]!, input.evidence),
+  );
   const visible = new Set(input.visibleUnitIds);
   const suggestions: TalkSuggestionView[] = [];
   for (const item of input.suggestions) {

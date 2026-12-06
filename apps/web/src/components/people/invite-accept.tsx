@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { InvitationPreview } from "@posthumous/contracts";
 import type { PeopleMessages } from "@/lib/i18n/people";
@@ -9,6 +10,21 @@ import { api } from "@/lib/client-api";
 import { Button, ButtonLink } from "@/components/ui/button";
 import authStyles from "@/app/(en)/auth/auth.module.css";
 import styles from "./people.module.css";
+
+type NavigationRouter = Pick<ReturnType<typeof useRouter>, "push" | "refresh">;
+
+export async function completeInviteAccept(
+  input: { token: string; disclosureVersion: string },
+  router: NavigationRouter,
+): Promise<boolean> {
+  const res = await api<{ subjectId: string }>("/invitations/accept", {
+    json: { token: input.token, confirmAdult: true, disclosureVersion: input.disclosureVersion },
+  });
+  if (!res.ok) return false;
+  router.push(`/app/m/${res.data.subjectId}`);
+  router.refresh();
+  return true;
+}
 
 type Props = {
   /** Passed from the server: the contracts barrel loads node:fs and cannot enter a client bundle. */
@@ -21,6 +37,7 @@ type Props = {
 };
 
 export function InviteAccept({ token, preview, copy, signedIn, returnPath, disclosureVersion }: Props) {
+  const router = useRouter();
   const [adult, setAdult] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,15 +54,12 @@ export function InviteAccept({ token, preview, copy, signedIn, returnPath, discl
   async function accept() {
     if (!adult) return;
     setBusy(true);
-    const res = await api<{ subjectId: string }>("/invitations/accept", {
-      json: { token, confirmAdult: true, disclosureVersion },
-    });
-    if (!res.ok) {
+    setError(null);
+    const ok = await completeInviteAccept({ token, disclosureVersion }, router);
+    if (!ok) {
       setBusy(false);
       setError(copy.acceptInvalid);
-      return;
     }
-    window.location.href = `/app/m/${res.data.subjectId}`;
   }
 
   return (

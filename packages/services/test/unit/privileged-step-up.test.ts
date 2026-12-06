@@ -318,6 +318,7 @@ vi.mock("@posthumous/db", async (importOriginal) => {
   return {
     ...actual,
     hasStepUpSessionColumns: async () => true,
+    hasSubjectConsentStatesFn: async () => false,
     sql: mockSql,
     withActor: async (actor: { accountId: string }, fn: (tx: unknown) => Promise<unknown>) => {
       mockState.txCount += 1;

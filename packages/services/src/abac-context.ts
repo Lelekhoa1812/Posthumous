@@ -10,7 +10,7 @@ import type {
 import { loadLimits } from "@posthumous/contracts";
 import type { AbacContext, Actor, LiveGrant, Resource } from "@posthumous/core";
 import { decide } from "@posthumous/core";
-import type { Tx } from "@posthumous/db";
+import { hasSubjectConsentStatesFn, sql, type Tx } from "@posthumous/db";
 import { ServiceError } from "./errors";
 
 export async function loadSubject(tx: Tx, subjectId: string) {
@@ -43,7 +43,26 @@ export async function buildAbacBundle(
     .filter((m) => m.subject_id === null || m.subject_id === subjectId)
     .map((m) => m.role as MembershipRole);
 
-  const consentRows = await tx.selectFrom("consent_state").select(["purpose", "state"]).where("subject_id", "=", subjectId).execute();
+  let consentRows: Array<{ purpose: string; state: string }> = await tx
+    .selectFrom("consent_state")
+    .select(["purpose", "state"])
+    .where("subject_id", "=", subjectId)
+    .execute();
+  const hasDirectConsentRead = roles.some(
+    (r) => r === "OWNER" || r === "SUBJECT" || r === "EXECUTOR" || r === "TRUST_OPERATOR",
+  );
+  if (
+    consentRows.length === 0 &&
+    roles.length > 0 &&
+    !hasDirectConsentRead &&
+    typeof hasSubjectConsentStatesFn === "function" &&
+    (await hasSubjectConsentStatesFn(tx))
+  ) {
+    const res = await sql<{ purpose: string; state: string }>`
+      select purpose, state from app.subject_consent_states(${subjectId}::uuid)
+    `.execute(tx);
+    consentRows = res.rows;
+  }
   const consent: Partial<Record<ConsentPurpose, ConsentDecision>> = {};
   for (const row of consentRows) consent[row.purpose as ConsentPurpose] = row.state as ConsentDecision;
 

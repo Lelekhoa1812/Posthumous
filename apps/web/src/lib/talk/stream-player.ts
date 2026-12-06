@@ -22,6 +22,18 @@ export const BARGE_IN_FADE_MS = 15;
 /** Bounded wait for Safari/iOS AudioContext.resume() before failing over to fallback playback (ms). */
 export const AUDIO_CONTEXT_RESUME_TIMEOUT_MS = 1_000;
 
+/**
+ * Returns `true` on platforms (Android and Firefox/Gecko) where direct Web Audio output to
+ * `AudioContext.destination` bypasses hardware echo cancellation unless routed through
+ * `MediaStreamAudioDestinationNode -> <audio>`. Returns `false` on desktop Chrome/Safari
+ * (and SSR/non-browser environments) where direct `AudioWorklet -> destination` gives lowest latency.
+ */
+export function shouldUseMediaStreamAec(userAgent?: string): boolean {
+  const ua = userAgent ?? (typeof navigator !== "undefined" ? navigator.userAgent : "");
+  if (!ua) return false;
+  return /\bandroid\b/i.test(ua) || /\bfirefox\//i.test(ua);
+}
+
 const AI_DISCLOSURE_MARKER = "AI_REPRESENTATION";
 const PLACEHOLDER_SIZE_FLOOR = 0xffff_0000;
 const HEADER_TEXT_DECODER = new TextDecoder("utf-8");
@@ -419,6 +431,7 @@ export class PlayedTimeTracker {
   private reportedSamples = 0;
   private lastReportNowMs = 0;
   private playing = false;
+  private paused = false;
 
   constructor(private sampleRate: number) {}
 
@@ -428,11 +441,12 @@ export class PlayedTimeTracker {
     this.reportedSamples = 0;
     this.lastReportNowMs = 0;
     this.playing = false;
+    this.paused = false;
   }
 
   onPush(sampleCount: number, nowMs: number): void {
     if (sampleCount <= 0) return;
-    if (!this.playing) {
+    if (!this.playing && !this.paused) {
       this.playing = true;
       this.lastReportNowMs = nowMs;
     }
@@ -441,6 +455,29 @@ export class PlayedTimeTracker {
 
   onWorkletProgress(playedSamples: number, nowMs: number): void {
     this.reportedSamples = Math.max(this.reportedSamples, playedSamples);
+    if (!this.paused) {
+      this.lastReportNowMs = nowMs;
+    }
+  }
+
+  /** Freezes playback-time interpolation at the exact pause millisecond during a backchannel hold. */
+  onPause(nowMs: number): number {
+    const frozenMs = this.currentPlayedMs(nowMs);
+    if (this.sampleRate > 0) {
+      const frozenSamples = Math.min(this.pushedSamples, Math.round((frozenMs / 1000) * this.sampleRate));
+      this.reportedSamples = Math.max(this.reportedSamples, frozenSamples);
+    }
+    this.playing = false;
+    this.paused = true;
+    this.lastReportNowMs = nowMs;
+    return frozenMs;
+  }
+
+  /** Resumes playback-time interpolation from the frozen hold position without jumping across the hold gap. */
+  onResume(nowMs: number): void {
+    if (!this.paused) return;
+    this.paused = false;
+    this.playing = this.pushedSamples > 0;
     this.lastReportNowMs = nowMs;
   }
 
@@ -449,12 +486,13 @@ export class PlayedTimeTracker {
       this.reportedSamples = Math.max(this.reportedSamples, finalPlayedSamples);
     }
     this.playing = false;
+    this.paused = false;
     return this.currentPlayedMs(this.lastReportNowMs);
   }
 
   currentPlayedMs(nowMs: number): number {
     const baseMs = computePlayedMs(this.reportedSamples, this.sampleRate);
-    if (!this.playing) return Math.round(baseMs);
+    if (!this.playing || this.paused) return Math.round(baseMs);
     const maxMs = computePlayedMs(this.pushedSamples, this.sampleRate);
     const deltaMs = Math.max(0, nowMs - this.lastReportNowMs);
     return Math.round(Math.min(maxMs, baseMs + deltaMs));
@@ -535,6 +573,8 @@ export class PcmStreamPlayer {
   private readonly tracker: PlayedTimeTracker;
 
   private disposed = false;
+  private held = false;
+  private suspendPending: Promise<void> | null = null;
   private activeAbort: AbortController | null = null;
   private activeFinish: ((result: { aborted: boolean; underrunCount: number }) => void) | null = null;
   private activeDecoder: PcmInt16Decoder | null = null;
@@ -566,6 +606,8 @@ export class PcmStreamPlayer {
         this.lastUnderrunCount = msg.underrunCount;
         this.tracker.onWorkletProgress(msg.playedSamples, monotonicNowMs());
       } else if (msg.type === "ended") {
+        this.held = false;
+        this.clearFadeTimer();
         this.lastUnderrunCount = msg.underrunCount;
         this.tracker.onStop(msg.playedSamples);
         const finish = this.activeFinish;
@@ -626,7 +668,11 @@ export class PcmStreamPlayer {
     let mediaDest: MediaStreamAudioDestinationNode | null = null;
     let audioEl: HTMLAudioElement | null = null;
 
-    if (options.useMediaStreamAec && typeof document !== "undefined") {
+    if (
+      options.useMediaStreamAec &&
+      typeof document !== "undefined" &&
+      typeof ctx.createMediaStreamDestination === "function"
+    ) {
       mediaDest = ctx.createMediaStreamDestination();
       gainNode.connect(mediaDest);
       audioEl = document.createElement("audio");
@@ -721,6 +767,20 @@ export class PcmStreamPlayer {
     }
 
     const reader = body.getReader();
+    let readerSettled = false;
+    const onInternalAbort = () => {
+      // Defer cancel by one microtask so callers that synchronously close an upstream controller
+      // immediately after `stopImmediate()` succeed, while open streams still unblock promptly.
+      queueMicrotask(() => {
+        if (!readerSettled) {
+          void reader.cancel().catch(() => undefined);
+        }
+      });
+    };
+    abortController.signal.addEventListener("abort", onInternalAbort, { once: true });
+    if (abortController.signal.aborted) {
+      onInternalAbort();
+    }
     let headerBuf: Uint8Array = new Uint8Array(0);
     let header: StreamingWavHeader | null = null;
     let decoder: PcmInt16Decoder | null = null;
@@ -805,6 +865,8 @@ export class PcmStreamPlayer {
         underrunCount: drained.underrunCount,
       };
     } finally {
+      readerSettled = true;
+      abortController.signal.removeEventListener("abort", onInternalAbort);
       opts.signal?.removeEventListener("abort", onExternalAbort);
       if (this.activeAbort === abortController) {
         this.activeAbort = null;
@@ -821,7 +883,7 @@ export class PcmStreamPlayer {
 
   /** Smoothly ducks playback volume over 60 ms using exponential `setTargetAtTime`. */
   duck(targetGain = 0.15): void {
-    if (this.disposed || this.ctx.state === "closed") return;
+    if (this.disposed || this.held || this.ctx.state === "closed") return;
     const clamped = Math.max(0, Math.min(1, targetGain));
     const now = this.ctx.currentTime;
     this.gainNode.gain.cancelScheduledValues(now);
@@ -830,18 +892,116 @@ export class PcmStreamPlayer {
 
   /** Smoothly restores full playback volume over 60 ms using `setTargetAtTime`. */
   unduck(): void {
-    if (this.disposed || this.ctx.state === "closed") return;
+    if (this.disposed || this.held || this.ctx.state === "closed") return;
     const now = this.ctx.currentTime;
     this.gainNode.gain.cancelScheduledValues(now);
     this.gainNode.gain.setTargetAtTime(1, now, DUCK_TIME_CONSTANT_S);
   }
 
+  /** True while active PCM playback is suspended in place waiting on a backchannel hold decision. */
+  get isPausedForHold(): boolean {
+    return this.held && !this.disposed;
+  }
+
   /**
-   * Interrupts playback for user barge-in: applies a 15 ms anti-click linear fade-out,
-   * flushes the worklet ring buffer, restores gain for the next utterance, and returns exact `playedMs`.
+   * Freezes active PCM playback in place for a tentative backchannel hold without flushing the
+   * worklet ring buffer or aborting the active stream. Call `resumeFromHold()` on a backchannel
+   * to continue from the exact paused millisecond with zero re-fetch, or `bargeInStop()` on a
+   * decisive interruption to flush buffered audio immediately.
+   */
+  async pauseForHold(): Promise<{ playedMs: number; paused: boolean }> {
+    const currentMs = this.tracker.currentPlayedMs(monotonicNowMs());
+    if (this.disposed || !this.activeFinish) {
+      return { playedMs: currentMs, paused: false };
+    }
+    if (this.held) {
+      return { playedMs: currentMs, paused: true };
+    }
+
+    this.held = true;
+    const frozenMs = this.tracker.onPause(monotonicNowMs());
+    this.clearFadeTimer();
+
+    const now = this.ctx.currentTime;
+    const currentGain = this.gainNode.gain.value;
+    this.gainNode.gain.cancelScheduledValues(now);
+    this.gainNode.gain.setValueAtTime(currentGain, now);
+    this.gainNode.gain.linearRampToValueAtTime(0, now + BARGE_IN_FADE_MS / 1000);
+
+    await new Promise<void>((resolve) => {
+      this.fadeResolve = resolve;
+      this.fadeTimer = setTimeout(() => {
+        this.fadeTimer = null;
+        this.fadeResolve = null;
+        resolve();
+      }, BARGE_IN_FADE_MS);
+    });
+
+    if (!this.held || this.disposed || !this.activeFinish) {
+      return { playedMs: frozenMs, paused: false };
+    }
+
+    if (this.audioEl && !this.audioEl.paused) {
+      this.audioEl.pause();
+    }
+    if (typeof this.ctx.suspend === "function" && (this.ctx.state as string) === "running") {
+      const pending = this.ctx
+        .suspend()
+        .catch(() => undefined)
+        .finally(() => {
+          if (this.suspendPending === pending) this.suspendPending = null;
+        });
+      this.suspendPending = pending;
+      await pending;
+    }
+
+    // If `resumeFromHold()` ran while `ctx.suspend()` was in flight, bring the context back up.
+    if (!this.held && !this.disposed && this.activeFinish !== null && (this.ctx.state as string) === "suspended") {
+      await this.ensureContextRunning();
+    }
+
+    return { playedMs: frozenMs, paused: this.held && !this.disposed };
+  }
+
+  /**
+   * Resumes a stream suspended by `pauseForHold()` from the exact buffered sample without
+   * flushing the ring buffer or re-fetching audio. Returns `false` if no held stream remains.
+   */
+  async resumeFromHold(): Promise<boolean> {
+    if (this.disposed || !this.held) return false;
+    this.held = false;
+    this.clearFadeTimer();
+    if (!this.activeFinish) return false;
+
+    if (this.suspendPending) {
+      await this.suspendPending;
+    }
+    if (this.disposed || this.held || !this.activeFinish) return false;
+
+    const running = await this.ensureContextRunning();
+    if (!running || this.disposed || this.held || !this.activeFinish) return false;
+    if (this.audioEl && this.audioEl.paused) {
+      void this.audioEl.play().catch(() => undefined);
+    }
+
+    const now = this.ctx.currentTime;
+    const currentGain = this.gainNode.gain.value;
+    this.gainNode.gain.cancelScheduledValues(now);
+    this.gainNode.gain.setValueAtTime(currentGain, now);
+    this.gainNode.gain.linearRampToValueAtTime(1, now + BARGE_IN_FADE_MS / 1000);
+    this.tracker.onResume(monotonicNowMs());
+    return true;
+  }
+
+  /**
+   * Interrupts playback for user barge-in: applies a 15 ms anti-click linear fade-out (or flushes
+   * immediately when already paused in a backchannel hold), flushes the worklet ring buffer,
+   * restores gain for the next utterance, and returns exact `playedMs`.
    */
   async bargeInStop(): Promise<{ playedMs: number }> {
+    const wasHeld = this.held;
     const playedMs = this.tracker.currentPlayedMs(monotonicNowMs());
+    this.held = false;
     this.tracker.onStop();
     this.activeAbort?.abort();
     this.activeDecoder?.reset();
@@ -851,25 +1011,34 @@ export class PcmStreamPlayer {
     this.clearFadeTimer();
 
     if (!this.disposed) {
-      const now = this.ctx.currentTime;
-      const currentGain = this.gainNode.gain.value;
-      this.gainNode.gain.cancelScheduledValues(now);
-      this.gainNode.gain.setValueAtTime(currentGain, now);
-      this.gainNode.gain.linearRampToValueAtTime(0, now + BARGE_IN_FADE_MS / 1000);
+      if (wasHeld) {
+        // Playback was already faded/suspended during hold: flush frozen ring buffer immediately (< 30 ms).
+        this.workletNode.port.postMessage({ type: "flush" });
+        this.audioEl?.pause();
+        const now = this.ctx.currentTime;
+        this.gainNode.gain.cancelScheduledValues(now);
+        this.gainNode.gain.setValueAtTime(1, now);
+      } else {
+        const now = this.ctx.currentTime;
+        const currentGain = this.gainNode.gain.value;
+        this.gainNode.gain.cancelScheduledValues(now);
+        this.gainNode.gain.setValueAtTime(currentGain, now);
+        this.gainNode.gain.linearRampToValueAtTime(0, now + BARGE_IN_FADE_MS / 1000);
 
-      await new Promise<void>((resolve) => {
-        this.fadeResolve = resolve;
-        this.fadeTimer = setTimeout(() => {
-          this.fadeTimer = null;
-          this.fadeResolve = null;
-          if (!this.disposed) {
-            this.workletNode.port.postMessage({ type: "flush" });
-            this.gainNode.gain.cancelScheduledValues(this.ctx.currentTime);
-            this.gainNode.gain.setValueAtTime(1, this.ctx.currentTime);
-          }
-          resolve();
-        }, BARGE_IN_FADE_MS);
-      });
+        await new Promise<void>((resolve) => {
+          this.fadeResolve = resolve;
+          this.fadeTimer = setTimeout(() => {
+            this.fadeTimer = null;
+            this.fadeResolve = null;
+            if (!this.disposed) {
+              this.workletNode.port.postMessage({ type: "flush" });
+              this.gainNode.gain.cancelScheduledValues(this.ctx.currentTime);
+              this.gainNode.gain.setValueAtTime(1, this.ctx.currentTime);
+            }
+            resolve();
+          }, BARGE_IN_FADE_MS);
+        });
+      }
     }
 
     const finish = this.activeFinish;
@@ -881,6 +1050,7 @@ export class PcmStreamPlayer {
 
   /** Immediately flushes buffered audio and resets stateful decoder/resampler without waiting for a fade window. */
   stopImmediate(): void {
+    this.held = false;
     this.clearFadeTimer();
     this.activeAbort?.abort();
     this.activeDecoder?.reset();

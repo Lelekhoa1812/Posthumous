@@ -258,6 +258,7 @@ vi.mock("@posthumous/db", async (importOriginal) => {
   return {
     ...actual,
     hasStepUpSessionColumns: async () => true,
+    hasSubjectConsentStatesFn: async () => false,
     sql: mockSql,
     withActor: async (actor: { accountId: string }, fn: (tx: unknown) => unknown) => fn(createMockActorTx(actor.accountId)),
     withJob: async (_scope: unknown, fn: (tx: unknown) => unknown) => fn(createMockJobTx()),

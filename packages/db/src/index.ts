@@ -10,7 +10,7 @@ import { resetSchemaProbeCache } from "./schema-probe";
 
 export type { DB } from "./types";
 export { sql } from "kysely";
-export { hasContextHeaderColumns, hasStepUpSessionColumns, resetSchemaProbeCache } from "./schema-probe";
+export { hasContextHeaderColumns, hasStepUpSessionColumns, hasSubjectConsentStatesFn, resetSchemaProbeCache } from "./schema-probe";
 export type Tx = Transaction<DB>;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

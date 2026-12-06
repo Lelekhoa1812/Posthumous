@@ -31,10 +31,46 @@ jobs:
           fi
       - run: pnpm typecheck
       - run: cd apps/web && npx next typegen && npx tsc --noEmit
-      - run: cd apps/web && npx eslint src/
+      - run: cd apps/web && npx eslint src/ --max-warnings=0
       - run: pnpm test
+      - name: Ops & UI script syntax check
+        run: |
+          for script in scripts/ops/restore-drill.mjs scripts/ops/smoke.mjs scripts/ops/slo-check.mjs scripts/ui/talk-e2e.mjs; do
+            node --check "$script"
+          done
+      - name: SLO check (dry-run)
+        run: pnpm ops:slo-check -- --dry-run --json
       - name: Offline conversation cassettes (E1/E5)
         run: pnpm eval -- --suite conversation
+
+  browser-e2e:
+    # Self-contained, zero-secret headless Chromium voice-room E2E (7/7 checks).
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Playwright Chromium
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            pnpm exec playwright install --with-deps chromium
+          else
+            pnpm exec playwright install-deps chromium
+          fi
+      - name: Voice-room Chromium E2E (7/7)
+        run: pnpm ui:talk-e2e
 
   integration:
     # Runs against the Neon `test` branch only; secrets are unavailable to fork PRs.
