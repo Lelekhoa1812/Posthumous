@@ -66,16 +66,22 @@ export { BUILD_STALE_MS, DELETE_STALE_MS, reconcileVoiceReplicas, type VoiceReco
 export { SPEAKER_MODEL_OBJECT_KEY, ensureSpeakerVerifier } from "./voice-speaker";
 export { addStory, decideStory, listReview, publishSnapshot, restrictClaim } from "./memory";
 export {
+  EXTRACTION_DRAIN_DEFAULT_LIMIT,
+  EXTRACTION_DRAIN_GRACE_SECONDS,
+  EXTRACTION_DRAIN_MAX_LIMIT,
   buildStorySnapshot,
   configureStoriesRuntimeForTests,
+  drainPendingExtractions,
   extractStory,
   getStoryDesk,
   hideStoryClaim,
+  indexJobsByAssetId,
   publishStorySnapshot,
   readStoryCard,
   readStoryReview,
   submitStory,
   submitStoryReview,
+  type ExtractionDrainResult,
 } from "./stories";
 export {
   admitTalkTurn,
@@ -153,6 +159,7 @@ export {
   configureErasureRuntimeForTests,
   listSubjectErasures,
   requestSubjectErasure,
+  retryRetryableFailedErasures,
   runErasureDag,
   type ErasureDagDb,
   type ErasureDagResult,
@@ -166,6 +173,8 @@ export {
   type ErasureVoiceRemover,
   type RequestSubjectErasureInput,
   type RequestSubjectErasureResult,
+  type RetryFailedErasuresOptions,
+  type RetryFailedErasuresResult,
 } from "./erasure";
 export {
   GetMemorialUsageSummarySchema,

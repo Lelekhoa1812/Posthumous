@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import forms from "@/components/app/forms.module.css";
 import { Button, ButtonLink } from "@/components/ui/button";
+import type { GuidedPromptId, GuidedPromptItem } from "@/lib/i18n/stories";
 import { errorSentence, getJson, postJson } from "./client";
+import { applyGuidedPrompt } from "./guided-prompts";
 import styles from "./stories.module.css";
 import { useStoriesCopy } from "./use-stories-copy";
 
@@ -130,9 +132,15 @@ export function StoryComposer({
   const [card, setCard] = useState<StoryCard | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [selectedPromptId, setSelectedPromptId] = useState<GuidedPromptId | null>(null);
+  const [confirmPrompt, setConfirmPrompt] = useState<GuidedPromptItem | null>(null);
 
   const activeEdited = edited?.subjectId === subjectId ? edited.draft : null;
   const draft: Draft = activeEdited ?? parsedSaved.draft ?? { ...EMPTY, language: defaultLanguage };
+  const activePrompt = useMemo(
+    () => (selectedPromptId ? copy.guidedPrompts.find((item) => item.id === selectedPromptId) ?? null : null),
+    [copy.guidedPrompts, selectedPromptId],
+  );
 
   useEffect(() => {
     if (!ready || !parsedSaved.corrupt) return;
@@ -227,9 +235,22 @@ export function StoryComposer({
     await follow(result.data.assetId, submitted);
   }
 
+  function choosePrompt(prompt: GuidedPromptItem, force = false) {
+    const result = applyGuidedPrompt(draft, prompt, { appliedPrompt: activePrompt, force });
+    if (result.status === "confirm_required") {
+      setConfirmPrompt(result.prompt);
+      return;
+    }
+    setConfirmPrompt(null);
+    setSelectedPromptId(result.promptId);
+    patch({ title: result.title, text: result.text });
+  }
+
   function another() {
     setCard(null);
     setProblem(null);
+    setConfirmPrompt(null);
+    setSelectedPromptId(null);
     setMode("edit");
     setEdited({ subjectId, draft: { ...EMPTY, language: defaultLanguage } });
     router.refresh();
@@ -331,6 +352,54 @@ export function StoryComposer({
             </label>
           ))}
         </div>
+      </fieldset>
+      <fieldset className={forms.fieldset}>
+        <legend className={forms.legend}>{copy.guidedPromptsHeading}</legend>
+        <p className={forms.hint}>{copy.guidedPromptsLead}</p>
+        <div className={styles.promptGrid}>
+          {copy.guidedPrompts.map((prompt) => {
+            const selected = selectedPromptId === prompt.id;
+            return (
+              <button
+                key={prompt.id}
+                type="button"
+                aria-pressed={selected}
+                className={selected ? styles.promptChipActive : styles.promptChip}
+                onClick={() => choosePrompt(prompt)}
+              >
+                {prompt.label}
+              </button>
+            );
+          })}
+        </div>
+        {confirmPrompt ? (
+          <div className={styles.inlineConfirm} role="status" aria-live="polite">
+            <p className={styles.inlineConfirmText}>{copy.guidedPromptReplaceConfirm}</p>
+            <div className={styles.actions}>
+              <Button type="button" variant="secondary" onClick={() => choosePrompt(confirmPrompt, true)}>
+                {copy.guidedPromptReplaceAction}
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => setConfirmPrompt(null)}>
+                {copy.guidedPromptKeepAction}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {activePrompt ? (
+          <div className={styles.promptCueBox}>
+            <p className={styles.promptCueText}>{activePrompt.cue}</p>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setSelectedPromptId(null);
+                setConfirmPrompt(null);
+              }}
+            >
+              {copy.guidedPromptClear}
+            </Button>
+          </div>
+        ) : null}
       </fieldset>
       <label className={forms.fieldset}>
         <span className={forms.label}>{copy.title}</span>

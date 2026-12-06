@@ -1,6 +1,21 @@
 import { countWord, type ReviewOutcome, type StoryPhase } from "@posthumous/contracts/stories";
 import type { AppLocale } from "./locale";
 
+export type GuidedPromptId =
+  | "childhood_home"
+  | "family_traditions"
+  | "turning_point"
+  | "favourite_meal"
+  | "someone_admired"
+  | "family_advice";
+
+export type GuidedPromptItem = {
+  id: GuidedPromptId;
+  label: string;
+  title: string;
+  cue: string;
+};
+
 export type StoriesCopy = {
   listTitle: string;
   listLead: string;
@@ -79,6 +94,24 @@ export type StoriesCopy = {
   moreWait: string;
   error: string;
   signIn: string;
+  loadMore: string;
+  loadingMore: string;
+  keptFactsHeading: string;
+  approvedFactsTitle: string;
+  claimActive: string;
+  claimHidden: string;
+  hideFromAnswers: string;
+  hideFromAnswersConfirm: string;
+  confirmHide: string;
+  cancel: string;
+  claimHiddenNotice: string;
+  guidedPromptsHeading: string;
+  guidedPromptsLead: string;
+  guidedPromptReplaceConfirm: string;
+  guidedPromptReplaceAction: string;
+  guidedPromptKeepAction: string;
+  guidedPromptClear: string;
+  guidedPrompts: readonly GuidedPromptItem[];
   sitting: (count: number) => string;
   batch: (current: number, total: number) => string;
   askAbout: (passages: number, facts: number) => string;
@@ -165,6 +198,61 @@ const EN: StoriesCopy = {
   moreWait: "The other stories wait until next time.",
   error: "That did not work. You can try again.",
   signIn: "Please sign in again.",
+  loadMore: "Load more stories",
+  loadingMore: "Loading more stories…",
+  keptFactsHeading: "Facts from this story",
+  approvedFactsTitle: "Kept facts you can still hide",
+  claimActive: "In answers",
+  claimHidden: "Hidden from answers",
+  hideFromAnswers: "Hide from answers",
+  hideFromAnswersConfirm: "Hide this from family answers? The rest of the story stays kept.",
+  confirmHide: "Confirm hide",
+  cancel: "Cancel",
+  claimHiddenNotice: "This fact is now hidden from family answers.",
+  guidedPromptsHeading: "Need a place to begin?",
+  guidedPromptsLead: "Optional ideas to spark a memory. Pick one to pre-fill a title and gentle prompt.",
+  guidedPromptReplaceConfirm: "Replace your current title and draft with this prompt?",
+  guidedPromptReplaceAction: "Replace draft",
+  guidedPromptKeepAction: "Keep my words",
+  guidedPromptClear: "Clear prompt",
+  guidedPrompts: [
+    {
+      id: "childhood_home",
+      label: "Childhood home",
+      title: "The house where they grew up",
+      cue: "What did their childhood home look, sound, or smell like? Who lived nearby?",
+    },
+    {
+      id: "family_traditions",
+      label: "Family traditions",
+      title: "A family tradition they loved",
+      cue: "What holiday, gathering, or small ritual did they always look forward to?",
+    },
+    {
+      id: "turning_point",
+      label: "A turning point",
+      title: "A moment that changed their path",
+      cue: "What decision, move, or chapter changed the direction of their life?",
+    },
+    {
+      id: "favourite_meal",
+      label: "Favourite meal or recipe",
+      title: "A meal or recipe they made",
+      cue: "What dish reminds you of them most, and how did they prepare or share it?",
+    },
+    {
+      id: "someone_admired",
+      label: "Someone they admired",
+      title: "Someone who shaped them",
+      cue: "Who did they look up to — a parent, teacher, or friend — and what did they learn from them?",
+    },
+    {
+      id: "family_advice",
+      label: "Advice for the family",
+      title: "Words they wanted the family to remember",
+      cue: "What saying, lesson, or quiet wish did they often share with the people they loved?",
+    },
+  ],
   sitting: (count) => {
     const word = countWord(count, "en");
     const noun = count === 1 ? "story" : "stories";
@@ -275,6 +363,61 @@ const VI: StoriesCopy = {
   moreWait: "Những câu chuyện khác chờ đến lần sau.",
   error: "Việc này chưa xong. Bạn có thể thử lại.",
   signIn: "Hãy đăng nhập lại.",
+  loadMore: "Tải thêm câu chuyện",
+  loadingMore: "Đang tải thêm câu chuyện…",
+  keptFactsHeading: "Những điều từ câu chuyện này",
+  approvedFactsTitle: "Những điều đã giữ vẫn có thể ẩn",
+  claimActive: "Trong câu trả lời",
+  claimHidden: "Đã ẩn khỏi câu trả lời",
+  hideFromAnswers: "Ẩn khỏi câu trả lời",
+  hideFromAnswersConfirm: "Ẩn điều này khỏi câu trả lời cho gia đình? Phần còn lại của câu chuyện vẫn được giữ.",
+  confirmHide: "Xác nhận ẩn",
+  cancel: "Huỷ",
+  claimHiddenNotice: "Điều này đã được ẩn khỏi câu trả lời cho gia đình.",
+  guidedPromptsHeading: "Cần một gợi ý để bắt đầu?",
+  guidedPromptsLead: "Những chủ đề gợi nhớ nhẹ nhàng. Chọn một gợi ý để điền sẵn tựa đề và câu mở đầu.",
+  guidedPromptReplaceConfirm: "Thay tựa đề và bản nháp hiện tại bằng gợi ý này?",
+  guidedPromptReplaceAction: "Thay bản nháp",
+  guidedPromptKeepAction: "Giữ lời của tôi",
+  guidedPromptClear: "Bỏ gợi ý",
+  guidedPrompts: [
+    {
+      id: "childhood_home",
+      label: "Ngôi nhà tuổi thơ",
+      title: "Ngôi nhà nơi họ lớn lên",
+      cue: "Ngôi nhà thời thơ ấu của họ trông như thế nào, có âm thanh hay mùi hương gì quen thuộc? Ai sống gần đó?",
+    },
+    {
+      id: "family_traditions",
+      label: "Nếp nhà và truyền thống",
+      title: "Một nếp nhà họ luôn trân quý",
+      cue: "Ngày lễ, buổi sum họp hay thói quen nhỏ nào của gia đình mà họ luôn mong chờ?",
+    },
+    {
+      id: "turning_point",
+      label: "Một bước ngoặt",
+      title: "Khoảnh khắc làm đổi hướng đời họ",
+      cue: "Quyết định, chuyến đi hay giai đoạn nào đã làm thay đổi con đường đời của họ?",
+    },
+    {
+      id: "favourite_meal",
+      label: "Món ăn hoặc công thức yêu thích",
+      title: "Món ăn gắn liền với họ",
+      cue: "Món ăn nào khiến bạn nhớ đến họ nhất, và họ thường nấu hay chia sẻ món đó ra sao?",
+    },
+    {
+      id: "someone_admired",
+      label: "Người họ kính trọng",
+      title: "Người đã ảnh hưởng sâu sắc đến họ",
+      cue: "Họ kính trọng ai — cha mẹ, thầy cô hay một người bạn — và họ đã học được gì từ người ấy?",
+    },
+    {
+      id: "family_advice",
+      label: "Lời dặn gửi gia đình",
+      title: "Những lời họ muốn con cháu ghi nhớ",
+      cue: "Câu nói, bài học hay mong ước giản dị nào họ thường gửi gắm cho người thân?",
+    },
+  ],
   sitting: (count) => `Lần này bạn đã thêm ${countWord(count, "vi")} câu chuyện.`,
   batch: (current, total) => `Câu ${countWord(current, "vi")} trong ${countWord(total, "vi")} câu của lần này.`,
   askAbout: (passages, facts) =>

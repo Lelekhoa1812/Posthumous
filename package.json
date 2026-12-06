@@ -19,7 +19,9 @@
     "probe:providers": "node scripts/probe/providers.mjs",
     "probe:fish-paid": "node scripts/probe/fish-paid.mjs",
     "smoke": "node scripts/ops/smoke.mjs",
-    "ops:restore-drill": "node scripts/ops/restore-drill.mjs"
+    "ops:restore-drill": "node scripts/ops/restore-drill.mjs",
+    "ops:slo-check": "node scripts/ops/slo-check.mjs",
+    "ui:talk-e2e": "node scripts/ui/talk-e2e.mjs"
   },
   "devDependencies": {
     "playwright": "1.65.1",

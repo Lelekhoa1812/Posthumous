@@ -6,8 +6,14 @@ export function requireEnv(name: string): string {
   return v;
 }
 
+export function isMongoConfigured(): boolean {
+  return Boolean(process.env.MONGODB_APP_URI || process.env.MONGODB_URI);
+}
+
 export function mongoAppUri(): string {
-  return requireEnv("MONGODB_APP_URI");
+  const uri = process.env.MONGODB_APP_URI || process.env.MONGODB_URI;
+  if (!uri) throw new Error("MONGODB_APP_URI is required");
+  return uri;
 }
 
 export function mongoDbName(): string {

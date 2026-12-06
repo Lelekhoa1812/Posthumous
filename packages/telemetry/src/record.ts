@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
+import { attachVercelPoolIfAvailable } from "./client";
 import {
   evalArtifactsCollection,
   importReportsCollection,
   providerCallsCollection,
   routerEventsCollection,
+  talkMetricsCollection,
 } from "./collections";
+import { isMongoConfigured } from "./config";
 import { enqueueWrite, flushTelemetryBuffer, registerWaitUntilFlush } from "./buffer";
+import { parseTalkMetricsDoc, type TalkMetricsInput } from "./talk-metrics";
 import type { EvalArtifactDoc, ImportReportDoc, ProviderCallDoc, RouterEventDoc } from "./types";
 
 export function fingerprintApiKey(keyMaterial: string): string {
@@ -54,6 +58,27 @@ export function recordEvalArtifact(doc: EvalArtifactDoc, waitUntil?: (p: Promise
   } catch {
     // fire-and-forget
   }
+}
+
+export type RecordTalkMetricsResult =
+  | { persisted: true }
+  | { persisted: false; reason: "unconfigured" };
+
+/**
+ * Validates and persists a strictly metadata-only voice-loop telemetry document to MongoDB `talk_metrics`.
+ *
+ * Always validates against `TalkMetricsDocSchema` first (Invariant 7) so unknown/content fields throw `ZodError`
+ * even when MongoDB is unconfigured. Gracefully skips persistence when neither `MONGODB_APP_URI` nor `MONGODB_URI`
+ * is configured. Rejects on MongoDB write errors so callers can emit safe error-name-only logs.
+ */
+export async function recordTalkMetrics(doc: TalkMetricsInput): Promise<RecordTalkMetricsResult> {
+  const validated = parseTalkMetricsDoc(doc);
+  if (!isMongoConfigured()) {
+    return { persisted: false, reason: "unconfigured" };
+  }
+  await attachVercelPoolIfAvailable();
+  await talkMetricsCollection().insertOne(validated, { maxTimeMS: 3_000 });
+  return { persisted: true };
 }
 
 export { flushTelemetryBuffer };

@@ -61,3 +61,7 @@ In unconfounded `c78a` (`97/97` Gemini, `61/63 = 0.9683` precision, `2/63 = 0.03
 | `borman-multi-moon` | `[58095:58143]` | "For me it ended when we beat the Russians on 11!" | Verbatim later statement repeating his Apollo 11 conclusion (`judge.supported = true`) | Strong candidate — pending owner review |
 
 Note: If those 2 verbatim spans are promoted by owner decision, unconfounded `c78a` precision becomes `63/63 (1.0000)` and unsupported becomes `0/63 (0.0000)`. Gold in `qas.jsonl` is untouched pending owner sign-off.
+
+### Owner decision (2026-12-06)
+
+Approved promoting both Batch 5 verbatim spans (`borman-multi-eastern-end` `[78174:78295]` and `borman-multi-moon` `[58095:58143]`) to `packages/evaluation/fixtures/public-record/borman/qas.jsonl` as extra `support` references (original gold references unchanged).

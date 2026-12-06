@@ -6,6 +6,7 @@ import { useState } from "react";
 import forms from "@/components/app/forms.module.css";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { errorSentence, postJson } from "./client";
+import { StoryClaims } from "./story-claims";
 import { StoryQuote } from "./story-quote";
 import styles from "./stories.module.css";
 import { useStoriesCopy } from "./use-stories-copy";
@@ -38,11 +39,31 @@ export function StoryReview({
   const [outcome, setOutcome] = useState<ReviewOutcome | null>(null);
   const story = desk.stories[index];
 
+  const approvedStories = desk.approvedStories ?? [];
+
+  const approvedSection =
+    approvedStories.length > 0 ? (
+      <section className={styles.approvedSection} aria-label={copy.approvedFactsTitle}>
+        <h2 className={styles.itemTitle}>{copy.approvedFactsTitle}</h2>
+        <ul className={styles.list}>
+          {approvedStories.map((kept) => (
+            <li key={kept.assetId} className={styles.item}>
+              <p className={styles.itemTitle}>{kept.title ?? copy.untitled}</p>
+              <StoryClaims subjectId={subjectId} claims={kept.claims} defaultOpen />
+            </li>
+          ))}
+        </ul>
+      </section>
+    ) : null;
+
   if (!story) {
     return (
       <div className={styles.stack}>
         <p className={styles.live}>{copy.empty}</p>
-        <ButtonLink href={`/app/m/${subjectId}/stories/new`}>{copy.add}</ButtonLink>
+        <div className={styles.actions}>
+          <ButtonLink href={`/app/m/${subjectId}/stories/new`}>{copy.add}</ButtonLink>
+        </div>
+        {approvedSection}
       </div>
     );
   }
@@ -252,6 +273,7 @@ export function StoryReview({
           {problem}
         </p>
       ) : null}
+      {approvedSection}
     </div>
   );
 }

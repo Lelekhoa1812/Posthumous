@@ -640,6 +640,8 @@ const REASONS: Record<AppLocale, Record<string, string>> = {
     playback_token: "Play that line again.",
     playback_expired: "That play timed out. Play the line again.",
     playback_mismatch: "Play that line again.",
+    claim_not_approved: "This fact is already hidden or not approved yet.",
+    claim_not_found: "We could not find that fact.",
   },
   "vi-VN": {
     too_little_speech: "Không nghe đủ lời.",
@@ -680,6 +682,8 @@ const REASONS: Record<AppLocale, Record<string, string>> = {
     playback_token: "Hãy nghe lại câu đó.",
     playback_expired: "Lần nghe đã hết hạn. Hãy nghe lại câu đó.",
     playback_mismatch: "Hãy nghe lại câu đó.",
+    claim_not_approved: "Điều này đã được ẩn hoặc chưa được duyệt.",
+    claim_not_found: "Không tìm thấy điều này.",
   },
 };
 

@@ -13,12 +13,16 @@ import {
 
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
 const ACCOUNT_ID = "22222222-2222-4222-8222-222222222222";
+const WORKSPACE_ID = "33333333-3333-4333-8333-333333333333";
+const SUBJECT_ID = "44444444-4444-4444-8444-444444444444";
 
-// Named test doubles for auth and database boundaries (Invariant 8: tests only).
+// Named test doubles for auth, database, and telemetry boundaries (Invariant 8: tests only).
 const mockBoundary = vi.hoisted(() => ({
   getSession: vi.fn(),
   resolveAccount: vi.fn(),
   withActor: vi.fn(),
+  isMongoConfigured: vi.fn(),
+  recordTalkMetrics: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/server", () => ({
@@ -30,6 +34,11 @@ vi.mock("@/lib/auth/server", () => ({
 vi.mock("@posthumous/db", () => ({
   resolveAccount: mockBoundary.resolveAccount,
   withActor: mockBoundary.withActor,
+}));
+
+vi.mock("@posthumous/telemetry", () => ({
+  isMongoConfigured: mockBoundary.isMongoConfigured,
+  recordTalkMetrics: mockBoundary.recordTalkMetrics,
 }));
 
 function makeRouteCtx(sessionId: string) {
@@ -44,7 +53,9 @@ function makeMetricsRequest(body: unknown, sessionId = SESSION_ID): Request {
   });
 }
 
-function createFakeActorTx(sessionRow: { id: string } | undefined) {
+function createFakeActorTx(
+  sessionRow: { id: string; workspace_id?: string; subject_id?: string } | undefined,
+) {
   const whereCalls: Array<[string, string, unknown]> = [];
   const builder = {
     select: vi.fn(() => builder),
@@ -87,22 +98,29 @@ function validPayload(overrides: Partial<TalkMetricsPayload> = {}): TalkMetricsP
 
 describe("POST /api/v1/talk/[sessionId]/metrics", () => {
   let infoSpy: ReturnType<typeof vi.spyOn>;
+  let warnSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     mockBoundary.getSession.mockReset();
     mockBoundary.resolveAccount.mockReset();
     mockBoundary.withActor.mockReset();
+    mockBoundary.isMongoConfigured.mockReset();
+    mockBoundary.recordTalkMetrics.mockReset();
 
     mockBoundary.getSession.mockResolvedValue({
       data: { user: { id: "oidc-sub-1", email: "viewer@example.com", name: "Viewer" } },
       error: null,
     });
     mockBoundary.resolveAccount.mockResolvedValue(ACCOUNT_ID);
+    mockBoundary.isMongoConfigured.mockReturnValue(false);
+    mockBoundary.recordTalkMetrics.mockResolvedValue({ persisted: true });
     infoSpy = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
 
   afterEach(() => {
     infoSpy.mockRestore();
+    warnSpy.mockRestore();
   });
 
   it("accepts a valid strictly numeric/enum payload, verifies ownership under withActor, logs metadata only, and returns 200 { ok: true }", async () => {
@@ -367,5 +385,72 @@ describe("POST /api/v1/talk/[sessionId]/metrics", () => {
       }
     }
     assertOnlyAllowedStrings(parsedLog);
+  });
+
+  it("persists strictly metadata-only talk_metrics to MongoDB when configured", async () => {
+    mockBoundary.isMongoConfigured.mockReturnValue(true);
+    const { tx } = createFakeActorTx({
+      id: SESSION_ID,
+      workspace_id: WORKSPACE_ID,
+      subject_id: SUBJECT_ID,
+    });
+    mockBoundary.withActor.mockImplementation(async (_scope, fn) => fn(tx));
+
+    const { POST } = await import("../../src/app/api/v1/talk/[sessionId]/metrics/route");
+    const payload = validPayload();
+    const res = await POST(makeMetricsRequest(payload), makeRouteCtx(SESSION_ID));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(infoSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).not.toHaveBeenCalled();
+    expect(mockBoundary.recordTalkMetrics).toHaveBeenCalledTimes(1);
+
+    const persisted = mockBoundary.recordTalkMetrics.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(persisted).toMatchObject({
+      sessionId: SESSION_ID,
+      workspaceId: WORKSPACE_ID,
+      subjectId: SUBJECT_ID,
+      locale: "en",
+      transport: "pcm_stream",
+      turnCount: 3,
+      ttfaMs: 620,
+      ttfaP95Ms: 890,
+      ttfaMaxMs: 910,
+      firstLineMs: 290,
+      firstLineP95Ms: 410,
+      bargeInCutMs: 22.5,
+      bargeInCutP95Ms: 22.5,
+      decisiveBargeIns: 1,
+      falseBargeIns: 2,
+      backchannelHolds: 2,
+      backchannelResumes: 2,
+      provenanceVerified: 3,
+      provenanceRejected: 0,
+      transportCounts: { pcmStream: 3, blobFallback: 0, wsLive: 0 },
+    });
+    expect(persisted.createdAt).toBeInstanceOf(Date);
+  });
+
+  it("logs error name only and still succeeds when MongoDB persistence fails", async () => {
+    mockBoundary.isMongoConfigured.mockReturnValue(true);
+    const secretErr = new Error("mongo-cluster://user:SECRET_DB_PASSWORD@cluster.example/posthumous");
+    secretErr.name = "MongoNetworkTimeoutError";
+    mockBoundary.recordTalkMetrics.mockRejectedValueOnce(secretErr);
+
+    const { tx } = createFakeActorTx({ id: SESSION_ID });
+    mockBoundary.withActor.mockImplementation(async (_scope, fn) => fn(tx));
+
+    const { POST } = await import("../../src/app/api/v1/talk/[sessionId]/metrics/route");
+    const res = await POST(makeMetricsRequest(validPayload()), makeRouteCtx(SESSION_ID));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(infoSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledWith("talk.metrics.persist_failed", "MongoNetworkTimeoutError");
+    const warnAll = warnSpy.mock.calls.flat().join(" ");
+    expect(warnAll).not.toContain("SECRET_DB_PASSWORD");
+    expect(warnAll).not.toContain("mongo-cluster");
   });
 });

@@ -4,6 +4,23 @@ import { UuidSchema } from "./ids";
 /** One sitting. The keeper can stop and come back. The rest of the queue waits. */
 export const STORY_BATCH = 10;
 
+export const STORY_PAGE_DEFAULT_LIMIT = 30;
+export const STORY_PAGE_MAX_LIMIT = 100;
+
+export function clampStoryPage(opts?: { limit?: number; offset?: number }): { limit: number; offset: number } {
+  const rawLimit = opts?.limit;
+  const limit =
+    typeof rawLimit === "number" && Number.isFinite(rawLimit)
+      ? Math.max(1, Math.min(STORY_PAGE_MAX_LIMIT, Math.floor(rawLimit)))
+      : STORY_PAGE_DEFAULT_LIMIT;
+  const rawOffset = opts?.offset;
+  const offset =
+    typeof rawOffset === "number" && Number.isFinite(rawOffset)
+      ? Math.max(0, Math.floor(rawOffset))
+      : 0;
+  return { limit, offset };
+}
+
 export const STORY_ADD_ROLES = ["OWNER", "SUBJECT", "EXECUTOR", "CONTRIBUTOR"] as const;
 export const STORY_REVIEW_ROLES = ["OWNER", "SUBJECT", "EXECUTOR", "REVIEWER"] as const;
 export const STORY_PUBLISH_ROLES = ["OWNER", "EXECUTOR"] as const;
@@ -206,12 +223,21 @@ export const AddStoryRequestSchema = z.strictObject({
 });
 export type AddStoryRequest = z.infer<typeof AddStoryRequestSchema>;
 
+export const StoryClaimItemSchema = z.strictObject({
+  id: UuidSchema,
+  text: z.string(),
+  state: z.enum(["PENDING", "APPROVED", "REJECTED", "RESTRICTED"]),
+  canRestrict: z.boolean(),
+});
+export type StoryClaimItem = z.infer<typeof StoryClaimItemSchema>;
+
 export const StoryCardSchema = z.strictObject({
   assetId: UuidSchema,
   title: z.string().nullable(),
   phase: StoryPhaseSchema,
   authorship: z.enum(["SUBJECT", "CONTRIBUTOR"]).nullable(),
   language: z.string().nullable(),
+  claims: z.array(StoryClaimItemSchema).optional(),
 });
 export type StoryCard = z.infer<typeof StoryCardSchema>;
 
@@ -234,6 +260,8 @@ export const StoryDeskSchema = z.strictObject({
   attentionAssetId: UuidSchema.nullable(),
   shared: z.boolean(),
   privateFacts: z.number().int().nonnegative(),
+  hasMore: z.boolean().optional(),
+  nextOffset: z.number().int().nonnegative().nullable().optional(),
 });
 export type StoryDesk = z.infer<typeof StoryDeskSchema>;
 
@@ -287,4 +315,14 @@ export type ReviewFactViewBatch = {
   facts: ReviewFactView[];
 };
 
-export type StoryReviewDesk = { stories: ReviewFactViewBatch[]; waiting: number };
+export type ApprovedStoryClaims = {
+  assetId: string;
+  title: string | null;
+  claims: StoryClaimItem[];
+};
+
+export type StoryReviewDesk = {
+  stories: ReviewFactViewBatch[];
+  waiting: number;
+  approvedStories?: ApprovedStoryClaims[];
+};

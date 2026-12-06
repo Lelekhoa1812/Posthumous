@@ -34,6 +34,7 @@ const nextConfig: NextConfig = {
     "@posthumous/core",
     "@posthumous/services",
     "@posthumous/storage",
+    "@posthumous/telemetry",
     "@posthumous/voice",
     "@posthumous/router",
   ],

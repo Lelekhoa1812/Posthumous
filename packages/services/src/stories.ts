@@ -5,18 +5,22 @@ import {
   STORY_PUBLISH_ROLES,
   STORY_REVIEW_ROLES,
   StoryCardSchema,
+  StoryClaimItemSchema,
   StoryDeskSchema,
   StoryReviewRequestSchema,
   StoryReviewResultSchema,
   StorySnapshotPreviewSchema,
   SubmitStoryResponseSchema,
+  clampStoryPage,
   mapReviewFacts,
   reviewOutcome,
   storyAccess,
   storyPhase,
   type AddStoryRequest,
+  type ApprovedStoryClaims,
   type ReviewFactViewBatch,
   type StoryCard,
+  type StoryClaimItem,
   type StoryDesk,
   type StoryReviewDesk,
   type StoryReviewRequest,
@@ -24,7 +28,7 @@ import {
   type StorySnapshotPreview,
   type SubmitStoryResponse,
 } from "@posthumous/contracts";
-import type { Tx } from "@posthumous/db";
+import { sql, withJob, type Tx } from "@posthumous/db";
 import {
   MemoryError,
   buildSnapshot,
@@ -45,7 +49,18 @@ const ADD = new Set<string>(STORY_ADD_ROLES);
 const REVIEW = new Set<string>(STORY_REVIEW_ROLES);
 const PUBLISH = new Set<string>(STORY_PUBLISH_ROLES);
 const RIGHTS_ASSERTION = "The keeper confirmed these words may be kept for the family.";
-const LIST_LIMIT = 30;
+/** withJob requires a workspace id; app.pending_extraction_jobs only checks that worker scope is set (migration 0043). */
+const MAINTENANCE_WORKSPACE_ID = "00000000-0000-0000-0000-000000000000";
+
+export const EXTRACTION_DRAIN_DEFAULT_LIMIT = 3;
+export const EXTRACTION_DRAIN_MAX_LIMIT = 10;
+export const EXTRACTION_DRAIN_GRACE_SECONDS = 60;
+
+export type ExtractionDrainResult = {
+  scanned: number;
+  processed: number;
+  failed: number;
+};
 
 type StoriesRuntime = { router?: Router; embed?: PassageEmbedder };
 
@@ -170,6 +185,69 @@ async function gate(
 }
 
 type AssetRow = { id: string; state: string; created_at: Date | string; uploader_id: string | null };
+type JobRow = { state: string; idempotency_key: string };
+
+/**
+ * Builds an O(1) Map keyed by asset ID from extraction job rows.
+ * Maps `${assetVersionId}:...` through `assetIdByVersionId`, with a fallback for direct `${assetId}:...` keys.
+ */
+export function indexJobsByAssetId<T extends JobRow>(
+  jobs: readonly T[],
+  assetIdByVersionId: ReadonlyMap<string, string>,
+  knownAssetIds?: ReadonlySet<string>,
+): Map<string, T> {
+  const byAsset = new Map<string, T>();
+  for (const job of jobs) {
+    const sep = job.idempotency_key.indexOf(":");
+    const prefix = sep > 0 ? job.idempotency_key.slice(0, sep) : job.idempotency_key;
+    const assetId = assetIdByVersionId.get(prefix) ?? (knownAssetIds?.has(prefix) ? prefix : undefined);
+    if (assetId && !byAsset.has(assetId)) {
+      byAsset.set(assetId, job);
+    }
+  }
+  return byAsset;
+}
+
+async function claimsForApprovedAssets(
+  tx: Tx,
+  subjectId: string,
+  approvedAssetIds: readonly string[],
+  canRestrict: boolean,
+): Promise<Map<string, StoryClaimItem[]>> {
+  const byAsset = new Map<string, StoryClaimItem[]>();
+  if (approvedAssetIds.length === 0) return byAsset;
+  const rows = await tx
+    .selectFrom("claims")
+    .innerJoin("claim_evidence", "claim_evidence.claim_id", "claims.id")
+    .innerJoin("segments", "segments.id", "claim_evidence.segment_id")
+    .select(["claims.id as claim_id", "claims.statement", "claims.review_state", "segments.asset_id"])
+    .where("claims.subject_id", "=", subjectId)
+    .where("segments.asset_id", "in", [...approvedAssetIds])
+    .where("claims.review_state", "in", ["APPROVED", "RESTRICTED"])
+    .orderBy("claims.created_at", "asc")
+    .execute();
+  const seenByAsset = new Map<string, Set<string>>();
+  for (const row of rows) {
+    let seen = seenByAsset.get(row.asset_id);
+    if (!seen) {
+      seen = new Set<string>();
+      seenByAsset.set(row.asset_id, seen);
+    }
+    if (seen.has(row.claim_id)) continue;
+    seen.add(row.claim_id);
+    const list = byAsset.get(row.asset_id) ?? [];
+    list.push(
+      StoryClaimItemSchema.parse({
+        id: row.claim_id,
+        text: row.statement,
+        state: row.review_state,
+        canRestrict: canRestrict && row.review_state === "APPROVED",
+      }),
+    );
+    byAsset.set(row.asset_id, list);
+  }
+  return byAsset;
+}
 
 async function cardsFor(tx: Tx, subjectId: string, assets: AssetRow[]): Promise<StoryCard[]> {
   if (assets.length === 0) return [];
@@ -181,18 +259,24 @@ async function cardsFor(tx: Tx, subjectId: string, assets: AssetRow[]): Promise<
     .orderBy("version", "desc")
     .execute();
   const latest = new Map<string, (typeof versions)[number]>();
+  const assetIdByVersionId = new Map<string, string>();
   for (const version of versions) {
-    if (!latest.has(version.asset_id)) latest.set(version.asset_id, version);
+    if (!latest.has(version.asset_id)) {
+      latest.set(version.asset_id, version);
+      assetIdByVersionId.set(version.id, version.asset_id);
+    }
   }
   const jobs = await tx
     .selectFrom("workflow_jobs")
     .select(["state", "idempotency_key"])
     .where("subject_id", "=", subjectId)
     .where("type", "=", "extract_claims")
+    .orderBy("updated_at", "desc")
     .execute();
+  const jobByAssetId = indexJobsByAssetId(jobs, assetIdByVersionId, new Set(ids));
   return assets.map((asset) => {
     const version = latest.get(asset.id);
-    const job = version ? jobs.find((row) => row.idempotency_key.startsWith(`${version.id}:`)) : undefined;
+    const job = jobByAssetId.get(asset.id);
     const authorship = metaString(version?.metadata_json, "authorship");
     return StoryCardSchema.parse({
       assetId: asset.id,
@@ -216,7 +300,12 @@ function countsOf(cards: StoryCard[]): StoryDesk["counts"] {
   return counts;
 }
 
-export async function getStoryDesk(actor: ServiceActor, subjectId: string): Promise<StoryDesk> {
+export async function getStoryDesk(
+  actor: ServiceActor,
+  subjectId: string,
+  opts?: { limit?: number; offset?: number },
+): Promise<StoryDesk> {
+  const { limit, offset } = clampStoryPage(opts);
   return runRead(actor, async ({ tx }) => {
     const { access } = await gate(tx, actor, subjectId, "enter");
     const assets = await tx
@@ -232,6 +321,16 @@ export async function getStoryDesk(actor: ServiceActor, subjectId: string): Prom
     const cards = await cardsFor(tx, subjectId, visible);
     const counts = countsOf(cards);
     const attention = cards.find((card) => card.phase === "failed") ?? cards.find((card) => card.phase === "reading") ?? null;
+    const page = cards.slice(offset, offset + limit);
+    const approvedIds = page.filter((card) => card.phase === "kept").map((card) => card.assetId);
+    const claimsByAsset = await claimsForApprovedAssets(tx, subjectId, approvedIds, access.review);
+    const stories = page.map((card) => {
+      if (card.phase !== "kept") return card;
+      const claims = claimsByAsset.get(card.assetId) ?? [];
+      return claims.length > 0 ? StoryCardSchema.parse({ ...card, claims }) : card;
+    });
+    const hasMore = offset + page.length < cards.length;
+    const nextOffset = hasMore ? offset + page.length : null;
     const audiences = access.add
       ? await tx
           .selectFrom("audiences")
@@ -249,13 +348,15 @@ export async function getStoryDesk(actor: ServiceActor, subjectId: string): Prom
       .where("review_state", "=", "RESTRICTED")
       .executeTakeFirst();
     return StoryDeskSchema.parse({
-      stories: cards.slice(0, LIST_LIMIT),
+      stories,
       audiences,
       access,
       counts,
       attentionAssetId: attention?.assetId ?? null,
       shared: Boolean(subject?.active_snapshot_id),
       privateFacts: Number(hidden?.n ?? 0),
+      hasMore,
+      nextOffset,
     });
   });
 }
@@ -276,6 +377,11 @@ export async function readStoryCard(actor: ServiceActor, subjectId: string, asse
     }
     const [card] = await cardsFor(tx, subjectId, [asset]);
     if (!card) throw new ServiceError("not_found", "story_not_found");
+    if (card.phase === "kept") {
+      const claimsByAsset = await claimsForApprovedAssets(tx, subjectId, [card.assetId], access.review);
+      const claims = claimsByAsset.get(card.assetId) ?? [];
+      if (claims.length > 0) return StoryCardSchema.parse({ ...card, claims });
+    }
     return card;
   });
 }
@@ -341,6 +447,78 @@ export async function extractStory(actor: ServiceActor, subjectId: string, asset
   return readStoryCard(actor, subjectId, assetId);
 }
 
+type PendingExtractionJobRow = {
+  job_id: string;
+  workspace_id: string;
+  subject_id: string;
+  asset_id: string;
+};
+
+function isMissingPendingExtractionFn(err: unknown): boolean {
+  if (typeof err === "object" && err !== null && "code" in err && String((err as { code?: unknown }).code) === "42883") {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message.toLowerCase() : "";
+  return msg.includes("pending_extraction_jobs") && msg.includes("does not exist");
+}
+
+/**
+ * Bounded background drain for stale/pending `extract_claims` jobs (Wave 13B / B02).
+ * Runs strictly under `withJob` (never `withOwner`), respects a short grace window so active
+ * browser requests are not raced, and returns non-content counts only (Invariant 7).
+ */
+export async function drainPendingExtractions(opts?: {
+  limit?: number;
+  graceSeconds?: number;
+}): Promise<ExtractionDrainResult> {
+  const rawLimit = opts?.limit;
+  const limit =
+    typeof rawLimit === "number" && Number.isFinite(rawLimit)
+      ? Math.max(1, Math.min(EXTRACTION_DRAIN_MAX_LIMIT, Math.floor(rawLimit)))
+      : EXTRACTION_DRAIN_DEFAULT_LIMIT;
+  const rawGrace = opts?.graceSeconds;
+  const graceSeconds =
+    typeof rawGrace === "number" && Number.isFinite(rawGrace)
+      ? Math.max(0, Math.min(3600, Math.floor(rawGrace)))
+      : EXTRACTION_DRAIN_GRACE_SECONDS;
+
+  let candidates: PendingExtractionJobRow[] = [];
+  try {
+    candidates = await withJob({ workspaceId: MAINTENANCE_WORKSPACE_ID }, async (tx) => {
+      const result = await sql<PendingExtractionJobRow>`
+        select job_id, workspace_id, subject_id, asset_id
+        from app.pending_extraction_jobs(${graceSeconds}, ${limit})
+      `.execute(tx);
+      return result.rows;
+    });
+  } catch (err) {
+    if (isMissingPendingExtractionFn(err)) {
+      return { scanned: 0, processed: 0, failed: 0 };
+    }
+    throw err;
+  }
+
+  let processed = 0;
+  let failed = 0;
+  const router = candidates.length > 0 ? storiesRouter() : null;
+  for (const row of candidates) {
+    try {
+      await runClaimExtraction(
+        { workspaceId: row.workspace_id, subjectId: row.subject_id, jobId: row.job_id },
+        row.asset_id,
+        { router: router! },
+      );
+      processed += 1;
+    } catch (err) {
+      if (err instanceof MemoryError && err.message === "extraction_in_progress") {
+        continue;
+      }
+      failed += 1;
+    }
+  }
+  return { scanned: candidates.length, processed, failed };
+}
+
 export async function readStoryReview(actor: ServiceActor, subjectId: string): Promise<StoryReviewDesk> {
   const review = await listReview(actor, subjectId);
   const ready = review.stories.filter((story) => story.state === "REVIEW_REQUIRED");
@@ -352,7 +530,24 @@ export async function readStoryReview(actor: ServiceActor, subjectId: string): P
     text: story.text,
     facts: mapReviewFacts(story.authorship, story.claims),
   }));
-  return { stories, waiting: ready.length };
+  const approvedStories: ApprovedStoryClaims[] = review.stories
+    .filter((story) => story.state === "APPROVED")
+    .map((story) => ({
+      assetId: story.assetId,
+      title: story.title,
+      claims: story.claims
+        .filter((claim) => claim.reviewState === "APPROVED" || claim.reviewState === "RESTRICTED")
+        .map((claim) =>
+          StoryClaimItemSchema.parse({
+            id: claim.claimId,
+            text: claim.statement,
+            state: claim.reviewState,
+            canRestrict: claim.reviewState === "APPROVED",
+          }),
+        ),
+    }))
+    .filter((story) => story.claims.length > 0);
+  return { stories, waiting: ready.length, ...(approvedStories.length > 0 ? { approvedStories } : {}) };
 }
 
 export async function submitStoryReview(

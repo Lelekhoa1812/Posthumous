@@ -712,3 +712,104 @@ export async function runErasureDag(requestId: string, runtime?: ErasureTestRunt
     };
   }
 }
+
+export type RetryFailedErasuresOptions = {
+  limit?: number;
+  maxAttempts?: number;
+  cooldownMinutes?: number;
+  /** Test-only runtime injection; rejected outside Vitest or in production (Invariant 8). */
+  runtime?: ErasureTestRuntime;
+};
+
+export type RetryFailedErasuresResult = {
+  scanned: number;
+  retried: number;
+  completed: number;
+  failed: number;
+};
+
+type RetryableErasureRow = {
+  request_id: string;
+  state?: string;
+  failed_attempts?: number | string | null;
+  last_updated_at?: Date | string | null;
+};
+
+/** True when Postgres reports that migration 0044's helper function does not yet exist on an older database. */
+function isMissingRetryHelperFunction(err: unknown): boolean {
+  if (typeof err === "object" && err !== null && "code" in err && String((err as { code?: unknown }).code) === "42883") {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message.toLowerCase() : "";
+  return msg.includes("due_retryable_erasure_requests") && msg.includes("does not exist");
+}
+
+/**
+ * Durable maintenance sweep that retries transiently `FAILED` subject erasure requests (Wave 13C / B08).
+ *
+ * Uses `withJob` exclusively (never `withOwner`, Invariant 1) to discover `FAILED` `erasure_requests` whose
+ * failed task has `attempts < maxAttempts` (default 5) and `updated_at < now() - cooldown` (default 5 min),
+ * then invokes `runErasureDag` directly using migration 0042's in-place `FAILED` claim.
+ * Degrades gracefully when migration 0044 is not yet applied (PG `42883`).
+ */
+export async function retryRetryableFailedErasures(
+  opts: RetryFailedErasuresOptions = {},
+): Promise<RetryFailedErasuresResult> {
+  assertTestRuntimeAllowed(opts.runtime);
+
+  const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 10), 1), 100);
+  const maxAttempts = Math.min(Math.max(Math.trunc(opts.maxAttempts ?? 5), 1), 100);
+  const cooldownMinutes = Math.min(Math.max(Math.trunc(opts.cooldownMinutes ?? 5), 0), 10_080);
+
+  let candidates: RetryableErasureRow[] = [];
+  try {
+    candidates = await withJob({ workspaceId: MAINTENANCE_WORKSPACE_ID }, async (tx) => {
+      const result = await sql<RetryableErasureRow>`
+        select request_id, state, failed_attempts, last_updated_at
+        from app.due_retryable_erasure_requests(${limit}, ${maxAttempts}, ${cooldownMinutes})
+      `.execute(tx);
+      return result.rows;
+    });
+  } catch (err) {
+    if (isMissingRetryHelperFunction(err)) {
+      return { scanned: 0, retried: 0, completed: 0, failed: 0 };
+    }
+    throw err;
+  }
+
+  const cutoffMs = Date.now() - cooldownMinutes * 60_000;
+  let retried = 0;
+  let completed = 0;
+  let failed = 0;
+
+  for (const row of candidates.slice(0, limit)) {
+    if (row.state !== undefined && row.state !== "FAILED") continue;
+    const attempts = row.failed_attempts == null ? 0 : Number(row.failed_attempts);
+    if (!Number.isFinite(attempts) || attempts >= maxAttempts) continue;
+    if (row.last_updated_at != null) {
+      const updatedMs = new Date(row.last_updated_at).getTime();
+      if (Number.isFinite(updatedMs) && updatedMs >= cutoffMs) continue;
+    }
+
+    try {
+      const outcome = await runErasureDag(row.request_id, opts.runtime);
+      if (outcome.status === "SKIPPED") continue;
+      retried += 1;
+      if (outcome.status === "COMPLETED") {
+        completed += 1;
+      } else {
+        failed += 1;
+      }
+    } catch {
+      retried += 1;
+      failed += 1;
+    }
+  }
+
+  return {
+    scanned: candidates.length,
+    retried,
+    completed,
+    failed,
+  };
+}

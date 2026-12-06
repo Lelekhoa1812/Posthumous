@@ -6,7 +6,9 @@ import {
   importReportsValidator,
   providerCallsValidator,
   routerEventsValidator,
+  talkMetricsValidator,
 } from "./schemas";
+import { TALK_METRICS_TTL_SECONDS } from "./talk-metrics";
 
 type Ensured = Record<keyof typeof COLLECTIONS, boolean>;
 
@@ -60,11 +62,19 @@ export async function ensureCollections(): Promise<Ensured> {
   await ensureCollection(COLLECTIONS.evalArtifacts, { ...strict, validator: evalArtifactsValidator });
   await ensureIndexes(COLLECTIONS.evalArtifacts, [{ key: { run_id: 1, at: -1 } }]);
 
+  await ensureCollection(COLLECTIONS.talkMetrics, { ...strict, validator: talkMetricsValidator });
+  await ensureIndexes(COLLECTIONS.talkMetrics, [
+    { key: { createdAt: 1 }, expireAfterSeconds: TALK_METRICS_TTL_SECONDS },
+    { key: { sessionId: 1, createdAt: -1 } },
+    { key: { subjectId: 1, createdAt: -1 } },
+  ]);
+
   return {
     providerCalls: true,
     routerEvents: true,
     importReports: true,
     evalArtifacts: true,
+    talkMetrics: true,
   };
 }
 
@@ -82,4 +92,8 @@ export function importReportsCollection(): Collection {
 
 export function evalArtifactsCollection(): Collection {
   return mongoDb().collection(COLLECTIONS.evalArtifacts);
+}
+
+export function talkMetricsCollection(): Collection {
+  return mongoDb().collection(COLLECTIONS.talkMetrics);
 }

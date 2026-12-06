@@ -4,6 +4,7 @@ import { storiesCopy } from "@/lib/i18n/stories";
 import { readLocaleCookie, LOCALE_COOKIE } from "@/lib/i18n/locale";
 import { cookies } from "next/headers";
 import { OpenMemorialButton } from "@/components/app/open-memorial-button";
+import { UsageSummary } from "@/components/exports/usage-summary";
 import { LeaveMemorial } from "@/components/people/leave-memorial";
 import { Monogram } from "@/components/app/monogram";
 import { serverCopy } from "@/lib/i18n/server";
@@ -48,6 +49,9 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
 
   const next = memorial.canManage ? steps.find((s) => !s.done && !s.later) : undefined;
   const status = memorial.canManage ? memorialStatus(t, memorial) : null;
+  const isSteward =
+    memorial.canManage ||
+    memorial.roles.some((role) => role === "OWNER" || role === "SUBJECT" || role === "EXECUTOR");
 
   let heroAction = null;
   if (!memorial.canManage) {
@@ -120,6 +124,8 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
       ) : (
         <LeaveMemorial subjectId={subjectId} copy={peopleCopy} />
       )}
+
+      {isSteward ? <UsageSummary subjectId={subjectId} /> : null}
     </div>
   );
 }

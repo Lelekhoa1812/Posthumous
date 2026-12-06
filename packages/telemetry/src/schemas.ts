@@ -1,8 +1,11 @@
+import { TALK_METRICS_MAX_COUNT, TALK_METRICS_MAX_MS, UUID_OR_HASH_PATTERN } from "./talk-metrics";
+
 export const COLLECTIONS = {
   providerCalls: "provider_calls",
   routerEvents: "router_events",
   importReports: "import_reports",
   evalArtifacts: "eval_artifacts",
+  talkMetrics: "talk_metrics",
 } as const;
 
 const additionalPropertiesFalse = { additionalProperties: false } as const;
@@ -90,6 +93,76 @@ export const evalArtifactsValidator = {
       metric_name: { bsonType: ["string", "null"] },
       value_number: { bsonType: ["double", "int", "long", "null"] },
       at: { bsonType: "date" },
+    },
+  },
+};
+
+const boundedMsNullableBson = {
+  bsonType: ["double", "int", "long", "null"],
+  minimum: 0,
+  maximum: TALK_METRICS_MAX_MS,
+};
+
+const boundedCountBson = {
+  bsonType: ["int", "long"],
+  minimum: 0,
+  maximum: TALK_METRICS_MAX_COUNT,
+};
+
+const uuidOrHashBson = {
+  bsonType: "string",
+  pattern: UUID_OR_HASH_PATTERN,
+};
+
+export const talkMetricsValidator = {
+  $jsonSchema: {
+    bsonType: "object",
+    required: ["sessionId", "turnCount", "createdAt"],
+    ...additionalPropertiesFalse,
+    properties: {
+      _id: { bsonType: "objectId" },
+      sessionId: uuidOrHashBson,
+      turnId: uuidOrHashBson,
+      workspaceId: uuidOrHashBson,
+      subjectId: uuidOrHashBson,
+      locale: { enum: ["en", "vi"] },
+      transport: { enum: ["pcm_stream", "blob_fallback", "ws_live", "mixed", "none"] },
+      turnCount: boundedCountBson,
+      ttfaMs: boundedMsNullableBson,
+      ttfaP95Ms: boundedMsNullableBson,
+      ttfaMaxMs: boundedMsNullableBson,
+      sttCommitMs: boundedMsNullableBson,
+      sttCommitP95Ms: boundedMsNullableBson,
+      firstLineMs: boundedMsNullableBson,
+      firstLineP95Ms: boundedMsNullableBson,
+      firstAudioMs: boundedMsNullableBson,
+      firstAudioP95Ms: boundedMsNullableBson,
+      bargeInCutMs: boundedMsNullableBson,
+      bargeInCutP95Ms: boundedMsNullableBson,
+      decisiveBargeIns: boundedCountBson,
+      falseCutOffs: boundedCountBson,
+      falseBargeIns: boundedCountBson,
+      backchannelHolds: boundedCountBson,
+      backchannelResumes: boundedCountBson,
+      echoGraceSuppressed: boundedCountBson,
+      ambientNoiseSuppressed: boundedCountBson,
+      prefetchDispatched: boundedCountBson,
+      prefetchHits: boundedCountBson,
+      prefetchMisses: boundedCountBson,
+      prefetchAborted: boundedCountBson,
+      provenanceVerified: boundedCountBson,
+      provenanceRejected: boundedCountBson,
+      transportCounts: {
+        bsonType: "object",
+        required: ["pcmStream", "blobFallback", "wsLive"],
+        ...additionalPropertiesFalse,
+        properties: {
+          pcmStream: boundedCountBson,
+          blobFallback: boundedCountBson,
+          wsLive: boundedCountBson,
+        },
+      },
+      createdAt: { bsonType: "date" },
     },
   },
 };

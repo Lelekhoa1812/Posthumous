@@ -1,0 +1,1433 @@
+#!/usr/bin/env node
+// Live Playwright Chromium Full-Duplex Voice-Room E2E Harness (Wave 13A).
+//
+// Self-contained, zero-secret, deterministic harness that:
+//   1. Bundles the real Posthumous browser talk modules via esbuild (resolved from apps/web's tsx).
+//   2. Serves apps/web/public (including /audio/pcm-stream-worklet.js and Smart Turn ONNX if present)
+//      plus deterministic RIFF/WAVE PCM streams from an ephemeral localhost HTTP server.
+//   3. Executes 7 live Chromium checks verifying AudioWorklet playback, click-free micro-fades & ring cap,
+//      exact rational 24 kHz -> 44.1 kHz resampling, EN+VI barge-in/backchannel discrimination,
+//      inter-segment prefetch ordering, real Autoplay NotAllowedError recovery, and Invariant 7 telemetry.
+//
+// Usage:
+//   node scripts/ui/talk-e2e.mjs [--json] [--out report.json] [--only check1,check2]
+
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import http from "node:http";
+import { createRequire } from "node:module";
+import path, { dirname, extname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { chromium } from "playwright";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+export const REPO_ROOT = resolve(__dirname, "../..");
+export const WEB_ROOT = resolve(REPO_ROOT, "apps/web");
+export const PUBLIC_DIR = resolve(WEB_ROOT, "public");
+export const WORKLET_FILE = resolve(PUBLIC_DIR, "audio/pcm-stream-worklet.js");
+export const SMART_TURN_MODEL_FILE = resolve(PUBLIC_DIR, "smart-turn/smart-turn-v3.1-cpu.onnx");
+
+export const CHECK_SPECS = [
+  { id: "audioworklet-pcm-playback", title: "AudioWorklet load & PCM playback (24 kHz + ADR 0007 provenance)" },
+  { id: "worklet-microfade-ringcap", title: "Click-free linear micro-fades, ring cap & bargeInStop()" },
+  { id: "rational-resampler-24k-to-44k1", title: "Exact rational 24 kHz -> 44.1 kHz resampler" },
+  { id: "barge-in-backchannel-en-vi", title: "Barge-in & backchannel discrimination (EN + VI)" },
+  { id: "inter-segment-prefetch-ordering", title: "Inter-segment prefetch ordering (seg 0 -> seg 1)" },
+  { id: "autoplay-notallowed-recovery", title: "Autoplay NotAllowedError graceful tap-to-play recovery" },
+  { id: "telemetry-invariant7-allowlist", title: "Invariant 7 telemetry allowlist (bounded KPIs only)" },
+];
+
+export const FORBIDDEN_TELEMETRY_KEYS = [
+  "transcript",
+  "prompt",
+  "text",
+  "subjectContent",
+  "content",
+  "audio",
+  "apiKey",
+  "email",
+  "name",
+  "speaker",
+];
+
+const MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".onnx": "application/octet-stream",
+  ".wav": "audio/wav",
+};
+
+const PLACEHOLDER_SIZE = 0xffff_ffff;
+
+function asciiBytes(text) {
+  return Uint8Array.from(text, (ch) => ch.charCodeAt(0));
+}
+
+function u16Le(value) {
+  const buf = new Uint8Array(2);
+  new DataView(buf.buffer).setUint16(0, value, true);
+  return buf;
+}
+
+function u32Le(value) {
+  const buf = new Uint8Array(4);
+  new DataView(buf.buffer).setUint32(0, value, true);
+  return buf;
+}
+
+function concatUint8(parts) {
+  let total = 0;
+  for (const part of parts) total += part.byteLength;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.byteLength;
+  }
+  return out;
+}
+
+function buildInfoSubChunk(id, value) {
+  const body = concatUint8([asciiBytes(value), new Uint8Array([0])]);
+  const pad = body.byteLength % 2 === 1 ? new Uint8Array([0]) : new Uint8Array(0);
+  return concatUint8([asciiBytes(id), u32Le(body.byteLength), body, pad]);
+}
+
+/**
+ * Builds a deterministic 16-bit mono RIFF/WAVE header + Int16 LE sine-wave PCM payload.
+ * When `includeProvenance` is true (default), includes the ADR 0007 `LIST/INFO` AI provenance tags.
+ */
+export function buildDeterministicWav(opts = {}) {
+  const sampleRate = Math.max(8_000, Math.min(96_000, Math.trunc(opts.sampleRate ?? 24_000)));
+  const durationMs = Math.max(20, Math.min(3_000, Math.trunc(opts.durationMs ?? 240)));
+  const freqHz = typeof opts.freqHz === "number" && Number.isFinite(opts.freqHz) ? opts.freqHz : 440;
+  const amplitude = Math.max(0, Math.min(0.95, typeof opts.amplitude === "number" ? opts.amplitude : 0.35));
+  const includeProvenance = opts.includeProvenance !== false;
+  const streamingPlaceholder = opts.streamingPlaceholder !== false;
+
+  const sampleCount = Math.max(1, Math.round((sampleRate * durationMs) / 1000));
+  const pcmBytes = new Uint8Array(sampleCount * 2);
+  const pcmView = new DataView(pcmBytes.buffer);
+  for (let i = 0; i < sampleCount; i += 1) {
+    const sample = Math.sin((2 * Math.PI * freqHz * i) / sampleRate) * amplitude;
+    const int16 = Math.max(-32768, Math.min(32767, Math.round(sample * 32767)));
+    pcmView.setInt16(i * 2, int16, true);
+  }
+
+  const fmtChunk = concatUint8([
+    asciiBytes("fmt "),
+    u32Le(16),
+    u16Le(1), // PCM
+    u16Le(1), // Mono
+    u32Le(sampleRate),
+    u32Le(sampleRate * 2),
+    u16Le(2),
+    u16Le(16),
+  ]);
+
+  const chunks = [fmtChunk];
+  if (includeProvenance) {
+    const listBody = concatUint8([
+      asciiBytes("INFO"),
+      buildInfoSubChunk("ICMT", "AI_REPRESENTATION: AI-generated synthetic voice (Wave 13A E2E)"),
+      buildInfoSubChunk("ISFT", "posthumous-tts/e2e-deterministic/v1"),
+    ]);
+    const listPad = listBody.byteLength % 2 === 1 ? new Uint8Array([0]) : new Uint8Array(0);
+    chunks.push(concatUint8([asciiBytes("LIST"), u32Le(listBody.byteLength), listBody, listPad]));
+  }
+
+  const dataSize = streamingPlaceholder ? PLACEHOLDER_SIZE : pcmBytes.byteLength;
+  const headerChunks = concatUint8([...chunks, asciiBytes("data"), u32Le(dataSize)]);
+  const riffSize = streamingPlaceholder ? PLACEHOLDER_SIZE : 4 + headerChunks.byteLength + pcmBytes.byteLength;
+  const header = concatUint8([asciiBytes("RIFF"), u32Le(riffSize), asciiBytes("WAVE"), headerChunks]);
+
+  return { header, pcmBytes, sampleRate, sampleCount, full: concatUint8([header, pcmBytes]) };
+}
+
+function resolveTsFile(base) {
+  const candidates = [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    `${base}.js`,
+    `${base}.mjs`,
+    path.join(base, "index.ts"),
+    path.join(base, "index.tsx"),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+  }
+  return base;
+}
+
+function loadEsbuild() {
+  const webRequire = createRequire(resolve(WEB_ROOT, "package.json"));
+  try {
+    return webRequire("esbuild");
+  } catch {
+    const tsxPkgPath = webRequire.resolve("tsx/package.json");
+    const tsxRequire = createRequire(tsxPkgPath);
+    return tsxRequire("esbuild");
+  }
+}
+
+/**
+ * Bundles the real client talk modules from `apps/web/src` into an in-memory browser ESM bundle
+ * so Chromium executes the exact production TypeScript implementation.
+ */
+async function buildTalkClientBundle() {
+  const esbuild = loadEsbuild();
+  const entrySource = [
+    'export * from "./apps/web/src/lib/talk/stream-player.ts";',
+    'export * from "./apps/web/src/lib/talk/false-barge-in.ts";',
+    'export * from "./apps/web/src/lib/talk/endpoint.ts";',
+    'export * from "./apps/web/src/lib/talk/heard.ts";',
+    'export * from "./apps/web/src/lib/talk/conversation-metrics.ts";',
+    'export * from "./apps/web/src/lib/talk/metrics-payload.ts";',
+    'export { nextSegmentTarget, resolveBargeInState } from "./apps/web/src/components/talk/talk-room.tsx";',
+  ].join("\n");
+
+  const result = await esbuild.build({
+    stdin: {
+      contents: entrySource,
+      resolveDir: REPO_ROOT,
+      loader: "ts",
+    },
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    target: ["es2022"],
+    write: false,
+    treeShaking: true,
+    define: {
+      "process.env.NODE_ENV": '"test"',
+    },
+    nodePaths: [resolve(WEB_ROOT, "node_modules"), resolve(REPO_ROOT, "node_modules")],
+    plugins: [
+      {
+        name: "posthumous-web-alias-and-css",
+        setup(build) {
+          build.onResolve({ filter: /^@\// }, (args) => ({
+            path: resolveTsFile(resolve(WEB_ROOT, "src", args.path.slice(2))),
+          }));
+          build.onResolve({ filter: /\.css$/ }, (args) => ({
+            path: args.path,
+            namespace: "css-stub",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "css-stub" }, () => ({
+            contents: "export default {};",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+  });
+
+  if (!result.outputFiles?.[0]?.text) {
+    throw new Error("esbuild produced an empty client bundle");
+  }
+  return result.outputFiles[0].text;
+}
+
+const HARNESS_HTML = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Posthumous Wave 13A Voice-Room E2E Harness</title>
+  </head>
+  <body>
+    <main id="main">
+      <h1>Posthumous Voice-Room E2E Harness</h1>
+      <p id="status" role="status" aria-live="polite">Initializing</p>
+      <button id="autoplay-recover-btn" type="button" hidden>Play reply</button>
+      <audio id="fallback-audio" playsinline></audio>
+    </main>
+    <script type="module">
+      import * as talk from "/harness/talk-bundle.mjs";
+      window.__TALK_E2E__ = talk;
+      window.__TALK_E2E_READY__ = true;
+      document.getElementById("status").textContent = "Ready";
+    </script>
+  </body>
+</html>
+`;
+
+function sleep(ms) {
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+}
+
+function startHarnessServer(bundleJs) {
+  /** @type {Map<string, Array<{ line: number; segment: number; arrivedAtMs: number; finishedAtMs: number | null }>>} */
+  const prefetchLogs = new Map();
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      const pathname = url.pathname;
+
+      if (pathname === "/" || pathname === "/index.html") {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        res.end(HARNESS_HTML);
+        return;
+      }
+
+      if (pathname === "/harness/talk-bundle.mjs") {
+        res.writeHead(200, { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" });
+        res.end(bundleJs);
+        return;
+      }
+
+      if (pathname === "/api/test/prefetch-log") {
+        const runId = url.searchParams.get("runId") ?? "";
+        const events = prefetchLogs.get(runId) ?? [];
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(JSON.stringify({ runId, events }));
+        return;
+      }
+
+      if (pathname === "/api/test/pcm-stream") {
+        const runId = url.searchParams.get("runId") ?? "";
+        const line = Math.max(0, Number(url.searchParams.get("line") ?? 0) || 0);
+        const segment = Math.max(0, Number(url.searchParams.get("segment") ?? 0) || 0);
+        const segmentCount = Math.max(1, Number(url.searchParams.get("segmentCount") ?? 1) || 1);
+        const gapAfterMs = Math.max(0, Math.min(1000, Number(url.searchParams.get("gapAfterMs") ?? 30) || 0));
+        const durationMs = Math.max(40, Math.min(3000, Number(url.searchParams.get("durationMs") ?? 240) || 240));
+        const sampleRate = Math.max(8000, Math.min(96000, Number(url.searchParams.get("sampleRate") ?? 24000) || 24000));
+        const chunks = Math.max(1, Math.min(40, Number(url.searchParams.get("chunks") ?? 6) || 6));
+        const chunkDelayMs = Math.max(0, Math.min(100, Number(url.searchParams.get("chunkDelayMs") ?? 10) || 0));
+        const includeProvenance = url.searchParams.get("provenance") !== "missing";
+        const streamingPlaceholder = url.searchParams.get("finalised") !== "1";
+
+        let logEntry = null;
+        if (runId) {
+          const list = prefetchLogs.get(runId) ?? [];
+          logEntry = { line, segment, arrivedAtMs: Date.now(), finishedAtMs: null };
+          list.push(logEntry);
+          prefetchLogs.set(runId, list);
+        }
+
+        const wav = buildDeterministicWav({
+          sampleRate,
+          durationMs,
+          freqHz: 440 + segment * 110,
+          amplitude: 0.35,
+          includeProvenance,
+          streamingPlaceholder,
+        });
+
+        const headers = {
+          "content-type": "audio/wav",
+          "cache-control": "no-store",
+          "x-segment-count": String(segmentCount),
+          "x-gap-after-ms": String(gapAfterMs),
+        };
+        if (includeProvenance) {
+          headers["x-ai-voice-provenance"] = "AI_REPRESENTATION";
+        }
+        res.writeHead(200, headers);
+
+        let closed = false;
+        req.on("close", () => {
+          closed = true;
+        });
+
+        // Write header + PCM across paced chunks to exercise real streaming parsing and chunked PCM transfer.
+        res.write(wav.header);
+        const chunkSize = Math.max(2, Math.ceil(wav.pcmBytes.byteLength / chunks));
+        for (let offset = 0; offset < wav.pcmBytes.byteLength; offset += chunkSize) {
+          if (closed) break;
+          const slice = wav.pcmBytes.subarray(offset, Math.min(wav.pcmBytes.byteLength, offset + chunkSize));
+          res.write(slice);
+          if (chunkDelayMs > 0 && offset + chunkSize < wav.pcmBytes.byteLength) {
+            await sleep(chunkDelayMs);
+          }
+        }
+        if (logEntry) logEntry.finishedAtMs = Date.now();
+        if (!closed) res.end();
+        return;
+      }
+
+      // Optional Smart Turn ONNX alias at /models/smart-turn-v3.1-cpu.onnx
+      if (pathname === "/models/smart-turn-v3.1-cpu.onnx" && existsSync(SMART_TURN_MODEL_FILE)) {
+        const data = readFileSync(SMART_TURN_MODEL_FILE);
+        res.writeHead(200, {
+          "content-type": "application/octet-stream",
+          "content-length": String(data.byteLength),
+          "cache-control": "no-store",
+        });
+        res.end(req.method === "HEAD" ? undefined : data);
+        return;
+      }
+
+      // Static files under apps/web/public (including /audio/pcm-stream-worklet.js)
+      const relPath = decodeURIComponent(pathname).replace(/^\/+/, "");
+      const target = resolve(PUBLIC_DIR, relPath);
+      if (target.startsWith(`${PUBLIC_DIR}${path.sep}`) && existsSync(target) && statSync(target).isFile()) {
+        const data = readFileSync(target);
+        const mime = MIME_TYPES[extname(target).toLowerCase()] ?? "application/octet-stream";
+        res.writeHead(200, {
+          "content-type": mime,
+          "content-length": String(data.byteLength),
+          "cache-control": "no-store",
+        });
+        res.end(req.method === "HEAD" ? undefined : data);
+        return;
+      }
+
+      res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+      res.end("Not Found");
+    } catch (err) {
+      if (!res.headersSent) {
+        res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+      }
+      res.end(err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  return new Promise((resolvePromise, rejectPromise) => {
+    server.once("error", rejectPromise);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        rejectPromise(new Error("Failed to resolve local harness server address"));
+        return;
+      }
+      resolvePromise({
+        baseUrl: `http://127.0.0.1:${address.port}`,
+        close: () => new Promise((done) => server.close(() => done())),
+      });
+    });
+  });
+}
+
+async function openHarnessPage(browser, baseUrl) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const pageErrors = [];
+  const consoleErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
+  await page.waitForFunction(() => window.__TALK_E2E_READY__ === true, null, { timeout: 15_000 });
+  return { context, page, pageErrors, consoleErrors };
+}
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+/** Check 1: AudioWorklet load & 24 kHz PCM playback with ADR 0007 provenance + browser TTFA. */
+async function runCheckAudioWorkletPcmPlayback(page) {
+  const res = await page.evaluate(async () => {
+    const { createPcmStreamPlayer, PcmStreamPlayerError, PCM_WORKLET_URL } = window.__TALK_E2E__;
+    const player = await createPcmStreamPlayer({ workletUrl: PCM_WORKLET_URL });
+
+    // 1a. Fail-closed ADR 0007 provenance rejection when LIST/INFO is absent.
+    let missingProvenanceReason = null;
+    const unlabelledResp = await fetch("/api/test/pcm-stream?provenance=missing&durationMs=120&chunks=2&chunkDelayMs=5");
+    try {
+      await player.playStream(unlabelledResp.body);
+    } catch (err) {
+      if (err instanceof PcmStreamPlayerError) {
+        missingProvenanceReason = err.reason;
+      } else {
+        throw err;
+      }
+    }
+
+    // 1b. Valid 24 kHz RIFF/WAVE stream with LIST/INFO AI provenance.
+    const startMs = performance.now();
+    let headerInfo = null;
+    let firstAudioMs = null;
+    const validResp = await fetch("/api/test/pcm-stream?provenance=valid&sampleRate=24000&durationMs=240&chunks=6&chunkDelayMs=10");
+    const playResult = await player.playStream(validResp.body, {
+      onHeader: (header) => {
+        headerInfo = {
+          sampleRate: header.sampleRate,
+          channels: header.channels,
+          bitsPerSample: header.bitsPerSample,
+          icmt: header.provenance.icmt,
+          isft: header.provenance.isft,
+        };
+      },
+      onFirstAudio: () => {
+        if (firstAudioMs === null) firstAudioMs = performance.now();
+      },
+    });
+    await player.dispose();
+
+    return {
+      missingProvenanceReason,
+      headerInfo,
+      firstAudioFired: firstAudioMs !== null,
+      ttfaMs: firstAudioMs !== null ? Math.round((firstAudioMs - startMs) * 100) / 100 : null,
+      playedMs: playResult.playedMs,
+      durationMs: playResult.durationMs,
+      aborted: playResult.aborted,
+      underrunCount: playResult.underrunCount,
+    };
+  });
+
+  assert(
+    res.missingProvenanceReason === "missing_ai_provenance",
+    `expected fail-closed missing_ai_provenance, got ${res.missingProvenanceReason}`,
+  );
+  assert(res.headerInfo?.sampleRate === 24_000, `expected 24000 Hz WAV header, got ${res.headerInfo?.sampleRate}`);
+  assert(res.headerInfo?.icmt?.includes("AI_REPRESENTATION"), "expected AI_REPRESENTATION in LIST/INFO ICMT");
+  assert(Boolean(res.headerInfo?.isft), "expected non-empty LIST/INFO ISFT");
+  assert(res.firstAudioFired, "expected onFirstAudio callback to fire");
+  assert(
+    typeof res.ttfaMs === "number" && res.ttfaMs > 0 && res.ttfaMs < 500,
+    `expected 0 < TTFA < 500 ms, got ${res.ttfaMs} ms`,
+  );
+  assert(res.aborted === false, "expected clean non-aborted drain");
+  assert(res.playedMs > 0, `expected positive playedMs, got ${res.playedMs}`);
+
+  return {
+    ttfaMs: res.ttfaMs,
+    playedMs: res.playedMs,
+    sampleRate: res.headerInfo.sampleRate,
+    provenanceRejectedFailClosed: true,
+  };
+}
+
+/** Check 2: Click-free linear micro-fades & ring buffer capacity cap (real OfflineAudioContext + live bargeInStop). */
+async function runCheckWorkletMicroFadeAndRingCap(page) {
+  const res = await page.evaluate(async () => {
+    const { createPcmStreamPlayer, PCM_WORKLET_URL, PCM_WORKLET_PROCESSOR_NAME } = window.__TALK_E2E__;
+
+    // 2a. Real OfflineAudioContext renders exact samples from /audio/pcm-stream-worklet.js.
+    const sampleRate = 48_000;
+    const capacitySamples = 2_048;
+    const renderFrames = 4_096;
+    const offline = new OfflineAudioContext(2, renderFrames, sampleRate);
+    await offline.audioWorklet.addModule(PCM_WORKLET_URL);
+    const node = new AudioWorkletNode(offline, PCM_WORKLET_PROCESSOR_NAME, {
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+      processorOptions: { capacitySamples },
+    });
+    node.connect(offline.destination);
+
+    let resolveStatus;
+    let resolveEnded;
+    const statusPromise = new Promise((resolve) => {
+      resolveStatus = resolve;
+    });
+    const endedPromise = new Promise((resolve) => {
+      resolveEnded = resolve;
+    });
+    node.port.onmessage = (event) => {
+      const msg = event.data;
+      if (!msg || typeof msg !== "object") return;
+      if (msg.type === "status") resolveStatus(msg);
+      if (msg.type === "ended") resolveEnded(msg);
+    };
+
+    // Push 2x capacity (4096 samples at constant +0.8) to verify bounded ring cap and click-free onset/end ramps.
+    // Await the FIFO "status" reply BEFORE calling offline.startRendering() so the worklet thread is guaranteed
+    // to have ingested the ring samples before offline rendering begins.
+    const stepSignal = new Float32Array(4_096);
+    stepSignal.fill(0.8);
+    node.port.postMessage({ type: "push", samples: stepSignal }, [stepSignal.buffer]);
+    node.port.postMessage({ type: "end" });
+    node.port.postMessage({ type: "status" });
+
+    const statusMsg = await statusPromise;
+    const rendered = await offline.startRendering();
+    const endedMsg = await Promise.race([endedPromise, new Promise((r) => setTimeout(() => r(null), 500))]);
+
+    const ch0 = rendered.getChannelData(0);
+    let nonFiniteCount = 0;
+    let maxAbs = 0;
+    let maxAdjacentDelta = 0;
+    let firstNonZeroIndex = -1;
+    let firstNonZeroValue = 0;
+
+    for (let i = 0; i < ch0.length; i += 1) {
+      const v = ch0[i];
+      if (!Number.isFinite(v)) {
+        nonFiniteCount += 1;
+        continue;
+      }
+      const abs = Math.abs(v);
+      if (abs > maxAbs) maxAbs = abs;
+      if (firstNonZeroIndex === -1 && abs > 1e-6) {
+        firstNonZeroIndex = i;
+        firstNonZeroValue = v;
+      }
+      if (i > 0) {
+        const delta = Math.abs(v - ch0[i - 1]);
+        if (delta > maxAdjacentDelta) maxAdjacentDelta = delta;
+      }
+    }
+
+    // 2b. Live PcmStreamPlayer.bargeInStop() interrupts an active stream cleanly.
+    const player = await createPcmStreamPlayer({ workletUrl: PCM_WORKLET_URL });
+    const resp = await fetch("/api/test/pcm-stream?durationMs=1200&chunks=20&chunkDelayMs=25");
+    let stopPromise = null;
+    const playPromise = player.playStream(resp.body, {
+      onFirstAudio: () => {
+        stopPromise = new Promise((resolveStop, rejectStop) => {
+          setTimeout(async () => {
+            try {
+              const t0 = performance.now();
+              const stopped = await player.bargeInStop();
+              resolveStop({
+                playedMs: stopped.playedMs,
+                stopLatencyMs: Math.round((performance.now() - t0) * 100) / 100,
+              });
+            } catch (err) {
+              rejectStop(err);
+            }
+          }, 70);
+        });
+      },
+    });
+    const playResult = await playPromise;
+    const stopStats = stopPromise ? await stopPromise : null;
+    await player.dispose();
+
+    return {
+      nonFiniteCount,
+      maxAbs: Math.round(maxAbs * 10_000) / 10_000,
+      maxAdjacentDelta: Math.round(maxAdjacentDelta * 10_000) / 10_000,
+      firstNonZeroIndex,
+      firstNonZeroValue: Math.round(firstNonZeroValue * 10_000) / 10_000,
+      statusMsg,
+      endedMsg,
+      bargeInAborted: playResult.aborted,
+      stopStats,
+    };
+  });
+
+  assert(res.nonFiniteCount === 0, `expected 0 non-finite samples, got ${res.nonFiniteCount}`);
+  assert(res.maxAbs > 0.75 && res.maxAbs <= 1.0001, `expected unclipped maxAbs in (0.75, 1.0], got ${res.maxAbs}`);
+  assert(
+    res.firstNonZeroIndex >= 0 && res.firstNonZeroValue > 0 && res.firstNonZeroValue < 0.1,
+    `expected gradual onset micro-fade (firstNonZeroValue < 0.1), got ${res.firstNonZeroValue}`,
+  );
+  assert(
+    res.maxAdjacentDelta > 0 && res.maxAdjacentDelta <= 0.05,
+    `expected click-free maxAdjacentDelta <= 0.05, got ${res.maxAdjacentDelta}`,
+  );
+  assert(res.statusMsg?.capacity === 2_048, `expected capped worklet capacity 2048, got ${res.statusMsg?.capacity}`);
+  assert(
+    res.statusMsg?.droppedSamples === 2_048,
+    `expected 2048 dropped samples on 2x overflow, got ${res.statusMsg?.droppedSamples}`,
+  );
+  assert(res.endedMsg?.playedSamples === 2_048, `expected 2048 drained samples, got ${res.endedMsg?.playedSamples}`);
+  assert(res.bargeInAborted === true, "expected bargeInStop() to abort active PCM playback");
+  assert(
+    res.stopStats !== null && res.stopStats.stopLatencyMs < 200,
+    `expected fast bargeInStop() (< 200 ms), got ${JSON.stringify(res.stopStats)}`,
+  );
+
+  return {
+    maxAbs: res.maxAbs,
+    maxAdjacentDelta: res.maxAdjacentDelta,
+    ringCapacity: res.statusMsg.capacity,
+    ringDroppedOnOverflow: res.statusMsg.droppedSamples,
+    bargeInStopLatencyMs: res.stopStats.stopLatencyMs,
+  };
+}
+
+/** Check 3: Exact rational 24 kHz -> 44.1 kHz resampler in live Chromium Float32Array execution. */
+async function runCheckRationalResampler(page) {
+  const res = await page.evaluate(() => {
+    const { StreamResampler } = window.__TALK_E2E__;
+    const fromRate = 24_000;
+    const toRate = 44_100;
+    const input = new Float32Array(fromRate);
+    for (let i = 0; i < input.length; i += 1) {
+      input[i] = Math.sin((2 * Math.PI * 440 * i) / fromRate) * 0.75;
+    }
+
+    // Single-shot conversion
+    const fullOut = new StreamResampler(fromRate, toRate).process(input);
+
+    // Fragmented irregular chunk conversion (must remain bit-for-bit phase-continuous)
+    const chunkResampler = new StreamResampler(fromRate, toRate);
+    const pattern = [17, 113, 509, 37, 1024, 199, 7, 640];
+    const parts = [];
+    let offset = 0;
+    let p = 0;
+    while (offset < input.length) {
+      const size = pattern[p % pattern.length];
+      p += 1;
+      const slice = input.subarray(offset, Math.min(input.length, offset + size));
+      const out = chunkResampler.process(slice);
+      if (out.length > 0) parts.push(out);
+      offset += slice.length;
+    }
+
+    let chunkedTotal = 0;
+    for (const part of parts) chunkedTotal += part.length;
+    const chunkedOut = new Float32Array(chunkedTotal);
+    let write = 0;
+    for (const part of parts) {
+      chunkedOut.set(part, write);
+      write += part.length;
+    }
+
+    let nonFinite = 0;
+    let maxAbs = 0;
+    let maxChunkDiff = 0;
+    const minLen = Math.min(fullOut.length, chunkedOut.length);
+    for (let i = 0; i < minLen; i += 1) {
+      const a = fullOut[i];
+      const b = chunkedOut[i];
+      if (!Number.isFinite(a) || !Number.isFinite(b)) nonFinite += 1;
+      const absA = Math.abs(a);
+      if (absA > maxAbs) maxAbs = absA;
+      const diff = Math.abs(a - b);
+      if (diff > maxChunkDiff) maxChunkDiff = diff;
+    }
+
+    // Identity (24k -> 24k) and 2x (24k -> 48k) sanity checks
+    const identitySameRef = new StreamResampler(24_000, 24_000).process(input) === input;
+    const doubleOutLen = new StreamResampler(24_000, 48_000).process(input).length;
+
+    return {
+      fullLength: fullOut.length,
+      chunkedLength: chunkedOut.length,
+      expectedLength: Math.floor(((fromRate - 1) * 147) / 80) + 1,
+      nonFinite,
+      maxAbs: Math.round(maxAbs * 10_000) / 10_000,
+      maxChunkDiff,
+      identitySameRef,
+      doubleOutLen,
+    };
+  });
+
+  assert(
+    res.fullLength === res.expectedLength && res.chunkedLength === res.expectedLength,
+    `expected exact rational length ${res.expectedLength}, got full=${res.fullLength}, chunked=${res.chunkedLength}`,
+  );
+  assert(res.nonFinite === 0, `expected 0 non-finite resampled values, got ${res.nonFinite}`);
+  assert(res.maxAbs <= 1.0, `expected resampled samples bounded in [-1, 1], got maxAbs=${res.maxAbs}`);
+  assert(res.maxChunkDiff === 0, `expected 0 phase drift across irregular chunks, got maxChunkDiff=${res.maxChunkDiff}`);
+  assert(res.identitySameRef === true, "expected 24k -> 24k identity pass-through");
+  assert(res.doubleOutLen === 47_999, `expected 24k -> 48k length 47999, got ${res.doubleOutLen}`);
+
+  return {
+    outputSamples: res.fullLength,
+    maxChunkDiff: res.maxChunkDiff,
+    maxAbs: res.maxAbs,
+  };
+}
+
+/** Check 4: Barge-in & backchannel discrimination (EN + VI) + exact heard position reporting. */
+async function runCheckBargeInAndBackchannel(page) {
+  const res = await page.evaluate(async () => {
+    const {
+      createEndpointer,
+      createPcmStreamPlayer,
+      heardAtBargeIn,
+      isBackchannelOrNonSpeech,
+      isDecisiveInterruption,
+      resolveBargeInState,
+      BARGE_IN_GRACE_MS,
+      BARGE_IN_RMS_FLOOR,
+      PCM_WORKLET_URL,
+      SPEECH_PROB,
+    } = window.__TALK_E2E__;
+
+    const backchannelCases = [
+      { text: "mm-hm", locale: "en" },
+      { text: "yeah", locale: "en" },
+      { text: "uh-huh", locale: "en" },
+      { text: "dạ", locale: "vi" },
+      { text: "ừ", locale: "vi" },
+      { text: "đúng rồi", locale: "vi" },
+    ];
+    const interruptCases = [
+      { text: "wait stop", locale: "en" },
+      { text: "hold on, tell me more?", locale: "en" },
+      { text: "dừng lại", locale: "vi" },
+      { text: "khoan đã, bà sinh năm nào?", locale: "vi" },
+    ];
+
+    const backchannelChecks = backchannelCases.map((c) => ({
+      ...c,
+      holds: isBackchannelOrNonSpeech(c.text, c.locale),
+      decisive: isDecisiveInterruption(c.text, c.locale),
+    }));
+    const interruptChecks = interruptCases.map((c) => ({
+      ...c,
+      holds: isBackchannelOrNonSpeech(c.text, c.locale),
+      decisive: isDecisiveInterruption(c.text, c.locale),
+    }));
+
+    // 4a. Endpointer backchannel burst (~320 ms after grace) -> duck then cleared, never bargeIn.
+    const epBackchannel = createEndpointer();
+    epBackchannel.push({ type: "agentSpeakingStart", tMs: 0, positionMs: 0 });
+    const bcOutputs = [];
+    for (let t = BARGE_IN_GRACE_MS + 32; t <= BARGE_IN_GRACE_MS + 352; t += 32) {
+      bcOutputs.push(...epBackchannel.push({ type: "frame", tMs: t, speechProb: SPEECH_PROB + 0.3, rms: BARGE_IN_RMS_FLOOR * 4 }));
+    }
+    // Two unvoiced frames break the short backchannel run and restore audio.
+    bcOutputs.push(...epBackchannel.push({ type: "frame", tMs: BARGE_IN_GRACE_MS + 384, speechProb: 0.05, rms: 0.001 }));
+    bcOutputs.push(...epBackchannel.push({ type: "frame", tMs: BARGE_IN_GRACE_MS + 416, speechProb: 0.05, rms: 0.001 }));
+
+    // 4b. Endpointer decisive interruption (~640 ms after grace) -> duck then bargeIn with agentPositionMs.
+    const epInterrupt = createEndpointer();
+    epInterrupt.push({ type: "agentSpeakingStart", tMs: 0, positionMs: 120 });
+    const intOutputs = [];
+    for (let t = BARGE_IN_GRACE_MS + 32; t <= BARGE_IN_GRACE_MS + 672; t += 32) {
+      intOutputs.push(...epInterrupt.push({ type: "frame", tMs: t, speechProb: SPEECH_PROB + 0.3, rms: BARGE_IN_RMS_FLOOR * 4 }));
+    }
+
+    // 4c. Live PcmStreamPlayer backchannel duck/unduck (finishes uninterrupted) + decisive bargeInStop() + heard report.
+    const player = await createPcmStreamPlayer({ workletUrl: PCM_WORKLET_URL });
+
+    const resp1 = await fetch("/api/test/pcm-stream?durationMs=260&chunks=6&chunkDelayMs=10");
+    const backchannelPlay = await player.playStream(resp1.body, {
+      onFirstAudio: () => {
+        player.duck(0.25);
+        setTimeout(() => player.unduck(), 45);
+      },
+    });
+
+    const resp2 = await fetch("/api/test/pcm-stream?durationMs=1200&chunks=20&chunkDelayMs=20");
+    let cutPromise = null;
+    const interruptPlay = await player.playStream(resp2.body, {
+      onFirstAudio: () => {
+        cutPromise = new Promise((resolveCut, rejectCut) => {
+          setTimeout(async () => {
+            try {
+              const stopped = await player.bargeInStop();
+              resolveCut(stopped.playedMs);
+            } catch (err) {
+              rejectCut(err);
+            }
+          }, 80);
+        });
+      },
+    });
+    const cutPlayedMs = cutPromise ? await cutPromise : null;
+    await player.dispose();
+
+    const lines = [
+      { kind: "ANSWER", text: "Line 0", voice: "SPEAK", sources: [] },
+      { kind: "UNKNOWN", text: "Line 1", voice: "TEXT_ONLY", sources: [] },
+      { kind: "ANSWER", text: "Line 2", voice: "SPEAK", sources: [] },
+    ];
+    const heard = heardAtBargeIn({
+      lines,
+      playing: { index: 2, segment: 0, playedMs: cutPlayedMs ?? 0 },
+      lastFinished: 0,
+    });
+    const holdState = resolveBargeInState({
+      lines,
+      mode: "pcm",
+      playing: { index: 2, segment: 0, position: 1 },
+      next: null,
+      lastFinished: 0,
+      pcmPlayedMs: cutPlayedMs ?? 0,
+      audioState: null,
+    });
+
+    return {
+      backchannelChecks,
+      interruptChecks,
+      bcEventTypes: bcOutputs.map((o) => o.type),
+      intEventTypes: intOutputs.map((o) => o.type),
+      bargeInAgentPositionMs: intOutputs.find((o) => o.type === "bargeIn")?.agentPositionMs ?? null,
+      backchannelPlayAborted: backchannelPlay.aborted,
+      interruptPlayAborted: interruptPlay.aborted,
+      cutPlayedMs,
+      heard,
+      holdState,
+    };
+  });
+
+  for (const item of res.backchannelChecks) {
+    assert(item.holds === true && item.decisive === false, `backchannel failed for "${item.text}" (${item.locale})`);
+  }
+  for (const item of res.interruptChecks) {
+    assert(item.holds === false && item.decisive === true, `interruption failed for "${item.text}" (${item.locale})`);
+  }
+  assert(
+    res.bcEventTypes.includes("bargeInDuck") &&
+      res.bcEventTypes.includes("bargeInCleared") &&
+      !res.bcEventTypes.includes("bargeIn"),
+    `expected backchannel duck+cleared without bargeIn, got ${JSON.stringify(res.bcEventTypes)}`,
+  );
+  assert(
+    res.intEventTypes.includes("bargeInDuck") && res.intEventTypes.includes("bargeIn"),
+    `expected interruption duck+bargeIn, got ${JSON.stringify(res.intEventTypes)}`,
+  );
+  assert(
+    typeof res.bargeInAgentPositionMs === "number" && res.bargeInAgentPositionMs > 1000,
+    `expected positive bargeInAgentPositionMs, got ${res.bargeInAgentPositionMs}`,
+  );
+  assert(res.backchannelPlayAborted === false, "expected backchannel duck/unduck playback to finish uninterrupted");
+  assert(res.interruptPlayAborted === true, "expected decisive barge-in to abort playback");
+  assert(
+    res.heard.heard.lastFullLineIndex === 1 && res.heard.heard.cutLineIndex === 2,
+    `expected exact heard position {lastFullLineIndex:1, cutLineIndex:2}, got ${JSON.stringify(res.heard.heard)}`,
+  );
+  assert(
+    res.heard.cut?.lineIndex === 2 && res.heard.cut?.segment === 0 && res.heard.cut?.playedMs === res.cutPlayedMs,
+    `expected exact cut metadata matching cutPlayedMs=${res.cutPlayedMs}, got ${JSON.stringify(res.heard.cut)}`,
+  );
+  assert(
+    res.holdState.kind === "hold" && res.holdState.resume?.position === 1 && res.holdState.resume?.segment === 0,
+    `expected resumable hold state for line 2, got ${JSON.stringify(res.holdState)}`,
+  );
+
+  return {
+    enViBackchannelsPassed: res.backchannelChecks.length,
+    enViInterruptsPassed: res.interruptChecks.length,
+    heard: res.heard.heard,
+    cutPlayedMs: res.cutPlayedMs,
+  };
+}
+
+/** Check 5: Inter-segment prefetch ordering (segment 1 prefetch fires strictly before segment 0 ends). */
+async function runCheckInterSegmentPrefetchOrdering(page) {
+  const runId = `e2e-prefetch-${Date.now()}`;
+  const res = await page.evaluate(async (id) => {
+    const { createPcmStreamPlayer, nextSegmentTarget, PCM_WORKLET_URL } = window.__TALK_E2E__;
+    const player = await createPcmStreamPlayer({ workletUrl: PCM_WORKLET_URL });
+
+    const speakable = [0, 2]; // Line 1 is TEXT_ONLY; nextSegmentTarget must skip it after line 0 finishes.
+    const timeline = {
+      seg0FetchStartMs: 0,
+      seg0FirstAudioMs: 0,
+      seg1PrefetchStartMs: 0,
+      seg0EndedMs: 0,
+      seg0EndedEpochMs: 0,
+      seg1FirstAudioMs: 0,
+      seg1EndedMs: 0,
+    };
+
+    const prefetched = new Map();
+    const prefetchSegment = (lineIndex, segment) => {
+      const key = `${lineIndex}:${segment}`;
+      if (prefetched.has(key)) return;
+      timeline.seg1PrefetchStartMs = performance.now();
+      const promise = fetch(
+        `/api/test/pcm-stream?runId=${encodeURIComponent(id)}&line=${lineIndex}&segment=${segment}&segmentCount=2&durationMs=180&chunks=4&chunkDelayMs=10`,
+      );
+      prefetched.set(key, promise);
+    };
+
+    // Segment 0 fetch & stream
+    timeline.seg0FetchStartMs = performance.now();
+    const seg0Resp = await fetch(
+      `/api/test/pcm-stream?runId=${encodeURIComponent(id)}&line=0&segment=0&segmentCount=2&durationMs=320&chunks=8&chunkDelayMs=15`,
+    );
+    const segmentCount = Number(seg0Resp.headers.get("x-segment-count")) || 1;
+    const nextFromSeg0 = nextSegmentTarget({
+      speakable,
+      position: 0,
+      index: 0,
+      segment: 0,
+      segmentCount,
+    });
+    if (nextFromSeg0) {
+      prefetchSegment(nextFromSeg0.index, nextFromSeg0.segment);
+    }
+
+    const seg0Result = await player.playStream(seg0Resp.body, {
+      onFirstAudio: () => {
+        timeline.seg0FirstAudioMs = performance.now();
+      },
+    });
+    timeline.seg0EndedMs = performance.now();
+    timeline.seg0EndedEpochMs = Date.now();
+
+    // Segment 1 consumes the already-prefetched Response (zero duplicate network fetch)
+    const seg1Resp = await prefetched.get("0:1");
+    const seg1Result = await player.playStream(seg1Resp.body, {
+      onFirstAudio: () => {
+        timeline.seg1FirstAudioMs = performance.now();
+      },
+    });
+    timeline.seg1EndedMs = performance.now();
+
+    const nextFromSeg1 = nextSegmentTarget({
+      speakable,
+      position: 0,
+      index: 0,
+      segment: 1,
+      segmentCount,
+    });
+
+    await player.dispose();
+    const logResp = await fetch(`/api/test/prefetch-log?runId=${encodeURIComponent(id)}`);
+    const serverLog = await logResp.json();
+
+    return {
+      timeline,
+      nextFromSeg0,
+      nextFromSeg1,
+      seg0Aborted: seg0Result.aborted,
+      seg1Aborted: seg1Result.aborted,
+      serverEvents: serverLog.events,
+    };
+  }, runId);
+
+  assert(
+    res.nextFromSeg0?.index === 0 && res.nextFromSeg0?.segment === 1,
+    `expected nextSegmentTarget(0,0) -> {0,1}, got ${JSON.stringify(res.nextFromSeg0)}`,
+  );
+  assert(
+    res.nextFromSeg1?.index === 2 && res.nextFromSeg1?.segment === 0,
+    `expected nextSegmentTarget(0,1) -> {2,0} skipping TEXT_ONLY line 1, got ${JSON.stringify(res.nextFromSeg1)}`,
+  );
+  assert(res.seg0Aborted === false && res.seg1Aborted === false, "expected both segments to complete cleanly");
+  assert(
+    res.timeline.seg1PrefetchStartMs > 0 && res.timeline.seg1PrefetchStartMs < res.timeline.seg0EndedMs,
+    `expected seg1 prefetch (${res.timeline.seg1PrefetchStartMs}) before seg0 ended (${res.timeline.seg0EndedMs})`,
+  );
+  const seg1ServerHits = res.serverEvents.filter((e) => e.line === 0 && e.segment === 1);
+  assert(seg1ServerHits.length === 1, `expected exactly 1 server fetch for seg 1, got ${seg1ServerHits.length}`);
+  assert(
+    seg1ServerHits[0].arrivedAtMs < res.timeline.seg0EndedEpochMs,
+    `expected server seg 1 arrival (${seg1ServerHits[0].arrivedAtMs}) before seg 0 ended (${res.timeline.seg0EndedEpochMs})`,
+  );
+
+  const leadMs = Math.round((res.timeline.seg0EndedMs - res.timeline.seg1PrefetchStartMs) * 100) / 100;
+  return {
+    seg1LeadBeforeSeg0EndMs: leadMs,
+    seg1ServerFetchCount: seg1ServerHits.length,
+    nextLineSkipVerified: true,
+  };
+}
+
+/**
+ * Check 6: Autoplay NotAllowedError recovery without unhandled rejections.
+ * Uses an isolated browser context with a test-only mock autoplay policy gate (Invariant 8: named mock, tests only)
+ * because headless Chromium ignores --autoplay-policy=document-user-gesture-required. Verifies both:
+ *  - PcmStreamPlayer.playStream() rejecting cleanly with PcmStreamPlayerError("context_suspended") when AudioContext
+ *    remains suspended without a gesture (no hang, no unhandled rejection), and
+ *  - <audio>.play() rejecting with DOMException("NotAllowedError"), followed by a real Playwright trusted click on
+ *    #autoplay-recover-btn unlocking AudioContext and completing live AudioWorklet PCM playback.
+ */
+async function runCheckAutoplayNotAllowedRecovery(browser, baseUrl) {
+  const { context, page, pageErrors, consoleErrors } = await openHarnessPage(browser, baseUrl);
+  try {
+    const preClick = await page.evaluate(async () => {
+      const { createPcmStreamPlayer, PcmStreamPlayerError, PCM_WORKLET_URL } = window.__TALK_E2E__;
+      window.__UNHANDLED_REJECTIONS__ = [];
+      window.addEventListener("unhandledrejection", (event) => {
+        window.__UNHANDLED_REJECTIONS__.push(String(event.reason));
+      });
+
+      const ctx = new AudioContext({ sampleRate: 24_000 });
+      await ctx.suspend();
+      const initialCtxState = ctx.state;
+
+      // Test-only mock autoplay gate: holds AudioContext.resume() and rejects <audio>.play() with NotAllowedError
+      // until a real trusted user click unlocks autoplay.
+      let mockAutoplayUnlocked = false;
+      const nativeResume = ctx.resume.bind(ctx);
+      ctx.resume = () => {
+        if (!mockAutoplayUnlocked) {
+          return new Promise(() => {
+            // Mirrors browsers where AudioContext.resume() stays pending without a user gesture.
+          });
+        }
+        return nativeResume();
+      };
+
+      const audioEl = document.getElementById("fallback-audio");
+      const nativeAudioPlay = audioEl.play.bind(audioEl);
+      audioEl.play = () => {
+        if (!mockAutoplayUnlocked) {
+          return Promise.reject(
+            new DOMException("play() failed because the user didn't interact with the document first.", "NotAllowedError"),
+          );
+        }
+        return nativeAudioPlay();
+      };
+
+      const player = await createPcmStreamPlayer({ audioContext: ctx, workletUrl: PCM_WORKLET_URL });
+
+      // 6a. Without a user gesture, PcmStreamPlayer.playStream fails cleanly with context_suspended (no hang).
+      let pcmBlockedReason = null;
+      const pcmResp = await fetch("/api/test/pcm-stream?durationMs=180&chunks=4&chunkDelayMs=5");
+      try {
+        await player.playStream(pcmResp.body);
+      } catch (err) {
+        if (err instanceof PcmStreamPlayerError) {
+          pcmBlockedReason = err.reason;
+        } else {
+          throw err;
+        }
+      }
+
+      // 6b. Fallback <audio>.play() without a user gesture rejects with NotAllowedError, handled gracefully.
+      const wavResp = await fetch("/api/test/pcm-stream?durationMs=160&chunks=1&chunkDelayMs=0&finalised=1");
+      const wavBlob = await wavResp.blob();
+      const blobUrl = URL.createObjectURL(wavBlob);
+      audioEl.src = blobUrl;
+
+      let audioErrorName = null;
+      try {
+        await audioEl.play();
+      } catch (err) {
+        audioErrorName = err && typeof err === "object" && "name" in err ? String(err.name) : "unknown";
+      }
+
+      // Surface tap-to-play recovery button (matching TalkRoom.resumeBlockedPlayback).
+      const recoverBtn = document.getElementById("autoplay-recover-btn");
+      recoverBtn.hidden = false;
+      window.__RECOVERY_PROMISE__ = new Promise((resolveRecovery, rejectRecovery) => {
+        recoverBtn.addEventListener(
+          "click",
+          async (event) => {
+            try {
+              if (!event.isTrusted) {
+                throw new Error("expected trusted user click gesture to unlock autoplay");
+              }
+              mockAutoplayUnlocked = true;
+              await ctx.resume();
+              const resumedState = ctx.state;
+              const retryResp = await fetch("/api/test/pcm-stream?durationMs=180&chunks=4&chunkDelayMs=5");
+              let recoveredFirstAudio = false;
+              const result = await player.playStream(retryResp.body, {
+                onFirstAudio: () => {
+                  recoveredFirstAudio = true;
+                },
+              });
+              await player.dispose();
+              await ctx.close();
+              URL.revokeObjectURL(blobUrl);
+              resolveRecovery({
+                trustedGesture: event.isTrusted,
+                resumedState,
+                recoveredFirstAudio,
+                playedMs: result.playedMs,
+                aborted: result.aborted,
+              });
+            } catch (err) {
+              rejectRecovery(err);
+            }
+          },
+          { once: true },
+        );
+      });
+
+      return {
+        initialCtxState,
+        pcmBlockedReason,
+        audioErrorName,
+        recoverButtonVisible: !recoverBtn.hidden,
+      };
+    });
+
+    assert(
+      preClick.initialCtxState === "suspended",
+      `expected suspended AudioContext before user gesture, got ${preClick.initialCtxState}`,
+    );
+    assert(
+      preClick.pcmBlockedReason === "context_suspended",
+      `expected PcmStreamPlayerError(context_suspended), got ${preClick.pcmBlockedReason}`,
+    );
+    assert(
+      preClick.audioErrorName === "NotAllowedError",
+      `expected NotAllowedError from <audio>.play(), got ${preClick.audioErrorName}`,
+    );
+    assert(preClick.recoverButtonVisible === true, "expected Play reply recovery button to be visible");
+
+    // Trigger real Playwright trusted user gesture click to unlock AudioContext and complete playback.
+    await page.click("#autoplay-recover-btn");
+    const postClick = await page.evaluate(async () => {
+      const recovered = await window.__RECOVERY_PROMISE__;
+      return {
+        ...recovered,
+        unhandledRejections: window.__UNHANDLED_REJECTIONS__.length,
+      };
+    });
+
+    assert(postClick.trustedGesture === true, "expected trusted user click event");
+    assert(postClick.resumedState === "running", `expected running AudioContext after tap, got ${postClick.resumedState}`);
+    assert(postClick.recoveredFirstAudio === true, "expected onFirstAudio after tap-to-play recovery");
+    assert(postClick.aborted === false && postClick.playedMs > 0, "expected recovered playback to complete");
+    assert(postClick.unhandledRejections === 0, `expected 0 unhandled rejections, got ${postClick.unhandledRejections}`);
+    assert(pageErrors.length === 0, `unexpected page errors: ${pageErrors.join("; ")}`);
+    assert(consoleErrors.length === 0, `unexpected console errors: ${consoleErrors.join("; ")}`);
+
+    return {
+      initialCtxState: preClick.initialCtxState,
+      pcmBlockedReason: preClick.pcmBlockedReason,
+      audioErrorName: preClick.audioErrorName,
+      resumedState: postClick.resumedState,
+      recoveredPlayedMs: postClick.playedMs,
+      unhandledRejections: postClick.unhandledRejections,
+    };
+  } finally {
+    await context.close();
+  }
+}
+
+/** Check 7: Invariant 7 telemetry allowlist — bounded numeric/enum KPIs only, zero content/PII. */
+async function runCheckTelemetryInvariant7(page) {
+  const res = await page.evaluate((forbiddenKeys) => {
+    const {
+      createConversationMetricsTracker,
+      buildTalkMetricsPayload,
+      hasFlushableMetrics,
+      TalkMetricsPayloadSchema,
+      MAX_METRIC_MS,
+      MAX_METRIC_COUNT,
+    } = window.__TALK_E2E__;
+
+    const tracker = createConversationMetricsTracker();
+
+    // Feed valid KPIs alongside attempted smuggling of forbidden content/transcript/PII fields.
+    const turn1 = tracker.beginTurn({
+      locale: "vi",
+      speechEndMs: 1_000,
+      sttCommitMs: 1_120,
+      firstLineSseMs: 1_310,
+      firstAudioMs: 1_445,
+      prefetchDispatched: true,
+      prefetchHit: true,
+      transport: "pcm_stream",
+      endReason: "model",
+      provenanceVerified: true,
+      // Attempted smuggling (must be stripped completely by allowlist projection):
+      transcript: "SECRET_TRANSCRIPT_CANARY",
+      prompt: "PRIVATE_MEMORY_CANARY",
+      apiKey: "synthetic-api-key-canary-999",
+      email: "family@example.test",
+      text: "Bà ơi kể chuyện Hà Nội đi",
+    });
+    tracker.markFirstAudio(turn1, 1_445, { transport: "pcm_stream", provenanceVerified: true });
+    tracker.recordPrefetchAbort();
+    tracker.recordBackchannelHold();
+    tracker.recordBackchannelResume();
+    tracker.recordFalseBargeInSuppressed();
+    tracker.recordEchoGraceSuppressed();
+    tracker.recordAmbientNoiseSuppressed();
+    tracker.recordDecisiveBargeIn(28.5);
+    tracker.recordProvenanceRejected();
+
+    const snapshot = tracker.snapshot();
+    const flushable = hasFlushableMetrics(snapshot);
+    const payload = buildTalkMetricsPayload(snapshot, "vi");
+    const parsed = TalkMetricsPayloadSchema.safeParse(payload);
+    const serialised = JSON.stringify(payload);
+    const reparsed = JSON.parse(serialised);
+
+    // Strictly validate every key & leaf in the serialised payload.
+    const leafViolations = [];
+    const forbiddenHits = [];
+    const forbiddenSet = new Set(forbiddenKeys.map((k) => k.toLowerCase()));
+
+    function walk(node, pathKey) {
+      if (node === null) return;
+      if (typeof node === "number") {
+        if (!Number.isFinite(node) || node < 0 || node > Math.max(MAX_METRIC_MS, MAX_METRIC_COUNT)) {
+          leafViolations.push(`out-of-bounds number at ${pathKey}: ${node}`);
+        }
+        return;
+      }
+      if (typeof node === "string") {
+        if (pathKey !== "locale" || (node !== "en" && node !== "vi")) {
+          leafViolations.push(`unexpected string at ${pathKey}: ${node}`);
+        }
+        return;
+      }
+      if (typeof node === "object" && !Array.isArray(node)) {
+        for (const [k, v] of Object.entries(node)) {
+          if (forbiddenSet.has(k.toLowerCase())) forbiddenHits.push(`${pathKey ? `${pathKey}.` : ""}${k}`);
+          walk(v, pathKey ? `${pathKey}.${k}` : k);
+        }
+        return;
+      }
+      leafViolations.push(`unexpected value type at ${pathKey}: ${typeof node}`);
+    }
+    walk(reparsed, "");
+
+    const canaries = [
+      "SECRET_TRANSCRIPT_CANARY",
+      "PRIVATE_MEMORY_CANARY",
+      "synthetic-api-key-canary-999",
+      "family@example.test",
+      "Hà Nội",
+    ];
+    const leakedCanaries = canaries.filter((c) => serialised.includes(c));
+
+    // Verify strict schema rejects extra keys and non-allowlisted locales.
+    const rejectedExtraKey = !TalkMetricsPayloadSchema.safeParse({ ...payload, transcript: "leaked" }).success;
+    const rejectedBadLocale = !TalkMetricsPayloadSchema.safeParse({ ...payload, locale: "fr" }).success;
+
+    return {
+      flushable,
+      schemaValid: parsed.success,
+      leafViolations,
+      forbiddenHits,
+      leakedCanaries,
+      rejectedExtraKey,
+      rejectedBadLocale,
+      turnCount: payload.turnCount,
+      ttfaP50Ms: payload.ttfaMs.p50Ms,
+      locale: payload.locale,
+    };
+  }, FORBIDDEN_TELEMETRY_KEYS);
+
+  assert(res.flushable === true, "expected hasFlushableMetrics to return true");
+  assert(res.schemaValid === true, "expected TalkMetricsPayloadSchema.safeParse(payload) to succeed");
+  assert(res.leafViolations.length === 0, `unexpected telemetry leaf violations: ${res.leafViolations.join(", ")}`);
+  assert(res.forbiddenHits.length === 0, `forbidden telemetry keys present: ${res.forbiddenHits.join(", ")}`);
+  assert(res.leakedCanaries.length === 0, `canary strings leaked into telemetry: ${res.leakedCanaries.join(", ")}`);
+  assert(res.rejectedExtraKey === true, "expected strict schema to reject extra transcript key");
+  assert(res.rejectedBadLocale === true, "expected strict schema to reject non-allowlisted locale");
+  assert(res.turnCount === 1 && res.ttfaP50Ms === 445 && res.locale === "vi", "expected accurate numeric KPI values");
+
+  return {
+    turnCount: res.turnCount,
+    ttfaP50Ms: res.ttfaP50Ms,
+    locale: res.locale,
+    strictSchemaEnforced: true,
+  };
+}
+
+export async function runTalkE2eSuite(options = {}) {
+  const only = options.only instanceof Set && options.only.size > 0 ? options.only : null;
+  const startedAt = Date.now();
+  const bundleJs = await buildTalkClientBundle();
+  const server = await startHarnessServer(bundleJs);
+
+  const browser = await chromium.launch({
+    args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"],
+  });
+
+  const runners = {
+    "audioworklet-pcm-playback": async (page) => runCheckAudioWorkletPcmPlayback(page),
+    "worklet-microfade-ringcap": async (page) => runCheckWorkletMicroFadeAndRingCap(page),
+    "rational-resampler-24k-to-44k1": async (page) => runCheckRationalResampler(page),
+    "barge-in-backchannel-en-vi": async (page) => runCheckBargeInAndBackchannel(page),
+    "inter-segment-prefetch-ordering": async (page) => runCheckInterSegmentPrefetchOrdering(page),
+    "autoplay-notallowed-recovery": async () => runCheckAutoplayNotAllowedRecovery(browser, server.baseUrl),
+    "telemetry-invariant7-allowlist": async (page) => runCheckTelemetryInvariant7(page),
+  };
+
+  const selected = CHECK_SPECS.filter((spec) => !only || only.has(spec.id));
+  const results = [];
+
+  try {
+    for (const spec of selected) {
+      const checkStart = Date.now();
+      let passed = false;
+      let details = null;
+      let error = null;
+      let pageErrors = [];
+      let consoleErrors = [];
+
+      if (spec.id === "autoplay-notallowed-recovery") {
+        try {
+          details = await runners[spec.id]();
+          passed = true;
+        } catch (err) {
+          error = err instanceof Error ? err.message : String(err);
+        }
+      } else {
+        const session = await openHarnessPage(browser, server.baseUrl);
+        try {
+          details = await runners[spec.id](session.page);
+          pageErrors = session.pageErrors;
+          consoleErrors = session.consoleErrors;
+          assert(pageErrors.length === 0, `pageerror(s): ${pageErrors.join("; ")}`);
+          assert(consoleErrors.length === 0, `console.error(s): ${consoleErrors.join("; ")}`);
+          passed = true;
+        } catch (err) {
+          pageErrors = session.pageErrors;
+          consoleErrors = session.consoleErrors;
+          error = err instanceof Error ? err.message : String(err);
+        } finally {
+          await session.context.close();
+        }
+      }
+
+      results.push({
+        id: spec.id,
+        title: spec.title,
+        status: passed ? "PASS" : "FAIL",
+        durationMs: Date.now() - checkStart,
+        details,
+        error,
+        pageErrors,
+        consoleErrors,
+      });
+    }
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+
+  const passedCount = results.filter((r) => r.status === "PASS").length;
+  const failedCount = results.length - passedCount;
+  return {
+    suite: "wave13a-talk-voice-room-e2e",
+    totalChecks: results.length,
+    passedChecks: passedCount,
+    failedChecks: failedCount,
+    durationMs: Date.now() - startedAt,
+    smartTurnModelAvailable: existsSync(SMART_TURN_MODEL_FILE),
+    results,
+  };
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const asJson = args.includes("--json");
+  const outPath = args.includes("--out") ? args[args.indexOf("--out") + 1] : null;
+  const onlyArg = args.includes("--only") ? args[args.indexOf("--only") + 1] : null;
+  const only = onlyArg ? new Set(onlyArg.split(",").map((s) => s.trim()).filter(Boolean)) : null;
+
+  const summary = await runTalkE2eSuite({ only });
+
+  if (outPath) {
+    mkdirSync(dirname(outPath), { recursive: true });
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(outPath, `${JSON.stringify(summary, null, 2)}\n`, "utf8");
+  }
+
+  if (asJson) {
+    console.log(JSON.stringify(summary, null, 2));
+  } else {
+    console.log("Wave 13A — Live Playwright Chromium Voice-Room E2E Harness");
+    console.log("----------------------------------------------------------");
+    for (const r of summary.results) {
+      const detailSummary = r.details
+        ? Object.entries(r.details)
+            .map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`)
+            .join(" ")
+        : "";
+      console.log(`[${r.status}] ${r.id} (${r.durationMs}ms)${detailSummary ? ` — ${detailSummary}` : ""}`);
+      if (r.error) {
+        console.log(`  error: ${r.error}`);
+      }
+    }
+    console.log("----------------------------------------------------------");
+    console.log(
+      `Summary: ${summary.passedChecks}/${summary.totalChecks} PASS in ${summary.durationMs}ms (smartTurnModel=${summary.smartTurnModelAvailable})`,
+    );
+  }
+
+  if (summary.failedChecks > 0) {
+    process.exit(1);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

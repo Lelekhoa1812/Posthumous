@@ -42,6 +42,15 @@ type MockDbState = {
   orphanFnMissing42883: boolean;
   markedExpired: string[];
   clearedOrphans: string[];
+  // Retryable failed erasure mock state
+  retryableErasures: Array<{
+    request_id: string;
+    state?: string;
+    failed_attempts?: number;
+    last_updated_at?: Date | string;
+  }>;
+  retryFnMissing42883: boolean;
+  lastRetryQueryArgs: unknown[];
 };
 
 let mockState: MockDbState;
@@ -69,6 +78,9 @@ function resetMockState(): void {
     orphanFnMissing42883: false,
     markedExpired: [],
     clearedOrphans: [],
+    retryableErasures: [],
+    retryFnMissing42883: false,
+    lastRetryQueryArgs: [],
   };
 }
 
@@ -219,6 +231,17 @@ function createMockJobTx() {
         mockState.clearedOrphans.push(String(values[0]));
         return { rows: [{ ok: true }] };
       }
+      if (text.includes("app.due_retryable_erasure_requests")) {
+        mockState.lastRetryQueryArgs = values;
+        if (mockState.retryFnMissing42883) {
+          const err = Object.assign(
+            new Error("function app.due_retryable_erasure_requests(integer, integer, integer) does not exist"),
+            { code: "42883" },
+          );
+          throw err;
+        }
+        return { rows: mockState.retryableErasures };
+      }
       return { rows: [] };
     },
   };
@@ -246,6 +269,7 @@ const {
   configureErasureRuntimeForTests,
   listSubjectErasures,
   requestSubjectErasure,
+  retryRetryableFailedErasures,
   runErasureDag,
 } = await import("../../src/erasure");
 const { expireDueExports } = await import("../../src/export-expiry");
@@ -666,5 +690,90 @@ describe("expireDueExports: orphaned-export sweep (migration 0040)", () => {
 
     expect(result).toEqual({ expired: 1, failed: 0, orphansSwept: 0 });
     expect(mockState.markedExpired).toEqual([EXPORT_EXPIRED]);
+  });
+});
+
+describe("retryRetryableFailedErasures: transient FAILED erasure retry (Wave 13C)", () => {
+  const REQ_ELIGIBLE = "00000000-0000-4000-8000-0000000000e1";
+  const REQ_EXHAUSTED = "00000000-0000-4000-8000-0000000000e2";
+  const REQ_COMPLETED = "00000000-0000-4000-8000-0000000000e3";
+  const REQ_RUNNING = "00000000-0000-4000-8000-0000000000e4";
+  const REQ_COOLING = "00000000-0000-4000-8000-0000000000e5";
+  const REQ_STILL_FAILING = "00000000-0000-4000-8000-0000000000e6";
+
+  it("retries eligible FAILED erasures, respects maxAttempts and cooldown, and skips COMPLETED/RUNNING", async () => {
+    const tenMinutesAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+    const oneMinuteAgo = new Date(Date.now() - 60_000).toISOString();
+
+    mockState.retryableErasures = [
+      { request_id: REQ_ELIGIBLE, state: "FAILED", failed_attempts: 2, last_updated_at: tenMinutesAgo },
+      { request_id: REQ_EXHAUSTED, state: "FAILED", failed_attempts: 5, last_updated_at: tenMinutesAgo },
+      { request_id: REQ_COMPLETED, state: "COMPLETED", failed_attempts: 1, last_updated_at: tenMinutesAgo },
+      { request_id: REQ_RUNNING, state: "RUNNING", failed_attempts: 1, last_updated_at: tenMinutesAgo },
+      { request_id: REQ_COOLING, state: "FAILED", failed_attempts: 1, last_updated_at: oneMinuteAgo },
+    ];
+
+    const claimedIds: string[] = [];
+    const harness = makeMockDagHarness();
+    const originalClaim = harness.runtime.db!.claimRequest;
+    harness.runtime.db!.claimRequest = async (id) => {
+      claimedIds.push(id);
+      return originalClaim(id);
+    };
+
+    const summary = await retryRetryableFailedErasures({
+      limit: 10,
+      maxAttempts: 5,
+      cooldownMinutes: 5,
+      runtime: harness.runtime,
+    });
+
+    expect(mockState.lastRetryQueryArgs).toEqual([10, 5, 5]);
+    expect(claimedIds).toEqual([REQ_ELIGIBLE]);
+    expect(summary).toEqual({
+      scanned: 5,
+      retried: 1,
+      completed: 1,
+      failed: 0,
+    });
+    expect(harness.getSubjectState()).toBe("DELETED");
+  });
+
+  it("reports mixed completed and failed retries without aborting the batch", async () => {
+    const tenMinutesAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+    mockState.retryableErasures = [
+      { request_id: REQ_STILL_FAILING, state: "FAILED", failed_attempts: 1, last_updated_at: tenMinutesAgo },
+      { request_id: REQ_ELIGIBLE, state: "FAILED", failed_attempts: 2, last_updated_at: tenMinutesAgo },
+    ];
+
+    let activeReq = "";
+    const harness = makeMockDagHarness();
+    const originalClaim = harness.runtime.db!.claimRequest;
+    harness.runtime.db!.claimRequest = async (id) => {
+      activeReq = id;
+      return originalClaim(id);
+    };
+    const originalRemoveVoice = harness.runtime.removeVoiceReplica!;
+    harness.runtime.removeVoiceReplica = async (input) => {
+      if (activeReq === REQ_STILL_FAILING) {
+        throw new Error("transient provider 503");
+      }
+      return originalRemoveVoice(input);
+    };
+
+    const summary = await retryRetryableFailedErasures({ limit: 5, runtime: harness.runtime });
+
+    expect(summary).toEqual({
+      scanned: 2,
+      retried: 2,
+      completed: 1,
+      failed: 1,
+    });
+  });
+
+  it("degrades gracefully when migration 0044 helper function is not yet applied (PG 42883)", async () => {
+    mockState.retryFnMissing42883 = true;
+    const summary = await retryRetryableFailedErasures({ limit: 3 });
+    expect(summary).toEqual({ scanned: 0, retried: 0, completed: 0, failed: 0 });
   });
 });
