@@ -50,3 +50,14 @@ Note: If those 3 adjacent verbatim spans are promoted by owner decision, `c77a/b
 ### Owner decision (2026-12-06)
 
 Approved promoting all 3 clear repeating Batch 4 adjacent verbatim spans (`borman-multi-eastern-end` `[78039:78172]`, `borman-multi-lemay-yeager` `[80829:80941]`, `borman-multi-moon` `[8322:8368]`) to `packages/evaluation/fixtures/public-record/borman/qas.jsonl` as extra `support` references (original gold references unchanged). Batch 3 items remain untouched.
+
+## Batch 5 candidates (2026-12-06, c78a unconfounded Gemini trace on `324d602` — pending owner review)
+
+In unconfounded `c78a` (`97/97` Gemini, `61/63 = 0.9683` precision, `2/63 = 0.0317` unsupported, `63/63` `judge.supported = true`), **100% (2/2)** of non-gold propositions were verbatim Borman quotes directly answering their multi-hop questions (zero hallucinations, zero borrowed disclaimers):
+
+| Item | Span (`transcript.txt`) | Cited text (non-gold) | Reading | Status |
+|---|---|---|---|---|
+| `borman-multi-eastern-end` | `[78174:78295]` | "So I got off the beach and went on the boat, which was Eastern; and I never looked back much to see what went on at NASA." | Immediate next sentence (2 chars after Batch 4's `[78039:78172]`); verbatim completion of the boat metaphor and leaving NASA for Eastern (`judge.supported = true`; also cited in `c78b`/`c78c`) | Strong candidate — pending owner review |
+| `borman-multi-moon` | `[58095:58143]` | "For me it ended when we beat the Russians on 11!" | Verbatim later statement repeating his Apollo 11 conclusion (`judge.supported = true`) | Strong candidate — pending owner review |
+
+Note: If those 2 verbatim spans are promoted by owner decision, unconfounded `c78a` precision becomes `63/63 (1.0000)` and unsupported becomes `0/63 (0.0000)`. Gold in `qas.jsonl` is untouched pending owner sign-off.

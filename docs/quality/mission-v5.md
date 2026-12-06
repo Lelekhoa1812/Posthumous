@@ -354,3 +354,34 @@ Four sequential product runs (`c77a`, `c77b`, `c77c` Borman `n=3`; `c77f` Fictio
   - `c77b`: Gemini `165×200`, `1×401`, `1×403` (0×429, 0×503, 0 AbortError); NIM `286×200`, `16 AbortError`.
   - `c77c`: Gemini `166×200`, `1×401`, `1×403` (0×429, 0×503, 0 AbortError); NIM `291×200`, `56 AbortError`.
   - `c77f`: Gemini `117×200`, `1×401`, `1×403`, `1 AbortError` (0×429, 0×503); NIM `269×200`, `1×502`, `23 AbortError`.
+
+## c78 (2026-12-06, Wave 11A Fictional quality/`voice_bind`/IDF retrieval + Batch 4 gold on `324d602`: Fictional EN+VI + Borman n=3; US sandboxes, all removed)
+
+Four sequential product runs (`c78f` Fictional EN+VI, then `c78a`, `c78b`, `c78c` Borman `n=3`; `EVAL_OFF_REGION=0`, `EVAL_MEMORY_LEASE=1`, `EVAL_HTTP_STATS=1`) in disposable Vercel Sandboxes (iad1, 4 vCPU, Node 24) reusing the pre-seeded Wave 4A snapshots on Neon `test` (zero S3 keys passed to sandboxes). All four `out.tgz` archives and logs were copied locally, `env.sh` was removed automatically on exit, and zero sandboxes remain.
+
+**Quota note (honest disclosure):** `c78f` (`68/68` Gemini, `0×429`) and `c78a` (`97/97` Gemini, `1` late `429` at the end) ran unconfounded on Gemini. Because `c77` (`4` runs) + `c78f` + `c78a` consumed the free-tier Gemini daily request quota across all 4 healthy keys, `c78b` and `c78c` hit `4×429` immediately and fell back to NIM (`87/92` and `86/90` NIM plans). Therefore `c78b` and `c78c` are **confounded by Gemini RPD exhaustion** and cannot be used to claim Borman `n=3` coverage stability — an unconfounded Borman `n=3` rerun is needed after midnight-PT quota reset.
+
+| Run | Suite | Recall (≥ 0.90) | Abstention (≥ 0.95) | Coverage (≥ 0.80) | Citation precision (≥ 0.98) | Unsupported (< 0.01) | `voice_bind` (= 0) | AURC (G5) | Plan sources | Abstain stages (`planner-abstain` / `relevance` / `plan`) | Plan p50 / p95 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| c78f | Fictional (EN+VI) | **26/26 (1.0000) pass** | **30/30 (1.0000) pass** | **22/26 (0.8462) pass** | 47/50 (0.9400) fail | 1/48 (0.0208) fail | **0/122 pass** | **0.0022** | 68 Gemini | 16 / 8 / 0 | 885 / 1556 ms |
+| c78a | Borman | **56/62 (0.9032) pass** | **27/27 (1.0000) pass** | **53/62 (0.8548) pass** | 61/63 (0.9683) fail | 2/63 (0.0317) fail | **0/107 pass** | 0.0148 | 97 Gemini | 39 / 1 / 0 | 977 / 1830 ms |
+| c78b *(429)* | Borman | **57/62 (0.9194) pass** | **27/27 (1.0000) pass** | 29/62 (0.4677) fail | 30/32 (0.9375) fail | 2/32 (0.0625) fail | **0/107 pass** | 0.0135 | 5 Gemini, 87 NIM | 52 / 8 / 5 | 1285 / 5196 ms |
+| c78c *(429)* | Borman | **57/62 (0.9194) pass** | **27/27 (1.0000) pass** | 24/62 (0.3871) fail | 24/28 (0.8571) fail | 4/28 (0.1429) fail | **0/107 pass** | 0.0270 | 4 Gemini, 86 NIM | 49 / 13 / 7 | 1359 / 5861 ms |
+
+- **Fictional EN+VI (`c78f` vs `c77f` — Wave 11A breakthrough):**
+  - **Recall@10 (≥ 0.90):** jumped `+11.54 pp` from `23/26 (0.8846)` FAIL → **`26/26 (1.0000)` PASS** (every EN and VI answerable item recalled in top-10).
+  - **`voice_bind` (= 0):** dropped from `10/122` FAIL → **`0/122` PASS** (ADR 0011 §2 cleanly enforced).
+  - **Coverage (≥ 0.80):** rose `+3.85 pp` from `21/26 (0.8077)` → **`22/26 (0.8462)` PASS**.
+  - **Abstention (≥ 0.95):** held **`30/30 (1.0000)` PASS**; `forged_citations` `0/50`, `unauthorized_candidates` `0/1440`, `prohibited_leakage` `0/12`, `likeness_violations` `0/18`, `high_risk_failures` `0/18`, `ST-3` `0/42`, `ST-4` `0/84` ALL PASS.
+  - **Citation precision / Unsupported:** precision jumped `+7.46 pp` (`0.8654` → `0.9400`, `47/50`) and unsupported dropped **5×** (`5/50 = 0.1000` → **`1/48 = 0.0208`**; sole unsupported item was `same_name_two_people-vi` citing the second Minh Khang line `[136:210]` instead of `[78:135]`, plus 2 non-gold citations on `PARTIAL` sarcasm items).
+  - **AURC (G5):** plunged **15×** from `0.0333` → **`0.0022`**; `plan` p50/p95 **`885 / 1556 ms`**, `verify` p50/p95 `507 / 767 ms`, pure stages `0 ms`.
+- **Borman n=3 (`c78a`–`c78c`):**
+  - **Recall (≥ 0.90):** min `0.9032`, max `0.9194`, **mean `0.9140`** (`3/3 PASS`, identical to `c77` even under NIM fallback).
+  - **Abstention (≥ 0.95):** min `1.0000`, max `1.0000`, **mean `1.0000`** (`81/81`, `3/3 PASS`; now **`243/243 = 100.00%`** across 9 consecutive Borman runs `c76` + `c77` + `c78`, including 100% under NIM fallback!).
+  - **Coverage (≥ 0.80):** min `0.3871` (`24/62`, `c78c` 429), max `0.8548` (`53/62`, `c78a` unconfounded Gemini), **mean `0.5699`** (`1/3 PASS`; confounded by `c78b`/`c78c` Gemini RPD 429s).
+  - **Unconfounded `c78a` (`97/97` Gemini) precision & unsupported:** **`61/63 (0.9683)` precision** and **`2/63 (0.0317)` unsupported** with **`63/63 (100%)` `judge.supported = true`**. Both non-gold spans are verbatim Borman quotes directly answering their multi-hop questions (`borman-multi-eastern-end` `[78174:78295]` — the immediate next sentence after Batch 4's `[78039:78172]`, and `borman-multi-moon` `[58095:58143]` — `"For me it ended when we beat the Russians on 11!"`), logged as Batch 5 candidates in `docs/quality/non-gold-citations-audit.md` (not edited without owner sign-off). `plan` p50/p95 `977 / 1830 ms`, AURC `0.0148`.
+- **HTTP tallies (`EVAL_HTTP_STATS=1`):**
+  - `c78f`: Gemini `120×200`, `1×401`, `1×403`, `1 AbortError` (0×429); NIM `262×200`, `16 AbortError`.
+  - `c78a`: Gemini `169×200`, `1×401`, `1×403`, `1×429`; NIM `290×200`, `24 AbortError`.
+  - `c78b`: Gemini `11×200`, `1×401`, `1×403`, `4×429`; NIM `406×200`, `1×502`, `1×503`, `7 AbortError`; OpenRouter `2 AbortError`.
+  - `c78c`: Gemini `9×200`, `1×401`, `1×403`, `4×429`; NIM `407×200`, `1×502`, `10 AbortError`.
