@@ -338,9 +338,13 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       )
       .then((rows) => priorTurnsFrom([...rows].reverse(), input.heard))
       .catch(() => []);
-    const snapshot = await deps.run((tx) =>
-      tx.selectFrom("snapshots").select(["id", "status", "embedding_model_id", "persona_version_id"]).where("id", "=", session.snapshot_id).executeTakeFirst(),
-    );
+    const { snapshot, subjectName } = await deps.run(async (tx) => {
+      const [snap, subject] = await Promise.all([
+        tx.selectFrom("snapshots").select(["id", "status", "embedding_model_id", "persona_version_id"]).where("id", "=", session.snapshot_id).executeTakeFirst(),
+        tx.selectFrom("subjects").select(["display_name"]).where("id", "=", session.subject_id).executeTakeFirst().catch(() => undefined),
+      ]);
+      return { snapshot: snap, subjectName: subject?.display_name ?? null };
+    });
     const decision = await timedLocal("safety", () => classify(input.text));
     const finish = async (result: TurnResult): Promise<TurnResult> => {
       if (stop.signal.aborted) {
@@ -647,7 +651,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const relevanceStart = deps.clock.now();
     const relevancePromise = checkRelevance(
       deps.router,
-      { question: input.text, context, propositions: toJudge, pack },
+      { question: input.text, context, propositions: toJudge, pack, subjectName },
       { signal: stop.signal, deadlineMs: limits.relevance },
     ).then((outcome) => {
       timings.verify = (timings.verify ?? 0) + (deps.clock.now() - relevanceStart);
@@ -690,7 +694,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
             const retryStart = deps.clock.now();
             const retryOutcome = await checkRelevance(
               deps.router,
-              { question: input.text, context, propositions: verified.propositions, pack },
+              { question: input.text, context, propositions: verified.propositions, pack, subjectName },
               { signal: stop.signal, deadlineMs: limits.relevance },
             );
             timings.verify = (timings.verify ?? 0) + (deps.clock.now() - retryStart);

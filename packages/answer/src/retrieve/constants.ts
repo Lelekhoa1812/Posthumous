@@ -15,8 +15,8 @@ export const RESCORE_WEIGHTS = {
   toneExact: 1.25,
 } as const;
 
-/** Top rows taken from each path before fusion. */
-export const PER_PATH_LIMIT = 30;
+/** Top rows taken from each path before fusion. Sized so claim-dense corpora still surface distinct segments. */
+export const PER_PATH_LIMIT = 60;
 
 /** `word_similarity` floor. The trigram operator `<%` reads this from `pg_trgm.word_similarity_threshold`. */
 export const TRIGRAM_THRESHOLD = 0.3;
@@ -38,7 +38,7 @@ export const EMBEDDING_HALFVEC_DIMS = 2048;
 /** Pack target. The budget is the hard stop; the max is the hard cap. Fewer than the min is allowed when the budget or the candidate list runs out. */
 export const PACK_MIN = 8;
 export const PACK_MAX = 12;
-export const TOKEN_BUDGET = 3_500;
+export const TOKEN_BUDGET = 4_800;
 
 /** English token estimate is chars/4. Vietnamese token estimate is chars/3. */
 export const EN_CHARS_PER_TOKEN = 4;

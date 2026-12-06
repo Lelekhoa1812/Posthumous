@@ -35,7 +35,7 @@ jobs:
       - run: pnpm test
       - name: Ops & UI script syntax check
         run: |
-          for script in scripts/ops/restore-drill.mjs scripts/ops/smoke.mjs scripts/ops/slo-check.mjs scripts/ui/talk-e2e.mjs; do
+          for script in scripts/ops/restore-drill.mjs scripts/ops/smoke.mjs scripts/ops/slo-check.mjs scripts/ui/talk-e2e.mjs scripts/ui/axe-audit.mjs; do
             node --check "$script"
           done
       - name: SLO check (dry-run)
@@ -44,7 +44,7 @@ jobs:
         run: pnpm eval -- --suite conversation
 
   browser-e2e:
-    # Self-contained, zero-secret headless Chromium voice-room E2E (7/7 checks).
+    # Self-contained, zero-secret headless Chromium gates: voice-room E2E (7/7) + UX-5 WCAG/responsive audit (16/16).
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -71,6 +71,18 @@ jobs:
           fi
       - name: Voice-room Chromium E2E (7/7)
         run: pnpm ui:talk-e2e
+      - name: Build web app (placeholder env, zero secrets)
+        env:
+          NEON_AUTH_BASE_URL: https://auth.example.invalid
+          NEON_AUTH_COOKIE_SECRET: 0123456789abcdef0123456789abcdef
+          NEON_POSTGRES_URL: postgres://placeholder:placeholder@127.0.0.1:5432/placeholder
+        run: pnpm --filter web build
+      - name: UX-5 Chromium WCAG 2.1 AA & responsive overflow audit (16/16)
+        env:
+          NEON_AUTH_BASE_URL: https://auth.example.invalid
+          NEON_AUTH_COOKIE_SECRET: 0123456789abcdef0123456789abcdef
+          NEON_POSTGRES_URL: postgres://placeholder:placeholder@127.0.0.1:5432/placeholder
+        run: node scripts/ui/axe-audit.mjs --start-server
 
   integration:
     # Runs against the Neon `test` branch only; secrets are unavailable to fork PRs.

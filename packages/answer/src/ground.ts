@@ -513,15 +513,16 @@ export function resolveUnnamedSpeakerQuotes(
     const unit = byId.get(first.unitId);
     if (!unit || unit.authoredBySubject) return prop;
     const quote = first.quote || prop.text;
-    const foldedQuote = fold(quote);
-    const hasFirstPerson = UNRESOLVED_FIRST_PERSON_EN.test(quote) || UNRESOLVED_FIRST_PERSON_VI.test(quote.normalize("NFC"));
+    const body = quote.replace(CHAT_LINE_PREFIX, "").trim() || quote;
+    const foldedBody = fold(body);
+    const hasFirstPerson = UNRESOLVED_FIRST_PERSON_EN.test(body) || UNRESOLVED_FIRST_PERSON_VI.test(body.normalize("NFC"));
     if (!hasFirstPerson) return prop;
     const alreadyNamesAsked =
       questionNames.length > 0
-        ? questionNames.some((name) => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(foldedQuote))
-        : hasMultiWordProperName(quote);
+        ? questionNames.some((name) => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(foldedBody))
+        : hasMultiWordProperName(body);
     if (alreadyNamesAsked) return prop;
-    const qTokens = quoteContentTokens(quote);
+    const qTokens = quoteContentTokens(body);
     if (qTokens.size === 0) return prop;
     const minShared = Math.min(2, qTokens.size);
     let bestSentence: string | null = null;

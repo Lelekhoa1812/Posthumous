@@ -881,7 +881,14 @@ export async function retrieve(
   }
 
   const leaders = channelLeadersFor(query, prepared.lexical);
-  const collapsed = reserveChannelLeaders(compactPathRanks(collapseClaimsIntoWindows(rescoreUnits(fused.units, query))), leaders);
+  // Explicit English second-person address ("you"/"your"): cap non-subject channel leaders to 1 so interviewer-question
+  // segments do not crowd out subject answers (Vietnamese folds "có" to "co", so avoid folding-based checks here).
+  const directSecondPerson = /\b(you|your|yours|you're|you’re|yourself)\b/i.test(query.raw);
+  const collapsed = reserveChannelLeaders(
+    compactPathRanks(collapseClaimsIntoWindows(rescoreUnits(fused.units, query))),
+    leaders,
+    directSecondPerson ? { maxNonSubjectLeaders: 1 } : undefined,
+  );
   const pool = [...hydration.units.values()].flatMap((row) => {
     const unit = toFusion(row);
     return unit ? [unit] : [];

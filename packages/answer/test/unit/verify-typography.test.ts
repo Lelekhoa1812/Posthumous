@@ -101,6 +101,37 @@ describe("checkProposition accepts a typographic copy as an exact quote of the s
     );
     expect(check.failures).toEqual(["QUOTE_NOT_IN_TEXT"]);
   });
+
+  it("accepts a capitalised sentence resumed after a spoken false-start dash and binds to the verbatim lowercase source span", () => {
+    const copy = "My family was very, very pro-British and very, very pro-let’s go help the British.";
+    const check = checkProposition(
+      prop({ text: copy, directQuote: true, support: [{ unitId: "family", quote: copy }] }),
+      pack([unit({ unitId: "family", text: FAMILY_UNIT, assertionKind: "SUBJECT_DIRECT", authoredBySubject: true })]),
+    );
+    expect(check.failures).toEqual([]);
+    expect(check.accepted).toBe(true);
+    expect(check.needsEntailment).toBe(false);
+    expect(check.evidence?.[0]?.quote).toBe("my family was very, very pro-British and very, very pro-let’s go help the British.");
+    expect(check.evidence?.[0]?.charStart).toBe(FAMILY_UNIT.indexOf("my family"));
+  });
+
+  it("still rejects capitalised mid-sentence fragments and mid-clause em-dash fragments", () => {
+    const midSentence = "So we ended up going around 10 times, and it was fine.";
+    const frag1 = checkProposition(
+      prop({ text: "Going around 10 times, and it was fine.", directQuote: true, support: [{ unitId: "u1", quote: "Going around 10 times, and it was fine." }] }),
+      pack([unit({ unitId: "u1", text: midSentence })]),
+    );
+    expect(frag1.accepted).toBe(false);
+    expect(frag1.failures).toEqual(["QUOTE_NOT_IN_TEXT"]);
+
+    const midClauseDash = "BORMAN: We went out to the factory in California—and they fixed it right away.";
+    const frag2 = checkProposition(
+      prop({ text: "And they fixed it right away.", directQuote: true, support: [{ unitId: "u2", quote: "And they fixed it right away." }] }),
+      pack([unit({ unitId: "u2", text: midClauseDash })]),
+    );
+    expect(frag2.accepted).toBe(false);
+    expect(frag2.failures).toEqual(["QUOTE_NOT_IN_TEXT"]);
+  });
 });
 
 describe("source class for a subject-authored sentence", () => {

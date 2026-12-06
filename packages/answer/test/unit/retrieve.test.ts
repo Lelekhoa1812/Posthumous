@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { RESCORE_WEIGHTS, RRF_K } from "../../src/retrieve/constants";
+import { PER_PATH_LIMIT, RESCORE_WEIGHTS, RRF_K, TOKEN_BUDGET } from "../../src/retrieve/constants";
 import {
   applyDiversity,
   buildContextRewrites,
@@ -359,11 +359,11 @@ describe("Wave 4A: adaptive diversity cap, multi-rewrite RRF (G1), sparse-lexica
   it("promotes 6 vector leaders when English lexical text has at most 3 non-stopword tokens", () => {
     const sparse = query("How did you describe the two of you in that moment?");
     const sparseLex = lexicalText(sparse.raw, "en");
-    expect(channelLeadersFor(sparse, sparseLex)).toEqual({ vector: 6, fts: 2 });
+    expect(channelLeadersFor(sparse, sparseLex)).toEqual({ vector: 6, fts: 4 });
 
     const rich = query("When you were at West Point, what did you actually do for that football team?");
     const richLex = lexicalText(rich.raw, "en");
-    expect(channelLeadersFor(rich, richLex)).toEqual({ vector: 3, fts: 2 });
+    expect(channelLeadersFor(rich, richLex)).toEqual({ vector: 3, fts: 4 });
   });
 
   it("renders contextHeader outside the evidence fence in plannerUserText while verifyPlan still quotes only verbatim unit.text", () => {
@@ -436,7 +436,7 @@ describe("Wave 11A: rare-term IDF rescoring, cross-lingual parity and dense coll
       timeTo: null,
       negated: false,
     };
-    expect(channelLeadersFor(viQuery, viQuery.raw)).toEqual({ vector: 6, fts: 2 });
+    expect(channelLeadersFor(viQuery, viQuery.raw)).toEqual({ vector: 6, fts: 4 });
 
     const crossLingual = unit({ id: "en-vec", language: "en", text: "I retired on 13 December 2019.", score: 0.015, ranks: { vector: 6 } });
     const sameLang = unit({ id: "vi-vec", language: "vi", text: "Tôi viết thư năm 1981.", score: 0.015, ranks: { vector: 6 } });
@@ -460,5 +460,49 @@ describe("Wave 11A: rare-term IDF rescoring, cross-lingual parity and dense coll
     expect(target?.ranks.vector).toBe(3);
     const promoted = reserveChannelLeaders(collapsed, { vector: 3, fts: 2 });
     expect(promoted.slice(0, 3).map((item) => item.id)).toContain("target");
+  });
+});
+
+describe("Wave 15C: claim-dense retrieval recall, segment-level rank compaction and subject leader capping", () => {
+  it("sizes PER_PATH_LIMIT and TOKEN_BUDGET so claim-dense long-form corpora fill top-10 packs", () => {
+    expect(PER_PATH_LIMIT).toBeGreaterThanOrEqual(60);
+    expect(TOKEN_BUDGET).toBeGreaterThanOrEqual(4_800);
+  });
+
+  it("folds secondary outranking claims on the same primary segment into the highest-scoring claim and shares one dense rank per segment", () => {
+    const units = [
+      unit({ id: "c1a", unitKind: "CLAIM", sourceSegmentIds: ["s1"], claimIds: ["k1"], score: 0.9, ranks: { vector: 1 } }),
+      unit({ id: "c1b", unitKind: "CLAIM", sourceSegmentIds: ["s1"], claimIds: ["k2"], score: 0.8, ranks: { vector: 2, fts: 3 } }),
+      unit({ id: "c1c", unitKind: "CLAIM", sourceSegmentIds: ["s1"], claimIds: ["k3"], score: 0.7, ranks: { vector: 3 } }),
+      unit({ id: "w1", unitKind: "SEGMENT_WINDOW", sourceSegmentIds: ["s1"], score: 0.4, ranks: { vector: 4 } }),
+      unit({ id: "w2", unitKind: "SEGMENT_WINDOW", sourceSegmentIds: ["s2"], score: 0.3, ranks: { vector: 5 } }),
+      unit({ id: "w3", unitKind: "SEGMENT_WINDOW", sourceSegmentIds: ["s3"], score: 0.2, ranks: { vector: 6 } }),
+    ];
+    const collapsed = collapseClaimsIntoWindows(units);
+    // Top claim c1a stays alongside w1, while duplicate claims c1b/c1c fold into c1a.
+    expect(collapsed.map((item) => item.id)).toEqual(["c1a", "w1", "w2", "w3"]);
+    const topClaim = collapsed.find((item) => item.id === "c1a");
+    expect(topClaim?.claimIds.sort()).toEqual(["k1", "k2", "k3"]);
+    expect(topClaim?.ranks).toEqual({ vector: 1, fts: 3 });
+
+    const compacted = compactPathRanks(collapsed);
+    // c1a and w1 share primary segment s1, so both get dense vector rank 1; w2 gets 2, w3 gets 3.
+    expect(compacted.find((item) => item.id === "c1a")?.ranks.vector).toBe(1);
+    expect(compacted.find((item) => item.id === "w1")?.ranks.vector).toBe(1);
+    expect(compacted.find((item) => item.id === "w2")?.ranks.vector).toBe(2);
+    expect(compacted.find((item) => item.id === "w3")?.ranks.vector).toBe(3);
+  });
+
+  it("caps non-subject channel-leader slots when maxNonSubjectLeaders is set while keeping those units in fused rest", () => {
+    const units = [
+      unit({ id: "q1", authoredBySubject: false, score: 0.9, ranks: { vector: 1, fts: 1 } }),
+      unit({ id: "q2", authoredBySubject: false, score: 0.8, ranks: { vector: 2, fts: 2 } }),
+      unit({ id: "q3", authoredBySubject: false, score: 0.7, ranks: { fts: 3 } }),
+      unit({ id: "s1", authoredBySubject: true, score: 0.5, ranks: { vector: 3 } }),
+      unit({ id: "s2", authoredBySubject: true, score: 0.4, ranks: { fts: 4 } }),
+    ];
+    const ordered = reserveChannelLeaders(units, { vector: 3, fts: 4 }, { maxNonSubjectLeaders: 1 });
+    // Only q1 takes a non-subject leader slot; s1 and s2 promote ahead of q2 and q3, and nothing is dropped.
+    expect(ordered.map((item) => item.id)).toEqual(["q1", "s1", "s2", "q2", "q3"]);
   });
 });

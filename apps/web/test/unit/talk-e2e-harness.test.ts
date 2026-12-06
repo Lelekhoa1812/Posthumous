@@ -6,7 +6,7 @@ import { createConversationMetricsTracker } from "@/lib/talk/conversation-metric
 import { isBackchannelOrNonSpeech, isDecisiveInterruption } from "@/lib/talk/false-barge-in";
 import { heardAtBargeIn } from "@/lib/talk/heard";
 import { buildTalkMetricsPayload, TalkMetricsPayloadSchema } from "@/lib/talk/metrics-payload";
-import { parseStreamingWavHeader, StreamResampler } from "@/lib/talk/stream-player";
+import { parseStreamingWavHeader, shouldUseMediaStreamAec, StreamResampler } from "@/lib/talk/stream-player";
 
 const WEB_ROOT = resolve(import.meta.dirname, "../..");
 const REPO_ROOT = resolve(WEB_ROOT, "../..");
@@ -21,9 +21,12 @@ const EXPECTED_CHECK_IDS = [
   "inter-segment-prefetch-ordering",
   "autoplay-notallowed-recovery",
   "telemetry-invariant7-allowlist",
+  "mid-sentence-pcm-hold-resume",
+  "multi-turn-en-vi-stress-aec",
+  "thinking-cue-settle-no-overlap",
 ] as const;
 
-describe("Wave 13A talk-e2e.mjs harness: syntax, zero-secret posture, and scenario invariants", () => {
+describe("Wave 13A/15B talk-e2e.mjs harness: syntax, zero-secret posture, and scenario invariants", () => {
   const source = readFileSync(HARNESS_SCRIPT, "utf8");
 
   it("passes `node --check scripts/ui/talk-e2e.mjs` cleanly", () => {
@@ -36,7 +39,8 @@ describe("Wave 13A talk-e2e.mjs harness: syntax, zero-secret posture, and scenar
     }).not.toThrow();
   });
 
-  it("defines all 7 live Chromium checks, CLI --json support, strict error gates, and required asset routes", () => {
+  it("defines all 10 live Chromium checks, CLI --json support, strict error gates, and required asset routes", () => {
+    expect(EXPECTED_CHECK_IDS).toHaveLength(10);
     for (const id of EXPECTED_CHECK_IDS) {
       expect(source).toContain(`"${id}"`);
     }
@@ -52,6 +56,11 @@ describe("Wave 13A talk-e2e.mjs harness: syntax, zero-secret posture, and scenar
     expect(source).toContain("bargeInStop");
     expect(source).toContain("nextSegmentTarget");
     expect(source).toContain("buildTalkMetricsPayload");
+    expect(source).toContain("pauseForHold");
+    expect(source).toContain("resumeFromHold");
+    expect(source).toContain("isPausedForHold");
+    expect(source).toContain("shouldUseMediaStreamAec");
+    expect(source).toContain("activeOwnerToken");
   });
 
   it("is self-contained and zero-secret (reads no provider keys or DB credentials)", () => {
@@ -70,8 +79,10 @@ describe("Wave 13A talk-e2e.mjs harness: syntax, zero-secret posture, and scenar
     for (const token of forbiddenSecretRefs) {
       expect(source).not.toContain(token);
     }
-    // Invariant 8: test-only mock autoplay gate is explicitly named as mock.
+    // Invariant 8: test-only mock autoplay and deferred cue play gates are explicitly named as mocks.
     expect(source).toContain("mockAutoplayUnlocked");
+    expect(source).toContain("mockDeferredCuePlayB");
+    expect(source).toContain("mockDeferredCuePlayC");
   });
 
   it("serves an existing AudioWorklet script that registers pcm-stream-processor", () => {
@@ -144,5 +155,32 @@ describe("Wave 13A talk-e2e.mjs harness: syntax, zero-secret posture, and scenar
     const payload = buildTalkMetricsPayload(tracker.snapshot(), "vi");
     expect(TalkMetricsPayloadSchema.safeParse(payload).success).toBe(true);
     expect(TalkMetricsPayloadSchema.safeParse({ ...payload, transcript: "leaked" }).success).toBe(false);
+
+    // Wave 15B AEC UA matrix invariants (Android & Firefox true; Desktop Chrome, Safari, iOS false)
+    expect(
+      shouldUseMediaStreamAec(
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.122 Mobile Safari/537.36",
+      ),
+    ).toBe(true);
+    expect(
+      shouldUseMediaStreamAec(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:128.0) Gecko/20100101 Firefox/128.0",
+      ),
+    ).toBe(true);
+    expect(
+      shouldUseMediaStreamAec(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+      ),
+    ).toBe(false);
+    expect(
+      shouldUseMediaStreamAec(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15",
+      ),
+    ).toBe(false);
+    expect(
+      shouldUseMediaStreamAec(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
+      ),
+    ).toBe(false);
   });
 });

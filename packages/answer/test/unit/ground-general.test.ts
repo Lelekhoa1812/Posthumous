@@ -76,6 +76,29 @@ describe("Wave 11A: speaker-name resolution, contemporaneous date binding and mi
     const vi = resolveUnnamedSpeakerQuotes("David nào sẽ mang ấm trà màu xanh?", pk, [bare]);
     expect(vi[0]?.text).toBe("David Tran, please bring the blue teapot to Sunday lunch.");
 
+    // Chat-export lines that include the raw "[timestamp] Speaker:" prefix still resolve to the clean named sentence.
+    const prefixed = verified("chat", SEG, "[15/03/2022, 10:14:40] David Tran: I will bring the blue teapot, Mum.", "CORROBORATED");
+    expect(resolveUnnamedSpeakerQuotes("David nào sẽ mang ấm trà màu xanh?", pk, [prefixed])[0]?.text).toBe(
+      "David Tran, please bring the blue teapot to Sunday lunch.",
+    );
+    expect(resolveUnnamedSpeakerQuotes("Which David will bring the blue teapot?", pk, [prefixed])[0]?.text).toBe(
+      "David Tran, please bring the blue teapot to Sunday lunch.",
+    );
+
+    // If no separate named prose sentence exists in the unit, the chat-prefixed line stays untouched.
+    const singleChat = pack([
+      unit({
+        unitId: "solo-chat",
+        text: "[15/03/2022, 10:14:40] David Tran: I will bring the blue teapot, Mum.",
+        authoredBySubject: false,
+        assertionKind: "THIRD_PARTY",
+      }),
+    ]);
+    const soloPrefixed = verified("solo-chat", SEG, "[15/03/2022, 10:14:40] David Tran: I will bring the blue teapot, Mum.", "CORROBORATED");
+    expect(resolveUnnamedSpeakerQuotes("David nào sẽ mang ấm trà màu xanh?", singleChat, [soloPrefixed])[0]?.text).toBe(
+      soloPrefixed.text,
+    );
+
     // Already-named quotes and subject-authored units stay untouched.
     const named = verified("chat", SEG, "David Tran, please bring the blue teapot to Sunday lunch.", "CORROBORATED");
     expect(resolveUnnamedSpeakerQuotes("Which David will bring the blue teapot?", pk, [named])[0]?.text).toBe(named.text);

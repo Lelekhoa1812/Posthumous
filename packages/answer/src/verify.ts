@@ -114,17 +114,22 @@ function matchForm(input: string): MatchForm {
   return { key, starts, ends };
 }
 
-/** True when two texts read the same once typography is set aside. Speaker labels are ignored. */
+/** True when two texts read the same once typography (and an optional sentence-initial case fold) is set aside. Speaker labels are ignored. */
 export function sameWords(a: string, b: string): boolean {
   const left = matchForm(displayQuote(a)).key;
-  return left.length > 0 && left === matchForm(displayQuote(b)).key;
+  const right = matchForm(displayQuote(b)).key;
+  if (left.length === 0 || left.length !== right.length) return false;
+  if (left === right) return true;
+  return left.slice(1) === right.slice(1) && left[0]!.toLowerCase() === right[0]!.toLowerCase();
 }
+
+const UPPERCASE_LETTER_START = /^\p{Lu}/u;
 
 /**
  * Finds a model quote in a unit. An exact match wins. Otherwise typography and whitespace may differ, because
  * transcripts are hard-wrapped and carry curly quotes and em-dashes that a copy often writes as straight quotes or
- * hyphens. Words and their order stay exact. The returned text is the source's own span, so what we cite is always
- * verbatim from the unit.
+ * hyphens. When a spoken false-start precedes a clause (e.g. "I—my family..."), capitalising the first letter of
+ * the resumed sentence also resolves to the source's own verbatim span. Words and their order stay exact.
  */
 export function locateQuote(text: string, quote: string): { start: number; text: string } | null {
   const exact = text.indexOf(quote);
@@ -137,10 +142,26 @@ export function locateQuote(text: string, quote: string): { start: number; text:
   if (!needle) return null;
   const source = matchForm(text);
   const hit = source.key.indexOf(needle);
-  if (hit < 0) return null;
-  const start = source.starts[hit]!;
-  const end = source.ends[hit + needle.length - 1]!;
-  return { start, text: text.slice(start, end) };
+  if (hit >= 0) {
+    const start = source.starts[hit]!;
+    const end = source.ends[hit + needle.length - 1]!;
+    return { start, text: text.slice(start, end) };
+  }
+  if (UPPERCASE_LETTER_START.test(needle)) {
+    const lowered = needle[0]!.toLowerCase() + needle.slice(1);
+    let from = 0;
+    while (from < source.key.length) {
+      const idx = source.key.indexOf(lowered, from);
+      if (idx < 0) break;
+      const start = source.starts[idx]!;
+      const end = source.ends[idx + lowered.length - 1]!;
+      if (!isQuoteFragment(text, start, text.slice(start, end))) {
+        return { start, text: text.slice(start, end) };
+      }
+      from = idx + 1;
+    }
+  }
+  return null;
 }
 
 function firstPerson(text: string): boolean {
@@ -158,12 +179,26 @@ function classMismatch(kind: Proposition["kind"], spans: SupportSpan[]): boolean
 
 const LOWERCASE_LETTER_START = /^\p{Ll}/u;
 const QUOTE_BOUNDARY_BEFORE = /[.!?…:\n"“'‘(\[{]/;
+const FALSE_START_DASH = /[—–]/;
+const FALSE_START_PREFIX = /^(?:[\p{L}'’]+(?:\s+[\p{L}'’]+){0,2})$/u;
 const ABBREVIATION = /\b(?:Mr|Mrs|Ms|Dr|Gen|Col|Lt|Capt|Sgt|Maj|Adm|Jr|Sr|St|No|Prof|Gov|Sen|Rep|Rev|Inc|Ltd|Co|Corp|vs|etc|e\.g|i\.e|U\.S|U\.S\.A|a\.m|p\.m|[A-Z])\.$/i;
+
+/**
+ * True when an em/en-dash at `dashIndex` ends a brief spoken false-start right after a sentence or turn boundary
+ * (for example "BORMAN: I—my family..." or "And I—last thing..."), rather than a mid-clause aside.
+ */
+function isFalseStartDash(unitText: string, dashIndex: number): boolean {
+  if (!FALSE_START_DASH.test(unitText[dashIndex] ?? "")) return false;
+  let boundary = dashIndex - 1;
+  while (boundary >= 0 && !QUOTE_BOUNDARY_BEFORE.test(unitText[boundary]!)) boundary -= 1;
+  const prefix = unitText.slice(boundary + 1, dashIndex).trim();
+  return prefix.length > 0 && prefix.length <= 24 && FALSE_START_PREFIX.test(prefix);
+}
 
 /**
  * Rejects mid-sentence lowercase fragments such as "going around 10 times" cut out of a longer sentence.
  * A lowercase start is still allowed at unit start, after a line break, speaker colon, opening quote/bracket,
- * or sentence-ending punctuation.
+ * sentence-ending punctuation, or a brief spoken false-start dash (e.g. "I—my family...").
  */
 function isQuoteFragment(unitText: string, charStart: number, quote: string): boolean {
   if (charStart <= 0) return false;
@@ -172,7 +207,9 @@ function isQuoteFragment(unitText: string, charStart: number, quote: string): bo
   let i = charStart - 1;
   while (i >= 0 && (unitText[i] === " " || unitText[i] === "\t" || unitText[i] === "\r")) i -= 1;
   if (i < 0) return false;
-  return !QUOTE_BOUNDARY_BEFORE.test(unitText[i]!);
+  if (QUOTE_BOUNDARY_BEFORE.test(unitText[i]!)) return false;
+  if (isFalseStartDash(unitText, i)) return false;
+  return true;
 }
 
 /** Counts terminal sentences in a quote while ignoring abbreviations, middle initials and ellipses. */

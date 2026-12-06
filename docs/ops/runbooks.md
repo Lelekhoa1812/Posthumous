@@ -367,5 +367,16 @@ Run every gate below in order before promoting a release to production. Any fail
 ### Post-Deploy Verification
 
 1. Confirm all three Vercel schedules in [`apps/web/vercel.ts`](../../apps/web/vercel.ts) (`outbox-drain`, `lease-sweeper`, `voice-reconcile`) complete with HTTP `200` on their next 15-minute tick.
-2. When production traffic is active, run the SLO latency report (`pnpm --filter @posthumous/evaluation latency -- --days 7`) and verify objectives in [`docs/ops/slo.md`](./slo.md).
+2. Run the live operator SLO check (read-only metadata query over Postgres `public.turns` and optional MongoDB `talk_metrics` — zero subject content, zero secrets printed, Invariant 7):
+   ```bash
+   set -a && source .env && set +a
+   # Production (default NEON_POSTGRES_URL; zero-turn staging exits 0 as not_measured unless --fail-on-empty):
+   pnpm ops:slo-check -- --live --days 7
+
+   # Staging / test-branch verification (safe read-only against NEON_POSTGRES_URL_TEST):
+   pnpm ops:slo-check -- --live --db-url-env NEON_POSTGRES_URL_TEST --days 7 --json
+   ```
+   - `--days` defaults to `7` (clamped `1..90`). If MongoDB env (`MONGODB_APP_URI` / `MONGODB_URI`) is unset, voice telemetry is skipped gracefully (`mongo: "unconfigured"`).
+   - Hard SLO breaches (TTFA p50/p95, barge-in stop p95, server stages p95, failure rate, outcome-unknown rate) exit `1`; configuration/connection errors exit `2` with all credentials redacted.
+   - For a per-stage p50/p95/max breakdown, also run `pnpm --filter @posthumous/evaluation latency -- --days 7` and verify objectives in [`docs/ops/slo.md`](./slo.md).
 3. Record the verified release commit, migration head, and smoke verification outcome in `BUILD_STATE.md`.

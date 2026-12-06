@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-// Live Playwright Chromium Full-Duplex Voice-Room E2E Harness (Wave 13A).
+// Live Playwright Chromium Full-Duplex Voice-Room E2E Harness (Wave 13A + Wave 15B).
 //
 // Self-contained, zero-secret, deterministic harness that:
 //   1. Bundles the real Posthumous browser talk modules via esbuild (resolved from apps/web's tsx).
 //   2. Serves apps/web/public (including /audio/pcm-stream-worklet.js and Smart Turn ONNX if present)
 //      plus deterministic RIFF/WAVE PCM streams from an ephemeral localhost HTTP server.
-//   3. Executes 7 live Chromium checks verifying AudioWorklet playback, click-free micro-fades & ring cap,
+//   3. Executes 10 live Chromium checks verifying AudioWorklet playback, click-free micro-fades & ring cap,
 //      exact rational 24 kHz -> 44.1 kHz resampling, EN+VI barge-in/backchannel discrimination,
-//      inter-segment prefetch ordering, real Autoplay NotAllowedError recovery, and Invariant 7 telemetry.
+//      inter-segment prefetch ordering, real Autoplay NotAllowedError recovery, Invariant 7 telemetry,
+//      mid-sentence PCM hold/resume & held bargeInStop(), 4-turn EN+VI full-duplex stress + MediaStream AEC,
+//      and thinking-cue settle() pending-play() zero-overlap ownership isolation.
 //
 // Usage:
 //   node scripts/ui/talk-e2e.mjs [--json] [--out report.json] [--only check1,check2]
@@ -35,6 +37,9 @@ export const CHECK_SPECS = [
   { id: "inter-segment-prefetch-ordering", title: "Inter-segment prefetch ordering (seg 0 -> seg 1)" },
   { id: "autoplay-notallowed-recovery", title: "Autoplay NotAllowedError graceful tap-to-play recovery" },
   { id: "telemetry-invariant7-allowlist", title: "Invariant 7 telemetry allowlist (bounded KPIs only)" },
+  { id: "mid-sentence-pcm-hold-resume", title: "Mid-sentence PCM pauseForHold(), resumeFromHold() & held bargeInStop()" },
+  { id: "multi-turn-en-vi-stress-aec", title: "4-turn EN+VI full-duplex stress & MediaStream AEC UA routing" },
+  { id: "thinking-cue-settle-no-overlap", title: "Thinking cue settle() pending-play() abort & owner-token isolation" },
 ];
 
 export const FORBIDDEN_TELEMETRY_KEYS = [
@@ -1297,6 +1302,762 @@ async function runCheckTelemetryInvariant7(page) {
   };
 }
 
+/**
+ * Check 8: Mid-sentence PCM hold & resume without re-fetch, plus immediate held bargeInStop().
+ * Exercises Wave 14A's real PcmStreamPlayer.pauseForHold(), resumeFromHold(), and bargeInStop()
+ * against live 24 kHz RIFF/WAVE streams in Chromium.
+ */
+async function runCheckMidSentencePcmHoldResume(page) {
+  const runId = `e2e-hold-resume-${Date.now()}`;
+  const res = await page.evaluate(async (id) => {
+    const { createPcmStreamPlayer, PCM_WORKLET_URL } = window.__TALK_E2E__;
+    const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    const ctx = new AudioContext({ sampleRate: 24_000 });
+    const player = await createPcmStreamPlayer({ audioContext: ctx, workletUrl: PCM_WORKLET_URL });
+
+    // 8a. Stream a 750 ms 24 kHz PCM segment, pause mid-sentence, verify playedMs stays frozen
+    //     and HTTP stream completes without abort, then resumeFromHold() from the exact millisecond.
+    const resp1 = await fetch(
+      `/api/test/pcm-stream?runId=${encodeURIComponent(id)}&line=0&segment=0&durationMs=750&chunks=15&chunkDelayMs=15`,
+    );
+    let firstAudioCount = 0;
+    let holdFlowPromise = null;
+
+    const play1Promise = player.playStream(resp1.body, {
+      onFirstAudio: () => {
+        firstAudioCount += 1;
+        holdFlowPromise = (async () => {
+          await waitMs(130);
+          const holdRes = await player.pauseForHold();
+          const isPausedRightAfterHold = player.isPausedForHold;
+          const ctxStateAtHold = ctx.state;
+
+          // Allow any worklet progress event posted immediately pre-suspend to settle on the MessagePort.
+          await waitMs(25);
+          const playedMsHeldStart = player.getPlayedMs();
+
+          // Hold for 160 ms while remaining stream chunks finish buffering into the ring buffer.
+          await waitMs(160);
+          const playedMsHeldEnd = player.getPlayedMs();
+          const stillPausedAfterWait = player.isPausedForHold;
+          const ctxStateAfterWait = ctx.state;
+
+          // Resume from exact paused millisecond without flushing or re-fetching.
+          const resumed = await player.resumeFromHold();
+          const isPausedAfterResume = player.isPausedForHold;
+          const ctxStateAfterResume = ctx.state;
+          const playedMsAtResume = player.getPlayedMs();
+
+          return {
+            holdRes,
+            isPausedRightAfterHold,
+            ctxStateAtHold,
+            playedMsHeldStart,
+            playedMsHeldEnd,
+            stillPausedAfterWait,
+            ctxStateAfterWait,
+            resumed,
+            isPausedAfterResume,
+            ctxStateAfterResume,
+            playedMsAtResume,
+          };
+        })();
+      },
+    });
+
+    const play1Result = await play1Promise;
+    const holdFlow = holdFlowPromise ? await holdFlowPromise : null;
+
+    const logResp = await fetch(`/api/test/prefetch-log?runId=${encodeURIComponent(id)}`);
+    const serverLog = await logResp.json();
+
+    // 8b. Calling bargeInStop() while held flushes immediately (< 30 ms) and cancels the reader cleanly.
+    const resp2 = await fetch(
+      `/api/test/pcm-stream?runId=${encodeURIComponent(`${id}-barge`)}&line=1&segment=0&durationMs=1800&chunks=36&chunkDelayMs=30`,
+    );
+    let readerCancelled = false;
+    const upstreamReader = resp2.body.getReader();
+    const trackedStream = new ReadableStream({
+      async pull(controller) {
+        const { done, value } = await upstreamReader.read();
+        if (done) {
+          controller.close();
+        } else {
+          controller.enqueue(value);
+        }
+      },
+      async cancel(reason) {
+        readerCancelled = true;
+        await upstreamReader.cancel(reason).catch(() => undefined);
+      },
+    });
+
+    let heldStopPromise = null;
+    const play2Promise = player.playStream(trackedStream, {
+      onFirstAudio: () => {
+        heldStopPromise = (async () => {
+          await waitMs(120);
+          const hold2 = await player.pauseForHold();
+          const wasPausedBeforeStop = player.isPausedForHold;
+          await waitMs(30);
+          const t0 = performance.now();
+          const stopRes = await player.bargeInStop();
+          const bargeInStopLatencyMs = Math.round((performance.now() - t0) * 100) / 100;
+          return {
+            hold2Paused: hold2.paused,
+            wasPausedBeforeStop,
+            isPausedAfterStop: player.isPausedForHold,
+            stopPlayedMs: stopRes.playedMs,
+            bargeInStopLatencyMs,
+          };
+        })();
+      },
+    });
+
+    const play2Result = await play2Promise;
+    const heldStop = heldStopPromise ? await heldStopPromise : null;
+    // Allow deferred microtask reader.cancel() to complete cleanly.
+    await waitMs(15);
+
+    await player.dispose();
+    if (ctx.state !== "closed") await ctx.close();
+
+    return {
+      firstAudioCount,
+      holdFlow,
+      play1Result: {
+        aborted: play1Result.aborted,
+        playedMs: play1Result.playedMs,
+        durationMs: play1Result.durationMs,
+      },
+      serverFetchCount: serverLog.events.length,
+      serverFetchCompleted: serverLog.events[0]?.finishedAtMs !== null,
+      heldStop,
+      play2Aborted: play2Result.aborted,
+      readerCancelled,
+    };
+  }, runId);
+
+  assert(res.firstAudioCount === 1, `expected single onFirstAudio for resumed stream, got ${res.firstAudioCount}`);
+  assert(res.holdFlow !== null, "expected mid-sentence hold flow to execute");
+  assert(
+    res.holdFlow.holdRes.paused === true &&
+      res.holdFlow.isPausedRightAfterHold === true &&
+      res.holdFlow.stillPausedAfterWait === true,
+    `expected isPausedForHold === true throughout hold, got ${JSON.stringify(res.holdFlow)}`,
+  );
+  assert(
+    res.holdFlow.ctxStateAtHold === "suspended" && res.holdFlow.ctxStateAfterWait === "suspended",
+    `expected suspended AudioContext during hold, got ${res.holdFlow.ctxStateAtHold}/${res.holdFlow.ctxStateAfterWait}`,
+  );
+  assert(
+    res.holdFlow.playedMsHeldStart > 0 && res.holdFlow.playedMsHeldEnd === res.holdFlow.playedMsHeldStart,
+    `expected playedMs frozen during 160 ms hold (${res.holdFlow.playedMsHeldStart} -> ${res.holdFlow.playedMsHeldEnd})`,
+  );
+  assert(
+    res.holdFlow.resumed === true &&
+      res.holdFlow.isPausedAfterResume === false &&
+      res.holdFlow.ctxStateAfterResume === "running",
+    `expected clean resumeFromHold(), got ${JSON.stringify(res.holdFlow)}`,
+  );
+  assert(
+    res.holdFlow.playedMsAtResume === res.holdFlow.playedMsHeldEnd,
+    `expected resumeFromHold() to continue from exact frozen ms (${res.holdFlow.playedMsHeldEnd}), got ${res.holdFlow.playedMsAtResume}`,
+  );
+  assert(res.serverFetchCount === 1, `expected serverFetchCount === 1 (zero re-fetch), got ${res.serverFetchCount}`);
+  assert(res.serverFetchCompleted === true, "expected single HTTP PCM fetch to finish cleanly while held");
+  assert(
+    res.play1Result.aborted === false && res.play1Result.playedMs >= 680 && res.play1Result.durationMs >= 720,
+    `expected resumed 750 ms stream to finish smoothly, got ${JSON.stringify(res.play1Result)}`,
+  );
+  assert(res.heldStop !== null, "expected held bargeInStop() flow to execute");
+  assert(
+    res.heldStop.hold2Paused === true &&
+      res.heldStop.wasPausedBeforeStop === true &&
+      res.heldStop.isPausedAfterStop === false,
+    `expected held state before bargeInStop() and cleared after, got ${JSON.stringify(res.heldStop)}`,
+  );
+  assert(
+    res.heldStop.bargeInStopLatencyMs < 30,
+    `expected held bargeInStopLatencyMs < 30 ms, got ${res.heldStop.bargeInStopLatencyMs} ms`,
+  );
+  assert(res.play2Aborted === true, "expected held bargeInStop() to abort active stream");
+  assert(res.readerCancelled === true, "expected held bargeInStop() to cancel the stream reader cleanly");
+
+  return {
+    frozenPlayedMs: res.holdFlow.playedMsHeldStart,
+    resumedTotalPlayedMs: res.play1Result.playedMs,
+    serverFetchCount: res.serverFetchCount,
+    bargeInStopLatencyMs: res.heldStop.bargeInStopLatencyMs,
+    readerCancelled: res.readerCancelled,
+  };
+}
+
+/**
+ * Check 9: 4-turn alternating EN + VI full-duplex stress sequence + MediaStream AEC UA routing.
+ * Exercises a single reused PcmStreamPlayer across:
+ *   Turn 1: EN normal + backchannel "mm-hm" hold/resume
+ *   Turn 2: VI normal + backchannel "dạ" hold/resume
+ *   Turn 3: EN decisive barge-in "wait stop"
+ *   Turn 4: VI decisive barge-in "dừng lại"
+ * Plus shouldUseMediaStreamAec() across Android, Firefox, Desktop Chrome, Safari, and iOS UAs,
+ * and a live MediaStreamAudioDestinationNode -> <audio> playback smoke verification.
+ */
+async function runCheckMultiTurnEnViStressAec(page) {
+  const runId = `e2e-stress-envi-${Date.now()}`;
+  const res = await page.evaluate(async (id) => {
+    const {
+      createConversationMetricsTracker,
+      createPcmStreamPlayer,
+      heardAtBargeIn,
+      isBackchannelOrNonSpeech,
+      isDecisiveInterruption,
+      resolveBargeInState,
+      shouldUseMediaStreamAec,
+      PCM_WORKLET_URL,
+    } = window.__TALK_E2E__;
+    const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    const ctx = new AudioContext({ sampleRate: 24_000 });
+    const player = await createPcmStreamPlayer({ audioContext: ctx, workletUrl: PCM_WORKLET_URL });
+    const metrics = createConversationMetricsTracker();
+
+    const turns = [
+      { turn: 1, locale: "en", kind: "backchannel", utterance: "mm-hm", durationMs: 500, chunks: 10, chunkDelayMs: 12 },
+      { turn: 2, locale: "vi", kind: "backchannel", utterance: "dạ", durationMs: 500, chunks: 10, chunkDelayMs: 12 },
+      { turn: 3, locale: "en", kind: "barge_in", utterance: "wait stop", durationMs: 1500, chunks: 30, chunkDelayMs: 25 },
+      { turn: 4, locale: "vi", kind: "barge_in", utterance: "dừng lại", durationMs: 1500, chunks: 30, chunkDelayMs: 25 },
+    ];
+
+    const turnOutcomes = [];
+    const sampleLines = [
+      { kind: "ANSWER", text: "Line 0", voice: "SPEAK", sources: [] },
+      { kind: "ANSWER", text: "Line 1", voice: "SPEAK", sources: [] },
+    ];
+
+    for (const spec of turns) {
+      const isBc = isBackchannelOrNonSpeech(spec.utterance, spec.locale);
+      const isDecisive = isDecisiveInterruption(spec.utterance, spec.locale);
+      const turnMetricIdx = metrics.beginTurn({
+        locale: spec.locale,
+        speechEndMs: spec.turn * 1000,
+        transport: "pcm_stream",
+        provenanceVerified: true,
+      });
+
+      const resp = await fetch(
+        `/api/test/pcm-stream?runId=${encodeURIComponent(id)}&line=${spec.turn - 1}&segment=0&durationMs=${spec.durationMs}&chunks=${spec.chunks}&chunkDelayMs=${spec.chunkDelayMs}`,
+      );
+
+      let actionPromise = null;
+      const playPromise = player.playStream(resp.body, {
+        onFirstAudio: () => {
+          metrics.markFirstAudio(turnMetricIdx, spec.turn * 1000 + 180, {
+            transport: "pcm_stream",
+            provenanceVerified: true,
+          });
+          actionPromise = (async () => {
+            await waitMs(100);
+            const holdState = resolveBargeInState({
+              lines: sampleLines,
+              mode: "pcm",
+              playing: { index: 0, segment: 0, position: 0 },
+              next: null,
+              lastFinished: null,
+              pcmPlayedMs: player.getPlayedMs(),
+              audioState: null,
+            });
+
+            const holdRes = await player.pauseForHold();
+            const pausedDuringHold = player.isPausedForHold;
+            await waitMs(25);
+            const frozenStartMs = player.getPlayedMs();
+
+            if (spec.kind === "backchannel") {
+              metrics.recordBackchannelHold();
+              await waitMs(90);
+              const frozenEndMs = player.getPlayedMs();
+              const resumed = await player.resumeFromHold();
+              metrics.recordBackchannelResume();
+              metrics.recordFalseBargeInSuppressed();
+              return {
+                holdStateKind: holdState.kind,
+                pausePcmInPlace: holdState.kind === "hold" ? holdState.pausePcmInPlace === true : false,
+                holdPaused: holdRes.paused,
+                pausedDuringHold,
+                frozenStartMs,
+                frozenEndMs,
+                resumed,
+                stopLatencyMs: null,
+                heardCutLineIndex: null,
+              };
+            }
+
+            const t0 = performance.now();
+            const stopRes = await player.bargeInStop();
+            const stopLatencyMs = Math.round((performance.now() - t0) * 100) / 100;
+            metrics.recordDecisiveBargeIn(stopLatencyMs);
+            const heard = heardAtBargeIn({
+              lines: sampleLines,
+              playing: { index: 0, segment: 0, playedMs: stopRes.playedMs },
+              lastFinished: null,
+            });
+            return {
+              holdStateKind: holdState.kind,
+              pausePcmInPlace: holdState.kind === "hold" ? holdState.pausePcmInPlace === true : false,
+              holdPaused: holdRes.paused,
+              pausedDuringHold,
+              frozenStartMs,
+              frozenEndMs: frozenStartMs,
+              resumed: false,
+              stopLatencyMs,
+              heardCutLineIndex: heard.heard.cutLineIndex,
+            };
+          })();
+        },
+      });
+
+      const playResult = await playPromise;
+      const action = actionPromise ? await actionPromise : null;
+
+      turnOutcomes.push({
+        turn: spec.turn,
+        locale: spec.locale,
+        kind: spec.kind,
+        isBc,
+        isDecisive,
+        aborted: playResult.aborted,
+        playedMs: playResult.playedMs,
+        action,
+      });
+    }
+
+    const logResp = await fetch(`/api/test/prefetch-log?runId=${encodeURIComponent(id)}`);
+    const serverLog = await logResp.json();
+
+    await player.dispose();
+    if (ctx.state !== "closed") await ctx.close();
+
+    // Verify shouldUseMediaStreamAec() across Android, Firefox, Desktop Chrome, Safari, and iOS UAs.
+    const uaMatrix = [
+      {
+        label: "android-chrome",
+        ua: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.122 Mobile Safari/537.36",
+        expected: true,
+      },
+      {
+        label: "android-firefox",
+        ua: "Mozilla/5.0 (Android 14; Mobile; rv:128.0) Gecko/128.0 Firefox/128.0",
+        expected: true,
+      },
+      {
+        label: "desktop-firefox",
+        ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:128.0) Gecko/20100101 Firefox/128.0",
+        expected: true,
+      },
+      {
+        label: "desktop-chrome",
+        ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        expected: false,
+      },
+      {
+        label: "desktop-safari",
+        ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15",
+        expected: false,
+      },
+      {
+        label: "ios-safari",
+        ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
+        expected: false,
+      },
+    ].map((row) => ({
+      label: row.label,
+      expected: row.expected,
+      actual: shouldUseMediaStreamAec(row.ua),
+    }));
+
+    // Live Chromium MediaStreamAudioDestinationNode -> <audio> AEC graph playback check.
+    const aecPlayer = await createPcmStreamPlayer({
+      workletUrl: PCM_WORKLET_URL,
+      useMediaStreamAec: true,
+    });
+    const aecResp = await fetch(
+      `/api/test/pcm-stream?runId=${encodeURIComponent(`${id}-aec`)}&line=0&segment=0&durationMs=160&chunks=4&chunkDelayMs=5`,
+    );
+    const aecResult = await aecPlayer.playStream(aecResp.body);
+    await aecPlayer.dispose();
+
+    const snap = metrics.snapshot();
+    return {
+      turnOutcomes,
+      serverFetchCount: serverLog.events.length,
+      uaMatrix,
+      aecGraphPlayedMs: aecResult.playedMs,
+      aecGraphAborted: aecResult.aborted,
+      metricsSummary: {
+        turnCount: snap.turnCount,
+        backchannelHolds: snap.bargeIn.backchannelHoldCount,
+        backchannelResumes: snap.bargeIn.backchannelResumeCount,
+        decisiveBargeIns: snap.bargeIn.decisiveCount,
+      },
+    };
+  }, runId);
+
+  assert(res.turnOutcomes.length === 4, `expected 4 stress turns, got ${res.turnOutcomes.length}`);
+  assert(res.serverFetchCount === 4, `expected exactly 4 server fetches (zero re-fetch on hold/resume), got ${res.serverFetchCount}`);
+
+  for (const t of res.turnOutcomes) {
+    assert(t.action !== null, `turn ${t.turn} action did not run`);
+    assert(
+      t.action.holdStateKind === "hold" && t.action.pausePcmInPlace === true && t.action.holdPaused === true && t.action.pausedDuringHold === true,
+      `turn ${t.turn} (${t.locale}) failed in-place PCM hold: ${JSON.stringify(t.action)}`,
+    );
+    if (t.kind === "backchannel") {
+      assert(t.isBc === true && t.isDecisive === false, `turn ${t.turn} (${t.locale}) misclassified backchannel`);
+      assert(
+        t.action.frozenEndMs === t.action.frozenStartMs,
+        `turn ${t.turn} (${t.locale}) playedMs moved during hold (${t.action.frozenStartMs} -> ${t.action.frozenEndMs})`,
+      );
+      assert(t.action.resumed === true, `turn ${t.turn} (${t.locale}) resumeFromHold() returned false`);
+      assert(t.aborted === false && t.playedMs >= 440, `turn ${t.turn} (${t.locale}) failed to complete after resume: ${JSON.stringify(t)}`);
+    } else {
+      assert(t.isBc === false && t.isDecisive === true, `turn ${t.turn} (${t.locale}) misclassified decisive barge-in`);
+      assert(t.aborted === true, `turn ${t.turn} (${t.locale}) decisive barge-in did not abort playback`);
+      assert(
+        typeof t.action.stopLatencyMs === "number" && t.action.stopLatencyMs < 30,
+        `turn ${t.turn} (${t.locale}) held bargeInStop took ${t.action.stopLatencyMs} ms (>= 30 ms)`,
+      );
+      assert(t.action.heardCutLineIndex === 0, `turn ${t.turn} (${t.locale}) expected heardCutLineIndex=0, got ${t.action.heardCutLineIndex}`);
+    }
+  }
+
+  for (const row of res.uaMatrix) {
+    assert(
+      row.actual === row.expected,
+      `shouldUseMediaStreamAec mismatch for ${row.label}: expected ${row.expected}, got ${row.actual}`,
+    );
+  }
+  assert(
+    res.aecGraphAborted === false && res.aecGraphPlayedMs > 0,
+    `expected live useMediaStreamAec=true graph to play cleanly, got aborted=${res.aecGraphAborted}, playedMs=${res.aecGraphPlayedMs}`,
+  );
+  assert(
+    res.metricsSummary.turnCount === 4 &&
+      res.metricsSummary.backchannelHolds === 2 &&
+      res.metricsSummary.backchannelResumes === 2 &&
+      res.metricsSummary.decisiveBargeIns === 2,
+    `unexpected 4-turn metrics summary: ${JSON.stringify(res.metricsSummary)}`,
+  );
+
+  return {
+    turnsCompleted: res.turnOutcomes.length,
+    serverFetchCount: res.serverFetchCount,
+    uaChecksPassed: res.uaMatrix.length,
+    aecGraphPlayedMs: res.aecGraphPlayedMs,
+  };
+}
+
+/**
+ * Check 10: Real Chromium <audio> thinking-cue settle() pending-play() abort & owner-token isolation.
+ * Mirrors useThinkingCue's exact token + activeOwnerToken rules on real Chromium HTMLAudioElements:
+ *   10a. Unmocked native element.play() immediately interrupted by settle() -> paused, currentTime 0, zero unhandled rejections.
+ *   10b. Pending play() resolving AFTER settle() -> post-await activeOwnerToken guard immediately pauses the real <audio>
+ *        element (paused === true, currentTime === 0, zero overlap over answer audio).
+ *   10c. Newer begin() token retains ownership cleanly when an older superseded play() resolves late.
+ */
+async function runCheckThinkingCueSettleNoOverlap(page) {
+  const res = await page.evaluate(async () => {
+    const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
+    const unhandled = [];
+    const onUnhandled = (event) => unhandled.push(String(event.reason));
+    window.addEventListener("unhandledrejection", onUnhandled);
+
+    const wavResp = await fetch("/api/test/pcm-stream?durationMs=900&chunks=1&chunkDelayMs=0&finalised=1");
+    const wavBlob = await wavResp.blob();
+    const blobUrl = URL.createObjectURL(wavBlob);
+
+    /**
+     * Exact state machine mirroring useThinkingCue (apps/web/src/components/talk/use-thinking-cue.ts)
+     * operating on a real Chromium HTMLAudioElement.
+     */
+    function createRealCueController(audioEl, playInvoker) {
+      let token = 0;
+      let activeOwnerToken = null;
+      let finish = null;
+      let playing = false;
+      let staleGuardPausedCount = 0;
+      let staleGuardSkippedOwnerCount = 0;
+
+      function stop() {
+        token += 1;
+        activeOwnerToken = null;
+        audioEl.pause();
+        try {
+          audioEl.currentTime = 0;
+        } catch {
+          // Ignore before metadata loads.
+        }
+        audioEl.volume = 1;
+        const pending = finish;
+        finish = null;
+        pending?.();
+        playing = false;
+      }
+
+      function settle() {
+        const pending = finish;
+        if (!pending) {
+          token += 1;
+          if (activeOwnerToken !== null) {
+            activeOwnerToken = null;
+            audioEl.pause();
+            try {
+              audioEl.currentTime = 0;
+            } catch {
+              // Ignore before metadata loads.
+            }
+          }
+          return Promise.resolve();
+        }
+        return new Promise((resolve) => {
+          const previous = finish;
+          const wrapped = () => {
+            if (finish === wrapped) finish = null;
+            previous?.();
+            resolve();
+          };
+          finish = wrapped;
+        });
+      }
+
+      function beginRun(url) {
+        stop();
+        const mine = token;
+        activeOwnerToken = mine;
+        audioEl.volume = 1;
+        if (audioEl.src !== url) audioEl.src = url;
+        try {
+          audioEl.currentTime = 0;
+        } catch {
+          // Ignore before metadata loads.
+        }
+
+        let settled = false;
+        let done = () => undefined;
+        const ended = new Promise((resolve) => {
+          const onEnd = () => {
+            if (mine === token && finish) finish();
+            else done();
+          };
+          done = () => {
+            if (settled) return;
+            settled = true;
+            audioEl.removeEventListener("ended", onEnd);
+            audioEl.removeEventListener("error", onEnd);
+            if (finish === done) finish = null;
+            if (activeOwnerToken === mine) activeOwnerToken = null;
+            if (mine === token) playing = false;
+            resolve();
+          };
+          audioEl.addEventListener("ended", onEnd);
+          audioEl.addEventListener("error", onEnd);
+        });
+
+        const lifecycle = (async () => {
+          try {
+            await playInvoker(audioEl, mine);
+          } catch {
+            if (mine === token && finish) finish();
+            else done();
+            return;
+          }
+          if (settled || mine !== token) {
+            if (activeOwnerToken === null || activeOwnerToken === mine) {
+              staleGuardPausedCount += 1;
+              audioEl.pause();
+              try {
+                audioEl.currentTime = 0;
+              } catch {
+                // Ignore before metadata loads.
+              }
+              if (activeOwnerToken === mine) activeOwnerToken = null;
+            } else {
+              staleGuardSkippedOwnerCount += 1;
+            }
+            if (mine === token && finish) finish();
+            else done();
+            return;
+          }
+          finish = done;
+          playing = true;
+          await ended;
+        })();
+
+        return { mine, lifecycle };
+      }
+
+      return {
+        beginRun,
+        settle,
+        stop,
+        getState: () => ({
+          token,
+          activeOwnerToken,
+          playing,
+          staleGuardPausedCount,
+          staleGuardSkippedOwnerCount,
+          paused: audioEl.paused,
+          currentTime: audioEl.currentTime,
+        }),
+      };
+    }
+
+    try {
+      // 10a. Unmocked native Chromium <audio>.play() interrupted immediately by settle().
+      const nativeAudio = new Audio();
+      nativeAudio.preload = "auto";
+      nativeAudio.setAttribute("playsinline", "true");
+      const nativeCue = createRealCueController(nativeAudio, (el) => el.play());
+      const runA = nativeCue.beginRun(blobUrl);
+      await nativeCue.settle();
+      await runA.lifecycle;
+      await waitMs(50);
+      const stateA = nativeCue.getState();
+
+      // 10b. Test-only mockDeferredCuePlay holds play() pending across settle(), then triggers real nativePlay()
+      //      so Chromium transitions <audio> to playing right as play() resolves -> activeOwnerToken guard MUST pause it.
+      const raceAudio = new Audio();
+      raceAudio.preload = "auto";
+      raceAudio.setAttribute("playsinline", "true");
+      let releaseRacePlay = null;
+      const mockDeferredCuePlayB = (el) =>
+        new Promise((resolvePlay, rejectPlay) => {
+          releaseRacePlay = () => {
+            el.play().then(resolvePlay, rejectPlay);
+          };
+        });
+      const raceCue = createRealCueController(raceAudio, mockDeferredCuePlayB);
+      const runB = raceCue.beginRun(blobUrl);
+      await raceCue.settle();
+      const stateBAfterSettle = raceCue.getState();
+      releaseRacePlay();
+      await runB.lifecycle;
+      await waitMs(60);
+      const stateBAfterLateResolve = raceCue.getState();
+
+      // 10c. Run 1 play() stays pending -> settle() -> Run 2 begins and plays real WAV audio ->
+      //      Run 1 stale play() resolves late -> activeOwnerToken belongs to Run 2 so Run 2 keeps playing cleanly.
+      const sharedAudio = new Audio();
+      sharedAudio.preload = "auto";
+      sharedAudio.setAttribute("playsinline", "true");
+      let releaseStaleRun1 = null;
+      let run2PlayResolved = null;
+      const run2StartedPromise = new Promise((r) => {
+        run2PlayResolved = r;
+      });
+      let invocationCount = 0;
+      const mockDeferredCuePlayC = (el) => {
+        invocationCount += 1;
+        if (invocationCount === 1) {
+          // Hold Run 1's play() promise pending without interrupting Run 2 later.
+          return new Promise((resolveRun1) => {
+            releaseStaleRun1 = resolveRun1;
+          });
+        }
+        return el.play().then(() => {
+          run2PlayResolved();
+        });
+      };
+
+      const ownerCue = createRealCueController(sharedAudio, mockDeferredCuePlayC);
+      const runC1 = ownerCue.beginRun(blobUrl);
+      await ownerCue.settle();
+      const runC2 = ownerCue.beginRun(blobUrl);
+      await run2StartedPromise;
+      // Flush one tick so finish/playing are assigned on Run 2.
+      await waitMs(10);
+      const stateCBeforeStale = ownerCue.getState();
+
+      // Release Run 1's stale play() promise late while Run 2 owns the <audio> element.
+      releaseStaleRun1();
+      await runC1.lifecycle;
+      await waitMs(80);
+      const stateCAfterStale = ownerCue.getState();
+
+      // Cleanly stop Run 2 and confirm element returns to paused at 0.
+      ownerCue.stop();
+      await runC2.lifecycle;
+      const stateCAfterStop = ownerCue.getState();
+
+      return {
+        stateA,
+        stateBAfterSettle,
+        stateBAfterLateResolve,
+        runC2Mine: runC2.mine,
+        stateCBeforeStale,
+        stateCAfterStale,
+        stateCAfterStop,
+        unhandledRejections: unhandled.length,
+      };
+    } finally {
+      window.removeEventListener("unhandledrejection", onUnhandled);
+      URL.revokeObjectURL(blobUrl);
+    }
+  });
+
+  assert(
+    res.unhandledRejections === 0,
+    `expected 0 unhandled rejections in thinking-cue lifecycle, got ${res.unhandledRejections}`,
+  );
+  assert(
+    res.stateA.paused === true && res.stateA.currentTime === 0 && res.stateA.playing === false && res.stateA.activeOwnerToken === null,
+    `expected 10a native pending-play settle to stay paused at 0, got ${JSON.stringify(res.stateA)}`,
+  );
+  assert(
+    res.stateBAfterSettle.activeOwnerToken === null && res.stateBAfterSettle.paused === true,
+    `expected 10b settle() to clear owner token and pause, got ${JSON.stringify(res.stateBAfterSettle)}`,
+  );
+  assert(
+    res.stateBAfterLateResolve.staleGuardPausedCount === 1 &&
+      res.stateBAfterLateResolve.paused === true &&
+      res.stateBAfterLateResolve.currentTime === 0 &&
+      res.stateBAfterLateResolve.playing === false &&
+      res.stateBAfterLateResolve.activeOwnerToken === null,
+    `expected 10b late-resolved play() to pause immediately with zero overlap, got ${JSON.stringify(res.stateBAfterLateResolve)}`,
+  );
+  assert(
+    res.stateCBeforeStale.playing === true &&
+      res.stateCBeforeStale.paused === false &&
+      res.stateCBeforeStale.activeOwnerToken === res.runC2Mine,
+    `expected 10c Run 2 to own and play <audio>, got ${JSON.stringify(res.stateCBeforeStale)}`,
+  );
+  assert(
+    res.stateCAfterStale.staleGuardSkippedOwnerCount === 1 &&
+      res.stateCAfterStale.staleGuardPausedCount === 0 &&
+      res.stateCAfterStale.playing === true &&
+      res.stateCAfterStale.paused === false &&
+      res.stateCAfterStale.activeOwnerToken === res.runC2Mine &&
+      res.stateCAfterStale.currentTime > 0,
+    `expected 10c Run 2 to retain ownership and continue playing after Run 1 stale resolve, got ${JSON.stringify(res.stateCAfterStale)}`,
+  );
+  assert(
+    res.stateCAfterStop.paused === true &&
+      res.stateCAfterStop.currentTime === 0 &&
+      res.stateCAfterStop.playing === false &&
+      res.stateCAfterStop.activeOwnerToken === null,
+    `expected 10c stop() to pause cleanly at 0, got ${JSON.stringify(res.stateCAfterStop)}`,
+  );
+
+  return {
+    nativeSettlePaused: res.stateA.paused,
+    lateResolvePaused: res.stateBAfterLateResolve.paused,
+    lateResolveCurrentTime: res.stateBAfterLateResolve.currentTime,
+    newerOwnerRetained: res.stateCAfterStale.activeOwnerToken === res.runC2Mine && !res.stateCAfterStale.paused,
+    newerOwnerPlayedSec: Math.round(res.stateCAfterStale.currentTime * 1000) / 1000,
+  };
+}
+
 export async function runTalkE2eSuite(options = {}) {
   const only = options.only instanceof Set && options.only.size > 0 ? options.only : null;
   const startedAt = Date.now();
@@ -1315,6 +2076,9 @@ export async function runTalkE2eSuite(options = {}) {
     "inter-segment-prefetch-ordering": async (page) => runCheckInterSegmentPrefetchOrdering(page),
     "autoplay-notallowed-recovery": async () => runCheckAutoplayNotAllowedRecovery(browser, server.baseUrl),
     "telemetry-invariant7-allowlist": async (page) => runCheckTelemetryInvariant7(page),
+    "mid-sentence-pcm-hold-resume": async (page) => runCheckMidSentencePcmHoldResume(page),
+    "multi-turn-en-vi-stress-aec": async (page) => runCheckMultiTurnEnViStressAec(page),
+    "thinking-cue-settle-no-overlap": async (page) => runCheckThinkingCueSettleNoOverlap(page),
   };
 
   const selected = CHECK_SPECS.filter((spec) => !only || only.has(spec.id));
@@ -1401,7 +2165,7 @@ async function main() {
   if (asJson) {
     console.log(JSON.stringify(summary, null, 2));
   } else {
-    console.log("Wave 13A — Live Playwright Chromium Voice-Room E2E Harness");
+    console.log("Wave 13A/15B — Live Playwright Chromium Voice-Room E2E Harness");
     console.log("----------------------------------------------------------");
     for (const r of summary.results) {
       const detailSummary = r.details

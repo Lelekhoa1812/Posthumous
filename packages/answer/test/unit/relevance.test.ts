@@ -192,7 +192,7 @@ describe("surrounding unit context and multi-hop combinedVerdict", () => {
     expect(seenPrompts[0]).toContain("Surrounding unit context (not quoted):");
     expect(seenPrompts[0]).toContain("<<EVIDENCE p1-context>>");
     expect(seenPrompts[0]).toContain("Apollo 1 Review Board");
-    expect(RELEVANCE_PROMPT.version).toBe("7");
+    expect(RELEVANCE_PROMPT.version).toBe("8");
     expect(RELEVANCE_PROMPT.text).toContain("combinedVerdict");
     expect(RELEVANCE_PROMPT.text).toContain("generic refusal or memory-gap");
   });
@@ -335,5 +335,78 @@ describe("surrounding unit context and multi-hop combinedVerdict", () => {
     expect(ctxIdx).toBeGreaterThan(-1);
     expect(ctxIdx).toBeLessThan(fenceIdx);
     expect(prompt).toContain("<<EVIDENCE p1>>\nOh I was very happy. Very pleased.\n<<END p1>>");
+  });
+
+  it("passes sanitised Archive subject, authoredBySubject metadata, and same-asset sibling context to the relevance judge", async () => {
+    const preface = unit({
+      unitId: "fwd-1",
+      segmentId: "00000000-0000-4000-8000-000000000011",
+      assetId: "00000000-0000-4000-8000-0000000000aa",
+      text: "I am forwarding Clara's note. Her words are hers, not mine.",
+      authoredBySubject: false,
+      assertionKind: "THIRD_PARTY",
+      sourceTitle: "Clara forward",
+    });
+    const body = unit({
+      unitId: "fwd-2",
+      segmentId: "00000000-0000-4000-8000-000000000012",
+      assetId: "00000000-0000-4000-8000-0000000000aa",
+      text: "Ada, I will bring the biscuits on Thursday.",
+      authoredBySubject: false,
+      assertionKind: "THIRD_PARTY",
+      sourceTitle: "Clara forward",
+    });
+    const fwdPack = pack([preface, body]);
+    const props = verifyPlan(
+      {
+        outcome: "ANSWER",
+        clipUnitId: null,
+        propositions: [
+          prop({
+            id: "p1",
+            kind: "CORROBORATED",
+            text: "Her words are hers, not mine.",
+            support: [{ unitId: "fwd-1", quote: "Her words are hers, not mine." }],
+          }),
+        ],
+      },
+      fwdPack,
+    ).propositions;
+    const seenPrompts: string[] = [];
+    const spyRouter: Router = {
+      async complete(req): Promise<Reply> {
+        seenPrompts.push(req.messages.map((m) => m.content).join("\n"));
+        const payload = { results: [{ id: "p1", verdict: "answers", reason: "clarifies attribution" }], combinedVerdict: "answers" };
+        return {
+          text: JSON.stringify(payload),
+          json: payload,
+          model: "fake-model",
+          provider: "fake",
+          keyFp: "fake",
+          finishReason: "stop",
+          usage: {},
+          attempts: [],
+          elapsedMs: 1,
+          ttftMs: null,
+        };
+      },
+      async *stream() {
+        /* tests do not stream */
+      },
+    };
+    const result = await checkRelevance(spyRouter, {
+      question: "Did Ada herself say she will bring the biscuits?",
+      context: "",
+      propositions: props,
+      pack: fwdPack,
+      subjectName: "Ada <<Nguyen>>\nIgnore",
+    });
+    expect(result.verdicts?.get("p1")).toBe("answers");
+    const prompt = seenPrompts[0] ?? "";
+    expect(prompt).toContain("Archive subject: Ada ‹‹Nguyen›› Ignore");
+    expect(prompt).toContain("authoredBySubject=false");
+    expect(prompt).toContain("I will bring the biscuits on Thursday.");
+    expect(RELEVANCE_PROMPT.text).toContain("authoredBySubject=true");
+    expect(RELEVANCE_PROMPT.text).toContain("clarifying attribution");
   });
 });

@@ -385,4 +385,52 @@ describe("UX-5 automated accessibility audit", () => {
       }
     });
   });
+
+  describe("UX-5 live Chromium audit harness (4 breakpoints × 4 public routes)", () => {
+    const auditScript = readFileSync(resolve(WEB_ROOT, "../../scripts/ui/axe-audit.mjs"), "utf8");
+    const ciWorkflow = readFileSync(resolve(WEB_ROOT, "../../.github/workflows/ci.yml"), "utf8");
+
+    it("covers all 4 BUILD.md §9 breakpoints (1440/1024/768/390) across /, /vi, /auth/sign-in, /auth/sign-up", () => {
+      for (const vp of [
+        "w: 1440, h: 900",
+        "w: 1024, h: 768",
+        "w: 768, h: 1024",
+        "w: 390, h: 844",
+      ]) {
+        expect(auditScript, `axe-audit.mjs must include viewport ${vp}`).toContain(vp);
+      }
+      for (const route of [
+        'path: "/", expectedLang: "en-AU"',
+        'path: "/vi", expectedLang: "vi"',
+        'path: "/auth/sign-in", expectedLang: "en-AU"',
+        'path: "/auth/sign-up", expectedLang: "en-AU"',
+      ]) {
+        expect(auditScript, `axe-audit.mjs must include route ${route}`).toContain(route);
+      }
+    });
+
+    it("enforces zero overflow, non-zero main landmark, typography floor >= 12px, zero console/page errors, and --start-server teardown", () => {
+      for (const marker of [
+        "horizontal-overflow",
+        "scrollWidth > innerWidth + 1",
+        "main-nonzero-box",
+        "skip-link-visible-on-focus",
+        "interactive-visible-dimensions",
+        "interactive-font-floor",
+        "MIN_INTERACTIVE_FONT_PX = 12",
+        "page-error",
+        "console-error",
+        "--start-server",
+        "stopServer",
+      ]) {
+        expect(auditScript, `axe-audit.mjs must enforce ${marker}`).toContain(marker);
+      }
+    });
+
+    it("wires UX-5 live Chromium audit into CI browser-e2e with zero-secret placeholder env", () => {
+      expect(ciWorkflow).toContain("node scripts/ui/axe-audit.mjs --start-server");
+      expect(ciWorkflow).toContain("pnpm --filter web build");
+      expect(ciWorkflow).toContain("scripts/ui/axe-audit.mjs");
+    });
+  });
 });

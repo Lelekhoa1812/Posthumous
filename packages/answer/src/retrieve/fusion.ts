@@ -37,7 +37,7 @@ const VI_LETTER = /[ăâêôơưđáàảãạấầẩẫậắằẳẵặéè
 const PATHS: PathName[] = ["fts", "trigram", "vector"];
 
 /** Units leading a path that keep a place at the head of the pack order (see reserveChannelLeaders). */
-export const CHANNEL_LEADERS = { vector: 3, fts: 2 } as const;
+export const CHANNEL_LEADERS = { vector: 3, fts: 4 } as const;
 /** Vector leader slots when an English query has at most 3 non-stopword lexical tokens. */
 export const SPARSE_LEXICAL_VECTOR_LEADERS = 6;
 export const SPARSE_LEXICAL_TOKEN_MAX = 3;
@@ -400,14 +400,18 @@ function bestRanks(a: PathRanks, b: PathRanks): PathRanks {
 /**
  * When a CLAIM unit and a SEGMENT_WINDOW unit share a source segment, keep the window.
  * The window takes the claim ids and the better score and rank. The claim unit is removed.
+ * When multiple CLAIM units outrank their window (or have no window) on the same primary segment,
+ * keep only the highest-scoring claim and fold the duplicate claims' ids and best ranks into it.
  */
 export function collapseClaimsIntoWindows(units: FusionUnit[]): FusionUnit[] {
-  const clones = units.map((unit) => ({
-    ...unit,
-    claimIds: [...unit.claimIds],
-    sourceSegmentIds: [...unit.sourceSegmentIds],
-    ranks: { ...unit.ranks },
-  }));
+  const clones = units
+    .map((unit) => ({
+      ...unit,
+      claimIds: [...unit.claimIds],
+      sourceSegmentIds: [...unit.sourceSegmentIds],
+      ranks: { ...unit.ranks },
+    }))
+    .sort(compareScore);
   const windowBySegment = new Map<string, FusionUnit>();
   for (const unit of clones) {
     if (unit.unitKind !== "SEGMENT_WINDOW") continue;
@@ -416,6 +420,7 @@ export function collapseClaimsIntoWindows(units: FusionUnit[]): FusionUnit[] {
       if (!current || unit.score > current.score) windowBySegment.set(segmentId, unit);
     }
   }
+  const topClaimBySegment = new Map<string, FusionUnit>();
   const dropped = new Set<string>();
   for (const unit of clones) {
     if (unit.unitKind !== "CLAIM" || dropped.has(unit.id)) continue;
@@ -424,34 +429,64 @@ export function collapseClaimsIntoWindows(units: FusionUnit[]): FusionUnit[] {
       const window = windowBySegment.get(segmentId);
       if (window && window.id !== unit.id && (!target || window.score > target.score)) target = window;
     }
-    if (!target) continue;
-    // A higher-scoring claim is an independent contributor voice. Keep that unit.
-    if (unit.score > target.score) continue;
-    target.claimIds = [...new Set([...target.claimIds, ...unit.claimIds])];
-    if (unit.score > target.score) target.score = unit.score;
-    target.ranks = bestRanks(target.ranks, unit.ranks);
-    dropped.add(unit.id);
+    if (target && unit.score <= target.score) {
+      target.claimIds = [...new Set([...target.claimIds, ...unit.claimIds])];
+      target.ranks = bestRanks(target.ranks, unit.ranks);
+      dropped.add(unit.id);
+      continue;
+    }
+    // A higher-scoring claim is an independent voice, but secondary claims for the same primary
+    // segment fold into that top claim so duplicate claims cannot flood channel-leader ranks.
+    const primarySegment = unit.sourceSegmentIds[0];
+    if (primarySegment) {
+      const top = topClaimBySegment.get(primarySegment);
+      if (top) {
+        top.claimIds = [...new Set([...top.claimIds, ...unit.claimIds])];
+        top.ranks = bestRanks(top.ranks, unit.ranks);
+        dropped.add(unit.id);
+      } else {
+        topClaimBySegment.set(primarySegment, unit);
+      }
+    }
   }
   return clones.filter((unit) => !dropped.has(unit.id)).sort(compareScore);
 }
 
 /**
- * Re-index sparse vector and full-text ranks densely (1, 2, 3, …) after collapsing CLAIM units into
- * SEGMENT_WINDOWs so multiple claims from the same document do not consume channel-leader slots.
+ * Re-index sparse vector and full-text ranks densely (1, 2, 3, …) per distinct primary segment after
+ * collapsing CLAIM units into SEGMENT_WINDOWs so multiple units from the same segment do not consume
+ * multiple channel-leader slots.
  */
-export function compactPathRanks<T extends { ranks: PathRanks }>(units: T[]): T[] {
+export function compactPathRanks<T extends { id?: string; sourceSegmentIds?: readonly string[]; ranks: PathRanks }>(units: T[]): T[] {
   const out = units.map((unit) => ({ ...unit, ranks: { ...unit.ranks } }));
   for (const path of ["vector", "fts"] as const) {
     const ranked = out
-      .map((unit, index) => ({ index, rank: unit.ranks[path] }))
-      .filter((entry): entry is { index: number; rank: number } => entry.rank != null)
+      .map((unit, index) => ({
+        index,
+        rank: unit.ranks[path],
+        segKey: unit.sourceSegmentIds?.[0] ?? unit.id ?? String(index),
+      }))
+      .filter((entry): entry is { index: number; rank: number; segKey: string } => entry.rank != null)
       .sort((a, b) => a.rank - b.rank || a.index - b.index);
-    ranked.forEach((entry, dense) => {
-      out[entry.index]!.ranks[path] = dense + 1;
-    });
+    const segDense = new Map<string, number>();
+    let nextDense = 1;
+    for (const entry of ranked) {
+      let dense = segDense.get(entry.segKey);
+      if (dense == null) {
+        dense = nextDense;
+        nextDense += 1;
+        segDense.set(entry.segKey, dense);
+      }
+      out[entry.index]!.ranks[path] = dense;
+    }
   }
   return out;
 }
+
+export type ReserveLeaderOptions = {
+  /** Cap how many non-subject-authored units can claim channel-leader slots (remaining ones stay in fused order). */
+  maxNonSubjectLeaders?: number;
+};
 
 /**
  * Rank fusion rewards a unit that is moderately placed on several paths over one that is first on a single path. On
@@ -460,14 +495,25 @@ export function compactPathRanks<T extends { ranks: PathRanks }>(units: T[]): T[
  * Units that lead a path keep a place at the head of the list: vector rank <= `vector` or full-text rank <= `fts`.
  * The promoted units keep their fused order, then the rest follow in theirs. Nothing is added or removed.
  */
-export function reserveChannelLeaders<T extends { ranks: PathRanks }>(units: T[], leaders: { vector: number; fts: number } = CHANNEL_LEADERS): T[] {
+export function reserveChannelLeaders<T extends { ranks: PathRanks; authoredBySubject?: boolean }>(
+  units: T[],
+  leaders: { vector: number; fts: number } = CHANNEL_LEADERS,
+  opts?: ReserveLeaderOptions,
+): T[] {
   const lead: T[] = [];
   const rest: T[] = [];
+  const maxNonSubject = opts?.maxNonSubjectLeaders ?? Number.POSITIVE_INFINITY;
+  let nonSubjectLeads = 0;
   for (const unit of units) {
     const vector = unit.ranks.vector;
     const fts = unit.ranks.fts;
-    if ((vector != null && vector <= leaders.vector) || (fts != null && fts <= leaders.fts)) lead.push(unit);
-    else rest.push(unit);
+    const isLeader = (vector != null && vector <= leaders.vector) || (fts != null && fts <= leaders.fts);
+    if (isLeader && (unit.authoredBySubject !== false || nonSubjectLeads < maxNonSubject)) {
+      if (unit.authoredBySubject === false) nonSubjectLeads += 1;
+      lead.push(unit);
+    } else {
+      rest.push(unit);
+    }
   }
   return [...lead, ...rest];
 }
