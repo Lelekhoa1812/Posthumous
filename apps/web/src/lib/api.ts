@@ -16,6 +16,64 @@ const STATUS: Record<string, number> = {
 };
 
 const NO_STORE = { "cache-control": "no-store" };
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function expectedOrigin(request: Request): string | null {
+  try {
+    const url = new URL(request.url);
+    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    const host = forwardedHost || request.headers.get("host")?.trim() || url.host;
+    if (!host) return null;
+    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+    const proto = forwardedProto || url.protocol.replace(/:$/, "").toLowerCase();
+    if (proto !== "http" && proto !== "https") return null;
+    return new URL(`${proto}://${host}`).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Rejects cross-origin mutating requests to `/api/v1/**` with 403 `cross_origin_forbidden`.
+ * Allows non-browser/test requests that send neither `Origin` nor `Sec-Fetch-Site`.
+ */
+export function checkSameOrigin(request: Request): NextResponse | null {
+  if (!MUTATING_METHODS.has(request.method.toUpperCase())) return null;
+
+  let pathname: string;
+  try {
+    pathname = new URL(request.url).pathname;
+  } catch {
+    return problem(403, "cross_origin_forbidden");
+  }
+  if (!pathname.startsWith("/api/v1/")) return null;
+
+  const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  const origin = request.headers.get("origin")?.trim();
+
+  if (!secFetchSite && !origin) return null;
+
+  if (secFetchSite === "cross-site") {
+    return problem(403, "cross_origin_forbidden");
+  }
+
+  if (origin) {
+    let parsedOrigin: string;
+    try {
+      const parsed = new URL(origin);
+      if (parsed.origin === "null") return problem(403, "cross_origin_forbidden");
+      parsedOrigin = parsed.origin;
+    } catch {
+      return problem(403, "cross_origin_forbidden");
+    }
+    const expected = expectedOrigin(request);
+    if (!expected || parsedOrigin !== expected) {
+      return problem(403, "cross_origin_forbidden");
+    }
+  }
+
+  return null;
+}
 
 export class Unauthenticated extends Error {}
 
@@ -50,6 +108,8 @@ export function problem(status: number, code: string): NextResponse {
 
 /** Maps service errors to HTTP. Unknown errors become a 500 with no detail, so nothing sensitive leaks. */
 export async function handle(request: Request, fn: (actor: ServiceActor) => Promise<NextResponse>): Promise<NextResponse> {
+  const originBlocked = checkSameOrigin(request);
+  if (originBlocked) return originBlocked;
   try {
     const actor = await apiActor(request);
     return await fn(actor);

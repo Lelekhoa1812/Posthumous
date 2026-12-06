@@ -214,6 +214,20 @@ const cases: Input[] = [
   { name: "ADR8 opening only from draft", roles: ["OWNER"], action: "open_posthumous", state: "ENROLLED", deceased: true, flags: { posthumous_replica_exception: true }, consent: text, allow: false, reason: "invalid_subject_state" },
   { name: "ADR8 owner hears a deceased memorial voice without a grant", roles: ["OWNER"], action: "memorial_voice", deceased: true, flags: { synthetic_voice: true, posthumous_replica_exception: true }, consent: voice, allow: true, reason: "allow", obligations: ["disclose_ai", "persistent_disclosure"] },
   { name: "ADR8 viewer still needs a grant for a posthumous memorial", roles: ["VIEWER"], action: "memorial_voice", deceased: true, flags: { synthetic_voice: true, posthumous_replica_exception: true }, consent: voice, allow: false, reason: "grant_required" },
+  { name: "ADR8 owner can review evidence on a deceased draft memorial", roles: ["OWNER"], action: "review_evidence", state: "DRAFT", deceased: true, consent: archive, allow: true, reason: "allow" },
+  { name: "ADR8 owner can review evidence on an active deceased memorial", roles: ["OWNER"], action: "review_evidence", state: "ACTIVE_MEMORIAL", deceased: true, consent: archive, allow: true, reason: "allow" },
+  { name: "ADR8 owner cannot review evidence on a living subject", roles: ["OWNER"], action: "review_evidence", state: "ACTIVE_MEMORIAL", consent: archive, allow: false, reason: "role_insufficient" },
+  { name: "ADR8 owner who also holds reviewer is not blocked by assignment on deceased memorial", roles: ["OWNER", "REVIEWER"], action: "review_evidence", state: "ACTIVE_MEMORIAL", deceased: true, consent: archive, allow: true, reason: "allow" },
+  { name: "ADR8 owner who also holds contributor is not blocked by assignment on deceased memorial", roles: ["OWNER", "CONTRIBUTOR"], action: "contribute", state: "ACTIVE_MEMORIAL", deceased: true, consent: archive, allow: true, reason: "allow" },
+  { name: "lifecycle: frozen memorial refuses owner contribute", roles: ["OWNER"], action: "contribute", state: "FROZEN", deceased: true, consent: archive, allow: false, reason: "subject_frozen" },
+  { name: "lifecycle: frozen memorial refuses owner review_evidence", roles: ["OWNER"], action: "review_evidence", state: "FROZEN", deceased: true, consent: archive, allow: false, reason: "subject_frozen" },
+  { name: "lifecycle: deletion pending refuses owner contribute", roles: ["OWNER"], action: "contribute", state: "DELETION_PENDING", deceased: true, consent: archive, allow: false, reason: "subject_deletion_pending" },
+  { name: "lifecycle: deletion pending refuses owner review_evidence", roles: ["OWNER"], action: "review_evidence", state: "DELETION_PENDING", deceased: true, consent: archive, allow: false, reason: "subject_deletion_pending" },
+  { name: "lifecycle: deleted memorial refuses owner contribute", roles: ["OWNER"], action: "contribute", state: "DELETED", deceased: true, consent: archive, allow: false, reason: "subject_deleted" },
+  { name: "lifecycle: deleted memorial refuses owner review_evidence", roles: ["OWNER"], action: "review_evidence", state: "DELETED", deceased: true, consent: archive, allow: false, reason: "subject_deleted" },
+  { name: "lifecycle: frozen memorial refuses contributor contribute", roles: ["CONTRIBUTOR"], action: "contribute", state: "FROZEN", assigned: true, consent: archive, allow: false, reason: "subject_frozen" },
+  { name: "lifecycle: deletion pending refuses reviewer review_evidence", roles: ["REVIEWER"], action: "review_evidence", state: "DELETION_PENDING", assigned: true, consent: archive, allow: false, reason: "subject_deletion_pending" },
+  { name: "lifecycle: non-deceased draft refuses subject review_evidence", roles: ["SUBJECT"], action: "review_evidence", state: "DRAFT", consent: archive, allow: false, reason: "invalid_subject_state" },
 ];
 
 describe("ABAC", () => {

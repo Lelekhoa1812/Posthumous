@@ -43,13 +43,25 @@ export async function POST(request: Request, ctx: RouteContext<"/api/v1/talk/[se
 
   const encoder = new TextEncoder();
   let closed = false;
+  let beat: ReturnType<typeof setInterval> | null = null;
+  const stopHeartbeat = () => {
+    if (beat !== null) {
+      clearInterval(beat);
+      beat = null;
+    }
+  };
   const stream = new ReadableStream({
     async start(controller) {
       const send = (chunk: string) => {
         if (closed) return;
-        controller.enqueue(encoder.encode(chunk));
+        try {
+          controller.enqueue(encoder.encode(chunk));
+        } catch {
+          closed = true;
+          stopHeartbeat();
+        }
       };
-      const beat = setInterval(() => send(encodeHeartbeat()), TALK_HEARTBEAT_MS);
+      beat = setInterval(() => send(encodeHeartbeat()), TALK_HEARTBEAT_MS);
       send(encodeSse("accepted", { requestId: parsed.data.requestId }));
       send(encodeSse("processing", { requestId: parsed.data.requestId }));
       try {
@@ -68,7 +80,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/v1/talk/[se
       } catch (err) {
         send(encodeSse("error", { code: talkErrorCode(err) }));
       } finally {
-        clearInterval(beat);
+        stopHeartbeat();
         closed = true;
         try {
           controller.close();
@@ -79,6 +91,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/v1/talk/[se
     },
     cancel() {
       closed = true;
+      stopHeartbeat();
     },
   });
   return new Response(stream, {

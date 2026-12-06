@@ -1,5 +1,6 @@
 import { prefetchTalkContext } from "@posthumous/services";
 import { handle, json, readJson } from "@/lib/api";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const maxDuration = 15;
 
@@ -15,6 +16,12 @@ export async function POST(
 ) {
   const { sessionId } = await ctx.params;
   return handle(request, async (actor) => {
+    const limited = await enforceRateLimit({
+      key: `talk:prefetch:${actor.accountId}`,
+      limit: 40,
+      windowSec: 60,
+    });
+    if (limited) return limited;
     const body = await readJson(request);
     const result = await prefetchTalkContext(actor, sessionId, body, {
       signal: request.signal,

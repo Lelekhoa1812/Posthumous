@@ -13,7 +13,7 @@ if (runIntegration) {
 
 const run = randomUUID().slice(0, 8);
 
-/** Public-voice speech from the Fish free model stands in for a person's recordings. Seven passages clear the 137 s clone minimum (ADR 0011 cut + hold). */
+/** Public-voice speech from the Fish free model stands in for a person's recordings. Nine passages clear the 137 s clone minimum (ADR 0011 cut + hold). */
 const SAMPLE_TEXTS = [
   "Every morning I walk down to the market before the heat arrives. The vendors know me by now, and we talk about the weather, the price of fish, and whose grandchildren have come home for the holidays. I buy the same greens, the same rice, and a little fruit if it looks good. On the way home I stop at the corner and watch the buses. The walk takes me past the school, and I can hear the children before I see them.",
   "When the rain starts in the afternoon, I sit by the window with a cup of tea and listen to it on the roof. It reminds me of the house where I grew up, with the big tree in the yard and the dog that never stopped barking. I leave the window open a little so the room smells like wet earth. If the rain lasts, I read the same old book and do not mind the time. The street goes quiet, and that quiet is the part I like best.",
@@ -22,6 +22,8 @@ const SAMPLE_TEXTS = [
   "My father kept a small notebook in his shirt pocket for forty years. He wrote down the price of rice, the names of new neighbours, and the dates the mango tree flowered. When he died we found a whole shelf of them, tied with string and sorted by year. Reading them is like hearing him talk again, slow and careful, never wasting a word. Some pages only say that it rained. Others tell a whole story in three lines.",
   "The first time I saw the sea I was nine years old, and I thought it was a kind of sky that had fallen down. My uncle laughed and pushed me into the waves, and I came up coughing and happy. We ate grilled squid on the sand and slept in the back of a borrowed truck. I still remember the smell of salt on my skin the next morning. Every holiday after that, I asked to go back to the same beach.",
   "If you ever feel lost, go for a long walk and do not look at your phone. Look at the trees, the people, the shops opening their doors. Most of the time the answer is waiting for you somewhere along the way. I take the long road by the river when I need to think. The water moves whether I am worried or not, and that helps. I come home with dusty shoes and a clearer head.",
+  "Every autumn we swept the dry leaves from the courtyard and piled them beside the low brick wall before the wind scattered them back across the tiles. My sister always brought out a basket of sweet potatoes and we sat on the low stools peeling them while the afternoon light faded behind the rooftops. Nobody hurried through those evenings, because the year felt wide and steady. Even now, the crisp smell of October brings back the sound of the bamboo broom.",
+  "In the small workshop behind our house there was a wooden bench scarred with years of saw marks and varnish rings. Whenever a bicycle chain slipped or a wooden stool came loose, everyone knew to carry it straight to the back door. I spent hours watching how patiently a bent hinge could be coaxed back into line with nothing more than a brass hammer and a quiet hand. Good work never shouted for attention; it simply held together when you needed it.",
 ];
 
 async function fishWav(text: string): Promise<Uint8Array> {

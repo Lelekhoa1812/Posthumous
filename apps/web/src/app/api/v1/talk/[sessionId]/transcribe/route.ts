@@ -1,5 +1,6 @@
 import { transcribeTalk } from "@posthumous/services";
 import { handle, json, problem } from "@/lib/api";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 const MAX_BYTES = 2 * 1024 * 1024;
 
@@ -38,6 +39,12 @@ export async function POST(request: Request, ctx: RouteContext<"/api/v1/talk/[se
   const locale = new URL(request.url).searchParams.get("locale") === "vi" ? "vi" : "en";
   const contentType = request.headers.get("content-type") ?? "";
   return handle(request, async (actor) => {
+    const limited = await enforceRateLimit({
+      key: `talk:transcribe:${actor.accountId}`,
+      limit: 30,
+      windowSec: 60,
+    });
+    if (limited) return limited;
     const bytes = await readCapped(request, MAX_BYTES);
     if (!bytes) return problem(400, "audio_too_large");
     return json(await transcribeTalk(actor, sessionId, bytes, contentType, locale));

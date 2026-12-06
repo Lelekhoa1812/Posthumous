@@ -11,15 +11,19 @@ import { VAD_SAMPLE_RATE, createVoiceDetector, type VoiceDetector, type VoiceFra
 import { encodeWavBlob } from "@/lib/talk/wav";
 
 /** Audio kept before the VAD's speech start, so the first word is not clipped. */
-const PRE_ROLL_MS = 300;
+export const PRE_ROLL_MS = 300;
 /** Audio kept after the last voiced frame. */
 const TAIL_MS = 400;
-/** Frames kept in memory for pre-roll. */
-const HISTORY_MS = 1000;
+/** Frames kept in memory for pre-roll (>= BARGE_IN_GRACE_MS + BARGE_IN_MS + PRE_ROLL_MS so speech in the grace window is never clipped). */
+export const HISTORY_MS = 2500;
 /** The server refuses audio longer than this. */
 const MAX_TURN_SAMPLES = 60 * VAD_SAMPLE_RATE;
 /** Cooldown before retrying Scribe realtime token issuance after a failure. */
 const SCRIBE_RETRY_COOLDOWN_MS = 30_000;
+/** Initial delay before automatically reconnecting a warm idle Scribe socket that closed unexpectedly. */
+export const SCRIBE_RECONNECT_DELAY_MS = 1_500;
+/** Minimum socket lifetime to treat a close as an idle timeout rather than immediate flapping. */
+const SCRIBE_HEALTHY_LIFETIME_MS = 5_000;
 /** Refresh the single-use Scribe WebSocket before the token expires. */
 const SCRIBE_REFRESH_LEAD_MS = 30_000;
 /** Minimum interval between proactive token refreshes. */
@@ -43,6 +47,8 @@ export type HandsFreeOptions = {
   realtime?: boolean;
   /** Browser WebRTC noise suppression. Defaults to true until T8 A/B completes; AEC and AGC stay on. */
   noiseSuppression?: boolean;
+  /** The user started speaking (VAD speech onset). */
+  onSpeechStart?: () => void;
   /** The user spoke over the memorial's voice. The caller stops playback and marks the line. */
   onBargeIn: () => void;
   /** The user may be cutting in: the caller lowers the memorial's voice until onBargeIn or onBargeInCleared. */
@@ -153,10 +159,14 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
   const scribeRef = useRef<ScribeStream | null>(null);
   const scribeUnlistenRef = useRef<(() => void) | null>(null);
   const turnStreamRef = useRef<ScribeStream | null>(null);
+  /** Detached single-turn streams currently awaiting commit() in send(), tracked for cleanup on stop/unmount. */
+  const detachedStreamsRef = useRef<Set<ScribeStream>>(new Set());
   const scribeOpeningRef = useRef(false);
   const scribeCooldownUntilRef = useRef(0);
   const scribeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scribeRefreshPendingRef = useRef(false);
+  const scribeReconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scribeReconnectDelayRef = useRef(SCRIBE_RECONNECT_DELAY_MS);
   /** Per-utterance speculative retrieval prefetcher (T7). */
   const prefetcherRef = useRef<TalkPrefetcher | null>(null);
 
@@ -201,8 +211,16 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     }
   }, []);
 
+  const clearReconnectTimer = useCallback(() => {
+    if (scribeReconnectTimerRef.current !== null) {
+      clearTimeout(scribeReconnectTimerRef.current);
+      scribeReconnectTimerRef.current = null;
+    }
+  }, []);
+
   const closeScribe = useCallback(() => {
     clearRefreshTimer();
+    clearReconnectTimer();
     scribeRefreshPendingRef.current = false;
     scribeUnlistenRef.current?.();
     scribeUnlistenRef.current = null;
@@ -210,7 +228,11 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     const current = scribeRef.current;
     scribeRef.current = null;
     current?.close();
-  }, [clearRefreshTimer]);
+    for (const detached of detachedStreamsRef.current) {
+      detached.close();
+    }
+    detachedStreamsRef.current.clear();
+  }, [clearReconnectTimer, clearRefreshTimer]);
 
   const openScribeRef = useRef<((gen: number, force?: boolean) => Promise<void>) | null>(null);
 
@@ -223,6 +245,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
       if (scribeOpeningRef.current) return;
       if (!force && Date.now() < scribeCooldownUntilRef.current) return;
 
+      clearReconnectTimer();
       scribeOpeningRef.current = true;
       try {
         const response = await fetch(`/api/v1/talk/${sessionId}/transcribe/token`, {
@@ -252,14 +275,40 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
         scribeRef.current = null;
         if (previous && previous !== turnStreamRef.current) previous.close();
 
+        const openedAt = Date.now();
         const stream = createScribeStream({
           token: body.token,
           locale,
           onClose: () => {
-            if (scribeRef.current === stream) {
-              scribeRef.current = null;
-              scribeUnlistenRef.current?.();
-              scribeUnlistenRef.current = null;
+            if (scribeRef.current !== stream) return;
+            clearRefreshTimer();
+            scribeRef.current = null;
+            scribeUnlistenRef.current?.();
+            scribeUnlistenRef.current = null;
+            if (
+              gen === generation.current &&
+              latest.current.enabled &&
+              !hiddenRef.current &&
+              realtimeWanted(latest.current) &&
+              scribeReconnectTimerRef.current === null
+            ) {
+              if (Date.now() - openedAt >= SCRIBE_HEALTHY_LIFETIME_MS) {
+                scribeReconnectDelayRef.current = SCRIBE_RECONNECT_DELAY_MS;
+              }
+              const delayMs = scribeReconnectDelayRef.current;
+              scribeReconnectDelayRef.current = Math.min(SCRIBE_RETRY_COOLDOWN_MS, delayMs * 2);
+              scribeReconnectTimerRef.current = setTimeout(() => {
+                scribeReconnectTimerRef.current = null;
+                if (
+                  gen !== generation.current ||
+                  hiddenRef.current ||
+                  !latest.current.enabled ||
+                  scribeRef.current
+                ) {
+                  return;
+                }
+                void openScribeRef.current?.(gen);
+              }, delayMs);
             }
           },
         });
@@ -288,7 +337,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
         scribeOpeningRef.current = false;
       }
     },
-    [clearRefreshTimer, setPartial],
+    [clearReconnectTimer, clearRefreshTimer, setPartial],
   );
 
   useEffect(() => {
@@ -307,32 +356,38 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
           if (!sessionId) return;
 
           // Prefer Scribe v2 Realtime commit when this turn streamed cleanly from speech start.
-          if (activeStream && activeStream.isUsable()) {
-            const committed = await activeStream.commit();
-            if (gen !== generation.current) return;
-            if (committed !== null) {
-              const trimmed = committed.trim().slice(0, MAX_TRANSCRIPT_CHARS);
-              if (trimmed) {
-                talkLatency().transcribed();
-                onTranscript(trimmed);
-              } else {
-                resetPrefetch();
-                onMissed();
+          // The stream was detached from scribeRef on turnEnded so Turn 2 can never push pre-roll into it;
+          // close it after commit() and warm a fresh socket for the next turn.
+          if (activeStream) {
+            try {
+              if (activeStream.isUsable()) {
+                const committed = await activeStream.commit();
+                if (gen !== generation.current) return;
+                if (committed !== null) {
+                  scribeReconnectDelayRef.current = SCRIBE_RECONNECT_DELAY_MS;
+                  const trimmed = committed.trim().slice(0, MAX_TRANSCRIPT_CHARS);
+                  if (trimmed) {
+                    talkLatency().transcribed();
+                    onTranscript(trimmed);
+                  } else {
+                    resetPrefetch();
+                    onMissed();
+                  }
+                  detachedStreamsRef.current.delete(activeStream);
+                  activeStream.close();
+                  if (!scribeRef.current && !hiddenRef.current && latest.current.enabled) {
+                    scribeRefreshPendingRef.current = false;
+                    void openScribe(gen);
+                  }
+                  return;
+                }
+                // Realtime commit timed out or socket dropped mid-turn: cool down and fall back to batch WAV.
+                scribeCooldownUntilRef.current = Date.now() + SCRIBE_RETRY_COOLDOWN_MS;
               }
-              if (scribeRefreshPendingRef.current && !recording.current) {
-                scribeRefreshPendingRef.current = false;
-                void openScribe(gen, true);
-              }
-              return;
+            } finally {
+              detachedStreamsRef.current.delete(activeStream);
+              activeStream.close();
             }
-            // Realtime commit timed out or socket dropped mid-turn: close and fall back to batch WAV.
-            if (scribeRef.current === activeStream) {
-              scribeRef.current = null;
-              scribeUnlistenRef.current?.();
-              scribeUnlistenRef.current = null;
-            }
-            activeStream.close();
-            scribeCooldownUntilRef.current = Date.now() + SCRIBE_RETRY_COOLDOWN_MS;
           }
 
           // Batch WAV fallback guarantees no utterance is lost when realtime is unavailable or drops.
@@ -401,19 +456,26 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     turnStreamRef.current = null;
     setPartial("");
     if (!dropped) return;
-    // Discard server-side audio buffered for a dropped noise burst by rotating the socket cleanly.
+    // Discard server-side audio buffered for a dropped noise burst by rotating only the warm socket.
     if (scribeRef.current === dropped) {
-      closeScribe();
+      clearRefreshTimer();
+      clearReconnectTimer();
+      scribeRefreshPendingRef.current = false;
+      scribeUnlistenRef.current?.();
+      scribeUnlistenRef.current = null;
+      scribeRef.current = null;
+      dropped.close();
       void openScribe(generation.current);
     } else {
       dropped.close();
     }
-  }, [closeScribe, openScribe, setPartial]);
+  }, [clearReconnectTimer, clearRefreshTimer, openScribe, setPartial]);
 
   const handleOutput = useCallback(
     (output: EndpointOutput) => {
       if (output.type === "speechStart") {
         resetPrefetch();
+        latest.current.onSpeechStart?.();
         const preRoll = history.current.filter((frame) => frame.tMs >= output.startMs - PRE_ROLL_MS);
         recording.current = preRoll;
         setPartial("");
@@ -458,6 +520,18 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
         const activeStream = turnStreamRef.current;
         recording.current = null;
         turnStreamRef.current = null;
+        if (activeStream) {
+          // Detach the committing stream from scribeRef immediately so a fast Turn 2 never pushes
+          // pre-roll audio into Turn 1's committing WebSocket.
+          if (scribeRef.current === activeStream) {
+            clearRefreshTimer();
+            scribeRefreshPendingRef.current = false;
+            scribeRef.current = null;
+            scribeUnlistenRef.current?.();
+            scribeUnlistenRef.current = null;
+          }
+          detachedStreamsRef.current.add(activeStream);
+        }
         setHearing(false);
         setPartial("");
         send(frames, activeStream);
@@ -468,7 +542,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
         discardStreamedTurn();
       }
     },
-    [discardStreamedTurn, getPrefetcher, judgeTurn, openScribe, resetPrefetch, send, setHearing, setPartial],
+    [clearRefreshTimer, discardStreamedTurn, getPrefetcher, judgeTurn, openScribe, resetPrefetch, send, setHearing, setPartial],
   );
 
   useEffect(() => {
@@ -641,6 +715,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
       }
       if (realtimeWanted(latest.current) && !scribeRef.current) {
         scribeCooldownUntilRef.current = 0;
+        scribeReconnectDelayRef.current = SCRIBE_RECONNECT_DELAY_MS;
         void openScribe(generation.current, true);
       }
     };
@@ -666,6 +741,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     }
     const gen = generation.current;
     scribeCooldownUntilRef.current = 0;
+    scribeReconnectDelayRef.current = SCRIBE_RECONNECT_DELAY_MS;
     void openScribe(gen, true);
 
     const onPageHide = () => {

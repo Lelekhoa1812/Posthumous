@@ -606,20 +606,16 @@ const HEIR_LABEL: Record<HeirRelationship, keyof NavMessages> = {
   other_heir_with_authority: "heirRelOther",
 };
 
-const HEIR_REVOKE_LABELS: Record<"en-AU" | "vi-VN", Record<HeirRevokeReason, string>> = {
-  "en-AU": {
-    other_heir_objects: "Another heir objects",
-    not_legal_heir: "Attester is not the legal heir",
-    estate_disputed: "Estate authority is disputed",
-    recorded_in_error: "Recorded in error",
-  },
-  "vi-VN": {
-    other_heir_objects: "Một người thừa kế khác phản đối",
-    not_legal_heir: "Người xác nhận không phải người thừa kế hợp pháp",
-    estate_disputed: "Thẩm quyền di sản đang có tranh chấp",
-    recorded_in_error: "Ghi nhận do nhầm lẫn",
-  },
+const HEIR_REVOKE_LABEL: Record<HeirRevokeReason, keyof NavMessages> = {
+  other_heir_objects: "heirRevokeOtherObjects",
+  not_legal_heir: "heirRevokeNotLegalHeir",
+  estate_disputed: "heirRevokeEstateDisputed",
+  recorded_in_error: "heirRevokeRecordedInError",
 };
+
+function isAbortError(err: unknown): boolean {
+  return typeof err === "object" && err !== null && "name" in err && (err as { name?: unknown }).name === "AbortError";
+}
 
 /** The keeper confirms they are, or act for, the legal heir or estate before a deceased person's voice can be activated. */
 function HeirStep({
@@ -710,19 +706,11 @@ function HeirOnFilePanel({
   const [reason, setReason] = useState<HeirRevokeReason>("other_heir_objects");
   const [submitting, setSubmitting] = useState(false);
 
-  const vi = locale === "vi-VN";
   const attestedByYou = attestations.some((a) => a.attestedByYou);
-  const withdrawLabel = vi ? "Rút xác nhận người thừa kế" : "Withdraw heir attestation";
-  const withdrawingLabel = vi ? "Đang rút…" : "Withdrawing…";
-  const reasonLabel = vi ? "Lý do rút xác nhận" : "Reason for withdrawal";
-  const confirmBody = vi
-    ? "Rút xác nhận người thừa kế sẽ lập tức tạm dừng mọi giọng nói AI đang hoạt động của trang tưởng niệm này và thu hồi các quyền phát giọng nói trước đó. Giọng nói sẽ tiếp tục tạm dừng cho đến khi có xác nhận hợp lệ mới."
-    : "Withdrawing this heir attestation immediately pauses any active AI voice for this memorial and ends prior voice authorisations. The voice stays paused until an eligible heir records a new attestation.";
-  const selfAttestNote = vi
-    ? "Lưu ý: Nếu bạn là người đã ghi nhận xác nhận hiện tại, một người thừa kế khác hoặc người đại diện di sản cần thực hiện việc rút xác nhận này."
-    : "Note: Because you recorded the current attestation, another heir or estate representative must submit this withdrawal.";
+  const dateFormat = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
 
   async function submitWithdraw(selectedReason: HeirRevokeReason) {
+    if (attestedByYou) return;
     setSubmitting(true);
     const res = await api(`/memorials/${subjectId}/voice/heir/revoke`, {
       json: { reason: selectedReason },
@@ -747,15 +735,32 @@ function HeirOnFilePanel({
         {t.heirTitle}
       </h2>
       <p className={styles.notice}>{t.heirOnFile}</p>
+      <ul className={styles.reasons}>
+        {attestations.map((a) => {
+          const relationship = t[HEIR_LABEL[a.relationship]];
+          const date = dateFormat.format(new Date(a.attestedAt));
+          const line = (a.attestedByYou ? t.heirAttestedDetailYou : t.heirAttestedDetail)
+            .replace("{relationship}", relationship)
+            .replace("{date}", date);
+          return <li key={a.id}>{line}</li>;
+        })}
+      </ul>
+      {attestedByYou ? <p className={styles.muted}>{t.heirSelfWithdrawBlocked}</p> : null}
       <div>
-        <Button variant="danger" onClick={() => setConfirmOpen(true)} disabled={submitting}>
-          {withdrawLabel}
+        <Button
+          variant="danger"
+          onClick={() => {
+            if (!attestedByYou) setConfirmOpen(true);
+          }}
+          disabled={submitting || attestedByYou}
+        >
+          {t.heirWithdrawAction}
         </Button>
       </div>
-      {!stepUpActive ? (
+      {!stepUpActive && !attestedByYou ? (
         <Dialog
           open={confirmOpen}
-          title={withdrawLabel}
+          title={t.heirWithdrawAction}
           onClose={submitting ? () => undefined : () => setConfirmOpen(false)}
           footer={
             <>
@@ -763,15 +768,14 @@ function HeirOnFilePanel({
                 {t.termsCancel}
               </Button>
               <Button variant="danger" onClick={() => void submitWithdraw(reason)} disabled={submitting}>
-                {submitting ? withdrawingLabel : withdrawLabel}
+                {submitting ? t.heirWithdrawing : t.heirWithdrawAction}
               </Button>
             </>
           }
         >
-          <p className={styles.muted}>{confirmBody}</p>
-          {attestedByYou ? <p className={styles.notice}>{selfAttestNote}</p> : null}
+          <p className={styles.muted}>{t.heirWithdrawConfirmBody}</p>
           <label className={styles.field} style={{ marginTop: "var(--ph-space-3)" }}>
-            <span>{reasonLabel}</span>
+            <span>{t.heirWithdrawReasonLabel}</span>
             <select
               value={reason}
               onChange={(e) => setReason(e.target.value as HeirRevokeReason)}
@@ -779,7 +783,7 @@ function HeirOnFilePanel({
             >
               {HEIR_REVOKE_REASONS.map((code) => (
                 <option key={code} value={code}>
-                  {HEIR_REVOKE_LABELS[locale][code]}
+                  {t[HEIR_REVOKE_LABEL[code]]}
                 </option>
               ))}
             </select>
@@ -961,15 +965,10 @@ function speakerLine(t: NavMessages, locale: "en-AU" | "vi-VN", replica: VoiceRe
   const quality = replica.quality;
   if (!quality) return null;
   if (quality.speakerCriterion === "fail") {
-    const score = quality.speakerSimilarity;
-    const floor = quality.speakerFloor;
-    if (typeof score === "number" && typeof floor === "number") {
-      return t.speakerFailDetail.replace("{score}", score.toFixed(2)).replace("{floor}", floor.toFixed(2));
-    }
-    return reasonText(locale, "speaker_failed");
+    return t.speakerFailDetail;
   }
   if (quality.speakerReason === "too_few_windows") {
-    return t.speakerTooFew.replace("{count}", String(quality.speakerWindowCount ?? 0));
+    return t.speakerTooFew;
   }
   if (quality.speakerReason === "reference_unstable") return reasonText(locale, "reference_unstable");
   return null;
@@ -1075,23 +1074,25 @@ function CleanMinute({
   onStepUp: (retry: () => Promise<void>) => void;
 }) {
   const audio = useRef<HTMLAudioElement | null>(null);
-  const [state, setState] = useState<"idle" | "loading" | "playing" | "heard">("idle");
+  const [state, setState] = useState<"idle" | "loading" | "playing">("idle");
+  const [heard, setHeard] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(
     () => () => {
       if (audio.current) {
         audio.current.pause();
-        URL.revokeObjectURL(audio.current.src);
+        if (audio.current.src.startsWith("blob:")) URL.revokeObjectURL(audio.current.src);
       }
     },
     [],
   );
 
   async function play() {
+    if (state === "loading") return;
     if (state === "playing" && audio.current) {
       audio.current.pause();
-      setState("heard");
+      setState("idle");
       return;
     }
     setState("loading");
@@ -1105,10 +1106,18 @@ function CleanMinute({
       audio.current.pause();
     }
     const el = new Audio(res.data.url);
-    el.onended = () => setState("heard");
+    el.onended = () => {
+      setHeard(true);
+      setState("idle");
+    };
     audio.current = el;
-    await el.play();
-    setState("playing");
+    try {
+      await el.play();
+      setState("playing");
+    } catch (err) {
+      setState("idle");
+      if (!isAbortError(err)) onError("error");
+    }
   }
 
   async function accept() {
@@ -1130,7 +1139,14 @@ function CleanMinute({
       <span className={styles.previewSectionLabel}>{t.originalRecording}</span>
       {unverified ? <p className={styles.notice}>{t.cutUnverified}</p> : null}
       <div className={styles.previewRow}>
-        <button type="button" className={styles.preview} data-state={state === "playing" ? "playing" : "idle"} onClick={play}>
+        <button
+          type="button"
+          className={styles.preview}
+          data-state={state === "playing" ? "playing" : "idle"}
+          aria-pressed={state === "playing"}
+          disabled={state === "loading"}
+          onClick={play}
+        >
           {state === "playing" ? <Pause size={14} aria-hidden /> : <Play size={14} aria-hidden />}
           {t.hearCut}
           <span className={styles.originalTag}>{t.originalRecording}</span>
@@ -1138,7 +1154,7 @@ function CleanMinute({
         {accepted ? (
           <span className={styles.qualityWords}>{t.cutAccepted}</span>
         ) : (
-          <Button onClick={accept} disabled={busy || state !== "heard"}>
+          <Button onClick={accept} disabled={busy || !heard}>
             {t.acceptCut}
           </Button>
         )}
@@ -1199,6 +1215,7 @@ function PreviewButton({
   }
 
   async function toggle() {
+    if (state === "loading") return;
     if (state === "playing" && audio.current) {
       audio.current.pause();
       setState("idle");
@@ -1221,8 +1238,13 @@ function PreviewButton({
       };
       audio.current = el;
     }
-    await audio.current.play();
-    setState("playing");
+    try {
+      await audio.current.play();
+      setState("playing");
+    } catch (err) {
+      setState("idle");
+      if (!isAbortError(err)) onError("error");
+    }
   }
 
   return (

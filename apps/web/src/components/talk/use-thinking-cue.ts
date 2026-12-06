@@ -47,6 +47,8 @@ export function useThinkingCue(input: {
   const timer = useRef<number | null>(null);
   const ramp = useRef<number | null>(null);
   const token = useRef(0);
+  /** Token of the begin() run that currently owns `player.current`, or null when unclaimed/stopped. */
+  const activeOwnerToken = useRef<number | null>(null);
   const finish = useRef<(() => void) | null>(null);
   const clips = useRef(new Map<string, Promise<string | null>>());
   const urls = useRef<string[]>([]);
@@ -102,6 +104,7 @@ export function useThinkingCue(input: {
     return () => {
       mounted.current = false;
       token.current += 1;
+      activeOwnerToken.current = null;
       if (timer.current !== null) {
         window.clearTimeout(timer.current);
         timer.current = null;
@@ -126,6 +129,7 @@ export function useThinkingCue(input: {
   // A new session or language is a different voice and different words.
   useEffect(() => {
     token.current += 1;
+    activeOwnerToken.current = null;
     if (timer.current !== null) {
       window.clearTimeout(timer.current);
       timer.current = null;
@@ -174,6 +178,7 @@ export function useThinkingCue(input: {
 
   function stop() {
     token.current += 1;
+    activeOwnerToken.current = null;
     if (timer.current !== null) {
       window.clearTimeout(timer.current);
       timer.current = null;
@@ -238,6 +243,7 @@ export function useThinkingCue(input: {
           player.current = element;
         }
         cancelRamp();
+        activeOwnerToken.current = mine;
         element.volume = 1;
         if (element.src !== url) {
           element.src = url;
@@ -264,12 +270,12 @@ export function useThinkingCue(input: {
             element.removeEventListener("ended", onEnd);
             element.removeEventListener("error", onEnd);
             if (finish.current === done) finish.current = null;
+            if (activeOwnerToken.current === mine) activeOwnerToken.current = null;
             if (mine === token.current) safeSetPlaying(false);
             resolve();
           };
           element.addEventListener("ended", onEnd);
           element.addEventListener("error", onEnd);
-          finish.current = done;
         });
         try {
           await element.play();
@@ -282,16 +288,25 @@ export function useThinkingCue(input: {
           return;
         }
         if (settled || !mounted.current || mine !== token.current) {
-          // Only touch the shared audio element if no newer begin() has already claimed it.
-          if (mine === token.current) {
+          // Always pause the element unless a newer begin() has explicitly taken ownership,
+          // so a cue whose play() resolved after settle()/stop() never plays over answer audio.
+          if (activeOwnerToken.current === null || activeOwnerToken.current === mine) {
             element.pause();
-            if (finish.current) finish.current();
-            else done();
+            try {
+              element.currentTime = 0;
+            } catch {
+              // Ignore when audio metadata is not yet loaded.
+            }
+            if (activeOwnerToken.current === mine) activeOwnerToken.current = null;
+          }
+          if (mine === token.current && finish.current) {
+            finish.current();
           } else {
             done();
           }
           return;
         }
+        finish.current = done;
         safeSetPlaying(true);
         await ended;
       })();
@@ -307,6 +322,15 @@ export function useThinkingCue(input: {
     const pending = finish.current;
     if (!pending) {
       token.current += 1;
+      if (player.current && activeOwnerToken.current !== null) {
+        activeOwnerToken.current = null;
+        player.current.pause();
+        try {
+          player.current.currentTime = 0;
+        } catch {
+          // Ignore when audio metadata is not yet loaded.
+        }
+      }
       return Promise.resolve();
     }
     return new Promise<void>((resolve) => {

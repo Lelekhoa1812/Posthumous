@@ -42,6 +42,8 @@ const HANDS_FREE_KEY = "posthumous.talk.handsFree";
 const DUCK_VOLUME = 0.25;
 /** Smooth volume glide duration when ducking or restoring playback. */
 const DUCK_RAMP_MS = 60;
+/** How long the "didn't catch that" status note stays visible before auto-clearing. */
+export const MISSED_NOTE_CLEAR_MS = 3000;
 
 function isAutoplayBlocked(error: unknown): boolean {
   return typeof error === "object" && error !== null && "name" in error && (error as { name?: unknown }).name === "NotAllowedError";
@@ -133,18 +135,133 @@ type Playback = {
   requestId: string;
   view: TalkAnswerView;
   lines: TalkAnswerView["lines"];
-  playing: { index: number; segment: number; position: number } | null;
+  playing: { index: number; segment: number; position: number; segmentCount: number } | null;
+  /** The segment currently being fetched or waited on across an inter-segment breath gap. */
+  next: { index: number; segment: number; position: number } | null;
   lastFinished: number | null;
   mode: "pcm" | "audio";
+  pendingAnswer?: Promise<TalkAnswerView | null>;
 };
 
-/** Resume coordinates for a false barge-in that interrupted a streaming PCM playback. */
+/** Resume coordinates for a false barge-in that interrupted PCM playback or an inter-segment breath gap/fetch. */
 type PcmResume = {
   view: TalkAnswerView;
   position: number;
   segment: number;
   lastFinished: number | null;
+  pendingAnswer?: Promise<TalkAnswerView | null>;
 };
+
+export type BargeInHoldResolution =
+  | { kind: "stop" }
+  | {
+      kind: "hold";
+      pauseAudioInPlace: boolean;
+      heard: HeardReport;
+      unheard: number[];
+      resume: { position: number; segment: number; lastFinished: number | null } | null;
+    };
+
+function speakablePosition(lines: readonly TalkLine[], lineIndex: number): number {
+  let pos = 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i]!.voice !== "SPEAK") continue;
+    if (i === lineIndex) return pos;
+    pos += 1;
+  }
+  return 0;
+}
+
+/**
+ * Resolves the next `(index, segment)` to prefetch while the current segment streams or plays:
+ * the next sentence group of the same line when `segment + 1 < segmentCount`, otherwise segment 0
+ * of the next speakable line when one exists.
+ */
+export function nextSegmentTarget(input: {
+  speakable: readonly number[];
+  position: number;
+  index: number;
+  segment: number;
+  segmentCount: number;
+}): { index: number; segment: number } | null {
+  if (input.segment + 1 < input.segmentCount) {
+    return { index: input.index, segment: input.segment + 1 };
+  }
+  const nextLine = input.speakable[input.position + 1];
+  if (nextLine !== undefined) {
+    return { index: nextLine, segment: 0 };
+  }
+  return null;
+}
+
+/**
+ * Pure barge-in hold decision shared by TalkRoom and unit tests.
+ * Keeps the interruption in a resumable hold whenever `heardAtBargeIn` identifies an unheard cut,
+ * including during inter-segment `pause(gapAfterMs)` breath gaps or segment fetches when `!playing`
+ * or `audio.paused`. Only stops outright when nothing remains to cut.
+ */
+export function resolveBargeInState(input: {
+  lines: readonly TalkLine[];
+  mode: "pcm" | "audio";
+  playing: { index: number; segment: number; position: number } | null;
+  next: { index: number; segment: number; position: number } | null;
+  lastFinished: number | null;
+  pcmPlayedMs: number | null;
+  audioState: { currentTimeMs: number; paused: boolean } | null;
+}): BargeInHoldResolution {
+  const activeGroup = input.playing
+    ? {
+        index: input.playing.index,
+        segment: input.playing.segment,
+        playedMs: input.mode === "pcm" ? (input.pcmPlayedMs ?? 0) : (input.audioState?.currentTimeMs ?? 0),
+      }
+    : input.next
+      ? { index: input.next.index, segment: input.next.segment, playedMs: 0 }
+      : null;
+
+  const result = heardAtBargeIn({
+    lines: input.lines,
+    playing: activeGroup,
+    lastFinished: input.lastFinished,
+  });
+  if (!result.cut) {
+    return { kind: "stop" };
+  }
+
+  const pauseAudioInPlace =
+    input.mode === "audio" &&
+    input.playing !== null &&
+    input.audioState !== null &&
+    !input.audioState.paused;
+  if (pauseAudioInPlace) {
+    return {
+      kind: "hold",
+      pauseAudioInPlace: true,
+      heard: result.heard,
+      unheard: result.unheard,
+      resume: null,
+    };
+  }
+
+  const position =
+    input.playing?.index === result.cut.lineIndex
+      ? input.playing.position
+      : input.next?.index === result.cut.lineIndex
+        ? input.next.position
+        : speakablePosition(input.lines, result.cut.lineIndex);
+
+  return {
+    kind: "hold",
+    pauseAudioInPlace: false,
+    heard: result.heard,
+    unheard: result.unheard,
+    resume: {
+      position,
+      segment: result.cut.segment,
+      lastFinished: input.lastFinished,
+    },
+  };
+}
 
 /** Outcome of attempting to stream a single sentence segment as PCM via AudioWorklet. */
 type PcmSegmentOutcome =
@@ -278,6 +395,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const streamRef = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
   const stopTimer = useRef<number | null>(null);
+  const missedNoteTimer = useRef<number | null>(null);
   /** The unsent draft and its request id. Kept until the server accepts it, so a retry is the same turn. */
   const unsent = useRef<{ text: string; requestId: string } | null>(null);
   /** Strictly metadata-only voice-loop KPI tracker scoped to the active talk session (Invariant 7). */
@@ -318,13 +436,41 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     onsetMs: number;
   } | null>(null);
   const roomClosed = phase === "goodbye" || phase === "closed";
+
+  function clearMissedNote() {
+    if (missedNoteTimer.current !== null) {
+      window.clearTimeout(missedNoteTimer.current);
+      missedNoteTimer.current = null;
+    }
+    setNote((current) => (current === copy.missed ? "" : current));
+  }
+
+  function showMissedNote() {
+    if (missedNoteTimer.current !== null) {
+      window.clearTimeout(missedNoteTimer.current);
+    }
+    setNote(copy.missed);
+    missedNoteTimer.current = window.setTimeout(() => {
+      missedNoteTimer.current = null;
+      setNote((current) => (current === copy.missed ? "" : current));
+    }, MISSED_NOTE_CLEAR_MS);
+  }
+
   /** Short spoken cue when no answer audio has started after a wait. Catalogue words only, AI-labelled (mission C8). */
-  const cue = useThinkingCue({ sessionId, locale, wanted: () => voiceWanted.current });
+  const cue = useThinkingCue({
+    sessionId,
+    locale,
+    wanted: () => voiceWanted.current,
+    audioContext: () => pcmAudioContext.current,
+  });
   const { status: hands, setMuted, cancelPrefetch } = useHandsFree({
     enabled: handsFreeOn && sessionId !== null && !roomClosed,
     sessionId,
     locale,
     agentSpeaking: (speaking !== null && !pausedForHold) || cue.playing,
+    onSpeechStart: () => {
+      clearMissedNote();
+    },
     onPartialTranscript: (partial) => {
       // Confirm a held barge-in as soon as a live partial clearly signals a real interruption,
       // rather than waiting for end-of-turn commit or HOLD_MAX_MS.
@@ -377,7 +523,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         resumeVoice();
         return;
       }
-      setNote(copy.missed);
+      showMissedNote();
     },
     onFailed: (reason) => {
       // Not saved: a blocked microphone on this visit should not switch the mode off for next time.
@@ -454,6 +600,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       if (recorder.current && recorder.current.state !== "inactive") recorder.current.stop();
       streamRef.current?.getTracks().forEach((track) => track.stop());
       if (stopTimer.current) window.clearTimeout(stopTimer.current);
+      if (missedNoteTimer.current !== null) {
+        window.clearTimeout(missedNoteTimer.current);
+        missedNoteTimer.current = null;
+      }
       stopVoiceRef.current();
       const activePcm = pcmPlayer.current;
       pcmPlayer.current = null;
@@ -672,55 +822,52 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       return;
     }
 
-    if (run.mode === "pcm") {
-      const pcm = pcmPlayer.current;
-      const playing =
-        run.playing && pcm ? { index: run.playing.index, segment: run.playing.segment, playedMs: pcm.getPlayedMs() } : null;
-      const result = heardAtBargeIn({ lines: run.lines, playing, lastFinished: run.lastFinished });
-      if (!result.cut || !run.playing || !pcm) {
-        stopVoice();
-        return;
-      }
-      // Invalidate the active playback loop before flushing so the aborted stream does not advance to the next segment.
-      voiceRun.current += 1;
-      void pcm.bargeInStop();
-      pcmFetchAbort.current?.abort();
-      pcmFetchAbort.current = null;
-      setPausedForHold(true);
-      if (held.current) window.clearTimeout(held.current.timer);
-      held.current = {
-        requestId: run.requestId,
-        heard: result.heard,
-        unheard: result.unheard,
-        timer: window.setTimeout(confirmBargeIn, HOLD_MAX_MS),
-        resumePcm: {
-          view: run.view,
-          position: run.playing.position,
-          segment: run.playing.segment,
-          lastFinished: run.lastFinished,
-        },
-        onsetMs,
-      };
-      return;
-    }
-
+    const pcm = pcmPlayer.current;
     const audio = audioPlayer.current;
-    const playing =
-      run.playing && audio ? { index: run.playing.index, segment: run.playing.segment, playedMs: Math.round(audio.currentTime * 1000) } : null;
-    const result = heardAtBargeIn({ lines: run.lines, playing, lastFinished: run.lastFinished });
-    if (!result.cut || !audio || audio.paused) {
+    const resolution = resolveBargeInState({
+      lines: run.lines,
+      mode: run.mode,
+      playing: run.playing,
+      next: run.next,
+      lastFinished: run.lastFinished,
+      pcmPlayedMs: pcm ? pcm.getPlayedMs() : null,
+      audioState: audio ? { currentTimeMs: Math.round(audio.currentTime * 1000), paused: audio.paused } : null,
+    });
+    if (resolution.kind === "stop") {
       stopVoice();
       return;
     }
-    audio.pause();
+
+    if (resolution.pauseAudioInPlace && audio) {
+      audio.pause();
+    } else {
+      // Invalidate the active playback loop before stopping/flushing so an aborted stream or breath-gap pause
+      // cannot advance to the next segment while waiting on the held barge-in transcript.
+      voiceRun.current += 1;
+      if (run.mode === "pcm" && pcm) void pcm.bargeInStop();
+      pcmFetchAbort.current?.abort();
+      pcmFetchAbort.current = null;
+      stopWait.current?.();
+      stopWait.current = null;
+      if (audio && !audio.paused) audio.pause();
+    }
+
     setPausedForHold(true);
     if (held.current) window.clearTimeout(held.current.timer);
     held.current = {
       requestId: run.requestId,
-      heard: result.heard,
-      unheard: result.unheard,
+      heard: resolution.heard,
+      unheard: resolution.unheard,
       timer: window.setTimeout(confirmBargeIn, HOLD_MAX_MS),
-      resumePcm: null,
+      resumePcm: resolution.resume
+        ? {
+            view: run.view,
+            position: resolution.resume.position,
+            segment: resolution.resume.segment,
+            lastFinished: resolution.resume.lastFinished,
+            pendingAnswer: run.pendingAnswer,
+          }
+        : null,
       onsetMs,
     };
   }
@@ -753,11 +900,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     metricsRef.current.recordBackchannelResume();
     metricsRef.current.recordFalseBargeInSuppressed();
     if (hold.resumePcm) {
-      void playAnswer(hold.requestId, hold.resumePcm.view, {
-        position: hold.resumePcm.position,
-        segment: hold.resumePcm.segment,
-        lastFinished: hold.resumePcm.lastFinished,
-      });
+      void playAnswer(
+        hold.requestId,
+        hold.resumePcm.view,
+        {
+          position: hold.resumePcm.position,
+          segment: hold.resumePcm.segment,
+          lastFinished: hold.resumePcm.lastFinished,
+        },
+        hold.resumePcm.pendingAnswer,
+      );
       return;
     }
     void audioPlayer.current?.play().catch(() => stopVoice());
@@ -826,6 +978,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     index: number;
     position: number;
     segment: number;
+    speakable: readonly number[];
     state: Playback;
   }): Promise<PcmSegmentOutcome> {
     // Claim any matching prefetched PCM stream upfront so every exit path either consumes or cancels it.
@@ -895,13 +1048,29 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       const segmentCount = Math.max(1, Number(response.headers.get("x-segment-count")) || 1);
       const gapAfterMs = Math.min(1000, Math.max(0, Number(response.headers.get("x-gap-after-ms")) || 0));
 
+      const prefetchNext = () => {
+        if (input.run !== voiceRun.current) return;
+        const target = nextSegmentTarget({
+          speakable: input.speakable,
+          position: input.position,
+          index: input.index,
+          segment: input.segment,
+          segmentCount,
+        });
+        if (target) prefetchPcmSegment(input.turnId, target.index, target.segment);
+      };
+      // Prefetch the next sentence group or next speakable line as soon as segment headers arrive.
+      prefetchNext();
+
       const result = await pcm.playStream(response.body, {
         onFirstAudio: () => {
           if (input.run !== voiceRun.current) return;
           firstAudioStarted = true;
           input.state.mode = "pcm";
-          input.state.playing = { index: input.index, segment: input.segment, position: input.position };
+          input.state.playing = { index: input.index, segment: input.segment, position: input.position, segmentCount };
+          input.state.next = null;
           setSpeaking({ requestId: input.requestId, index: input.index, segment: input.segment });
+          prefetchNext();
           talkLatency().mark(input.requestId, "firstAudio");
           const turnMetric = turnMetricsRef.current.get(input.requestId);
           if (turnMetric && !turnMetric.firstAudioMarked) {
@@ -957,8 +1126,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       view: activeView,
       lines: activeView.lines,
       playing: null,
+      next: null,
       lastFinished: resume?.lastFinished ?? null,
-      mode: "audio",
+      mode: canUsePcmStream() ? "pcm" : "audio",
+      pendingAnswer,
     };
     playback.current = state;
 
@@ -975,6 +1146,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       full.lines.forEach((line, index) => {
         if (line.voice === "SPEAK" && !queued.has(index)) speakable.push(index);
       });
+      if (canUsePcmStream() && state.playing && !prefetchedPcm.current) {
+        const target = nextSegmentTarget({
+          speakable,
+          position: state.playing.position,
+          index: state.playing.index,
+          segment: state.playing.segment,
+          segmentCount: state.playing.segmentCount,
+        });
+        if (target) prefetchPcmSegment(full.turnId, target.index, target.segment);
+      }
     };
 
     if (pendingAnswer) {
@@ -991,6 +1172,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       let count = isResumeLine && resume.clip ? resume.clip.segmentCount : firstSegment + 1;
       for (let segment = firstSegment; segment < count; segment += 1) {
         const useResumedBlobClip = isResumeLine && segment === resume.segment && resume.clip !== undefined;
+        state.next = { index, segment, position };
 
         if (!useResumedBlobClip && canUsePcmStream()) {
           const pcmOutcome = await tryPlaySegmentPcm({
@@ -1000,24 +1182,32 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             index,
             position,
             segment,
+            speakable,
             state,
           });
           if (run !== voiceRun.current || pcmOutcome.kind === "aborted") return;
           if (pcmOutcome.kind === "played") {
             count = pcmOutcome.segmentCount;
             state.playing = null;
-            if (segment + 1 >= count) state.lastFinished = index;
-            if (segment + 1 < count) await pause(pcmOutcome.gapAfterMs);
+            if (segment + 1 < count) {
+              state.next = { index, segment: segment + 1, position };
+              await pause(pcmOutcome.gapAfterMs);
+            } else {
+              state.lastFinished = index;
+              state.next = null;
+            }
             if (run !== voiceRun.current) return;
             continue;
           }
           if (pcmOutcome.kind === "quota") {
+            cancelPrefetchedPcm();
             if (playback.current === state) playback.current = null;
             setSpeaking(null);
             setNote(copy.voiceQuota);
             return;
           }
           if (pcmOutcome.kind === "failed_after_start") {
+            cancelPrefetchedPcm();
             if (playback.current === state) playback.current = null;
             setSpeaking(null);
             setNote(copy.voiceFailed);
@@ -1041,12 +1231,6 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           return;
         }
         count = clip.segmentCount;
-        // Fetch what plays next while this group plays when running on the blob path.
-        if (!canUsePcmStream()) {
-          const nextLine = speakable[position + 1];
-          if (segment + 1 < count) void clipFor(activeView.turnId, index, segment + 1);
-          else if (nextLine !== undefined) void clipFor(activeView.turnId, nextLine, 0);
-        }
         player.src = clip.url;
         const ended = new Promise<void>((resolve) => {
           const done = () => {
@@ -1059,9 +1243,22 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           stopWait.current = done;
         });
         setSpeaking({ requestId, index, segment });
-        state.playing = { index, segment, position };
+        state.playing = { index, segment, position, segmentCount: count };
+        state.next = null;
         try {
           await player.play();
+          // Prefetch what plays next while this group plays (PCM when supported, otherwise blob).
+          const nextTarget = nextSegmentTarget({
+            speakable,
+            position,
+            index,
+            segment,
+            segmentCount: count,
+          });
+          if (nextTarget) {
+            if (canUsePcmStream()) prefetchPcmSegment(activeView.turnId, nextTarget.index, nextTarget.segment);
+            else void clipFor(activeView.turnId, nextTarget.index, nextTarget.segment);
+          }
           talkLatency().mark(requestId, "firstAudio");
           const turnMetric = turnMetricsRef.current.get(requestId);
           if (turnMetric && !turnMetric.firstAudioMarked) {
@@ -1092,9 +1289,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         if (run !== voiceRun.current) return;
         // This group played to its end. The line is finished only after its last group.
         state.playing = null;
-        if (segment + 1 >= count) state.lastFinished = index;
-        // The pause a single render would have had between these sentences.
-        if (segment + 1 < count) await pause(clip.gapAfterMs);
+        if (segment + 1 < count) {
+          state.next = { index, segment: segment + 1, position };
+          // The pause a single render would have had between these sentences.
+          await pause(clip.gapAfterMs);
+        } else {
+          state.lastFinished = index;
+          state.next = null;
+        }
         if (run !== voiceRun.current) return;
       }
 
@@ -1144,16 +1346,29 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   async function ask(question: string, requestId: string, retries = 0): Promise<void> {
     if (!sessionId || phase === "listening" || phase === "goodbye" || phase === "closed") return;
     cancelPrefetch();
-    if (turnAbort.current) await stopTurn();
+    // Claim turnAbort before cancelling any previous in-flight turn and fire /cancel without blocking
+    // the new turn on its network RTT.
+    const previousController = turnAbort.current;
     const controller = new AbortController();
     turnAbort.current = controller;
     const seq = ++turnSeq.current;
+    if (previousController) {
+      previousController.abort();
+      setExchanges((prev) =>
+        prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)),
+      );
+      void fetch(`/api/v1/talk/${sessionId}/cancel`, { method: "POST" }).catch(() => undefined);
+    }
     // A typed question while the voice is paused on a barge-in is a real interruption: keep what was heard.
     if (held.current) confirmBargeIn();
     stopVoice();
     // Lazily initialise the AudioWorklet player inside the ask flow so the AudioContext is ready before audio arrives.
     if (voiceWanted.current && canUsePcmStream()) {
       void ensurePcmPlayer();
+    }
+    if (missedNoteTimer.current !== null) {
+      window.clearTimeout(missedNoteTimer.current);
+      missedNoteTimer.current = null;
     }
     setIssue(null);
     setNote("");
@@ -1418,7 +1633,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     setPhase((current) => (current === "listening" ? "ready" : current));
     if (discardAudio.current) return;
     if (!sessionId || blob.size < 1) {
-      setNote(copy.missed);
+      showMissedNote();
       return;
     }
     try {
@@ -1429,13 +1644,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       });
       const body = (await response.json().catch(() => null)) as { text?: string } | null;
       if (!response.ok || !body?.text) {
-        setNote(copy.missed);
+        showMissedNote();
         return;
       }
       setDraft(body.text);
       setNote(copy.checkWords);
     } catch {
-      setNote(copy.missed);
+      showMissedNote();
     }
   }
 

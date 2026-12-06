@@ -6,6 +6,8 @@ export async function postJson(
   body: unknown,
   key?: string,
 ): Promise<{ ok: true; data: unknown } | { ok: false; error: string }> {
+  const idempotencyKey =
+    key || (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : undefined);
   let response: Response;
   try {
     response = await fetch(url, {
@@ -13,7 +15,7 @@ export async function postJson(
       credentials: "same-origin",
       headers: {
         "content-type": "application/json",
-        ...(key ? { "idempotency-key": key } : {}),
+        ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}),
       },
       body: JSON.stringify(body),
     });

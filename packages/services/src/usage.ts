@@ -64,7 +64,7 @@ export async function getMemorialUsageSummary(
   const dailyLimitSeconds = loadLimits().limits.synthetic_voice_minutes_per_viewer_day * 60;
 
   return runRead(actor, async ({ tx }) => {
-    const abac = await requireAbac(tx, actor.accountId, validated.subjectId, "manage_access", {
+    await requireAbac(tx, actor.accountId, validated.subjectId, "manage_access", {
       action: "usage.read",
       targetType: "subject",
       targetId: validated.subjectId,
@@ -79,7 +79,7 @@ export async function getMemorialUsageSummary(
         coalesce(sum(units), 0) as used_seconds_today,
         count(*)::int as calls_today
       from speech_usage
-      where workspace_id = ${abac.workspaceId}::uuid
+      where account_id = ${actor.accountId}::uuid
         and feature = 'tts'
         and unit_kind = 'audio_seconds'
         and created_at >= (date_trunc('day', now() at time zone 'utc') at time zone 'utc')

@@ -6,7 +6,23 @@ import { mongoDbName } from "@posthumous/store-scope";
 import { appPool } from "@/lib/db";
 
 const TIMEOUT_MS = 2_000;
-const BUCKET = "posthumousfiles";
+const DEFAULT_BUCKET = "posthumousfiles";
+const READY_CACHE_TTL_MS = 5_000;
+
+let cachedReport: { report: ReadyReport; expiresAt: number } | null = null;
+let inFlightProbe: Promise<ReadyReport> | null = null;
+let cacheGeneration = 0;
+
+/** Clears the 5 s readiness cache and single-flight handle. For unit tests only. */
+export function resetReadinessCacheForTests(): void {
+  cachedReport = null;
+  inFlightProbe = null;
+  cacheGeneration += 1;
+}
+
+function s3Bucket(): string {
+  return process.env.S3_BUCKET?.trim() || DEFAULT_BUCKET;
+}
 
 export type Check = { ok: boolean; ms: number };
 
@@ -76,7 +92,7 @@ async function checkS3(): Promise<Check> {
       },
     });
     try {
-      await client.send(new HeadBucketCommand({ Bucket: BUCKET }), {
+      await client.send(new HeadBucketCommand({ Bucket: s3Bucket() }), {
         abortSignal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } finally {
@@ -117,14 +133,32 @@ async function checkConfig(): Promise<Check> {
 }
 
 export async function readiness(): Promise<ReadyReport> {
-  const [postgres, redis, s3, mongo, config] = await Promise.all([
-    checkPostgres(),
-    checkRedis(),
-    checkS3(),
-    checkMongo(),
-    checkConfig(),
-  ]);
-  const checks = { postgres, redis, s3, mongo, config };
-  const status = Object.values(checks).every((check) => check.ok) ? "ok" : "error";
-  return { status, checks };
+  const now = Date.now();
+  if (cachedReport && now < cachedReport.expiresAt) return cachedReport.report;
+  if (inFlightProbe) return inFlightProbe;
+
+  const generation = cacheGeneration;
+  const probe = (async (): Promise<ReadyReport> => {
+    const [postgres, redis, s3, mongo, config] = await Promise.all([
+      checkPostgres(),
+      checkRedis(),
+      checkS3(),
+      checkMongo(),
+      checkConfig(),
+    ]);
+    const checks = { postgres, redis, s3, mongo, config };
+    const status = Object.values(checks).every((check) => check.ok) ? "ok" : "error";
+    const report: ReadyReport = { status, checks };
+    if (generation === cacheGeneration) {
+      cachedReport = { report, expiresAt: Date.now() + READY_CACHE_TTL_MS };
+    }
+    return report;
+  })();
+
+  inFlightProbe = probe;
+  try {
+    return await probe;
+  } finally {
+    if (inFlightProbe === probe) inFlightProbe = null;
+  }
 }

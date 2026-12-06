@@ -274,11 +274,11 @@ describe("speakTalkLine: audio", () => {
     expect(Array.from(second.bytes)).toEqual(Array.from(first.bytes));
   });
 
-  it("records the delivered seconds for the viewer, on every delivery", async () => {
+  it("records the delivered seconds on synthesis and does not double-charge on cache hit", async () => {
     await speakTalkLine(actor, request);
     await speakTalkLine(actor, request);
     const usage = fake.inserted.filter((row) => row.table === "speech_usage");
-    expect(usage).toHaveLength(2);
+    expect(usage).toHaveLength(1);
     expect(usage[0]?.values).toMatchObject({
       workspace_id: WS,
       account_id: VIEWER,
@@ -334,19 +334,21 @@ describe("speakTalkLine: per-sentence segments", () => {
     expect(synthCalls.map((call) => call.text).join(" ")).toBe(segments().flatMap((segment) => segment.chunks.map((chunk) => chunk.text)).join(" "));
   });
 
-  it("caches segments apart from the whole line and records usage per delivery", async () => {
+  it("caches segments apart from the whole line and charges quota only on cache misses", async () => {
     await speakTalkLine(actor, { ...request, segment: 0 });
     await speakTalkLine(actor, { ...request, segment: 0 });
     expect(synthCalls).toHaveLength(segments()[0]!.chunks.length);
     await speakTalkLine(actor, request);
     expect(synthCalls.length).toBeGreaterThan(segments()[0]!.chunks.length);
-    expect(fake.inserted.filter((row) => row.table === "speech_usage")).toHaveLength(3);
+    expect(fake.inserted.filter((row) => row.table === "speech_usage")).toHaveLength(2);
   });
 
-  it("refuses a segment the line does not have, before any synthesis", async () => {
+  it("refuses a segment the line does not have before any synthesis or quota charge", async () => {
     await expect(speakTalkLine(actor, { ...request, segment: 5 })).rejects.toMatchObject({ message: "segment_not_found" });
     expect(synthCalls).toHaveLength(0);
+    expect(fake.inserted.filter((row) => row.table === "speech_usage")).toHaveLength(0);
     await expect(speakTalkLine(actor, { ...request, segment: -1 })).rejects.toThrow();
+    expect(fake.inserted.filter((row) => row.table === "speech_usage")).toHaveLength(0);
   });
 
   it("whole-line requests are unchanged", async () => {
@@ -359,14 +361,20 @@ describe("speakTalkLine: per-sentence segments", () => {
 describe("speakTalkCue: catalogue words only", () => {
   const cue = { sessionId: SESSION, locale: "en", cueIndex: 0 };
 
-  it("speaks a fixed catalogue cue, labelled AI, and counts the seconds", async () => {
+  it("speaks a fixed catalogue cue, labelled AI, and charges quota only on cache miss", async () => {
     const audio = await speakTalkCue(actor, cue);
     expect(audio.aiLabel).toBe(true);
     expect(audio.mime).toBe("audio/wav");
     expect(synthCalls).toHaveLength(1);
     expect(synthCalls[0]!.text).toMatch(/one moment/i);
     expect(abac.actions).toContain("memorial_voice");
-    expect(fake.inserted.some((row) => row.table === "speech_usage")).toBe(true);
+    expect(fake.inserted.filter((row) => row.table === "speech_usage")).toHaveLength(1);
+
+    // Second play of the same cue hits the cache and must not double-charge speech_usage.
+    const cached = await speakTalkCue(actor, cue);
+    expect(cached.aiLabel).toBe(true);
+    expect(synthCalls).toHaveLength(1);
+    expect(fake.inserted.filter((row) => row.table === "speech_usage")).toHaveLength(1);
   });
 
   it("wraps an unknown position to a catalogue line and never takes words from the request", async () => {
@@ -567,13 +575,17 @@ describe("streamTalkLinePcm: streaming PCM with provenance, loudness and gates",
       expect(loudness.truePeakDbtp).toBeLessThanOrEqual(-0.9);
     }
 
-    // Second request hits the cache in a single chunk without invoking Fish again.
+    // Second request hits the cache in a single chunk without invoking Fish again or double-charging speech_usage.
+    const usageAfterFirst = fake.inserted.filter((row) => row.table === "speech_usage").length;
+    expect(usageAfterFirst).toBe(1);
     const second = await streamTalkLinePcm(actor, { ...request, segment: 0 });
     expect(second.cached).toBe(true);
     const { chunks, bytes } = await drainReadable(second.stream);
+    await second.done;
     expect(chunks).toHaveLength(1);
     expect(Array.from(bytes)).toEqual(Array.from(cachedWav));
     expect(pcmCalls).toHaveLength(1);
+    expect(fake.inserted.filter((row) => row.table === "speech_usage")).toHaveLength(usageAfterFirst);
   });
 
   it("enforces all gate, SPEAK-only, ABAC, replica and quota checks before streaming", async () => {
@@ -626,6 +638,7 @@ describe("streamTalkLinePcm: streaming PCM with provenance, loudness and gates",
 
     await expect(streamTalkLinePcm(actor, { ...request, segment: 9 })).rejects.toMatchObject({ message: "segment_not_found" });
     expect(pcmCalls).toHaveLength(0);
+    expect(fake.inserted.filter((row) => row.table === "speech_usage")).toHaveLength(0);
   });
 
   it("reserves estimated seconds upfront and appends positive duration overrun after EOF", async () => {

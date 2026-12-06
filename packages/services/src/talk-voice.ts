@@ -39,11 +39,6 @@ export type TalkLinePcmStream = {
   done: Promise<{ durationMs: number; completed: boolean }>;
 };
 
-/** Text of one segment, for the quota estimate. An unknown segment estimates as empty; synthesis then refuses it. */
-function segmentText(spoken: string, segment: number): string {
-  return (speechSegments(splitSpeechChunks(spoken))[segment]?.chunks ?? []).map((chunk) => chunk.text).join(" ");
-}
-
 type CommittedUtterance = { text: string; kind: string };
 
 /** The utterances of a committed envelope. Accepts both stored shapes, as the answer ledger does. */
@@ -123,6 +118,28 @@ function rethrow(err: unknown): never {
   throw mapPgError(err);
 }
 
+async function reserveSpeechQuota(
+  actor: ServiceActor,
+  voice: { workspaceId: string; ref: { provider: string; keyFp: string } },
+  estimate: number,
+): Promise<void> {
+  const now = new Date();
+  const allowanceSeconds = loadLimits().limits.synthetic_voice_minutes_per_viewer_day * 60;
+  await withActor(actor, async (tx) => {
+    await lockVoiceQuota(tx, actor.accountId);
+    const used = await audioSecondsToday(tx, actor.accountId, now);
+    if (used + estimate > allowanceSeconds) throw new ServiceError("conflict", "voice_quota_exceeded");
+    // Reserve the estimated seconds atomically under the per-account advisory lock before calling Fish.
+    await recordSpeechSeconds(tx, {
+      workspaceId: voice.workspaceId,
+      accountId: actor.accountId,
+      provider: voice.ref.provider,
+      keyFp: voice.ref.keyFp,
+      seconds: estimate,
+    });
+  }).catch(rethrow);
+}
+
 async function prepareTalkLineSpeech(actor: ServiceActor, input: unknown) {
   const request = TalkLineAudioRequestSchema.parse(input);
   const session = await loadSession(actor, request.sessionId);
@@ -148,9 +165,14 @@ async function prepareTalkLineSpeech(actor: ServiceActor, input: unknown) {
   if (!listened || listened.voice !== "SPEAK" || !listened.speakText) throw new ServiceError("forbidden", "line_not_speakable");
   const spoken = spokenText(listened.speakText, listened.language);
   if (!spoken) throw new ServiceError("forbidden", "line_not_speakable");
-  const estimate = estimateSeconds(request.segment === undefined ? spoken : segmentText(spoken, request.segment));
-  const now = new Date();
-  const allowanceSeconds = loadLimits().limits.synthetic_voice_minutes_per_viewer_day * 60;
+  let textForEstimate = spoken;
+  if (request.segment !== undefined) {
+    const segments = speechSegments(splitSpeechChunks(spoken));
+    const picked = segments[request.segment];
+    if (!picked) throw new ServiceError("not_found", "segment_not_found");
+    textForEstimate = picked.chunks.map((chunk) => chunk.text).join(" ");
+  }
+  const estimate = estimateSeconds(textForEstimate);
 
   const voice = await withActor(actor, async (tx) => {
     try {
@@ -165,17 +187,6 @@ async function prepareTalkLineSpeech(actor: ServiceActor, input: unknown) {
     }
     const active = await activeFishVoice(tx, session.subject_id);
     if (!active) throw new ServiceError("conflict", "voice_unavailable");
-    await lockVoiceQuota(tx, actor.accountId);
-    const used = await audioSecondsToday(tx, actor.accountId, now);
-    if (used + estimate > allowanceSeconds) throw new ServiceError("conflict", "voice_quota_exceeded");
-    // Reserve the estimated seconds atomically under the per-account advisory lock before calling Fish.
-    await recordSpeechSeconds(tx, {
-      workspaceId: active.workspaceId,
-      accountId: actor.accountId,
-      provider: active.ref.provider,
-      keyFp: active.ref.keyFp,
-      seconds: estimate,
-    });
     return active;
   }).catch(rethrow);
 
@@ -202,21 +213,24 @@ export async function speakTalkLine(actor: ServiceActor, input: unknown): Promis
     spoken,
     language,
     ...(request.segment === undefined ? {} : { segment: request.segment }),
+    onCacheMiss: () => reserveSpeechQuota(actor, voice, estimate),
   });
 
-  // Actual seconds when the WAV could be measured, otherwise the estimate. Append only any overrun above the reservation.
+  // Actual seconds when the WAV could be measured, otherwise the estimate. Append only any overrun above the reservation on cache misses.
   const durationMs = audio.durationMs > 0 ? audio.durationMs : estimate * 1000;
-  const actualSeconds = Math.ceil(durationMs / 1000);
-  if (actualSeconds > estimate) {
-    await withActor(actor, (tx) =>
-      recordSpeechSeconds(tx, {
-        workspaceId: voice.workspaceId,
-        accountId: actor.accountId,
-        provider: voice.ref.provider,
-        keyFp: voice.ref.keyFp,
-        seconds: actualSeconds - estimate,
-      }),
-    ).catch(rethrow);
+  if (!audio.cacheHit) {
+    const actualSeconds = Math.ceil(durationMs / 1000);
+    if (actualSeconds > estimate) {
+      await withActor(actor, (tx) =>
+        recordSpeechSeconds(tx, {
+          workspaceId: voice.workspaceId,
+          accountId: actor.accountId,
+          provider: voice.ref.provider,
+          keyFp: voice.ref.keyFp,
+          seconds: actualSeconds - estimate,
+        }),
+      ).catch(rethrow);
+    }
   }
 
   return {
@@ -253,21 +267,24 @@ export async function streamTalkLinePcm(
     language,
     ...(request.segment === undefined ? {} : { segment: request.segment }),
     ...(opts?.signal ? { signal: opts.signal } : {}),
+    onCacheMiss: () => reserveSpeechQuota(actor, voice, estimate),
   });
 
   const done = streamed.done.then(async (result) => {
     const durationMs = result.durationMs > 0 ? result.durationMs : estimate * 1000;
-    const actualSeconds = Math.ceil(durationMs / 1000);
-    if (actualSeconds > estimate) {
-      await withActor(actor, (tx) =>
-        recordSpeechSeconds(tx, {
-          workspaceId: voice.workspaceId,
-          accountId: actor.accountId,
-          provider: voice.ref.provider,
-          keyFp: voice.ref.keyFp,
-          seconds: actualSeconds - estimate,
-        }),
-      ).catch(() => undefined);
+    if (!streamed.cached) {
+      const actualSeconds = Math.ceil(durationMs / 1000);
+      if (actualSeconds > estimate) {
+        await withActor(actor, (tx) =>
+          recordSpeechSeconds(tx, {
+            workspaceId: voice.workspaceId,
+            accountId: actor.accountId,
+            provider: voice.ref.provider,
+            keyFp: voice.ref.keyFp,
+            seconds: actualSeconds - estimate,
+          }),
+        ).catch(() => undefined);
+      }
     }
     return { durationMs, completed: result.completed };
   });
@@ -302,8 +319,6 @@ export async function speakTalkCue(actor: ServiceActor, input: unknown): Promise
   const spoken = spokenText(thinkingCue(request.locale, request.cueIndex), request.locale);
   if (!spoken) throw new ServiceError("forbidden", "line_not_speakable");
   const estimate = estimateSeconds(spoken);
-  const now = new Date();
-  const allowanceSeconds = loadLimits().limits.synthetic_voice_minutes_per_viewer_day * 60;
 
   const voice = await withActor(actor, async (tx) => {
     try {
@@ -318,16 +333,6 @@ export async function speakTalkCue(actor: ServiceActor, input: unknown): Promise
     }
     const active = await activeFishVoice(tx, session.subject_id);
     if (!active) throw new ServiceError("conflict", "voice_unavailable");
-    await lockVoiceQuota(tx, actor.accountId);
-    const used = await audioSecondsToday(tx, actor.accountId, now);
-    if (used + estimate > allowanceSeconds) throw new ServiceError("conflict", "voice_quota_exceeded");
-    await recordSpeechSeconds(tx, {
-      workspaceId: active.workspaceId,
-      accountId: actor.accountId,
-      provider: active.ref.provider,
-      keyFp: active.ref.keyFp,
-      seconds: estimate,
-    });
     return active;
   }).catch(rethrow);
 
@@ -339,20 +344,23 @@ export async function speakTalkCue(actor: ServiceActor, input: unknown): Promise
     fishModel: voice.fishModel,
     spoken,
     language: request.locale,
+    onCacheMiss: () => reserveSpeechQuota(actor, voice, estimate),
   });
 
   const durationMs = audio.durationMs > 0 ? audio.durationMs : estimate * 1000;
-  const actualSeconds = Math.ceil(durationMs / 1000);
-  if (actualSeconds > estimate) {
-    await withActor(actor, (tx) =>
-      recordSpeechSeconds(tx, {
-        workspaceId: voice.workspaceId,
-        accountId: actor.accountId,
-        provider: voice.ref.provider,
-        keyFp: voice.ref.keyFp,
-        seconds: actualSeconds - estimate,
-      }),
-    ).catch(rethrow);
+  if (!audio.cacheHit) {
+    const actualSeconds = Math.ceil(durationMs / 1000);
+    if (actualSeconds > estimate) {
+      await withActor(actor, (tx) =>
+        recordSpeechSeconds(tx, {
+          workspaceId: voice.workspaceId,
+          accountId: actor.accountId,
+          provider: voice.ref.provider,
+          keyFp: voice.ref.keyFp,
+          seconds: actualSeconds - estimate,
+        }),
+      ).catch(rethrow);
+    }
   }
 
   return { bytes: audio.bytes, mime: audio.mime, aiLabel: true, headers: audio.headers, durationMs, segmentCount: audio.segmentCount, gapAfterMs: audio.gapAfterMs };

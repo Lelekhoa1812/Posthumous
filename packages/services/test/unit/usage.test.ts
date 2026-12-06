@@ -27,6 +27,8 @@ type MockUsageDbState = {
   withActorCalls: number;
   withOwnerCalls: number;
   aggregateQueriesExecuted: number;
+  speechQueries: Array<{ sql: string; values: unknown[] }>;
+  speechRowsByAccount: Record<string, Array<{ used_seconds_today: string | number | null; calls_today: string | number | null }>>;
   speechRows: Array<{ used_seconds_today: string | number | null; calls_today: string | number | null }>;
   replicaRows: Array<{ active_replicas: string | number | null }>;
   assetRows: Array<{ approved_stories: string | number | null }>;
@@ -55,6 +57,8 @@ function resetMockState(): void {
     withActorCalls: 0,
     withOwnerCalls: 0,
     aggregateQueriesExecuted: 0,
+    speechQueries: [],
+    speechRowsByAccount: {},
     speechRows: [{ used_seconds_today: "145", calls_today: 6 }],
     replicaRows: [{ active_replicas: 1 }],
     assetRows: [{ approved_stories: 14 }],
@@ -68,10 +72,17 @@ function resetMockState(): void {
 
 function createMockActorTx(accountId: string) {
   return {
-    _raw: async (strings: TemplateStringsArray, _values: unknown[]) => {
+    _raw: async (strings: TemplateStringsArray, values: unknown[]) => {
       const text = strings.join(" ").toLowerCase();
       mockState.aggregateQueriesExecuted += 1;
-      if (text.includes("from speech_usage")) return { rows: mockState.speechRows };
+      if (text.includes("from speech_usage")) {
+        mockState.speechQueries.push({ sql: text, values });
+        const queriedAccountId = typeof values[0] === "string" ? values[0] : "";
+        if (queriedAccountId && queriedAccountId in mockState.speechRowsByAccount) {
+          return { rows: mockState.speechRowsByAccount[queriedAccountId]! };
+        }
+        return { rows: mockState.speechRows };
+      }
       if (text.includes("from replicas")) return { rows: mockState.replicaRows };
       if (text.includes("from assets")) return { rows: mockState.assetRows };
       if (text.includes("from claims")) return { rows: mockState.claimRows };
@@ -203,6 +214,32 @@ describe("getMemorialUsageSummary", () => {
     expect(summary.archive.approvedStories).toBe(14);
     expect(mockState.withActorCalls).toBe(1);
     expect(mockState.withOwnerCalls).toBe(0);
+  });
+
+  it("scopes daily viewer voice quota to actor.accountId rather than the whole workspace", async () => {
+    mockState.speechRowsByAccount = {
+      [OWNER_ACCOUNT]: [{ used_seconds_today: "120", calls_today: 4 }],
+      [SUBJECT_ACCOUNT]: [{ used_seconds_today: "45", calls_today: 2 }],
+    };
+
+    const ownerSummary = await getMemorialUsageSummary({ accountId: OWNER_ACCOUNT }, { subjectId: SUBJECT });
+    const subjectSummary = await getMemorialUsageSummary({ accountId: SUBJECT_ACCOUNT }, { subjectId: SUBJECT });
+
+    expect(mockState.speechQueries).toHaveLength(2);
+    for (const query of mockState.speechQueries) {
+      expect(query.sql).toContain("account_id =");
+      expect(query.sql).not.toContain("workspace_id =");
+    }
+    expect(mockState.speechQueries[0]?.values).toEqual([OWNER_ACCOUNT]);
+    expect(mockState.speechQueries[1]?.values).toEqual([SUBJECT_ACCOUNT]);
+
+    expect(ownerSummary.voice.usedSecondsToday).toBe(120);
+    expect(ownerSummary.voice.callsToday).toBe(4);
+    expect(ownerSummary.voice.remainingSeconds).toBe(expectedDailyLimitSeconds - 120);
+
+    expect(subjectSummary.voice.usedSecondsToday).toBe(45);
+    expect(subjectSummary.voice.callsToday).toBe(2);
+    expect(subjectSummary.voice.remainingSeconds).toBe(expectedDailyLimitSeconds - 45);
   });
 
   it("handles zero-row empty state cleanly with zero counts and null latestErasureState", async () => {

@@ -77,6 +77,7 @@ const OWNER_STEWARD = new Set<AbacAction>([
   "suspend_replica",
   "open_posthumous",
   "contribute",
+  "review_evidence",
   "archive_view",
   "original_media",
   "memorial_text",
@@ -357,7 +358,14 @@ function stateAllows(action: AbacAction, context: AbacContext): Decision | null 
   const bad = (reason = "invalid_subject_state") => decision(false, reason);
   const posthumousDraft = context.deceasedWithoutPriorAuthorization === true && state === "DRAFT";
   if (action === "open_posthumous") return posthumousDraft ? null : bad();
-  if (posthumousDraft && (action === "provision_replica" || action === "contribute" || action === "archive_view" || action === "original_media")) {
+  if (
+    posthumousDraft &&
+    (action === "provision_replica" ||
+      action === "contribute" ||
+      action === "review_evidence" ||
+      action === "archive_view" ||
+      action === "original_media")
+  ) {
     return null;
   }
   if (action === "restore") return state === "FROZEN" ? null : bad();
@@ -493,11 +501,18 @@ export function decide(
       actor.roles.includes("REVIEWER") &&
       !actor.roles.includes("TRUST_OPERATOR") &&
       !actor.roles.includes("SUBJECT") &&
+      !permitting.includes("OWNER") &&
       context.assigned !== true
     ) {
       return decision(false, "not_assigned");
     }
-    if (action === "contribute" && actor.roles.includes("CONTRIBUTOR") && !actor.roles.includes("SUBJECT") && context.assigned !== true) {
+    if (
+      action === "contribute" &&
+      actor.roles.includes("CONTRIBUTOR") &&
+      !actor.roles.includes("SUBJECT") &&
+      !permitting.includes("OWNER") &&
+      context.assigned !== true
+    ) {
       return decision(false, "not_assigned");
     }
     if (actor.roles.includes("SUBJECT") && resource.ownerAccountId && resource.ownerAccountId !== actor.accountId && permitting.every((role) => role === "SUBJECT")) {

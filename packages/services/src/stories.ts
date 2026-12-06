@@ -121,7 +121,7 @@ async function rolesFor(tx: Tx, accountId: string, subjectId: string): Promise<{
 
 async function allowAbac(err: unknown, roles: Set<string>, permitted: Set<string>): Promise<void> {
   if (!(err instanceof ServiceError)) throw err;
-  const soft = err.message === "role_insufficient" || err.message === "not_assigned" || err.message === "invalid_subject_state";
+  const soft = err.message === "role_insufficient" || err.message === "not_assigned";
   if (soft && [...roles].some((role) => permitted.has(role))) return;
   throw err;
 }
@@ -137,19 +137,31 @@ async function gate(
   const access = storyAccess([...roles]);
   const allowed = kind === "enter" ? access.enter : access[kind];
   if (!allowed) throw new ServiceError("forbidden", "role_insufficient");
-  const action = kind === "publish" ? "read_case" : kind === "review" ? "review_evidence" : "contribute";
+  const action =
+    kind === "publish"
+      ? "manage_access"
+      : kind === "review" || (kind === "enter" && !access.add)
+        ? "review_evidence"
+        : "contribute";
   const permitted = new Set(
     [...roles].filter((role) =>
       kind === "review" ? REVIEW.has(role) : ADD.has(role) || REVIEW.has(role) || PUBLISH.has(role),
     ),
   );
   try {
-    await requireAbac(tx, actor.accountId, subjectId, action, {
-      action: `story.${kind}`,
-      targetType: "subject",
-      targetId: subjectId,
-      traceId: actor.traceId,
-    });
+    await requireAbac(
+      tx,
+      actor.accountId,
+      subjectId,
+      action,
+      {
+        action: `story.${kind}`,
+        targetType: "subject",
+        targetId: subjectId,
+        traceId: actor.traceId,
+      },
+      kind === "publish" ? undefined : { assigned: true },
+    );
   } catch (err) {
     if (kind === "publish") throw err;
     await allowAbac(err, roles, permitted);

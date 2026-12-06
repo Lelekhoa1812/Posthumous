@@ -1,6 +1,7 @@
 import { withActor } from "@posthumous/db";
 import { z } from "zod";
 import { handle, json, problem, readJson } from "@/lib/api";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { TalkMetricsPayloadSchema } from "@/lib/talk/metrics-payload";
 
 const SessionIdSchema = z.string().uuid();
@@ -20,6 +21,12 @@ export async function POST(
 ) {
   const { sessionId } = await ctx.params;
   return handle(request, async (actor) => {
+    const limited = await enforceRateLimit({
+      key: `talk:metrics:${actor.accountId}`,
+      limit: 60,
+      windowSec: 60,
+    });
+    if (limited) return limited;
     const id = SessionIdSchema.parse(sessionId);
     const body = await readJson(request);
     const validated = TalkMetricsPayloadSchema.parse(body);

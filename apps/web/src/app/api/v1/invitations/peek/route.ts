@@ -1,8 +1,19 @@
 import { peekInvitation } from "@posthumous/services";
 import { PeekInvitationRequestSchema } from "@posthumous/contracts";
-import { json, problem, readJson } from "@/lib/api";
+import { checkSameOrigin, json, problem, readJson } from "@/lib/api";
+import { enforceRateLimit, hashClientIp } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
+  const originBlocked = checkSameOrigin(request);
+  if (originBlocked) return originBlocked;
+
+  const limited = await enforceRateLimit({
+    key: `invitations:peek:${hashClientIp(request)}`,
+    limit: 20,
+    windowSec: 60,
+  });
+  if (limited) return limited;
+
   try {
     const raw = await readJson(request);
     const body = PeekInvitationRequestSchema.parse(raw);

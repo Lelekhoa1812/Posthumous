@@ -128,12 +128,14 @@ import {
 import { buildAbacBundle, requireAbac } from "./abac-context";
 import { ServiceError } from "./errors";
 import { runMutation, runRead } from "./execute";
+import { hashRequest } from "./hash";
+import { beginIdempotent, completeIdempotent } from "./idempotency";
 import { mapPgError } from "./pg-errors";
 import { assertStepUpFresh } from "./step-up";
 import { activateTermsConsent, activeTermsVersion } from "./terms";
 import type { ServiceActor, ServiceOpts } from "./types";
 import { objectByteCache, readThroughByteCache, type ByteCache } from "./voice-cache";
-import { decideHeirRevoke, listCurrentHeirAttestations, requireCurrentHeirAttestation } from "./voice-heir";
+import { HEIR_ROLE_SEATS, decideHeirRevoke, listCurrentHeirAttestations, requireCurrentHeirAttestation } from "./voice-heir";
 import { ensureSpeakerVerifier, loadedSpeakerVerifier } from "./voice-speaker";
 import { PLAYBACK_TOKEN_TTL_MS, checkPlaybackToken, signPlaybackToken } from "./voice-token";
 
@@ -613,13 +615,19 @@ export async function revokeHeirAttestation(
     body: async (tx, requestId, validated) => {
       const bundle = await buildAbacBundle(tx, actor.accountId, validated.subjectId);
       if (!bundle) throw new ServiceError("not_found", "subject_not_found");
+      // Check keeper/heir role before acquiring FOR UPDATE on subjects (non-heirs like VIEWER cannot lock subjects under RLS).
+      if (!bundle.actor.roles.some((role) => HEIR_ROLE_SEATS.includes(role))) {
+        throw new ServiceError("forbidden", "role_insufficient");
+      }
       const subject = await tx.selectFrom("subjects").select("workspace_id").where("id", "=", validated.subjectId).forUpdate().executeTakeFirstOrThrow();
+      // Read via SELECT RLS (not FOR UPDATE) so the caller's own attestation stays visible to decideHeirRevoke
+      // (app_revoke FOR UPDATE hides rows where attested_by = current_account_id(), which would mask 409 as 404).
+      // The subjects FOR UPDATE lock above already serialises concurrent attestations and revocations for this subject.
       const current = await tx
         .selectFrom("voice_heir_attestations")
         .select(["id", "attested_by"])
         .where("subject_id", "=", validated.subjectId)
         .where("revoked_at", "is", null)
-        .forUpdate()
         .execute();
       const decision = decideHeirRevoke({
         accountId: actor.accountId,
@@ -930,9 +938,13 @@ export async function deleteVoiceSample(
 export async function createVoiceReplica(
   actor: ServiceActor,
   input: CreateVoiceReplicaRequest,
+  opts?: ServiceOpts,
 ): Promise<VoiceReplicaDto & { requestId: string }> {
   const validated = CreateVoiceReplicaRequestSchema.parse(input);
   const requestId = randomUUID();
+  const idemKey = opts?.idempotencyKey;
+  const requestHash = idemKey ? hashRequest(validated) : "";
+  const route = "voice.replica_create";
   // Fail closed: without the speaker model the cut cannot be verified and the likeness cannot be measured. Refuse before any voice exists.
   const speaker = runtime.speaker ?? (await ensureSpeakerVerifier());
   if (!speaker) throw new ServiceError("conflict", "speaker_verifier_unavailable");
@@ -945,6 +957,24 @@ export async function createVoiceReplica(
       "provision_replica",
       abacAudit(actor, "voice.replica_create", "subject", validated.subjectId),
     );
+    if (idemKey) {
+      const existing = await tx
+        .selectFrom("idempotency_keys")
+        .select(["request_sha256", "response"])
+        .where("actor_id", "=", actor.accountId)
+        .where("route", "=", route)
+        .where("key", "=", idemKey)
+        .executeTakeFirst();
+      if (existing) {
+        if (existing.request_sha256 !== requestHash) {
+          throw new ServiceError("idempotency_mismatch", "idempotency_mismatch");
+        }
+        if (existing.response && typeof existing.response === "object") {
+          return { kind: "replay" as const, replay: existing.response as VoiceReplicaDto & { requestId?: string } };
+        }
+        throw new ServiceError("conflict", "idempotency_incomplete");
+      }
+    }
     const consent = await tx
       .selectFrom("consent_state")
       .select(["version", "state", "scope_json"])
@@ -978,8 +1008,11 @@ export async function createVoiceReplica(
       return sum + Math.round(active);
     }, 0);
     if (speechMs < MIN_CLONE_SPEECH_MS) throw new ServiceError("conflict", "not_enough_speech");
-    return { workspaceId, consentVersion: consent.version, locale: subject.locale, samples };
+    return { kind: "ok" as const, workspaceId, consentVersion: consent.version, locale: subject.locale, samples };
   }).catch(rethrowService);
+  if (prep.kind === "replay") {
+    return { ...prep.replay, requestId: prep.replay.requestId ?? requestId };
+  }
 
   const deps = voiceDeps(actor, prep.workspaceId);
   const candidates = await cutCandidatesFor(prep.samples);
@@ -990,7 +1023,16 @@ export async function createVoiceReplica(
   const cloner = createCloner(deps);
   const provider = "fish_audio";
 
-  const replica = await withActor(actor, async (tx) => {
+  const stagedReplica = await withActor(actor, async (tx) => {
+    const { replay } = await beginIdempotent(
+      tx,
+      actor.accountId,
+      route,
+      idemKey,
+      requestHash,
+      (row) => (row && typeof row === "object" ? (row as VoiceReplicaDto & { requestId?: string }) : null),
+    );
+    if (replay) return { kind: "replay" as const, replay };
     const inserted = await tx
       .insertInto("replicas")
       .values({
@@ -1011,8 +1053,12 @@ export async function createVoiceReplica(
       insert into audit_events (workspace_id, actor_id, action, target_type, target_id, result, trace_id)
       values (${prep.workspaceId}, ${actor.accountId}, ${"voice.replica_create"}, ${"replica"}, ${inserted.id}, ${"OK"}, ${actor.traceId ?? null})
     `.execute(tx);
-    return row;
+    return { kind: "ok" as const, row };
   }).catch(rethrowService);
+  if (stagedReplica.kind === "replay") {
+    return { ...stagedReplica.replay, requestId: stagedReplica.replay.requestId ?? requestId };
+  }
+  const replica = stagedReplica.row;
 
   const listening = normaliseLoudness(cut.samples, cut.sampleRate);
   const listeningWav = encodeWav(listening.samples, cut.sampleRate);
@@ -1049,8 +1095,13 @@ export async function createVoiceReplica(
         : isVoiceError(e)
           ? `clone_${e.code}`
           : "clone_error";
-    const failed = await withActor(actor, (tx) => moveReplica(tx, replica.id, "PROVISIONING", "fail", {}, { failure_code: code })).catch(rethrowService);
-    return { ...toReplicaDto(failed), requestId };
+    const result = await withActor(actor, async (tx) => {
+      const failed = await moveReplica(tx, replica.id, "PROVISIONING", "fail", {}, { failure_code: code });
+      const dto = { ...toReplicaDto(failed), requestId };
+      await completeIdempotent(tx, actor.accountId, route, idemKey, 201, dto);
+      return dto;
+    }).catch(rethrowService);
+    return result;
   }
 
   const ref = formatVoiceRef(cloned.ref);
@@ -1064,8 +1115,13 @@ export async function createVoiceReplica(
   }).catch(rethrowService);
   if (!validating) {
     await cloner.remove(cloned.ref).catch(() => undefined);
-    const row = await withActor(actor, (tx) => loadReplica(tx, replica.id));
-    return { ...toReplicaDto(row), requestId };
+    const result = await withActor(actor, async (tx) => {
+      const row = await loadReplica(tx, replica.id);
+      const dto = { ...toReplicaDto(row), requestId };
+      await completeIdempotent(tx, actor.accountId, route, idemKey, 201, dto);
+      return dto;
+    });
+    return result;
   }
 
   const spoken = spokenLanguagesFor(validated.language, prep.locale, prep.samples.map((row) => row.transcript_language));
@@ -1093,18 +1149,26 @@ export async function createVoiceReplica(
   } catch (e) {
     const code = isVoiceError(e) ? `evaluation_${e.code}` : "evaluation_error";
     await cloner.remove(cloned.ref).catch(() => undefined);
-    const failed = await withActor(actor, (tx) => moveReplica(tx, replica.id, "VALIDATING", "fail", {}, { failure_code: code })).catch(rethrowService);
-    return { ...toReplicaDto(failed), requestId };
+    const result = await withActor(actor, async (tx) => {
+      const failed = await moveReplica(tx, replica.id, "VALIDATING", "fail", {}, { failure_code: code });
+      const dto = { ...toReplicaDto(failed), requestId };
+      await completeIdempotent(tx, actor.accountId, route, idemKey, 201, dto);
+      return dto;
+    }).catch(rethrowService);
+    return result;
   }
 
   const drop = quality.roundTripPass !== true || quality.speakerCriterion === "fail";
   if (drop) await cloner.remove(cloned.ref).catch(() => undefined);
-  const done = await withActor(actor, (tx) =>
-    drop
-      ? moveReplica(tx, replica.id, "VALIDATING", "fail", {}, { quality, failure_code: "quality_below_bar" })
-      : moveReplica(tx, replica.id, "VALIDATING", "approve", {}, { quality }),
-  ).catch(rethrowService);
-  return { ...toReplicaDto(done), requestId };
+  const result = await withActor(actor, async (tx) => {
+    const done = drop
+      ? await moveReplica(tx, replica.id, "VALIDATING", "fail", {}, { quality, failure_code: "quality_below_bar" })
+      : await moveReplica(tx, replica.id, "VALIDATING", "approve", {}, { quality });
+    const dto = { ...toReplicaDto(done), requestId };
+    await completeIdempotent(tx, actor.accountId, route, idemKey, 201, dto);
+    return dto;
+  }).catch(rethrowService);
+  return result;
 }
 
 async function evaluateVoice(
@@ -1615,6 +1679,8 @@ type MemorialSpokenInput = {
   segment?: number;
   /** The replica's recorded Fish model; null means the default (the free model unless paid use is on). */
   fishModel?: string | null;
+  /** Invoked only on a cache miss, immediately before calling Fish synthesis (e.g., to reserve daily quota). */
+  onCacheMiss?: () => Promise<void>;
 };
 
 function resolveMemorialSpeechPlan(actor: ServiceActor, input: MemorialSpokenInput) {
@@ -1691,6 +1757,7 @@ export async function speakMemorialSpoken(
   const { deps, fishModel, speechChunks, objectKey, cache, segmentCount, gapAfterMs } = resolveMemorialSpeechPlan(actor, input);
   try {
     const stored = await readThroughByteCache(cache, objectKey, "audio/wav", async () => {
+      if (input.onCacheMiss) await input.onCacheMiss();
       const synth = runtime.synthesiser ?? createSynthesiser(deps);
       const chunks: Uint8Array[] = [];
       for (const chunk of speechChunks) {
@@ -1780,6 +1847,8 @@ export async function streamMemorialSpokenPcm(
         done: Promise.resolve({ durationMs, completed: true }),
       };
     }
+
+    if (input.onCacheMiss) await input.onCacheMiss();
 
     const abortController = new AbortController();
     const onCallerAbort = () => abortController.abort();

@@ -48,7 +48,7 @@ async function rolesFor(tx: Tx, accountId: string, subjectId: string): Promise<S
 
 async function allowAbac(err: unknown, roles: Set<string>, permitted: Set<string>): Promise<void> {
   if (!(err instanceof ServiceError)) throw err;
-  const soft = err.message === "role_insufficient" || err.message === "not_assigned" || err.message === "invalid_subject_state";
+  const soft = err.message === "role_insufficient" || err.message === "not_assigned";
   if (soft && [...roles].some((role) => permitted.has(role))) return;
   throw err;
 }
@@ -190,7 +190,7 @@ export async function publishSnapshot(actor: ServiceActor, snapshotId: string, o
       if (!snapshot) throw new ServiceError("not_found", "snapshot_not_found");
       const roles = await rolesFor(tx, actor.accountId, snapshot.subject_id);
       if (![...roles].some((role) => PUBLISH_ROLES.has(role))) throw new ServiceError("forbidden", "role_insufficient");
-      await requireAbac(tx, actor.accountId, snapshot.subject_id, "read_case", {
+      await requireAbac(tx, actor.accountId, snapshot.subject_id, "manage_access", {
         action: "snapshot.publish",
         targetType: "snapshot",
         targetId: snapshotId,
