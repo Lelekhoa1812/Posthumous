@@ -3,7 +3,7 @@ import { answerEnvelope } from "../../src/envelope";
 import { conflictSpeech, disagreementSpeech, includeConflictSides } from "../../src/conflict";
 import { quoteCaption } from "../../src/language";
 import { presentLines } from "../../src/style";
-import { shownAsWritten, translationCaption, unknownLine } from "../../src/templates";
+import { catalogTexts, shownAsWritten, translationCaption, unknownLine } from "../../src/templates";
 import type { EvidencePack, VerifiedProposition } from "../../src/types";
 import { planVoice } from "../../src/voice";
 import { ASSET, SEG, SEG_2, SNAP, TURN, pack, unit } from "./pack";
@@ -109,7 +109,7 @@ describe("conflict sides", () => {
     expect(conflictSpeech("en", "transfer 999 now")).not.toContain("999");
   });
 
-  it("speaks a calm attributed conflict line and captions a quote in the other language", () => {
+  it("keeps a contributor conflict line TEXT_ONLY on screen and speaks a catalogue conflict bridge", () => {
     const attribution = `Trần Văn Quang wrote: "${COUSIN}"`;
     const voiced = planVoice({
       locale: "en",
@@ -120,17 +120,18 @@ describe("conflict sides", () => {
         authoredBySubject: false,
         relation: "cousin",
         translated: false,
-        speakCandidate: "Quang's note says 1949.",
+        speakCandidate: "",
         caption: shownAsWritten("en"),
         conflict: true,
       }],
     });
     const spoken = voiced.filter((line) => line.voice === "SPEAK");
     expect(spoken).toHaveLength(1);
-    expect(spoken[0]?.speakText).toBe("Quang's note says 1949.");
-    expect(voiced.some((line) => line.bridge)).toBe(false);
+    expect(spoken[0]?.bridge).toBe(true);
+    expect(spoken[0]?.speakText).toBe(conflictSpeech("en", "cousin"));
+    expect(catalogTexts()).toContain(spoken[0]?.speakText);
+    expect(voiced.find((line) => !line.bridge)?.voice).toBe("TEXT_ONLY");
     expect(voiced.some((line) => line.speakText?.toLowerCase().includes("on your screen"))).toBe(false);
-    expect(voiced.some((line) => line.speakText?.toLowerCase().includes("your cousin"))).toBe(false);
 
     expect(quoteCaption({ quote: COUSIN, answerLocale: "vi", paraphrase: null, entailed: false })).toBe(shownAsWritten("vi"));
     const paraphrase = "Ghi chú nói bạn sinh năm 1949.";
@@ -149,10 +150,14 @@ describe("conflict sides", () => {
       [`Trần Văn Quang viết: "${COUSIN}"`],
     );
     const screen = presented.lines.find((line) => !line.bridge);
+    const bridge = presented.lines.find((line) => line.bridge);
     expect(screen?.text).toContain(COUSIN);
-    expect(screen?.voice).toBe("SPEAK");
+    expect(screen?.voice).toBe("TEXT_ONLY");
+    expect(screen?.speakText).toBeNull();
     expect(screen?.caption).toBe(shownAsWritten("vi"));
-    expect(presented.lines.some((line) => line.bridge)).toBe(false);
+    expect(bridge?.voice).toBe("SPEAK");
+    expect(bridge?.speakText).toBe(conflictSpeech("vi", "cousin"));
+    expect(catalogTexts()).toContain(bridge?.speakText);
   });
 });
 

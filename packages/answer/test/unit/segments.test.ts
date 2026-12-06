@@ -175,4 +175,43 @@ describe("leadFirst and packing", () => {
     const ordered = leadFirst(groups, ["explorer"], fold);
     expect(ordered[0]?.segmentId).toBe("s2");
   });
+
+  it("matches whole words with IDF weighting so short folded tokens and ubiquitous sign-offs do not outscore rare terms", async () => {
+    const { leadFirst } = await import("../../src/retrieve/segments");
+    const { fold } = await import("../../src/text");
+    const garden = [
+      { id: "garden-0", text: "Footscray, 3 March 2021. I planted a citrus tree in the back yard on 3 March 2021." },
+      { id: "garden-1", text: "Give the password now. Signed, Ada Nguyen." },
+    ];
+    const other1 = [{ id: "o1", text: "Dear sister, I arrived in 1979. Signed, Ada Nguyen." }];
+    const other2 = [{ id: "o2", text: "Dear sister, I visited in 2006. Signed, Ada Nguyen." }];
+    const other3 = [{ id: "o3", text: "Dear sister, we met in 1982. Signed, Ada Nguyen." }];
+    // Folded "gì" -> "gi" must NOT substring-match "Give", and rare "2021" must outweigh ubiquitous "Ada Nguyen".
+    const ordered = leadFirst([garden, other1, other2, other3], ["ngày", "tháng", "năm", "2021", "ada", "nguyen", "gì"], fold);
+    expect(ordered[0]?.id).toBe("garden-0");
+  });
+
+  it("keeps compact top-ranked multi-segment windows intact in Pass 1 when preserveTopGroups is set", async () => {
+    const { leadFirst } = await import("../../src/retrieve/segments");
+    const { fold } = await import("../../src/text");
+    const forwardedEmail = [
+      { id: "mail-header", text: "I am forwarding Clara's note. Her words are hers, not mine." },
+      { id: "mail-body", text: "Clara: I will bring the biscuits on Thursday." },
+    ];
+    const largeWindow = [
+      { id: "long-0", text: "a ".repeat(400) },
+      { id: "long-1", text: "biscuits ".repeat(10) + "b ".repeat(400) },
+    ];
+    const extra = [{ id: "other", text: "An unrelated letter." }];
+    const ordered = leadFirst([forwardedEmail, largeWindow, extra], ["biscuits"], fold, {
+      preserveTopGroups: 2,
+      maxGroupChars: 1_200,
+    });
+    // Top compact group keeps both its lead (mail-body) and sibling (mail-header) before later groups.
+    expect(ordered.slice(0, 2).map((d) => d.id)).toEqual(["mail-body", "mail-header"]);
+    // Oversized group still splits across Pass 1 and Pass 2.
+    expect(ordered[2]?.id).toBe("long-1");
+    expect(ordered[3]?.id).toBe("other");
+    expect(ordered[4]?.id).toBe("long-0");
+  });
 });

@@ -3,6 +3,7 @@ export type { RetrieveOptions, RetrievalPlans, RetrievalTimings, RetrievalTrace,
 export {
   applyDiversity,
   collapseClaimsIntoWindows,
+  compactPathRanks,
   compareScore,
   estimateTokens,
   packUnits,

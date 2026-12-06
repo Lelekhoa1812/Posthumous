@@ -4,8 +4,8 @@
 import { describe, expect, it } from "vitest";
 import type { StyleProfile } from "@posthumous/memory";
 import { composeStyle, presentLines, templateLine } from "../../src/style";
-import { includeConflictSides } from "../../src/conflict";
-import { abstainLine } from "../../src/templates";
+import { includeConflictSides, conflictSpeech } from "../../src/conflict";
+import { abstainLine, bridgeLine, catalogTexts } from "../../src/templates";
 import { textLanguage } from "../../src/language";
 import { planVoice } from "../../src/voice";
 import { renderQuote } from "../../src/frames";
@@ -133,16 +133,18 @@ describe("critique v2 answer style", () => {
         ["cousin", { relation: "cousin", title: "Trần Văn Quang", sourceDateText: null, timeFrom: null, sourceKind: "letter", authoredBySubject: false }],
       ]),
     }, rendered);
-    const screen = presented.lines.map((item) => item.text).join(" ");
+    const screen = presented.lines.filter((item) => !item.bridge).map((item) => item.text).join(" ");
     const speech = presented.lines.map((item) => item.speakText ?? "").join(" ");
     expect(screen).toContain("12 March 1948");
     expect(screen).toContain("Trần Văn Quang");
     expect(screen).toContain("1949");
     expect(screen).not.toMatch(/Your cousin|anh họ/i);
+    // Subject's own record is spoken verbatim; contributor's record stays TEXT_ONLY with a catalogue conflict bridge (ADR 0011 §2).
     expect(speech).toContain("1948");
-    expect(speech).toMatch(/Quang/i);
-    expect(speech).toContain("1949");
-    expect(speech).not.toMatch(/on your screen|màn hình|Your cousin|anh họ/i);
+    expect(speech).toContain(conflictSpeech("en", "cousin"));
+    expect(speech).not.toContain("1949");
+    expect(speech).not.toMatch(/on your screen|màn hình/i);
+    expect(presented.lines.filter((item) => item.bridge).every((item) => catalogTexts().includes(item.speakText ?? ""))).toBe(true);
   });
 
   it("fix 3: dated wedding quote is spoken as her words", () => {
@@ -178,7 +180,7 @@ describe("critique v2 answer style", () => {
     expect(suggestQuestions([unit({ unitId: "b", text: "Tháng 7 năm 2006 tôi về Huế." })], "vi").map((item) => item.text).join(" ")).not.toContain("câu chuyện kể gì");
   });
 
-  it("fix 6: Helen Hobart attribution is spoken without the phone number", () => {
+  it("fix 6: Helen Hobart attribution stays TEXT_ONLY without the phone number and speaks a catalogue bridge", () => {
     const hobart = "Please do not tell the children that I am moving to Hobart in June.";
     const note = `${hobart} My phone is 0491 570 006.`;
     const attribution = `Helen Carter wrote: "${hobart}"`;
@@ -186,23 +188,27 @@ describe("critique v2 answer style", () => {
       locale: "en",
       question: "What did Helen say about Hobart?",
       lines: [{
-        text: `Helen Carter wrote: "${hobart}"`,
+        text: attribution,
         quotes: [hobart],
         authoredBySubject: false,
         relation: "friend",
         translated: false,
-        speakCandidate: `Helen Carter wrote: "${hobart}"`,
+        speakCandidate: "",
         caption: null,
       }],
     });
-    const speech = voiced.map((line) => line.speakText ?? "").join(" ");
-    expect(speech).toMatch(/Helen/i);
-    expect(speech).toMatch(/Hobart/i);
-    expect(speech).not.toContain("0491");
-    expect(speech).not.toMatch(/on your screen/i);
-    expect(voiced.some((line) => line.bridge)).toBe(false);
+    const content = voiced.find((line) => !line.bridge);
+    const bridge = voiced.find((line) => line.bridge);
+    expect(content?.voice).toBe("TEXT_ONLY");
+    expect(content?.speakText).toBeNull();
+    expect(content?.text).toContain("Helen");
+    expect(content?.text).toContain("Hobart");
+    expect(content?.text).not.toContain("0491");
+    expect(bridge?.voice).toBe("SPEAK");
+    expect(bridge?.speakText).toBe(bridgeLine("en", "friend"));
+    expect(catalogTexts()).toContain(bridge?.speakText);
+    expect(bridge?.speakText).not.toMatch(/on your screen/i);
     expect(note).toContain("0491");
-    expect(attribution).toContain("Helen");
   });
 
   it("fix 7: attested vocative for this listener only", () => {

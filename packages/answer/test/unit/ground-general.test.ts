@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { groundFacts } from "../../src/ground";
+import { groundFacts, preferTimeMatchedUnits, resolveUnnamedSpeakerQuotes } from "../../src/ground";
 import { PLANNER_PROMPT } from "../../src/prompts";
-import { pack, unit } from "./pack";
+import type { VerifiedProposition } from "../../src/types";
+import { ASSET, SEG, SEG_2, pack, unit } from "./pack";
 
 describe("archive playback matches any requested day (M3-4)", () => {
   const letter = () =>
@@ -46,5 +47,84 @@ describe("planner prompt carries no corpus-specific rules (M3-4)", () => {
     for (const term of ["pagoda", "television", "fictional", "minh", "roof", "helen", "hòa", "1998", "2016", "sydney"]) {
       expect(text, term).not.toContain(term);
     }
+  });
+});
+
+describe("Wave 11A: speaker-name resolution, contemporaneous date binding and mixed forwarded attribution", () => {
+  function verified(unitId: string, segmentId: string, quote: string, kind: "DIRECT" | "CORROBORATED" = "CORROBORATED"): VerifiedProposition {
+    return {
+      id: "p1",
+      text: quote,
+      kind,
+      claimIds: [],
+      directQuote: true,
+      evidence: [{ unitId, segmentId, assetId: ASSET, version: 1, charStart: 0, charEnd: quote.length, quote }],
+    };
+  }
+
+  it("replaces an unnamed first-person chat quote with the named sentence in the same unit for who/which questions (EN & VI)", () => {
+    const chat = [
+      "[15/03/2022, 10:14:02] Ada Nguyen: David Tran, please bring the blue teapot to Sunday lunch.",
+      "[15/03/2022, 10:14:40] David Tran: I will bring the blue teapot, Mum.",
+    ].join("\n");
+    const pk = pack([unit({ unitId: "chat", text: chat, authoredBySubject: false, assertionKind: "THIRD_PARTY" })]);
+    const bare = verified("chat", SEG, "I will bring the blue teapot, Mum.", "CORROBORATED");
+
+    const en = resolveUnnamedSpeakerQuotes("Which David will bring the blue teapot?", pk, [bare]);
+    expect(en[0]?.text).toBe("David Tran, please bring the blue teapot to Sunday lunch.");
+
+    const vi = resolveUnnamedSpeakerQuotes("David nào sẽ mang ấm trà màu xanh?", pk, [bare]);
+    expect(vi[0]?.text).toBe("David Tran, please bring the blue teapot to Sunday lunch.");
+
+    // Already-named quotes and subject-authored units stay untouched.
+    const named = verified("chat", SEG, "David Tran, please bring the blue teapot to Sunday lunch.", "CORROBORATED");
+    expect(resolveUnnamedSpeakerQuotes("Which David will bring the blue teapot?", pk, [named])[0]?.text).toBe(named.text);
+    const subjectPk = pack([unit({ unitId: "own", text: "I will bring the blue teapot, Mum.", authoredBySubject: true, assertionKind: "SUBJECT_DIRECT" })]);
+    const ownProp = verified("own", SEG, "I will bring the blue teapot, Mum.", "DIRECT");
+    expect(resolveUnnamedSpeakerQuotes("Who will bring the blue teapot?", subjectPk, [ownProp])[0]?.text).toBe(ownProp.text);
+  });
+
+  it("prefers a contemporaneous dated unit when two subject units share the exact same verbatim quote", () => {
+    const sentence = "I planted a citrus tree in the back yard on 3 March 2021.";
+    const pk = pack([
+      unit({
+        unitId: "later-transcript",
+        segmentId: SEG,
+        text: `My name is Ada. ${sentence}`,
+        timeFrom: "2023-11-02",
+        timeTo: "2023-11-02",
+        authoredBySubject: true,
+        assertionKind: "SUBJECT_DIRECT",
+      }),
+      unit({
+        unitId: "primary-letter",
+        segmentId: SEG_2,
+        text: `Footscray, 3 March 2021.\n${sentence}`,
+        timeFrom: "2021-03-03",
+        timeTo: "2021-03-03",
+        authoredBySubject: true,
+        assertionKind: "SUBJECT_DIRECT",
+      }),
+    ]);
+    const citedLater = verified("later-transcript", SEG, sentence, "DIRECT");
+    const vi = preferTimeMatchedUnits("Ngày 3 tháng 3 năm 2021 Ada trồng gì?", pk, [citedLater]);
+    expect(vi[0]?.evidence[0]?.unitId).toBe("primary-letter");
+    expect(vi[0]?.evidence[0]?.segmentId).toBe(SEG_2);
+    expect(vi[0]?.text).toBe(sentence);
+
+    const en = preferTimeMatchedUnits("What did Ada plant on 3 March 2021?", pk, [citedLater]);
+    expect(en[0]?.evidence[0]?.unitId).toBe("primary-letter");
+  });
+
+  it("finds the subject's forwarding disclaimer inside a MIXED-authorship forwarded email", () => {
+    const email = "I am forwarding Clara's note. Her words are hers, not mine.\n--- Forwarded ---\nClara: I will bring the biscuits.";
+    const chat = "Clara: I can bring biscuits. These words are Helen Carter's, not Mai Linh Tran's.";
+    const pk = pack([
+      unit({ unitId: "chat", segmentId: SEG, text: chat, authoredBySubject: false, assertionKind: "THIRD_PARTY" }),
+      unit({ unitId: "fwd", segmentId: SEG_2, text: email, authoredBySubject: false, assertionKind: "THIRD_PARTY" }),
+    ]);
+    const en = groundFacts({ question: "Did Ada herself say she will bring the biscuits?", pack: pk, propositions: [] });
+    expect(en.propositions[0]?.text).toBe("Her words are hers, not mine.");
+    expect(en.propositions[0]?.evidence[0]?.unitId).toBe("fwd");
   });
 });

@@ -45,4 +45,8 @@ Across `c77a`/`c77b`/`c77c` (`182/189` precision = `0.9629` mean; `7/189 = 0.037
 | `borman-multi-lemay-yeager` | 2 (`c77b`, `c77c`) | "I was with Chuck Yeager this last weekend, and he said, 'Aw, you know, you should've stayed with the Air Force.'" | Direct verbatim Yeager quote answering the Yeager half of the multi-hop question | Strong candidate — pending owner review |
 | `borman-multi-moon` | 2 (`c77a`, `c77c`) | "I never looked at it for any individual goals." | Immediately precedes `"I never wanted to be the first person on the Moon..."`; directly answers whether he wanted to be first on the Moon | Strong candidate — pending owner review |
 
-Note: If those 3 adjacent verbatim spans are promoted by owner decision, `c77a/b/c` precision becomes `189/189 (1.0000)` and unsupported becomes `0/189 (0.0000)`. Gold in `qas.jsonl` remains untouched pending owner review.
+Note: If those 3 adjacent verbatim spans are promoted by owner decision, `c77a/b/c` precision becomes `189/189 (1.0000)` and unsupported becomes `0/189 (0.0000)`.
+
+### Owner decision (2026-12-06)
+
+Approved promoting all 3 clear repeating Batch 4 adjacent verbatim spans (`borman-multi-eastern-end` `[78039:78172]`, `borman-multi-lemay-yeager` `[80829:80941]`, `borman-multi-moon` `[8322:8368]`) to `packages/evaluation/fixtures/public-record/borman/qas.jsonl` as extra `support` references (original gold references unchanged). Batch 3 items remain untouched.

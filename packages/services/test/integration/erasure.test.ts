@@ -360,18 +360,8 @@ describe.skipIf(!runIntegration)("subject erasure DAG (migration 0040, test bran
     );
     expect(ledgerBeforeRetry).toHaveLength(0);
 
-    // Re-queue the FAILED request to PENDING under the scoped worker role (migration 0040's app.claim_erasure_request
-    // only claims state = 'PENDING'; resetting via withJob exercises worker_scope RLS without using withOwner).
-    await db.withJob({ workspaceId, subjectId }, async (tx) => {
-      await tx
-        .updateTable("erasure_requests")
-        .set({ state: "PENDING" })
-        .where("id", "=", erasureRequestId)
-        .where("state", "=", "FAILED")
-        .execute();
-    });
-
-    // Second attempt (retry): storage succeeds; voice_replicas must be skipped because it is already COMPLETED.
+    // Second attempt (in-place retry via migration 0042): app.claim_erasure_request claims the FAILED request
+    // directly without manually re-queuing to PENDING; storage succeeds and voice_replicas is skipped as COMPLETED.
     const mockDeletedRetry: string[] = [];
     const mockDeleteStorageObject: ErasureStorageDeleter = async (input) => {
       mockDeletedRetry.push(input.key);

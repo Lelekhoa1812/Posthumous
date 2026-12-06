@@ -1,4 +1,9 @@
-export type ServiceActor = { accountId: string; traceId?: string };
+export type ServiceActor = {
+  accountId: string;
+  traceId?: string;
+  /** Lowercase 64-hex SHA-256 digest of the authenticated session identifier (never a raw token). */
+  sessionFingerprint?: string;
+};
 
 export type ServiceOpts = {
   idempotencyKey?: string;

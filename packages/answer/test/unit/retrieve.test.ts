@@ -7,6 +7,7 @@ import {
   buildContextRewrites,
   channelLeadersFor,
   collapseClaimsIntoWindows,
+  compactPathRanks,
   effectiveDiversityCap,
   estimateTokens,
   fuseMultiRewrite,
@@ -399,5 +400,65 @@ describe("Wave 4A: adaptive diversity cap, multi-rewrite RRF (G1), sparse-lexica
     );
     expect(bad.propositions).toHaveLength(0);
     expect(bad.checks[0]?.failures).toContain("QUOTE_NOT_IN_TEXT");
+  });
+});
+
+describe("Wave 11A: rare-term IDF rescoring, cross-lingual parity and dense collapsed ranks", () => {
+  it("boosts a unit matching a rare query term (or stem) above units matching only a ubiquitous subject name", () => {
+    const q = query("On what date did Ada Nguyen retire?");
+    const pool: FusionUnit[] = [
+      unit({ id: "u1", text: "Dear sister, I arrived in 1979. Ada Nguyen.", score: 0.045, ranks: { fts: 2, trigram: 2, vector: 2 } }),
+      unit({ id: "u2", text: "Dear sister, I did not travel in 2004. Ada Nguyen.", score: 0.044, ranks: { fts: 3, trigram: 3, vector: 3 } }),
+      unit({ id: "u3", text: "Dear sister, we moved in 1982. Ada Nguyen.", score: 0.043, ranks: { fts: 4, trigram: 4, vector: 4 } }),
+      unit({ id: "u4", text: "Dear sister, I visited in 2006. Ada Nguyen.", score: 0.042, ranks: { fts: 5, trigram: 5, vector: 5 } }),
+      unit({ id: "u5", text: "Dear sister, my note says 1949. Ada Nguyen.", score: 0.041, ranks: { fts: 6, trigram: 6, vector: 6 } }),
+      unit({
+        id: "retire",
+        text: "I taught at River Primary School. I retired on 13 December 2019.",
+        contextHeader: "Prompt: Where did you teach, and when did you retire?",
+        score: 0.026,
+        ranks: { fts: 13, vector: 20 },
+      }),
+    ];
+    const rescored = rescoreUnits(pool, q);
+    expect(rescored[0]?.id).toBe("retire");
+    expect(rescored[0]!.score).toBeGreaterThan(rescored[1]!.score);
+  });
+
+  it("applies cross-lingual vector parity for vector-only units in another language and promotes 6 vector leaders for non-English queries", () => {
+    const viQuery: RetrievalQuery = {
+      raw: "Ada nghỉ dạy vào ngày nào?",
+      normalized: "Ada nghỉ dạy vào ngày nào?",
+      language: "vi",
+      terms: ["ada", "nghỉ", "dạy", "vào", "ngày", "nào"],
+      entities: ["Ada"],
+      timeFrom: null,
+      timeTo: null,
+      negated: false,
+    };
+    expect(channelLeadersFor(viQuery, viQuery.raw)).toEqual({ vector: 6, fts: 2 });
+
+    const crossLingual = unit({ id: "en-vec", language: "en", text: "I retired on 13 December 2019.", score: 0.015, ranks: { vector: 6 } });
+    const sameLang = unit({ id: "vi-vec", language: "vi", text: "Tôi viết thư năm 1981.", score: 0.015, ranks: { vector: 6 } });
+    const rescored = rescoreUnits([crossLingual, sameLang], viQuery);
+    expect(rescored[0]?.id).toBe("en-vec");
+    expect(rescored[0]!.score).toBeGreaterThan(rescored[1]!.score);
+  });
+
+  it("compacts sparse vector and FTS ranks densely after collapsing duplicate claim units into windows", () => {
+    const units = [
+      unit({ id: "w1", sourceSegmentIds: ["s1"], score: 0.05, ranks: { fts: 2, vector: 1 } }),
+      unit({ id: "c1a", unitKind: "CLAIM", sourceSegmentIds: ["s1"], score: 0.02, ranks: { vector: 2 } }),
+      unit({ id: "c1b", unitKind: "CLAIM", sourceSegmentIds: ["s1"], score: 0.02, ranks: { vector: 3 } }),
+      unit({ id: "w2", sourceSegmentIds: ["s2"], score: 0.04, ranks: { fts: 1, vector: 4 } }),
+      unit({ id: "c2a", unitKind: "CLAIM", sourceSegmentIds: ["s2"], score: 0.02, ranks: { vector: 5 } }),
+      unit({ id: "target", sourceSegmentIds: ["s3"], score: 0.015, ranks: { vector: 6 } }),
+    ];
+    const collapsed = compactPathRanks(collapseClaimsIntoWindows(units));
+    const target = collapsed.find((item) => item.id === "target");
+    // After 3 duplicate claims collapse into w1/w2, target moves from raw vector rank 6 to dense rank 3.
+    expect(target?.ranks.vector).toBe(3);
+    const promoted = reserveChannelLeaders(collapsed, { vector: 3, fts: 2 });
+    expect(promoted.slice(0, 3).map((item) => item.id)).toContain("target");
   });
 });

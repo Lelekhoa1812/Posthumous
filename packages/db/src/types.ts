@@ -738,6 +738,7 @@ export interface StepUpChallenges {
   created_at: Generated<Timestamp>;
   expires_at: Timestamp;
   id: Generated<string>;
+  session_fingerprint: Generated<string | null>;
 }
 
 export interface StepUpGrants {
@@ -745,6 +746,7 @@ export interface StepUpGrants {
   challenge_id: string;
   expires_at: Timestamp;
   id: Generated<string>;
+  session_fingerprint: Generated<string | null>;
   verified_at: Generated<Timestamp>;
 }
 

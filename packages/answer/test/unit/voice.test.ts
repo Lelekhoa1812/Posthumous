@@ -54,7 +54,7 @@ describe("voice eligibility", () => {
     }
   });
 
-  it("speaks a safe contributor attribution and keeps high-risk lines on screen", () => {
+  it("keeps contributor lines TEXT_ONLY on screen and speaks at most one catalogue bridge (ADR 0011 §2)", () => {
     const story = `Your aunt wrote: "My note says you were born in 1949."`;
     const risky = "The account number is 99912345.";
     const output = planVoice({
@@ -67,14 +67,47 @@ describe("voice eligibility", () => {
     });
     const spoken = output.filter((item) => item.voice === "SPEAK");
     expect(spoken).toHaveLength(1);
-    expect(spoken[0]?.bridge).toBeFalsy();
-    expect(spoken[0]?.speakText).toBe(story);
-    expect(output.filter((item) => item.bridge).length).toBe(0);
+    expect(spoken[0]?.bridge).toBe(true);
+    expect(spoken[0]?.speakText).toBe(bridgeLine("en", "aunt"));
+    expect(catalogTexts()).toContain(spoken[0]?.speakText);
+    expect(output.filter((item) => !item.bridge).every((item) => item.voice === "TEXT_ONLY" && item.speakText === null)).toBe(true);
     expect(output.find((item) => item.text === story)?.relation).toBe("aunt");
     expect(output.map((item) => item.speakText ?? "").join(" ")).not.toContain("999");
     expect(output.map((item) => item.speakText ?? "").join(" ").toLowerCase()).not.toContain("transfer");
     expect(bridgeLine("en", "aunt")).not.toMatch(/on your screen/i);
     expect(catalogTexts().join("\n")).not.toMatch(/on your screen|màn hình của bạn/i);
+  });
+
+  it("never speaks a risky contributor line or emits a bridge for high-risk-only contributor turns", () => {
+    const risky = "The account number is 99912345.";
+    const output = planVoice({
+      locale: "en",
+      question: "What is the bank number?",
+      lines: [
+        line({ text: risky, quotes: [risky], speakCandidate: risky, authoredBySubject: false, relation: "aunt" }),
+      ],
+    });
+    expect(output).toHaveLength(1);
+    expect(output[0]?.voice).toBe("TEXT_ONLY");
+    expect(output[0]?.speakText).toBeNull();
+  });
+
+  it("binds every SPEAK line on mixed contributor turns to the catalogue (voice_bind)", () => {
+    const catalogue = catalogTexts();
+    const chatA = `From "Family whatsapp": "I will bring the green plates."`;
+    const chatB = `From "Family whatsapp": "I am Minh Đức, the nephew in Sydney, not Minh Khang."`;
+    const output = planVoice({
+      locale: "en",
+      question: "Who spoke at 10:15:11?",
+      lines: [
+        line({ text: chatA, quotes: ["I will bring the green plates."], speakCandidate: "", authoredBySubject: false, relation: null }),
+        line({ text: chatB, quotes: ["I am Minh Đức, the nephew in Sydney, not Minh Khang."], speakCandidate: "", authoredBySubject: false, relation: null }),
+      ],
+    });
+    expect(output.filter((item) => !item.bridge).every((item) => item.voice === "TEXT_ONLY")).toBe(true);
+    const spoken = output.filter((item) => item.voice === "SPEAK");
+    expect(spoken).toHaveLength(1);
+    expect(catalogue).toContain(spoken[0]?.speakText);
   });
 
   it("does not let the question reach a spoken line", () => {

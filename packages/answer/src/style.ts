@@ -12,7 +12,6 @@ import { withDeadline } from "./deadline";
 import { KIN_ADDRESS_WORDS, bareDeixisQuote, leadingAddressWord, listenerVocative, renderQuote, termAllowedForListener, type FrameSource } from "./frames";
 import { planVoice, type VoiceInputLine } from "./voice";
 import { quoteCaption } from "./language";
-import { conflictAttributedSpeak } from "./templates";
 import { capFillers } from "./filler-cap";
 
 export type LineSource = FrameSource;
@@ -86,13 +85,11 @@ export function presentLines(props: VerifiedProposition[], ctx: StyleContext, re
     const quote = prop.evidence[0]?.quote ?? prop.text;
     const source = sourceFor(prop, ctx);
     const text = rendered[index] ?? prop.text;
-    const framed = renderQuote({ quote, locale: ctx.locale, source, vocative: null });
     const authored = source?.authoredBySubject !== false && prop.kind !== "CORROBORATED";
     const unitId = prop.evidence[0]?.unitId ?? "";
     const conflict = !authored && ctx.conflictUnitIds?.has(unitId) === true;
-    const speakCandidate = conflict
-      ? conflictAttributedSpeak(ctx.locale, source?.title ?? null, quote)
-      : text;
+    // Contributor text never enters TTS directly (ADR 0011 §2 own_words_only); planVoice emits a catalogue bridge instead.
+    const speakCandidate = authored ? text : "";
     return {
       text,
       quotes: prop.evidence.map((item) => item.quote),

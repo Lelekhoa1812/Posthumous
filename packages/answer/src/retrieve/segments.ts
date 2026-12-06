@@ -70,38 +70,78 @@ export function attachSegments(units: FusionUnit[], segments: Map<string, Segmen
   return { groups, hiddenSegmentDrops };
 }
 
+export type LeadFirstOptions = {
+  /** Keep all segments of the top N compact groups together in Pass 1 so short multi-segment records are not split past PACK_MAX. */
+  preserveTopGroups?: number;
+  /** Maximum total character length for a top group to remain intact in Pass 1 (default 1200). */
+  maxGroupChars?: number;
+};
+
+function wordSet(text: string): Set<string> {
+  return new Set(text.split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 2));
+}
+
 /**
  * Pack order for expanded windows. Pass 1 takes the segment of each ranked unit that best matches the query terms,
  * so the budget first buys breadth across sources. Pass 2 adds the remaining segments of each unit in rank order,
  * so a window's neighbouring context still comes along when the budget allows.
- * Ties keep source order. Term match is on folded text, so Vietnamese without diacritics still matches.
+ * Ties keep source order. Term match uses folded whole words with inverse document frequency across groups, so
+ * short tokens cannot match inside unrelated words and ubiquitous sign-off names cannot outweigh rare query terms.
  */
-export function leadFirst<T extends { text: string; contextHeader?: string | null }>(groups: readonly T[][], terms: readonly string[], fold: (text: string) => string): T[] {
-  const folded = terms.map((term) => fold(term)).filter((term) => term.length >= 2);
-  const score = (draft: T): number => {
+export function leadFirst<T extends { text: string; contextHeader?: string | null }>(
+  groups: readonly T[][],
+  terms: readonly string[],
+  fold: (text: string) => string,
+  opts: LeadFirstOptions = {},
+): T[] {
+  const folded = [...new Set(terms.map((term) => fold(term)).filter((term) => term.length >= 2))];
+  const groupWords = groups.map((group) =>
+    group.map((draft) => wordSet(fold(draft.contextHeader ? `${draft.contextHeader}\n${draft.text}` : draft.text))),
+  );
+  const weights = new Map<string, number>();
+  if (groups.length >= 3 && folded.length > 0) {
+    for (const term of folded) {
+      let df = 0;
+      for (const segSets of groupWords) {
+        if (segSets.some((set) => set.has(term))) df += 1;
+      }
+      weights.set(term, Math.log((groups.length + 1) / (df + 1)));
+    }
+  } else {
+    for (const term of folded) weights.set(term, 1);
+  }
+  const score = (words: Set<string>): number => {
     if (folded.length === 0) return 0;
-    const haystack = fold(draft.contextHeader ? `${draft.contextHeader}\n${draft.text}` : draft.text);
-    let hits = 0;
-    for (const term of folded) if (haystack.includes(term)) hits += 1;
-    return hits;
+    let total = 0;
+    for (const term of folded) {
+      if (words.has(term)) total += weights.get(term) ?? 1;
+    }
+    return total;
   };
+  const preserveTop = opts.preserveTopGroups ?? 0;
+  const maxGroupChars = opts.maxGroupChars ?? 1_200;
   const leads: T[] = [];
   const rest: T[] = [];
-  for (const group of groups) {
-    if (group.length === 0) continue;
+  groups.forEach((group, groupIndex) => {
+    if (group.length === 0) return;
+    const segSets = groupWords[groupIndex]!;
     let best = 0;
-    let bestScore = score(group[0]!);
+    let bestScore = score(segSets[0]!);
     for (let i = 1; i < group.length; i += 1) {
-      const value = score(group[i]!);
+      const value = score(segSets[i]!);
       if (value > bestScore) {
         best = i;
         bestScore = value;
       }
     }
     leads.push(group[best]!);
+    const totalChars = group.reduce((sum, draft) => sum + draft.text.length, 0);
+    const keepCompact = groupIndex < preserveTop && group.length > 1 && totalChars <= maxGroupChars;
     group.forEach((draft, index) => {
-      if (index !== best) rest.push(draft);
+      if (index === best) return;
+      if (keepCompact) leads.push(draft);
+      else rest.push(draft);
     });
-  }
+  });
   return [...leads, ...rest];
 }

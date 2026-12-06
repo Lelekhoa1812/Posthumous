@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { StyleProfile } from "@posthumous/memory";
 import { addressAllowed, composeStyle, presentLines, templateLine } from "../../src/style";
 import { kinLabel, renderQuote, termConflicts } from "../../src/frames";
-import { translationCaption } from "../../src/templates";
+import { bridgeLine, catalogTexts, translationCaption } from "../../src/templates";
 import type { VerifiedProposition } from "../../src/types";
 import { SEG } from "./pack";
 
@@ -104,9 +104,13 @@ describe("deixis, vocative, and attribution", () => {
       { profile: null, listenerScope: null, locale: "vi", sources: new Map([["u", source]]) },
       [`Trong "Thư năm sinh", người cousin viết: "${quote}"`],
     );
-    expect(presented.lines[0]?.voice).toBe("SPEAK");
+    expect(presented.lines[0]?.voice).toBe("TEXT_ONLY");
+    expect(presented.lines[0]?.speakText).toBeNull();
     expect(presented.lines[0]?.caption).toContain(translationCaption("vi"));
-    expect(presented.lines.some((item) => item.bridge)).toBe(false);
+    const bridge = presented.lines.find((item) => item.bridge);
+    expect(bridge?.voice).toBe("SPEAK");
+    expect(bridge?.speakText).toBe(bridgeLine("vi", "cousin"));
+    expect(catalogTexts()).toContain(bridge?.speakText);
   });
 });
 

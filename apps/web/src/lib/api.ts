@@ -1,7 +1,7 @@
 import { resolveAccount } from "@posthumous/db";
 import { ServiceError, type ServiceActor } from "@posthumous/services";
 import { NextResponse } from "next/server";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { ZodError } from "zod";
 import { auth } from "./auth/server";
 
@@ -30,7 +30,14 @@ export async function apiActor(request: Request): Promise<ServiceActor> {
     email: user.email ?? null,
     name: user.name ?? null,
   });
-  return { accountId, traceId: request.headers.get("x-request-id") ?? randomUUID() };
+  const rawSessionId = typeof data?.session?.id === "string" && data.session.id.length > 0 ? data.session.id : undefined;
+  // Derive a 64-hex SHA-256 fingerprint for session-bound step-up (B01.4); never expose or log the raw session id.
+  const sessionFingerprint = rawSessionId ? createHash("sha256").update(rawSessionId).digest("hex") : undefined;
+  return {
+    accountId,
+    traceId: request.headers.get("x-request-id") ?? randomUUID(),
+    ...(sessionFingerprint ? { sessionFingerprint } : {}),
+  };
 }
 
 export function json(body: unknown, status = 200): NextResponse {

@@ -148,4 +148,36 @@ describe.skipIf(!runIntegration)("email step-up for privileged actions (test bra
       code: "step_up_required",
     });
   });
+
+  it("binds step-up challenges and grants to the requesting session fingerprint (0042)", async () => {
+    const { accountId, subjectId } = await keeper("session");
+    const sessionA = "a".repeat(64);
+    const sessionB = "b".repeat(64);
+
+    await services.requestStepUp({ accountId, sessionFingerprint: sessionA });
+    const code = await codeFor(accountId);
+
+    // Session B cannot verify a challenge issued in Session A.
+    await expect(
+      services.verifyStepUp({ accountId, sessionFingerprint: sessionB }, { code }),
+    ).rejects.toMatchObject({ code: "step_up_required" });
+
+    // Session A verifies and can execute privileged mutations.
+    await expect(
+      services.verifyStepUp({ accountId, sessionFingerprint: sessionA }, { code }),
+    ).resolves.toMatchObject({ verifiedUntil: expect.any(String) });
+
+    // Session B and an unbound actor cannot reuse Session A's grant.
+    await expect(
+      services.createGrant({ accountId, sessionFingerprint: sessionB }, grantBody(subjectId)),
+    ).rejects.toMatchObject({ code: "step_up_required" });
+    await expect(services.createGrant({ accountId }, grantBody(subjectId))).rejects.toMatchObject({
+      code: "step_up_required",
+    });
+
+    // Session A succeeds.
+    await expect(
+      services.createGrant({ accountId, sessionFingerprint: sessionA }, grantBody(subjectId)),
+    ).resolves.toMatchObject({ action: "ARCHIVE_VIEW" });
+  });
 });

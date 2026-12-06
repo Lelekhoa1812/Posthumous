@@ -42,3 +42,34 @@ export async function hasContextHeaderColumns(tx: Tx): Promise<boolean> {
   });
   return present;
 }
+
+/**
+ * Transaction-safe probe for additive columns introduced by migration 0042 (`step_up_challenges.session_fingerprint`
+ * and `step_up_grants.session_fingerprint`). Uses `pg_catalog.pg_attribute` (readable by `posthumous_app` and
+ * `posthumous_worker` under forced RLS) rather than catching PG `42703`, because an error inside a transaction
+ * without a savepoint aborts the transaction.
+ */
+export async function hasStepUpSessionColumns(tx: Tx): Promise<boolean> {
+  const key = "0042:step_up_session_fingerprint";
+  const now = Date.now();
+  const hit = cache.get(key);
+  if (hit && hit.expiresAt > now) return hit.present;
+
+  const res = await sql<{ count: number }>`
+    select count(*)::int as count
+    from pg_catalog.pg_attribute a
+    join pg_catalog.pg_class c on c.oid = a.attrelid
+    join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relname in ('step_up_challenges', 'step_up_grants')
+      and a.attname = 'session_fingerprint'
+      and not a.attisdropped
+  `.execute(tx);
+
+  const present = Number(res.rows[0]?.count ?? 0) === 2;
+  cache.set(key, {
+    present,
+    expiresAt: now + (present ? PRESENT_TTL_MS : ABSENT_TTL_MS),
+  });
+  return present;
+}

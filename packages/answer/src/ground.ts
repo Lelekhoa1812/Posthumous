@@ -3,6 +3,8 @@
  * No extra model call.
  */
 import { asksSingleTruth } from "./conflict";
+import { extractQuery } from "./query";
+import { rangesOverlap } from "./retrieve/fusion";
 import { isArchiveRequest } from "./safety";
 import { fold, isNegative } from "./text";
 import { checkProposition } from "./verify";
@@ -188,8 +190,9 @@ function attribution(question: string, pack: EvidencePack): Grounding | null {
   const herself = q.includes("herself") || q.includes("chinh mai");
   if (!ownVoice && !herself) return null;
   const named = extract(pack, /These words are Helen Carter's[^.\n]*\.?/);
-  const hers = findSentence(pack, (sentence, unit) => {
-    if (!unit.authoredBySubject) return false;
+  // Mixed-authorship forwarded messages (subject preface + third-party body) have authoredBySubject = false
+  // at the asset level while still carrying the subject's own attribution denial.
+  const hers = findSentence(pack, (sentence) => {
     const folded = fold(sentence);
     return folded.includes("not mine") && folded.includes("hers");
   });
@@ -316,7 +319,9 @@ export function groundFacts(input: {
     writtenOn(input.question, input.pack) ??
     (current.length === 0 ? namedBirth(input.question, input.pack) : null);
   if (replaced && replaced.propositions.length > 0) return replaced;
-  return done(presentOnly(input.question, pruneDanglingLeads(pruneContextlessDisclaimers(input.question, current))));
+  const cleaned = presentOnly(input.question, pruneDanglingLeads(pruneContextlessDisclaimers(input.question, current)));
+  const resolved = resolveUnnamedSpeakerQuotes(input.question, input.pack, cleaned);
+  return done(preferTimeMatchedUnits(input.question, input.pack, resolved));
 }
 
 const DISCLAIMER_SCAFFOLD = new Set([
@@ -420,4 +425,159 @@ const PRESENT_EVIDENCE = /\b(current|currently|today|now|these days|nowadays|pre
 export function presentOnly(question: string, props: VerifiedProposition[]): VerifiedProposition[] {
   if (props.length === 0 || !PRESENT_QUESTION.test(fold(question))) return props;
   return props.filter((prop) => PRESENT_EVIDENCE.test(fold(prop.evidence.map((item) => item.quote).join(" ") || prop.text)));
+}
+
+const ASKS_PERSON = /\b(who|whom|which)\b|\b(ai|nao)\b/;
+const UNRESOLVED_FIRST_PERSON_EN = /\b(i|i'm|i'll|i've|i'd|we|we'll|we're|we've)\b/i;
+const UNRESOLVED_FIRST_PERSON_VI = /(?<![\p{L}])(tôi|tớ|em|con|cháu)(?![\p{L}])/iu;
+const CHAT_LINE_PREFIX = /^\[[^\]]+\]\s*[^:\n]{1,60}:\s*/;
+const VOCATIVE_SKIP = new Set(["mum", "mom", "dad", "mother", "father", "mẹ", "ba", "bố"]);
+
+function adoptFromUnit(pack: EvidencePack, unit: EvidenceUnit, quote: string, id: string): VerifiedProposition | null {
+  if (!unit.text.includes(quote)) return null;
+  const kind = unit.authoredBySubject && unit.assertionKind === "SUBJECT_DIRECT" ? "DIRECT" : "CORROBORATED";
+  const check = checkProposition(
+    { id, text: quote, kind, support: [{ unitId: unit.unitId, quote }], claimIds: [], directQuote: true },
+    pack,
+  );
+  if (!check.accepted || !check.evidence || !check.proposition) return null;
+  return {
+    id,
+    text: quote,
+    kind: check.proposition.kind === "CORROBORATED" ? "CORROBORATED" : "DIRECT",
+    claimIds: [],
+    evidence: check.evidence,
+    directQuote: true,
+    translated: false,
+  };
+}
+
+function unitSentencesWithoutChatPrefix(text: string): string[] {
+  const out: string[] = [];
+  for (const rawLine of text.split(/\n+/)) {
+    const body = rawLine.replace(CHAT_LINE_PREFIX, "").trim();
+    if (!body) continue;
+    for (const part of body.split(/(?<=[.!?])\s+/)) {
+      const trimmed = part.trim();
+      if (trimmed) out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+function quoteContentTokens(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const word of fold(text).split(/[^\p{L}\p{N}]+/u)) {
+    if (word.length >= 3 && !DISCLAIMER_SCAFFOLD.has(word) && !VOCATIVE_SKIP.has(word)) out.add(word);
+  }
+  return out;
+}
+
+function hasMultiWordProperName(text: string): boolean {
+  return /\p{Lu}[\p{L}'’.-]+\s+\p{Lu}[\p{L}'’.-]+/u.test(text);
+}
+
+const QUESTION_NAME_LEAD = new Set([
+  "which", "who", "whom", "whose", "what", "when", "where", "why", "how", "did", "does", "was", "were", "is", "are",
+  "the", "a", "an", "on", "in", "at", "to", "from", "with", "for", "of", "and", "or", "my", "dear",
+]);
+
+function questionNameTokens(question: string): string[] {
+  const out = new Set<string>();
+  for (const entity of extractQuery(question).entities) {
+    for (const part of entity.split(/\s+/)) {
+      const folded = fold(part).replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
+      if (folded.length >= 2 && !QUESTION_NAME_LEAD.has(folded)) out.add(folded);
+    }
+  }
+  return [...out];
+}
+
+/**
+ * When a question asks who or which person did/will do something, a bare first-person quote ("I will bring...")
+ * lifted from a multi-speaker or contributor unit loses its speaker prefix and never names the person.
+ * If the same unit contains a sentence sharing the quote's topic tokens that explicitly names the person,
+ * replace the unnamed quote with that verbatim sentence.
+ */
+export function resolveUnnamedSpeakerQuotes(
+  question: string,
+  pack: EvidencePack,
+  props: VerifiedProposition[],
+): VerifiedProposition[] {
+  if (props.length === 0 || !ASKS_PERSON.test(fold(question))) return props;
+  const byId = new Map(pack.units.map((unit) => [unit.unitId, unit]));
+  const questionNames = questionNameTokens(question);
+  return props.map((prop) => {
+    const first = prop.evidence[0];
+    if (!first) return prop;
+    const unit = byId.get(first.unitId);
+    if (!unit || unit.authoredBySubject) return prop;
+    const quote = first.quote || prop.text;
+    const foldedQuote = fold(quote);
+    const hasFirstPerson = UNRESOLVED_FIRST_PERSON_EN.test(quote) || UNRESOLVED_FIRST_PERSON_VI.test(quote.normalize("NFC"));
+    if (!hasFirstPerson) return prop;
+    const alreadyNamesAsked =
+      questionNames.length > 0
+        ? questionNames.some((name) => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(foldedQuote))
+        : hasMultiWordProperName(quote);
+    if (alreadyNamesAsked) return prop;
+    const qTokens = quoteContentTokens(quote);
+    if (qTokens.size === 0) return prop;
+    const minShared = Math.min(2, qTokens.size);
+    let bestSentence: string | null = null;
+    let bestShared = 0;
+    for (const candidate of unitSentencesWithoutChatPrefix(unit.text)) {
+      if (candidate === quote) continue;
+      if (UNRESOLVED_FIRST_PERSON_EN.test(candidate) || UNRESOLVED_FIRST_PERSON_VI.test(candidate.normalize("NFC"))) continue;
+      const foldedCand = fold(candidate);
+      const namesPerson =
+        questionNames.length > 0
+          ? questionNames.some((name) => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(foldedCand))
+          : hasMultiWordProperName(candidate);
+      if (!namesPerson) continue;
+      const candTokens = quoteContentTokens(candidate);
+      let shared = 0;
+      for (const token of qTokens) if (candTokens.has(token)) shared += 1;
+      if (shared >= minShared && shared > bestShared) {
+        bestShared = shared;
+        bestSentence = candidate;
+      }
+    }
+    if (!bestSentence) return prop;
+    return adoptFromUnit(pack, unit, bestSentence, prop.id) ?? prop;
+  });
+}
+
+/**
+ * When a question specifies an explicit date or time range and a verified verbatim quote appears identically in both
+ * a non-overlapping unit and a contemporaneous unit of the same authorship class, bind the citation to the
+ * contemporaneous unit so primary dated records are preferred over later retellings or test transcripts.
+ */
+export function preferTimeMatchedUnits(
+  question: string,
+  pack: EvidencePack,
+  props: VerifiedProposition[],
+): VerifiedProposition[] {
+  if (props.length === 0) return props;
+  const parsed = extractQuery(question);
+  if (!parsed.timeFrom && !parsed.timeTo) return props;
+  const byId = new Map(pack.units.map((unit) => [unit.unitId, unit]));
+  return props.map((prop) => {
+    if (!prop.directQuote || prop.evidence.length !== 1) return prop;
+    const ev = prop.evidence[0];
+    if (!ev) return prop;
+    const current = byId.get(ev.unitId);
+    if (!current) return prop;
+    if (rangesOverlap(parsed.timeFrom, parsed.timeTo, current.timeFrom, current.timeTo)) return prop;
+    const better = pack.units.find(
+      (candidate) =>
+        candidate.unitId !== current.unitId &&
+        candidate.authoredBySubject === current.authoredBySubject &&
+        candidate.assertionKind === current.assertionKind &&
+        candidate.text.includes(ev.quote) &&
+        rangesOverlap(parsed.timeFrom, parsed.timeTo, candidate.timeFrom, candidate.timeTo),
+    );
+    if (!better) return prop;
+    return adoptFromUnit(pack, better, ev.quote, prop.id) ?? prop;
+  });
 }

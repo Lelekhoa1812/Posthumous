@@ -227,11 +227,14 @@ export function buildContextRewrites(raw: string, history: readonly PriorTurn[],
 
 /**
  * Channel leader slots for `reserveChannelLeaders`. Standalone English questions with very few
- * discriminating lexical tokens (e.g. "How did you describe the two of you in that moment?")
+ * discriminating lexical tokens (e.g. "How did you describe the two of you in that moment?"),
+ * and non-English / mixed-language questions that may retrieve cross-lingual records via embeddings,
  * promote more vector leaders (6 vs 3).
  */
 export function channelLeadersFor(query: RetrievalQuery, lexical: string): { vector: number; fts: number } {
-  if (query.language !== "en") return CHANNEL_LEADERS;
+  if (query.language !== "en") {
+    return { vector: SPARSE_LEXICAL_VECTOR_LEADERS, fts: CHANNEL_LEADERS.fts };
+  }
   const tokens = lexical
     .split(/\s+/)
     .map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""))
@@ -284,13 +287,96 @@ function toneExactFactor(query: RetrievalQuery, text: string): number {
   return tokens.every((tok) => words.has(tok)) ? RESCORE_WEIGHTS.toneExact : 1;
 }
 
+/** Minimum candidate pool size before IDF rare-term rescoring activates. */
+const IDF_MIN_POOL = 5;
+/** Terms appearing in more than 40% of candidate units (e.g. the subject's own name) are treated as non-discriminating. */
+const IDF_MAX_DF_RATIO = 0.4;
+/** Maximum multiplicative boost for the strongest rare-term match in the candidate pool. */
+const IDF_MAX_BOOST = 0.9;
+/** Fair channel-parity multiplier for cross-lingual vector-only hits that cannot match lexical FTS/trigram across languages. */
+const CROSS_LINGUAL_VECTOR_FACTOR = 1.65;
+
+function foldedWords(text: string): Set<string> {
+  return new Set(
+    foldSearch(text)
+      .split(/[^a-z0-9]+/)
+      .filter((word) => word.length >= 2),
+  );
+}
+
+/** Matches an exact folded token or a simple English inflectional stem (e.g. "retire" <-> "retired"). */
+function hasTermOrStem(words: Set<string>, term: string): boolean {
+  if (words.has(term)) return true;
+  if (term.length < 4 || !/^[a-z]+$/.test(term)) return false;
+  const stem = term.endsWith("e") ? term.slice(0, -1) : term;
+  if (stem.length < 4) return false;
+  for (const word of words) {
+    if (word.startsWith(stem) && word.length <= stem.length + 4) return true;
+  }
+  return false;
+}
+
+/** Function/scaffolding words that must never receive rare-term IDF boosts. */
+const IDF_STOP = new Set([
+  "a", "about", "after", "all", "also", "am", "an", "and", "any", "are", "as", "at", "be", "been", "before",
+  "being", "but", "by", "can", "could", "did", "do", "does", "doing", "done", "for", "from", "had", "has",
+  "have", "he", "her", "here", "him", "his", "how", "if", "in", "into", "is", "it", "its", "just", "me",
+  "my", "not", "of", "on", "or", "our", "out", "said", "say", "she", "should", "so", "some", "than", "that",
+  "the", "their", "them", "then", "there", "these", "they", "this", "those", "to", "up", "us", "very", "was",
+  "we", "were", "what", "when", "where", "which", "who", "whom", "why", "will", "with", "would", "you", "your",
+  "nao", "vao", "gi", "cua", "la", "va", "hay", "dau", "khi", "the", "sao", "cac", "nhung", "duoc", "voi",
+  "cho", "trong", "tu", "den", "nay", "do", "ve", "nhu", "cung", "roi", "chua", "chang", "khong", "co", "ai",
+  "toi", "da", "dang", "se", "de", "ma", "thi", "neu", "vi", "nen",
+]);
+
+function rareTermIdfBoosts(units: readonly FusionUnit[], query: RetrievalQuery): number[] {
+  const boosts = new Array<number>(units.length).fill(1);
+  if (units.length < IDF_MIN_POOL || query.terms.length === 0) return boosts;
+  const terms = [...new Set(query.terms.map((term) => foldSearch(term)).filter((term) => term.length >= 2 && !IDF_STOP.has(term)))];
+  if (terms.length === 0) return boosts;
+  const unitWords = units.map((unit) => foldedWords(unit.contextHeader ? `${unit.contextHeader} ${unit.text}` : unit.text));
+  const discriminating: Array<{ term: string; idf: number }> = [];
+  for (const term of terms) {
+    let df = 0;
+    for (const words of unitWords) {
+      if (hasTermOrStem(words, term)) df += 1;
+    }
+    if (df > 0 && df / units.length <= IDF_MAX_DF_RATIO) {
+      discriminating.push({ term, idf: Math.log((units.length + 1) / (df + 1)) });
+    }
+  }
+  if (discriminating.length === 0) return boosts;
+  const raw = unitWords.map((words) => {
+    let sum = 0;
+    for (const item of discriminating) {
+      if (hasTermOrStem(words, item.term)) sum += item.idf;
+    }
+    return sum;
+  });
+  const maxMatched = Math.max(...raw);
+  if (maxMatched <= 0) return boosts;
+  for (let i = 0; i < units.length; i += 1) {
+    const score = raw[i] ?? 0;
+    if (score > 0) boosts[i] = 1 + IDF_MAX_BOOST * (score / maxMatched);
+  }
+  return boosts;
+}
+
+function isCrossLingualVectorOnly(unit: FusionUnit, query: RetrievalQuery): boolean {
+  if (query.language !== "en" && query.language !== "vi") return false;
+  if (unit.language !== "en" && unit.language !== "vi") return false;
+  return unit.language !== query.language && unit.ranks.vector != null && unit.ranks.fts == null && unit.ranks.trigram == null;
+}
+
 export function rescoreUnits(units: FusionUnit[], query: RetrievalQuery): FusionUnit[] {
   const addressed = addressesSubject(query.raw) || addressesSubject(query.normalized);
+  const idfBoosts = rareTermIdfBoosts(units, query);
   return units
-    .map((unit) => {
-      let factor = 1;
+    .map((unit, index) => {
+      let factor = idfBoosts[index] ?? 1;
       if (addressed && unit.authoredBySubject) factor *= RESCORE_WEIGHTS.subjectAuthoredWhenAddressed;
       if (rangesOverlap(query.timeFrom, query.timeTo, unit.timeFrom, unit.timeTo)) factor *= RESCORE_WEIGHTS.timeOverlap;
+      if (isCrossLingualVectorOnly(unit, query)) factor *= CROSS_LINGUAL_VECTOR_FACTOR;
       const searchable = unit.contextHeader ? `${unit.contextHeader} ${unit.text}` : unit.text;
       factor *= toneExactFactor(query, searchable);
       return { ...unit, claimIds: [...unit.claimIds], sourceSegmentIds: [...unit.sourceSegmentIds], ranks: { ...unit.ranks }, score: unit.score * factor };
@@ -347,6 +433,24 @@ export function collapseClaimsIntoWindows(units: FusionUnit[]): FusionUnit[] {
     dropped.add(unit.id);
   }
   return clones.filter((unit) => !dropped.has(unit.id)).sort(compareScore);
+}
+
+/**
+ * Re-index sparse vector and full-text ranks densely (1, 2, 3, …) after collapsing CLAIM units into
+ * SEGMENT_WINDOWs so multiple claims from the same document do not consume channel-leader slots.
+ */
+export function compactPathRanks<T extends { ranks: PathRanks }>(units: T[]): T[] {
+  const out = units.map((unit) => ({ ...unit, ranks: { ...unit.ranks } }));
+  for (const path of ["vector", "fts"] as const) {
+    const ranked = out
+      .map((unit, index) => ({ index, rank: unit.ranks[path] }))
+      .filter((entry): entry is { index: number; rank: number } => entry.rank != null)
+      .sort((a, b) => a.rank - b.rank || a.index - b.index);
+    ranked.forEach((entry, dense) => {
+      out[entry.index]!.ranks[path] = dense + 1;
+    });
+  }
+  return out;
 }
 
 /**

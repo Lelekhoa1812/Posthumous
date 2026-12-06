@@ -78,6 +78,7 @@ describe("signature phrases", () => {
       [`Your cousin Trần Văn Quang wrote: "My note says you were born in 1949."`],
     );
     expect(contributor.usedSignature).toBe(false);
-    expect(contributor.lines.some((item) => item.voice === "SPEAK" && !item.bridge)).toBe(true);
+    expect(contributor.lines.filter((item) => !item.bridge).every((item) => item.voice === "TEXT_ONLY")).toBe(true);
+    expect(contributor.lines.some((item) => item.voice === "SPEAK" && item.bridge === true)).toBe(true);
   });
 });

@@ -19,6 +19,7 @@ import {
   buildContextRewrites,
   channelLeadersFor,
   collapseClaimsIntoWindows,
+  compactPathRanks,
   effectiveDiversityCap,
   fuseMultiRewrite,
   reserveChannelLeaders,
@@ -880,7 +881,7 @@ export async function retrieve(
   }
 
   const leaders = channelLeadersFor(query, prepared.lexical);
-  const collapsed = reserveChannelLeaders(collapseClaimsIntoWindows(rescoreUnits(fused.units, query)), leaders);
+  const collapsed = reserveChannelLeaders(compactPathRanks(collapseClaimsIntoWindows(rescoreUnits(fused.units, query))), leaders);
   const pool = [...hydration.units.values()].flatMap((row) => {
     const unit = toFusion(row);
     return unit ? [unit] : [];
@@ -896,7 +897,8 @@ export async function retrieve(
     diversityCap,
   ).map((entry) => entry.group);
   // Breadth first: each unit's best-matching segment, then the rest of each window (segments.ts leadFirst).
-  const diverse = leadFirst(diverseGroups, query.terms, fold);
+  // Keep compact top-ranked windows (such as a short email with preface + body) intact so their header segment is not dropped.
+  const diverse = leadFirst(diverseGroups, query.terms, fold, { preserveTopGroups: 2, maxGroupChars: 1_200 });
   const packed = packUnits(diverse, { budget: knobs.budget, max: knobs.packMax });
   if (packed.packed.length === 0) return emptyPack(scope.snapshotId);
   return packEvidence(scope, packed.packed, hydration);

@@ -1347,7 +1347,7 @@ async function chooseActivationFishModel(actor: ServiceActor, input: ReplicaRefR
   const { replicaId } = ReplicaRefRequestSchema.parse(input);
   const replica = await withActor(actor, async (tx) => {
     // Enforce step-up before any external model probes or storage reads run.
-    await assertStepUpFresh(tx, actor.accountId);
+    await assertStepUpFresh(tx, actor.accountId, actor.sessionFingerprint);
     const row = await loadReplica(tx, replicaId);
     await requireAbac(tx, actor.accountId, row.subject_id, "provision_replica", abacAudit(actor, "voice.replica_activate", "replica", row.id));
     return row;
