@@ -6,6 +6,7 @@ import {
   EMBEDDING_HALFVEC_DIMS,
   PACK_MAX,
   PER_PATH_LIMIT,
+  PER_PATH_LIMIT_HNSW,
   RRF_K,
   TOKEN_BUDGET,
   TRIGRAM_THRESHOLD,
@@ -774,7 +775,8 @@ async function prepare(
   const expansion = expandAliases(qtext, aliases);
   const lexical = lexicalText(expansion.text, query.language);
   const literal = queryEmbedding && vectorMode !== "skipped" ? vectorLiteral(queryEmbedding) : null;
-  const primaryCall = candidateCall(scope, lexical, literal, knobs.perPath);
+  const effectivePerPath = opts?.perPath != null ? knobs.perPath : vectorMode === "hnsw" ? PER_PATH_LIMIT_HNSW : knobs.perPath;
+  const primaryCall = candidateCall(scope, lexical, literal, effectivePerPath);
   const calls: PreparedCall[] = [{ query: primaryCall }];
   const rejectPhrases = [...expansion.rejectPhrases];
 
@@ -791,7 +793,7 @@ async function prepare(
       const rLexical = lexicalText(rExpansion.text, rewrite.query.language);
       const rLiteral = rewrite.embedding ? vectorLiteral(rewrite.embedding) : null;
       calls.push({
-        query: candidateCall(scope, rLexical, rLiteral, knobs.perPath),
+        query: candidateCall(scope, rLexical, rLiteral, effectivePerPath),
         ...(rewrite.weight != null ? { weight: rewrite.weight } : {}),
       });
     }
@@ -805,7 +807,7 @@ async function prepare(
       }
       const rLexical = lexicalText(rExpansion.text, query.language);
       if (rLexical && rLexical !== lexical) {
-        calls.push({ query: candidateCall(scope, rLexical, null, knobs.perPath) });
+        calls.push({ query: candidateCall(scope, rLexical, null, effectivePerPath) });
       }
     }
   }

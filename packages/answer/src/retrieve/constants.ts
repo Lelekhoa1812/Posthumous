@@ -15,8 +15,11 @@ export const RESCORE_WEIGHTS = {
   toneExact: 1.25,
 } as const;
 
-/** Top rows taken from each path before fusion. Sized so claim-dense corpora still surface distinct segments. */
+/** Top rows taken from each path before fusion on exact-scan snapshots (<= 2,000 units). Sized so claim-dense corpora still surface distinct segments. */
 export const PER_PATH_LIMIT = 60;
+
+/** Top rows taken from each path on large HNSW snapshots (> 2,000 units) so `v_over = limit * 4 = 120` stays aligned with `hnsw.ef_search = 100` (< 60 ms p95 at 10k). */
+export const PER_PATH_LIMIT_HNSW = 30;
 
 /** `word_similarity` floor. The trigram operator `<%` reads this from `pg_trgm.word_similarity_threshold`. */
 export const TRIGRAM_THRESHOLD = 0.3;
