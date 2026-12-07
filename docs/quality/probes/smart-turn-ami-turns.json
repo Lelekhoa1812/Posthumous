@@ -1,0 +1,634 @@
+{
+  "summary": {
+    "model": "smart-turn-v3.2-cpu.onnx",
+    "source": "AMI ES2002a headset mix (16 kHz) and manual word annotations (public, CC BY 4.0 per Edinburgh page; OpenSLR lists CC BY-NC-SA 2.0)",
+    "candidateS": 0.4,
+    "cases": 73,
+    "completeCases": 56,
+    "incompleteCases": 17,
+    "aucCompleteVsIncomplete": 0.6418,
+    "completeProbability": {
+      "median": 0.4028,
+      "p10": 0.0062,
+      "p90": 0.9708
+    },
+    "incompleteProbability": {
+      "median": 0.0223,
+      "p10": 0.0053,
+      "p90": 0.975
+    },
+    "thresholds": [
+      {
+        "threshold": 0.38,
+        "precisionComplete": 0.8571,
+        "recallComplete": 0.5357,
+        "accuracy": 0.5753,
+        "falseCompleteRate": 0.2941
+      },
+      {
+        "threshold": 0.5,
+        "precisionComplete": 0.8438,
+        "recallComplete": 0.4821,
+        "accuracy": 0.5342,
+        "falseCompleteRate": 0.2941
+      },
+      {
+        "threshold": 0.78,
+        "precisionComplete": 0.8182,
+        "recallComplete": 0.3214,
+        "accuracy": 0.4247,
+        "falseCompleteRate": 0.2353
+      }
+    ],
+    "inferenceMs": {
+      "p50": 148.8,
+      "p95": 166
+    }
+  },
+  "results": [
+    {
+      "time": 81.26,
+      "speaker": "B",
+      "label": 1,
+      "gap": 0.82,
+      "probability": 0.8732,
+      "inferenceMs": 169.7
+    },
+    {
+      "time": 84.46,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.53,
+      "probability": 0.0395,
+      "inferenceMs": 148
+    },
+    {
+      "time": 86.5,
+      "speaker": "D",
+      "label": 1,
+      "gap": 0.67,
+      "probability": 0.272,
+      "inferenceMs": 146.8
+    },
+    {
+      "time": 88.71,
+      "speaker": "C",
+      "label": 1,
+      "gap": 0.59,
+      "probability": 0.7581,
+      "inferenceMs": 144.7
+    },
+    {
+      "time": 132.03,
+      "speaker": "B",
+      "label": 1,
+      "gap": 0.54,
+      "probability": 0.8548,
+      "inferenceMs": 144.2
+    },
+    {
+      "time": 141.95,
+      "speaker": "D",
+      "label": 1,
+      "gap": 0.71,
+      "probability": 0.5781,
+      "inferenceMs": 144.5
+    },
+    {
+      "time": 168.84,
+      "speaker": "B",
+      "label": 1,
+      "gap": 5.36,
+      "probability": 0.384,
+      "inferenceMs": 144.5
+    },
+    {
+      "time": 182.34,
+      "speaker": "D",
+      "label": 1,
+      "gap": 0.92,
+      "probability": 0.8858,
+      "inferenceMs": 144.6
+    },
+    {
+      "time": 242.41,
+      "speaker": "D",
+      "label": 1,
+      "gap": 0.99,
+      "probability": 0.9809,
+      "inferenceMs": 145.6
+    },
+    {
+      "time": 245.7,
+      "speaker": "B",
+      "label": 1,
+      "gap": 9.37,
+      "probability": 0.8858,
+      "inferenceMs": 145.7
+    },
+    {
+      "time": 273.99,
+      "speaker": "C",
+      "label": 1,
+      "gap": 1.68,
+      "probability": 0.1502,
+      "inferenceMs": 146.1
+    },
+    {
+      "time": 282.65,
+      "speaker": "A",
+      "label": 1,
+      "gap": 3.31,
+      "probability": 0.9228,
+      "inferenceMs": 151
+    },
+    {
+      "time": 294.25,
+      "speaker": "A",
+      "label": 1,
+      "gap": 1.77,
+      "probability": 0.9228,
+      "inferenceMs": 144.1
+    },
+    {
+      "time": 303.58,
+      "speaker": "B",
+      "label": 1,
+      "gap": 3.48,
+      "probability": 0.9076,
+      "inferenceMs": 144.7
+    },
+    {
+      "time": 307.9,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.48,
+      "probability": 0.974,
+      "inferenceMs": 145.1
+    },
+    {
+      "time": 310.85,
+      "speaker": "A",
+      "label": 1,
+      "gap": 1.2,
+      "probability": 0.0411,
+      "inferenceMs": 149.7
+    },
+    {
+      "time": 331.57,
+      "speaker": "A",
+      "label": 0,
+      "gap": 0.46,
+      "probability": 0.9854,
+      "inferenceMs": 153.6
+    },
+    {
+      "time": 337.7,
+      "speaker": "A",
+      "label": 0,
+      "gap": 0.52,
+      "probability": 0.6873,
+      "inferenceMs": 147.5
+    },
+    {
+      "time": 346.85,
+      "speaker": "B",
+      "label": 1,
+      "gap": 2.81,
+      "probability": 0.0075,
+      "inferenceMs": 147
+    },
+    {
+      "time": 350.84,
+      "speaker": "D",
+      "label": 1,
+      "gap": 3.02,
+      "probability": 0.8972,
+      "inferenceMs": 145.9
+    },
+    {
+      "time": 374.72,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.12,
+      "probability": 0.805,
+      "inferenceMs": 146.2
+    },
+    {
+      "time": 376.27,
+      "speaker": "B",
+      "label": 1,
+      "gap": 2.19,
+      "probability": 0.0151,
+      "inferenceMs": 148.9
+    },
+    {
+      "time": 380.97,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.85,
+      "probability": 0.5685,
+      "inferenceMs": 145.4
+    },
+    {
+      "time": 383.68,
+      "speaker": "D",
+      "label": 1,
+      "gap": 4.59,
+      "probability": 0.9759,
+      "inferenceMs": 148
+    },
+    {
+      "time": 389.07,
+      "speaker": "B",
+      "label": 1,
+      "gap": 4.35,
+      "probability": 0.0091,
+      "inferenceMs": 146
+    },
+    {
+      "time": 394.21,
+      "speaker": "D",
+      "label": 1,
+      "gap": 0.66,
+      "probability": 0.9685,
+      "inferenceMs": 146.6
+    },
+    {
+      "time": 413.77,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.23,
+      "probability": 0.0053,
+      "inferenceMs": 148.8
+    },
+    {
+      "time": 440.47,
+      "speaker": "D",
+      "label": 1,
+      "gap": 0.43,
+      "probability": 0.616,
+      "inferenceMs": 144.1
+    },
+    {
+      "time": 495,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.02,
+      "probability": 0.9708,
+      "inferenceMs": 144.5
+    },
+    {
+      "time": 498.46,
+      "speaker": "B",
+      "label": 1,
+      "gap": 0.7,
+      "probability": 0.9256,
+      "inferenceMs": 144.4
+    },
+    {
+      "time": 504.1,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.18,
+      "probability": 0.3475,
+      "inferenceMs": 146.9
+    },
+    {
+      "time": 514,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.16,
+      "probability": 0.728,
+      "inferenceMs": 145.2
+    },
+    {
+      "time": 522.91,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.3,
+      "probability": 0.0223,
+      "inferenceMs": 144.2
+    },
+    {
+      "time": 529.14,
+      "speaker": "D",
+      "label": 1,
+      "gap": 0.42,
+      "probability": 0.0067,
+      "inferenceMs": 144
+    },
+    {
+      "time": 530.2,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.38,
+      "probability": 0.0053,
+      "inferenceMs": 144.1
+    },
+    {
+      "time": 538.19,
+      "speaker": "B",
+      "label": 1,
+      "gap": 0.58,
+      "probability": 0.3386,
+      "inferenceMs": 144.3
+    },
+    {
+      "time": 542.15,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.71,
+      "probability": 0.0053,
+      "inferenceMs": 144.1
+    },
+    {
+      "time": 544.12,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.31,
+      "probability": 0.0062,
+      "inferenceMs": 144.7
+    },
+    {
+      "time": 546.06,
+      "speaker": "B",
+      "label": 1,
+      "gap": 2.22,
+      "probability": 0.0059,
+      "inferenceMs": 144.3
+    },
+    {
+      "time": 596.78,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.01,
+      "probability": 0.7722,
+      "inferenceMs": 144.6
+    },
+    {
+      "time": 600.01,
+      "speaker": "D",
+      "label": 1,
+      "gap": 0.42,
+      "probability": 0.9308,
+      "inferenceMs": 148.1
+    },
+    {
+      "time": 624.87,
+      "speaker": "B",
+      "label": 1,
+      "gap": 30.58,
+      "probability": 0.0059,
+      "inferenceMs": 149.1
+    },
+    {
+      "time": 669.16,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.15,
+      "probability": 0.0051,
+      "inferenceMs": 147.8
+    },
+    {
+      "time": 680.81,
+      "speaker": "D",
+      "label": 1,
+      "gap": 0.85,
+      "probability": 0.272,
+      "inferenceMs": 148.9
+    },
+    {
+      "time": 683.81,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.09,
+      "probability": 0.0055,
+      "inferenceMs": 150.1
+    },
+    {
+      "time": 691.97,
+      "speaker": "D",
+      "label": 1,
+      "gap": 0.45,
+      "probability": 0.9786,
+      "inferenceMs": 149.3
+    },
+    {
+      "time": 710.07,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.36,
+      "probability": 0.0772,
+      "inferenceMs": 149.5
+    },
+    {
+      "time": 721.44,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.33,
+      "probability": 0.4028,
+      "inferenceMs": 149.7
+    },
+    {
+      "time": 727.01,
+      "speaker": "D",
+      "label": 1,
+      "gap": 0.64,
+      "probability": 0.0069,
+      "inferenceMs": 150.5
+    },
+    {
+      "time": 732.87,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.86,
+      "probability": 0.0088,
+      "inferenceMs": 150
+    },
+    {
+      "time": 735.7,
+      "speaker": "B",
+      "label": 1,
+      "gap": 17.97,
+      "probability": 0.0062,
+      "inferenceMs": 149.8
+    },
+    {
+      "time": 793.63,
+      "speaker": "D",
+      "label": 1,
+      "gap": 0.89,
+      "probability": 0.9794,
+      "inferenceMs": 149.9
+    },
+    {
+      "time": 810.39,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.12,
+      "probability": 0.2209,
+      "inferenceMs": 150
+    },
+    {
+      "time": 834.09,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.13,
+      "probability": 0.9523,
+      "inferenceMs": 149.6
+    },
+    {
+      "time": 872.56,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.46,
+      "probability": 0.0057,
+      "inferenceMs": 150.2
+    },
+    {
+      "time": 877.77,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.18,
+      "probability": 0.975,
+      "inferenceMs": 152
+    },
+    {
+      "time": 879.22,
+      "speaker": "D",
+      "label": 1,
+      "gap": 3.83,
+      "probability": 0.1452,
+      "inferenceMs": 162.4
+    },
+    {
+      "time": 902.62,
+      "speaker": "B",
+      "label": 1,
+      "gap": 0.46,
+      "probability": 0.0107,
+      "inferenceMs": 156.5
+    },
+    {
+      "time": 903.98,
+      "speaker": "A",
+      "label": 1,
+      "gap": 0.62,
+      "probability": 0.1225,
+      "inferenceMs": 152.8
+    },
+    {
+      "time": 922.53,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.82,
+      "probability": 0.6614,
+      "inferenceMs": 153.1
+    },
+    {
+      "time": 972.96,
+      "speaker": "D",
+      "label": 1,
+      "gap": 2.28,
+      "probability": 0.6788,
+      "inferenceMs": 157.1
+    },
+    {
+      "time": 976.73,
+      "speaker": "C",
+      "label": 1,
+      "gap": 0.44,
+      "probability": 0.0597,
+      "inferenceMs": 156.6
+    },
+    {
+      "time": 1008.75,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.27,
+      "probability": 0.2798,
+      "inferenceMs": 151.6
+    },
+    {
+      "time": 1020.01,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.54,
+      "probability": 0.3043,
+      "inferenceMs": 152.8
+    },
+    {
+      "time": 1035.27,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.2,
+      "probability": 0.0053,
+      "inferenceMs": 151.4
+    },
+    {
+      "time": 1037.69,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.43,
+      "probability": 0.014,
+      "inferenceMs": 149.8
+    },
+    {
+      "time": 1042.57,
+      "speaker": "B",
+      "label": 1,
+      "gap": 4.6,
+      "probability": 0.2278,
+      "inferenceMs": 166.3
+    },
+    {
+      "time": 1090.23,
+      "speaker": "D",
+      "label": 1,
+      "gap": 0.46,
+      "probability": 0.0534,
+      "inferenceMs": 170.1
+    },
+    {
+      "time": 1094.13,
+      "speaker": "D",
+      "label": 1,
+      "gap": 0.52,
+      "probability": 0.6702,
+      "inferenceMs": 154.5
+    },
+    {
+      "time": 1094.9,
+      "speaker": "A",
+      "label": 1,
+      "gap": 0.88,
+      "probability": 0.4315,
+      "inferenceMs": 151.2
+    },
+    {
+      "time": 1098.85,
+      "speaker": "D",
+      "label": 1,
+      "gap": 0.58,
+      "probability": 0.8643,
+      "inferenceMs": 149.8
+    },
+    {
+      "time": 1103.2,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.38,
+      "probability": 0.0055,
+      "inferenceMs": 166
+    },
+    {
+      "time": 1105.58,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1,
+      "probability": 0.0099,
+      "inferenceMs": 154.3
+    }
+  ]
+}

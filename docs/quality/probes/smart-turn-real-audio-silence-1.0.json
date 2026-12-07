@@ -1,0 +1,461 @@
+{
+  "summary": {
+    "model": "smart-turn-v3.2-cpu.onnx",
+    "trailingSilenceS": 1,
+    "threshold": 0.5,
+    "clips": 18,
+    "cases": 54,
+    "completeCases": 18,
+    "incompleteCases": 36,
+    "aucCompleteVsIncomplete": 0.5247,
+    "accuracyAtThreshold": 0.537,
+    "completeProbability": {
+      "median": 0.4705,
+      "p10": 0.0081
+    },
+    "incompleteProbability": {
+      "median": 0.2878,
+      "p90": 0.9759
+    },
+    "inferenceMs": {
+      "p50": 147.5,
+      "p95": 150.9,
+      "max": 152.3
+    },
+    "note": "complete labels are weak (a recording may end mid-sentence); incomplete labels are strong (speech continues in the source)."
+  },
+  "results": [
+    {
+      "clip": "heldout-01.wav",
+      "kind": "complete",
+      "cutAtS": 3.08,
+      "probability": 0.5098,
+      "complete": true,
+      "inferenceMs": 148.6
+    },
+    {
+      "clip": "heldout-01.wav",
+      "kind": "incomplete",
+      "cutAtS": 0.96,
+      "probability": 0.9768,
+      "complete": true,
+      "inferenceMs": 147.5
+    },
+    {
+      "clip": "heldout-01.wav",
+      "kind": "incomplete",
+      "cutAtS": 2.04,
+      "probability": 0.2878,
+      "complete": false,
+      "inferenceMs": 146.9
+    },
+    {
+      "clip": "heldout-02.wav",
+      "kind": "complete",
+      "cutAtS": 3.22,
+      "probability": 0.3655,
+      "complete": false,
+      "inferenceMs": 146.9
+    },
+    {
+      "clip": "heldout-02.wav",
+      "kind": "incomplete",
+      "cutAtS": 1,
+      "probability": 0.5098,
+      "complete": true,
+      "inferenceMs": 146.7
+    },
+    {
+      "clip": "heldout-02.wav",
+      "kind": "incomplete",
+      "cutAtS": 2.14,
+      "probability": 0.017,
+      "complete": false,
+      "inferenceMs": 146.2
+    },
+    {
+      "clip": "heldout-03.wav",
+      "kind": "complete",
+      "cutAtS": 3.78,
+      "probability": 0.4705,
+      "complete": false,
+      "inferenceMs": 147.1
+    },
+    {
+      "clip": "heldout-03.wav",
+      "kind": "incomplete",
+      "cutAtS": 1.2,
+      "probability": 0.7791,
+      "complete": true,
+      "inferenceMs": 148.3
+    },
+    {
+      "clip": "heldout-03.wav",
+      "kind": "incomplete",
+      "cutAtS": 2.34,
+      "probability": 0.0078,
+      "complete": false,
+      "inferenceMs": 148.2
+    },
+    {
+      "clip": "heldout-04.wav",
+      "kind": "complete",
+      "cutAtS": 4.4,
+      "probability": 0.0191,
+      "complete": false,
+      "inferenceMs": 146.6
+    },
+    {
+      "clip": "heldout-04.wav",
+      "kind": "incomplete",
+      "cutAtS": 1.42,
+      "probability": 0.4219,
+      "complete": false,
+      "inferenceMs": 146.3
+    },
+    {
+      "clip": "heldout-04.wav",
+      "kind": "incomplete",
+      "cutAtS": 2.88,
+      "probability": 0.1771,
+      "complete": false,
+      "inferenceMs": 146.5
+    },
+    {
+      "clip": "heldout-05.wav",
+      "kind": "complete",
+      "cutAtS": 7,
+      "probability": 0.0081,
+      "complete": false,
+      "inferenceMs": 149.3
+    },
+    {
+      "clip": "heldout-05.wav",
+      "kind": "incomplete",
+      "cutAtS": 2.52,
+      "probability": 0.0088,
+      "complete": false,
+      "inferenceMs": 150.4
+    },
+    {
+      "clip": "heldout-05.wav",
+      "kind": "incomplete",
+      "cutAtS": 4.7,
+      "probability": 0.0095,
+      "complete": false,
+      "inferenceMs": 148.8
+    },
+    {
+      "clip": "heldout-06.wav",
+      "kind": "complete",
+      "cutAtS": 3.36,
+      "probability": 0.0534,
+      "complete": false,
+      "inferenceMs": 147.9
+    },
+    {
+      "clip": "heldout-06.wav",
+      "kind": "incomplete",
+      "cutAtS": 1.08,
+      "probability": 0.9557,
+      "complete": true,
+      "inferenceMs": 147.3
+    },
+    {
+      "clip": "heldout-06.wav",
+      "kind": "incomplete",
+      "cutAtS": 2.3,
+      "probability": 0.1312,
+      "complete": false,
+      "inferenceMs": 149.8
+    },
+    {
+      "clip": "heldout-07.wav",
+      "kind": "complete",
+      "cutAtS": 3.7,
+      "probability": 0.9836,
+      "complete": true,
+      "inferenceMs": 148
+    },
+    {
+      "clip": "heldout-07.wav",
+      "kind": "incomplete",
+      "cutAtS": 1.32,
+      "probability": 0.9759,
+      "complete": true,
+      "inferenceMs": 152.3
+    },
+    {
+      "clip": "heldout-07.wav",
+      "kind": "incomplete",
+      "cutAtS": 2.3,
+      "probability": 0.9466,
+      "complete": true,
+      "inferenceMs": 147.1
+    },
+    {
+      "clip": "heldout-08.wav",
+      "kind": "complete",
+      "cutAtS": 6,
+      "probability": 0.4902,
+      "complete": false,
+      "inferenceMs": 147.4
+    },
+    {
+      "clip": "heldout-08.wav",
+      "kind": "incomplete",
+      "cutAtS": 2.04,
+      "probability": 0.0095,
+      "complete": false,
+      "inferenceMs": 146.8
+    },
+    {
+      "clip": "heldout-08.wav",
+      "kind": "incomplete",
+      "cutAtS": 3.82,
+      "probability": 0.0135,
+      "complete": false,
+      "inferenceMs": 146.8
+    },
+    {
+      "clip": "heldout-09.wav",
+      "kind": "complete",
+      "cutAtS": 4.58,
+      "probability": 0.9801,
+      "complete": true,
+      "inferenceMs": 147.9
+    },
+    {
+      "clip": "heldout-09.wav",
+      "kind": "incomplete",
+      "cutAtS": 1.62,
+      "probability": 0.9685,
+      "complete": true,
+      "inferenceMs": 151
+    },
+    {
+      "clip": "heldout-09.wav",
+      "kind": "incomplete",
+      "cutAtS": 3.02,
+      "probability": 0.5972,
+      "complete": true,
+      "inferenceMs": 148.9
+    },
+    {
+      "clip": "heldout-10.wav",
+      "kind": "complete",
+      "cutAtS": 3.9,
+      "probability": 0.0772,
+      "complete": false,
+      "inferenceMs": 150.9
+    },
+    {
+      "clip": "heldout-10.wav",
+      "kind": "incomplete",
+      "cutAtS": 1.3,
+      "probability": 0.9619,
+      "complete": true,
+      "inferenceMs": 148.2
+    },
+    {
+      "clip": "heldout-10.wav",
+      "kind": "incomplete",
+      "cutAtS": 2.58,
+      "probability": 0.0072,
+      "complete": false,
+      "inferenceMs": 147.5
+    },
+    {
+      "clip": "heldout-11.wav",
+      "kind": "complete",
+      "cutAtS": 8.12,
+      "probability": 0.0597,
+      "complete": false,
+      "inferenceMs": 148.1
+    },
+    {
+      "clip": "heldout-11.wav",
+      "kind": "incomplete",
+      "cutAtS": 2.86,
+      "probability": 0.9673,
+      "complete": true,
+      "inferenceMs": 146.8
+    },
+    {
+      "clip": "heldout-11.wav",
+      "kind": "incomplete",
+      "cutAtS": 5.3,
+      "probability": 0.4412,
+      "complete": false,
+      "inferenceMs": 146.8
+    },
+    {
+      "clip": "heldout-12.wav",
+      "kind": "complete",
+      "cutAtS": 3.2,
+      "probability": 0.7924,
+      "complete": true,
+      "inferenceMs": 146.8
+    },
+    {
+      "clip": "heldout-12.wav",
+      "kind": "incomplete",
+      "cutAtS": 1.1,
+      "probability": 0.0327,
+      "complete": false,
+      "inferenceMs": 146.6
+    },
+    {
+      "clip": "heldout-12.wav",
+      "kind": "incomplete",
+      "cutAtS": 2.04,
+      "probability": 0.0081,
+      "complete": false,
+      "inferenceMs": 146.6
+    },
+    {
+      "clip": "heldout-13.wav",
+      "kind": "complete",
+      "cutAtS": 10.72,
+      "probability": 0.0353,
+      "complete": false,
+      "inferenceMs": 147.1
+    },
+    {
+      "clip": "heldout-13.wav",
+      "kind": "incomplete",
+      "cutAtS": 3.74,
+      "probability": 0.9777,
+      "complete": true,
+      "inferenceMs": 147.7
+    },
+    {
+      "clip": "heldout-13.wav",
+      "kind": "incomplete",
+      "cutAtS": 6.92,
+      "probability": 0.0281,
+      "complete": false,
+      "inferenceMs": 149
+    },
+    {
+      "clip": "heldout-14.wav",
+      "kind": "complete",
+      "cutAtS": 11.7,
+      "probability": 0.7358,
+      "complete": true,
+      "inferenceMs": 147.2
+    },
+    {
+      "clip": "heldout-14.wav",
+      "kind": "incomplete",
+      "cutAtS": 4.22,
+      "probability": 0.2492,
+      "complete": false,
+      "inferenceMs": 147.8
+    },
+    {
+      "clip": "heldout-14.wav",
+      "kind": "incomplete",
+      "cutAtS": 7.66,
+      "probability": 0.1605,
+      "complete": false,
+      "inferenceMs": 148.5
+    },
+    {
+      "clip": "heldout-15.wav",
+      "kind": "complete",
+      "cutAtS": 3.44,
+      "probability": 0.0057,
+      "complete": false,
+      "inferenceMs": 147.7
+    },
+    {
+      "clip": "heldout-15.wav",
+      "kind": "incomplete",
+      "cutAtS": 1.26,
+      "probability": 0.9505,
+      "complete": true,
+      "inferenceMs": 146.9
+    },
+    {
+      "clip": "heldout-15.wav",
+      "kind": "incomplete",
+      "cutAtS": 2.2,
+      "probability": 0.0164,
+      "complete": false,
+      "inferenceMs": 148.7
+    },
+    {
+      "clip": "heldout-16.wav",
+      "kind": "complete",
+      "cutAtS": 3.92,
+      "probability": 0.5588,
+      "complete": true,
+      "inferenceMs": 147.3
+    },
+    {
+      "clip": "heldout-16.wav",
+      "kind": "incomplete",
+      "cutAtS": 1.52,
+      "probability": 0.0184,
+      "complete": false,
+      "inferenceMs": 146.6
+    },
+    {
+      "clip": "heldout-16.wav",
+      "kind": "incomplete",
+      "cutAtS": 2.7,
+      "probability": 0.2076,
+      "complete": false,
+      "inferenceMs": 147.5
+    },
+    {
+      "clip": "heldout-17.wav",
+      "kind": "complete",
+      "cutAtS": 4.92,
+      "probability": 0.9786,
+      "complete": true,
+      "inferenceMs": 147.2
+    },
+    {
+      "clip": "heldout-17.wav",
+      "kind": "incomplete",
+      "cutAtS": 1.88,
+      "probability": 0.9875,
+      "complete": true,
+      "inferenceMs": 147.7
+    },
+    {
+      "clip": "heldout-17.wav",
+      "kind": "incomplete",
+      "cutAtS": 3.12,
+      "probability": 0.9557,
+      "complete": true,
+      "inferenceMs": 147.5
+    },
+    {
+      "clip": "heldout-18.wav",
+      "kind": "complete",
+      "cutAtS": 4.82,
+      "probability": 0.7434,
+      "complete": true,
+      "inferenceMs": 147.6
+    },
+    {
+      "clip": "heldout-18.wav",
+      "kind": "incomplete",
+      "cutAtS": 1.54,
+      "probability": 0.975,
+      "complete": true,
+      "inferenceMs": 146.6
+    },
+    {
+      "clip": "heldout-18.wav",
+      "kind": "incomplete",
+      "cutAtS": 3.02,
+      "probability": 0.3212,
+      "complete": false,
+      "inferenceMs": 146.8
+    }
+  ]
+}
