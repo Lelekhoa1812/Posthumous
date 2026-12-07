@@ -297,7 +297,11 @@ export type EndpointOutput =
   | { type: "turnDropped"; tMs: number; startMs: number; reason: "blip" };
 
 /** "model": the end-of-turn model said the turn was complete. */
-export type TurnEndReason = "silence" | "max_length" | "model";
+/**
+ * Why a turn ended. "silence": no verdict and the fallback window passed. "incomplete_window": the window after an
+ * incomplete verdict passed. "backchannel": a short sound alone passed its 550 ms window. Logged per turn with no content.
+ */
+export type TurnEndReason = "silence" | "max_length" | "model" | "incomplete_window" | "backchannel";
 
 type Run = { startMs: number; lastMs: number; frames: number; gaps: number; ducked: boolean };
 
@@ -487,7 +491,7 @@ export class Endpointer {
     if (this.state !== "trailing-silence") return [];
 
     const silenceMs = tMs - this.lastVoicedMs;
-    if (silenceMs >= this.endWindowMs()) return this.finish(tMs, "silence");
+    if (silenceMs >= this.endWindowMs()) return this.finish(tMs, this.silenceEndReason());
     if (!this.candidateSent && silenceMs >= CANDIDATE_MS) {
       this.candidateSent = true;
       this.awaitingVerdict = true;
@@ -514,6 +518,12 @@ export class Endpointer {
    * - An incomplete verdict caps normal pauses at INCOMPLETE_END_MS (3000 ms), or HESITANT_INCOMPLETE_END_MS on hesitation tails.
    * - Otherwise stretched for hesitant tails, short utterances, or acoustic hover hesitation.
    */
+  private silenceEndReason(): TurnEndReason {
+    if (this.lexical === "backchannel_only") return "backchannel";
+    if (this.hadIncompleteVerdict) return "incomplete_window";
+    return "silence";
+  }
+
   private endWindowMs(): number {
     if (this.lexical === "backchannel_only") return BACKCHANNEL_END_MS;
     if (this.hadIncompleteVerdict) {

@@ -421,7 +421,7 @@ describe("endpoint: learned end-of-turn verdict", () => {
     expect(ep.current).toBe("speaking");
   });
 
-  it("an incomplete verdict ends by silence at INCOMPLETE_END_MS, the fallback for that pause", () => {
+  it("an incomplete verdict ends at INCOMPLETE_END_MS with reason incomplete_window, not the fallback", () => {
     const ep = createEndpointer();
     const speech = feed(ep, 0, [[3000, VOICED]]);
     const lastVoiced = lastVoicedBefore(speech.next);
@@ -432,7 +432,7 @@ describe("endpoint: learned end-of-turn verdict", () => {
     expect(ended).toHaveLength(1);
     const end = ended[0]!;
     if (end.type !== "turnEnded") throw new Error("expected turnEnded");
-    expect(end.reason).toBe("silence");
+    expect(end.reason).toBe("incomplete_window");
     expect(end.tMs - lastVoiced).toBeGreaterThanOrEqual(INCOMPLETE_END_MS);
     expect(end.tMs - lastVoiced).toBeLessThan(INCOMPLETE_END_MS + STEP);
   });

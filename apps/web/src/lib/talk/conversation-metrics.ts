@@ -290,7 +290,13 @@ export const MAX_TELEMETRY_EVENTS = 200;
 
 const VALID_TRANSPORTS: ReadonlySet<string> = new Set(VOICE_TRANSPORT_MODES);
 const VALID_LOCALES: ReadonlySet<string> = new Set(TELEMETRY_LOCALES);
-const VALID_END_REASONS: ReadonlySet<string> = new Set<TurnEndReason>(["silence", "max_length", "model"]);
+const VALID_END_REASONS: ReadonlySet<string> = new Set<TurnEndReason>([
+  "silence",
+  "max_length",
+  "model",
+  "incomplete_window",
+  "backchannel",
+]);
 
 export interface LatencyDistribution {
   n: number;
