@@ -158,3 +158,18 @@ describe("threshold constants", () => {
     expect(HESITANT_TOLERANCE_MS).toBeLessThan(HESITANT_END_MS);
   });
 });
+
+describe("first-audio budget (measurement target)", () => {
+  it("passes at or below the p50 and p95 budgets and fails above them", async () => {
+    const { firstAudioBudget, FIRST_AUDIO_P50_BUDGET_MS, FIRST_AUDIO_P95_BUDGET_MS } = await import(
+      "../../src/lib/talk/conversation-metrics"
+    );
+    expect(firstAudioBudget({ p50Ms: FIRST_AUDIO_P50_BUDGET_MS, p95Ms: FIRST_AUDIO_P95_BUDGET_MS })).toEqual({ p50: "pass", p95: "pass" });
+    expect(firstAudioBudget({ p50Ms: FIRST_AUDIO_P50_BUDGET_MS + 1, p95Ms: FIRST_AUDIO_P95_BUDGET_MS + 1 })).toEqual({ p50: "fail", p95: "fail" });
+  });
+
+  it("reports no_data when the distribution is empty", async () => {
+    const { firstAudioBudget } = await import("../../src/lib/talk/conversation-metrics");
+    expect(firstAudioBudget({ p50Ms: null, p95Ms: null })).toEqual({ p50: "no_data", p95: "no_data" });
+  });
+});

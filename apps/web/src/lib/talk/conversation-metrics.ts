@@ -824,3 +824,27 @@ export class ConversationMetricsTracker {
 export function createConversationMetricsTracker(): ConversationMetricsTracker {
   return new ConversationMetricsTracker();
 }
+
+/**
+ * First-audio budget (owner decision, 2026-12-07: adopt as a measurement target only, no code change to meet it yet).
+ * Applies to the end-to-end `speech end -> first audible sample` distribution in the metrics snapshot.
+ * PROPOSAL from the v2 dossier, not a sourced human figure. Verdict is "no_data" until a distribution exists.
+ */
+export const FIRST_AUDIO_P50_BUDGET_MS = 1200;
+export const FIRST_AUDIO_P95_BUDGET_MS = 2000;
+
+export type BudgetVerdict = "pass" | "fail" | "no_data";
+
+export function firstAudioBudget(input: { p50Ms: number | null; p95Ms: number | null }): {
+  p50: BudgetVerdict;
+  p95: BudgetVerdict;
+} {
+  const verdict = (value: number | null, budget: number): BudgetVerdict => {
+    if (value === null || !Number.isFinite(value)) return "no_data";
+    return value <= budget ? "pass" : "fail";
+  };
+  return {
+    p50: verdict(input.p50Ms, FIRST_AUDIO_P50_BUDGET_MS),
+    p95: verdict(input.p95Ms, FIRST_AUDIO_P95_BUDGET_MS),
+  };
+}
