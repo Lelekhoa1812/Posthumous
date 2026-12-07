@@ -68,6 +68,14 @@ Full inventory, sources and evidence grades: `docs/quality/conversation-gap-inve
 
 Next, local and free: C-G3 and C-G5 (real-frame replay, echo tail injection), then C-G7 repair scenarios and the C-G4 budget for owner sign-off. Tuning and acknowledgements wait for the owner decisions in that file, section 5.
 
+## Turn-taking track: outcomes (2026-12-07)
+
+- Research: four public-source notes and one report, `reports/Conversational agent turn-taking benchmarks.md` (title "Measure turn-taking gaps before tuning Talk"). Notes in `research_notes/Conversational agent turn-taking benchmarks/`. The v2 talk-room bug list is partly stale; `code_audit_of_v2_bugs.md` records which items the code already fixes (cue self-interruption, Smart Turn v3.2 and worker, backchannel recognition, PCM ducking).
+- Shipped: repair requests replay the last spoken answer from the clip cache, with no new question and no model call (`51bd795`). Unit 317/317. Not device-tested.
+- CI fix: the router failover test used a 100 ms wall-clock bound that flaked on CI (112 and 124 ms). Loosened to 1 s, which still excludes the 30 s cooldown (`c4e58c1`). Two bounds of 150 and 200 ms remain in that file; they carry the same risk.
+- Corrected: the live end-of-turn path is `CANDIDATE_MS` (400 ms) plus local model time when the verdict is complete. The 1.5 s fallback applies only without a verdict (3.0 s, or 4.2 s on hesitant tails, after an incomplete one).
+- Still open: C-G3 (real-frame replay through Smart Turn), C-G5 (echo on hardware), C-G2 (acknowledgements; paid TTS, owner decision), C-G6 (Vietnamese labels, owner consent), C-G4 (first-audio budget, owner sign-off). Consent and paid-run items need an owner decision before they start.
+
 ## Open owner questions
 
 1. P6 needs consented speakers and labelling effort for the EN+VI turn set.
