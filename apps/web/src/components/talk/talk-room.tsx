@@ -1,7 +1,15 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import type { TalkAnswerView, TalkLine, TalkRestoredTurn, TalkSafety, TalkSource, TalkSourceDetail } from "@posthumous/contracts";
+import type {
+  TalkAnswerView,
+  TalkLine,
+  TalkOriginalClip,
+  TalkRestoredTurn,
+  TalkSafety,
+  TalkSource,
+  TalkSourceDetail,
+} from "@posthumous/contracts";
 import { Monogram } from "@/components/app/monogram";
 import { TALK_TERMINAL_CODES, talkCopy, type TalkLocale } from "@/lib/i18n/talk";
 import { exchangesFromRestored, type Exchange } from "@/lib/talk/restored-exchanges";
@@ -212,6 +220,15 @@ function speakablePosition(lines: readonly TalkLine[], lineIndex: number): numbe
 }
 
 /**
+ * Resolves the next speakable line index to prefetch when streaming whole lines over a single
+ * Fish Live WS connection (`?stream=pcm` without `?segment=`).
+ */
+export function nextLineTarget(input: { speakable: readonly number[]; position: number }): number | null {
+  const nextLine = input.speakable[input.position + 1];
+  return nextLine !== undefined ? nextLine : null;
+}
+
+/**
  * Resolves the next `(index, segment)` to prefetch while the current segment streams or plays:
  * the next sentence group of the same line when `segment + 1 < segmentCount`, otherwise segment 0
  * of the next speakable line when one exists.
@@ -317,19 +334,22 @@ export function resolveBargeInState(input: {
   };
 }
 
-/** Outcome of attempting to stream a single sentence segment as PCM via AudioWorklet. */
+/** Outcome of attempting to stream a line (or single segment) as PCM via AudioWorklet. */
 type PcmSegmentOutcome =
-  | { kind: "played"; segmentCount: number; gapAfterMs: number }
+  | { kind: "played"; segmentCount: number; gapAfterMs: number; wholeLine: boolean }
   | { kind: "aborted" }
   | { kind: "fallback" }
   | { kind: "quota" }
   | { kind: "failed_after_start" };
 
-/** An in-flight PCM audio fetch kicked off on `event: line` so synthesis overlaps `cue.settle()` and remaining SSE events. */
+/**
+ * An in-flight PCM audio fetch kicked off on `event: line` or while the previous line streams.
+ * `segment === null` denotes a whole-line single-WS `?stream=pcm` fetch (no `?segment=` query param).
+ */
 type PrefetchedPcm = {
   turnId: string;
   index: number;
-  segment: number;
+  segment: number | null;
   controller: AbortController;
   response: Promise<Response | null>;
 };
@@ -436,6 +456,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const discardAudio = useRef(false);
   /** One audio element for blob fallback playback. Each playback run has a number; stopping bumps it so a stale run goes quiet. */
   const audioPlayer = useRef<HTMLAudioElement | null>(null);
+  /** Dedicated audio element for original archive recording playback (ADR 0007 Rule 1 — separate from AI voice). */
+  const originalAudio = useRef<HTMLAudioElement | null>(null);
+  const originalRun = useRef(0);
+  const originalClipUrls = useRef(new Map<string, string>());
+  const [playingOriginal, setPlayingOriginal] = useState<string | null>(null);
   /** Lazily initialised AudioWorklet PCM player reused across turns in this room. */
   const pcmPlayer = useRef<PcmStreamPlayer | null>(null);
   const pcmAudioContext = useRef<AudioContext | null>(null);
@@ -563,7 +588,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     enabled: handsFreeOn && sessionId !== null && !roomClosed,
     sessionId,
     locale,
-    agentSpeaking: ((speaking !== null || cueToAnswerHandoff) && !pausedForHold) || cue.playing,
+    agentSpeaking: ((speaking !== null || cueToAnswerHandoff) && !pausedForHold) || cue.playing || playingOriginal !== null,
     onSpeechStart: () => {
       userHearingRef.current = true;
       clearMissedNote();
@@ -725,6 +750,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   useEffect(() => {
     const clipMap = clips.current;
+    const originalUrlMap = originalClipUrls.current;
     const onPageHide = () => {
       stopVoiceRef.current();
       flushMetricsRef.current();
@@ -755,6 +781,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       })();
       objectUrls.current.forEach((url) => URL.revokeObjectURL(url));
       objectUrls.current = [];
+      originalUrlMap.forEach((url) => URL.revokeObjectURL(url));
+      originalUrlMap.clear();
       clipMap.clear();
     };
   }, []);
@@ -909,24 +937,98 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   /**
-   * Starts fetching a verified segment's PCM stream immediately so server-side synthesis overlaps
-   * `cue.settle()` and remaining SSE events. Deduplicated by `(turnId, index, segment)`.
+   * Starts fetching a verified line's (or segment's) PCM stream immediately so server-side synthesis overlaps
+   * `cue.settle()`, remaining SSE events, or the preceding line. Pass `segment = null` for a whole-line
+   * single-WS `?stream=pcm` fetch (zero per-sentence WS handshakes). Deduplicated by `(turnId, index, segment)`.
    */
-  function prefetchPcmSegment(turnId: string, index: number, segment: number) {
+  function prefetchPcmSegment(turnId: string, index: number, segment: number | null = null) {
     if (!sessionId || !canUsePcmStream()) return;
     const existing = prefetchedPcm.current;
     if (existing && existing.turnId === turnId && existing.index === index && existing.segment === segment) return;
     cancelPrefetchedPcm();
     const controller = new AbortController();
+    const query = segment === null ? "stream=pcm" : `segment=${segment}&stream=pcm`;
     const response = fetch(
-      `/api/v1/talk/${sessionId}/turns/${turnId}/lines/${index}/audio?segment=${segment}&stream=pcm`,
+      `/api/v1/talk/${sessionId}/turns/${turnId}/lines/${index}/audio?${query}`,
       { signal: controller.signal },
     ).catch(() => null);
     prefetchedPcm.current = { turnId, index, segment, controller, response };
   }
 
+  /** Stops any playing original archive recording without touching AI voice state. */
+  function stopOriginalClip() {
+    originalRun.current += 1;
+    if (originalAudio.current) {
+      originalAudio.current.pause();
+      originalAudio.current.currentTime = 0;
+    }
+    setPlayingOriginal(null);
+  }
+
+  /** Plays or stops an original archive recording clip (ADR 0007 Rule 1 — never labelled AI). */
+  async function toggleOriginalClip(turnId: string, clip: TalkOriginalClip) {
+    if (playingOriginal === turnId) {
+      stopOriginalClip();
+      return;
+    }
+    stopVoice();
+    const run = ++originalRun.current;
+    setNote("");
+    try {
+      let objectUrl = originalClipUrls.current.get(clip.audioUrl);
+      if (!objectUrl) {
+        const response = await fetch(clip.audioUrl);
+        if (run !== originalRun.current) return;
+        if (
+          !response.ok ||
+          response.headers.get("x-ai-voice") !== null ||
+          response.headers.get("x-ai-generated") !== null ||
+          response.headers.get("content-credentials") !== null
+        ) {
+          setNote(copy.originalFailed);
+          return;
+        }
+        objectUrl = URL.createObjectURL(await response.blob());
+        if (discardAudio.current) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        originalClipUrls.current.set(clip.audioUrl, objectUrl);
+      }
+      if (run !== originalRun.current) return;
+      const player = originalAudio.current ?? new Audio();
+      originalAudio.current = player;
+      player.pause();
+      player.src = objectUrl;
+      player.currentTime = 0;
+      const onDone = () => {
+        player.removeEventListener("ended", onDone);
+        player.removeEventListener("error", onError);
+        if (run === originalRun.current) setPlayingOriginal(null);
+      };
+      const onError = () => {
+        player.removeEventListener("ended", onDone);
+        player.removeEventListener("error", onError);
+        if (run === originalRun.current) {
+          setPlayingOriginal(null);
+          setNote(copy.originalFailed);
+        }
+      };
+      player.addEventListener("ended", onDone);
+      player.addEventListener("error", onError);
+      setPlayingOriginal(turnId);
+      await player.play();
+    } catch {
+      if (run === originalRun.current) {
+        setPlayingOriginal(null);
+        setNote(copy.originalFailed);
+      }
+    }
+  }
+
   /** Stops playback and cancels the run that drives it. Used for barge-in, goodbye, leaving the page and turning voice off. */
   function stopVoice() {
+    stopOriginalClip();
     cue.stop();
     setCueToAnswerHandoff(false);
     if (held.current) {
@@ -1234,7 +1336,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         const gapAfterMs = Math.min(1000, Math.max(0, Number(response.headers.get("x-gap-after-ms")) || 0));
         const provenanceVerified =
           response.headers.get("x-ai-voice") === "1" && response.headers.get("x-ai-generated") === "true";
-        const url = URL.createObjectURL(await response.blob());
+        const blob = await response.blob();
+        if (discardAudio.current) {
+          clips.current.delete(key);
+          return { code: "discarded" };
+        }
+        const url = URL.createObjectURL(blob);
         objectUrls.current.push(url);
         return { url, segmentCount, gapAfterMs, provenanceVerified };
       } catch {
@@ -1262,9 +1369,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   /**
-   * Attempts to stream one sentence group as verified RIFF/WAVE PCM through the room's AudioWorklet player.
-   * Returns `fallback` if AudioWorklet is unavailable, autoplay blocks the AudioContext, or streaming fails
-   * before playback starts, so the caller can fall back transparently to `<audio>` without dropping the line.
+   * Attempts to stream a whole SPEAK line (when `segment === 0`, over ONE Fish Live WS session with `?stream=pcm`)
+   * or a single sentence group (when resuming `segment > 0`) as verified RIFF/WAVE PCM through the room's
+   * AudioWorklet player. Returns `fallback` if AudioWorklet is unavailable, autoplay blocks the AudioContext, or
+   * streaming fails before playback starts, so the caller can fall back transparently to `<audio>` without dropping the line.
    */
   async function tryPlaySegmentPcm(input: {
     run: number;
@@ -1276,12 +1384,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     speakable: readonly number[];
     state: Playback;
   }): Promise<PcmSegmentOutcome> {
+    const wholeLine = input.segment === 0;
+    const requestedSegment: number | null = wholeLine ? null : input.segment;
     // Claim any matching prefetched PCM stream upfront so every exit path either consumes or cancels it.
     const matchedPrefetch =
       prefetchedPcm.current &&
       prefetchedPcm.current.turnId === input.turnId &&
       prefetchedPcm.current.index === input.index &&
-      prefetchedPcm.current.segment === input.segment
+      prefetchedPcm.current.segment === requestedSegment
         ? prefetchedPcm.current
         : null;
     if (matchedPrefetch) prefetchedPcm.current = null;
@@ -1315,10 +1425,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     pcmFetchAbort.current = controller;
     let firstAudioStarted = false;
     try {
+      const query = requestedSegment === null ? "stream=pcm" : `segment=${requestedSegment}&stream=pcm`;
       const response = matchedPrefetch
         ? await matchedPrefetch.response
         : await fetch(
-            `/api/v1/talk/${sessionId}/turns/${input.turnId}/lines/${input.index}/audio?segment=${input.segment}&stream=pcm`,
+            `/api/v1/talk/${sessionId}/turns/${input.turnId}/lines/${input.index}/audio?${query}`,
             { signal: controller.signal },
           );
       if (!response) {
@@ -1340,11 +1451,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         return { kind: "fallback" };
       }
 
-      const segmentCount = Math.max(1, Number(response.headers.get("x-segment-count")) || 1);
-      const gapAfterMs = Math.min(1000, Math.max(0, Number(response.headers.get("x-gap-after-ms")) || 0));
+      const segmentCount = wholeLine ? 1 : Math.max(1, Number(response.headers.get("x-segment-count")) || 1);
+      const gapAfterMs = wholeLine ? 0 : Math.min(1000, Math.max(0, Number(response.headers.get("x-gap-after-ms")) || 0));
 
       const prefetchNext = () => {
         if (input.run !== voiceRun.current) return;
+        if (wholeLine) {
+          const nextLine = nextLineTarget({ speakable: input.speakable, position: input.position });
+          if (nextLine !== null) prefetchPcmSegment(input.turnId, nextLine, null);
+          return;
+        }
         const target = nextSegmentTarget({
           speakable: input.speakable,
           position: input.position,
@@ -1352,9 +1468,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           segment: input.segment,
           segmentCount,
         });
-        if (target) prefetchPcmSegment(input.turnId, target.index, target.segment);
+        if (target) {
+          prefetchPcmSegment(input.turnId, target.index, target.index !== input.index && target.segment === 0 ? null : target.segment);
+        }
       };
-      // Prefetch the next sentence group or next speakable line as soon as segment headers arrive.
+      // Prefetch the next speakable line (whole-line WS) or next segment as soon as headers arrive.
       prefetchNext();
 
       const result = await pcm.playStream(response.body, {
@@ -1381,7 +1499,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       if (input.run !== voiceRun.current || result.aborted) {
         return { kind: "aborted" };
       }
-      return { kind: "played", segmentCount, gapAfterMs };
+      return { kind: "played", segmentCount, gapAfterMs, wholeLine };
     } catch (err) {
       if (err instanceof PcmStreamPlayerError && err.reason === "missing_ai_provenance") {
         metricsRef.current.recordProvenanceRejected();
@@ -1462,14 +1580,25 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         if (line.voice === "SPEAK" && !queued.has(index)) speakable.push(index);
       });
       if (canUsePcmStream() && state.playing && !prefetchedPcm.current) {
-        const target = nextSegmentTarget({
-          speakable,
-          position: state.playing.position,
-          index: state.playing.index,
-          segment: state.playing.segment,
-          segmentCount: state.playing.segmentCount,
-        });
-        if (target) prefetchPcmSegment(full.turnId, target.index, target.segment);
+        if (state.mode === "pcm" && state.playing.segment === 0) {
+          const nextLine = nextLineTarget({ speakable, position: state.playing.position });
+          if (nextLine !== null) prefetchPcmSegment(full.turnId, nextLine, null);
+        } else {
+          const target = nextSegmentTarget({
+            speakable,
+            position: state.playing.position,
+            index: state.playing.index,
+            segment: state.playing.segment,
+            segmentCount: state.playing.segmentCount,
+          });
+          if (target) {
+            prefetchPcmSegment(
+              full.turnId,
+              target.index,
+              target.index !== state.playing.index && target.segment === 0 ? null : target.segment,
+            );
+          }
+        }
       }
     };
 
@@ -1508,12 +1637,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               await holdPromiseRef.current;
               if (run !== voiceRun.current) return;
             }
-            if (segment + 1 < count) {
+            if (!pcmOutcome.wholeLine && segment + 1 < count) {
               state.next = { index, segment: segment + 1, position };
               await pause(pcmOutcome.gapAfterMs);
             } else {
               state.lastFinished = index;
               state.next = null;
+              if (pcmOutcome.wholeLine) break;
             }
             if (run !== voiceRun.current) return;
             continue;
@@ -1576,8 +1706,15 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             segmentCount: count,
           });
           if (nextTarget) {
-            if (canUsePcmStream()) prefetchPcmSegment(activeView.turnId, nextTarget.index, nextTarget.segment);
-            else void clipFor(activeView.turnId, nextTarget.index, nextTarget.segment);
+            if (canUsePcmStream()) {
+              prefetchPcmSegment(
+                activeView.turnId,
+                nextTarget.index,
+                nextTarget.index !== index && nextTarget.segment === 0 ? null : nextTarget.segment,
+              );
+            } else {
+              void clipFor(activeView.turnId, nextTarget.index, nextTarget.segment);
+            }
           }
           talkLatency().mark(requestId, "firstAudio");
           const turnMetric = turnMetricsRef.current.get(requestId);
@@ -1828,7 +1965,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 } else {
                   if (canUsePcmStream()) {
                     void ensurePcmPlayer();
-                    prefetchPcmSegment(streamed.turnId, streamed.index, 0);
+                    prefetchPcmSegment(streamed.turnId, streamed.index, null);
                   } else {
                     void clipFor(streamed.turnId, streamed.index, 0);
                   }
@@ -1905,7 +2042,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       setExchanges((prev) =>
         prev.map((item) =>
           item.requestId === requestId
-            ? { ...item, status: "answered", code: null, lines: answered.lines, safety: answered.safety, suggestions: answered.suggestions, turnId: answered.turnId }
+            ? {
+                ...item,
+                status: "answered",
+                code: null,
+                lines: answered.lines,
+                safety: answered.safety,
+                suggestions: answered.suggestions,
+                turnId: answered.turnId,
+                ...(answered.originalClip ? { originalClip: answered.originalClip } : {}),
+              }
             : item,
         ),
       );
@@ -1954,7 +2100,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         if (firstIndex >= 0) {
           if (canUsePcmStream()) {
             void ensurePcmPlayer();
-            prefetchPcmSegment(answered.turnId, firstIndex, 0);
+            prefetchPcmSegment(answered.turnId, firstIndex, null);
           } else {
             void clipFor(answered.turnId, firstIndex, 0);
           }
@@ -2074,7 +2220,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     setMuted(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!holding.current) {
+      if (!holding.current || discardAudio.current) {
+        // Released early, or the room unmounted while the permission prompt was open: never leave the mic live.
         stream.getTracks().forEach((track) => track.stop());
         setMuted(false);
         return;
@@ -2220,6 +2367,20 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 ) : null}
               </div>
             ))}
+            {item.originalClip && item.turnId ? (
+              <div className={styles.originalClip} data-original-clip="true">
+                <span className={styles.originalBadge}>{copy.originalRecordingLabel}</span>
+                <span className={styles.originalTitle}>{item.originalClip.title}</span>
+                <button
+                  type="button"
+                  className={`${styles.originalButton} ${styles.control}`}
+                  aria-pressed={playingOriginal === item.turnId}
+                  onClick={() => void toggleOriginalClip(item.turnId!, item.originalClip!)}
+                >
+                  {playingOriginal === item.turnId ? copy.stopOriginal : copy.playOriginal}
+                </button>
+              </div>
+            ) : null}
             {item.status === "answered" && item.safety === "CRISIS" ? (
               <section className={styles.crisis} role="alert">
                 <p className={styles.crisisTitle}>{copy.crisisTitle}</p>

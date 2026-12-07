@@ -300,6 +300,59 @@
   line-height: 1.5;
 }
 
+/* Original archive recording clip (ADR 0007 Rule 1): cool sage accent, visually distinct from AI voice gold. */
+.originalClip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 0.85rem;
+  margin-top: 0.5rem;
+  padding: 0.75rem 0.95rem;
+  border: 1px solid rgba(154, 212, 189, 0.35);
+  border-radius: 16px;
+  background: rgba(122, 191, 166, 0.1);
+}
+
+.originalBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.15rem 0.65rem;
+  border: 1px solid rgba(154, 212, 189, 0.55);
+  border-radius: 999px;
+  background: rgba(122, 191, 166, 0.16);
+  color: #b7ebd6;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.originalTitle {
+  color: #f6efe2;
+  font-size: 0.95rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.originalButton {
+  min-height: 44px;
+  margin-left: auto;
+  padding: 0.4rem 0.95rem;
+  border: 1px solid rgba(154, 212, 189, 0.6);
+  border-radius: 999px;
+  background: transparent;
+  color: #b7ebd6;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.originalButton[aria-pressed="true"] {
+  background: rgba(122, 191, 166, 0.24);
+  color: #eefbf5;
+}
+
 .voiceRow {
   display: flex;
   flex-wrap: wrap;

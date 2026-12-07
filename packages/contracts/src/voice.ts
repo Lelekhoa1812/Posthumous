@@ -209,6 +209,8 @@ export const VoiceQualitySchema = z.strictObject({
       tokenErrorRate: z.number(),
       charErrorRate: z.number(),
       toneErrorRate: z.number().nullable(),
+      /** Acoustic (F0) Vietnamese tone error rate; null for English or when not measurable. Emitted by `scoreClone`. */
+      f0ToneErrorRate: z.number().nullable().optional(),
       scriptOk: z.boolean(),
       pass: z.boolean(),
       /** Set when the line is shorter than 3 s: not judged for speaker likeness (ADR 0011 amendment 2026-12-02). */
@@ -216,6 +218,8 @@ export const VoiceQualitySchema = z.strictObject({
     }),
   ),
   evaluatedAt: z.string(),
+  /** Median loudness gain prior (dB, clamped to [-9, +9]) measured from Fish probe WAVs for 0 ms streaming anchor stall. */
+  calibratedGainDb: z.number().min(-9).max(9).nullable().optional(),
   cut: VoiceCutSchema.optional(),
   playedLines: z.array(PlayedLineSchema).optional(),
 });

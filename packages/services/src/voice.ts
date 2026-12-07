@@ -61,7 +61,10 @@ import {
   PHONE_MIN_SAMPLE_RATE,
   RedisKeyStateStore,
   SENTENCE_GAP_MS,
+  STREAM_INITIAL_MAX_GAIN_DB,
+  STREAM_INITIAL_MIN_GAIN_DB,
   StreamingLoudnessNormaliser,
+  TARGET_LUFS,
   VI_TONE_CARRIER_PROBES,
   VoiceError,
   aiProvenanceHeaders,
@@ -85,6 +88,7 @@ import {
   isBandLimitedSampleRate,
   isVoiceError,
   judgeSample,
+  measureLoudness,
   memorialFishPlayback,
   normaliseLoudness,
   parseVoiceRef,
@@ -138,6 +142,7 @@ import { objectByteCache, readThroughByteCache, type ByteCache } from "./voice-c
 import { HEIR_ROLE_SEATS, decideHeirRevoke, listCurrentHeirAttestations, requireCurrentHeirAttestation } from "./voice-heir";
 import { ensureSpeakerVerifier, loadedSpeakerVerifier } from "./voice-speaker";
 import { PLAYBACK_TOKEN_TTL_MS, checkPlaybackToken, signPlaybackToken } from "./voice-token";
+import { readCalibratedGainDb } from "./talk-voice-access";
 
 /** 60 s of 24 kHz mono 16-bit is about 2.9 MB; the cap stays under the 4.5 MB function body limit. */
 export const MAX_SAMPLE_BYTES = 4_000_000;
@@ -1249,6 +1254,19 @@ export async function createVoiceReplica(
   return result;
 }
 
+/**
+ * Median loudness gain prior (dB) to shift a replica's raw Fish output to `-16 LUFS`, clamped to `[-9, +9] dB`.
+ * Ignores silent/invalid readings at or below the BS.1770 `-70 LUFS` absolute gate.
+ */
+export function computeCalibratedGainDb(measuredLufs: readonly number[]): number | null {
+  const valid = measuredLufs.filter((v) => Number.isFinite(v) && v > -70).sort((a, b) => a - b);
+  if (valid.length === 0) return null;
+  const mid = Math.floor(valid.length / 2);
+  const medianLufs = valid.length % 2 === 1 ? valid[mid]! : (valid[mid - 1]! + valid[mid]!) / 2;
+  const clamped = Math.max(STREAM_INITIAL_MIN_GAIN_DB, Math.min(STREAM_INITIAL_MAX_GAIN_DB, TARGET_LUFS - medianLufs));
+  return Math.round(clamped * 100) / 100;
+}
+
 async function evaluateVoice(
   deps: VoiceDeps,
   ref: VoiceRef,
@@ -1266,6 +1284,7 @@ async function evaluateVoice(
   },
 ): Promise<VoiceQuality> {
   const raw = createSynthesiser(deps);
+  const probeLufs: number[] = [];
   const tts: typeof raw = {
     speak: async (voice, text, opts) => {
       const started = Date.now();
@@ -1277,6 +1296,15 @@ async function evaluateVoice(
         ...(input.model ? { model: input.model } : {}),
       });
       input.onSynthesis?.(Date.now() - started);
+      if (out.mime === "audio/wav") {
+        const parsed = parseWav(out.bytes, { minMs: 200 });
+        if (parsed.ok) {
+          const reading = measureLoudness(parsed.wav.samples, parsed.wav.sampleRate);
+          if (Number.isFinite(reading.integratedLufs) && reading.integratedLufs > -70) {
+            probeLufs.push(reading.integratedLufs);
+          }
+        }
+      }
       return out;
     },
   };
@@ -1318,6 +1346,7 @@ async function evaluateVoice(
   const floors = runs.flatMap((run) => (run.speakerFloor != null ? [run.speakerFloor] : []));
   const speakerFloor = floors.length ? Math.max(...floors) : null;
   const speakerWindowCount = runs.length ? Math.min(...runs.map((run) => run.speakerWindowCount)) : 0;
+  const calibratedGainDb = computeCalibratedGainDb(probeLufs);
   return VoiceQualitySchema.parse({
     lang: languages[0] ?? "en",
     pass,
@@ -1334,6 +1363,7 @@ async function evaluateVoice(
     spokenLanguages: [...languages],
     probes,
     evaluatedAt: new Date().toISOString(),
+    ...(calibratedGainDb !== null ? { calibratedGainDb } : {}),
     cut: input.cut,
     playedLines: [],
   });
@@ -1451,6 +1481,7 @@ async function productionFishModelProbe(deps: VoiceDeps, input: FishModelProbeIn
     medianTotalMs: medianMs(synthMs),
     likenessPass: quality.speakerCriterion === "pass",
     roundTripPass: quality.roundTripPass === true,
+    calibratedGainDb: quality.calibratedGainDb ?? null,
   };
 }
 
@@ -1486,7 +1517,10 @@ async function loadActivationReference(actor: ServiceActor, subjectId: string, e
  * 2026-12-02). Only a Fish voice with no recorded choice, not yet ACTIVE and with no activation gaps is probed. Anything
  * else returns null, and activation keeps the paid default.
  */
-async function chooseActivationFishModel(actor: ServiceActor, input: ReplicaRefRequest): Promise<{ replicaId: string; model: FishMemorialModel } | null> {
+async function chooseActivationFishModel(
+  actor: ServiceActor,
+  input: ReplicaRefRequest,
+): Promise<{ replicaId: string; model: FishMemorialModel; calibratedGainDb?: number } | null> {
   const { replicaId } = ReplicaRefRequestSchema.parse(input);
   const replica = await withActor(actor, async (tx) => {
     // Enforce step-up before any external model probes or storage reads run.
@@ -1509,8 +1543,13 @@ async function chooseActivationFishModel(actor: ServiceActor, input: ReplicaRefR
   if (!reference) return null;
   const deps = voiceDeps(actor, replica.workspace_id);
   const probe: FishModelProbeRunner = runtime.fishModelProbe ?? ((probeInput) => productionFishModelProbe(deps, probeInput));
-  const { model } = await selectFishModelWithProbes({ replicaId, ref, languages, reference }, probe);
-  return { replicaId, model };
+  const { model, candidates } = await selectFishModelWithProbes({ replicaId, ref, languages, reference }, probe);
+  const winning = candidates.find((c) => c.model === model);
+  const calibratedGainDb =
+    typeof winning?.calibratedGainDb === "number" && Number.isFinite(winning.calibratedGainDb)
+      ? Math.max(STREAM_INITIAL_MIN_GAIN_DB, Math.min(STREAM_INITIAL_MAX_GAIN_DB, winning.calibratedGainDb))
+      : undefined;
+  return { replicaId, model, ...(calibratedGainDb !== undefined ? { calibratedGainDb } : {}) };
 }
 
 /** The cloner listened to the previews and accepts the voice; only one voice per person is ACTIVE. */
@@ -1540,7 +1579,16 @@ export async function activateVoice(actor: ServiceActor, input: ReplicaRefReques
         .where("id", "<>", replica.id)
         .execute();
       for (const o of others) await moveReplica(tx, o.id, "ACTIVE", "suspend", {});
-      const fishChoice = chosen && chosen.replicaId === replica.id && !replica.fish_model ? { fish_model: chosen.model } : {};
+      const fishChoice: Record<string, unknown> =
+        chosen && chosen.replicaId === replica.id && !replica.fish_model ? { fish_model: chosen.model } : {};
+      if (chosen && chosen.replicaId === replica.id && chosen.calibratedGainDb !== undefined) {
+        const parsedQuality = VoiceQualitySchema.safeParse(replica.quality);
+        if (parsedQuality.success) {
+          fishChoice.quality = JSON.parse(
+            JSON.stringify(VoiceQualitySchema.parse({ ...parsedQuality.data, calibratedGainDb: chosen.calibratedGainDb })),
+          );
+        }
+      }
       const row = await moveReplica(tx, replica.id, replica.state as ReplicaState, "activate", {}, fishChoice);
       return { ...toReplicaDto(row), requestId, workspaceId: replica.workspace_id };
     },
@@ -1762,6 +1810,10 @@ type MemorialSpokenInput = {
   segment?: number;
   /** The replica's recorded Fish model; null means the default (the free model unless paid use is on). */
   fishModel?: string | null;
+  /** Replica-calibrated loudness gain prior (dB, [-9, +9]) for 0 ms cold anchor stall during PCM streaming. */
+  calibratedGainDb?: number | null;
+  /** Optional replica quality JSON (read for `quality.calibratedGainDb` when `calibratedGainDb` is omitted). */
+  quality?: unknown;
   /** Invoked only on a cache miss, immediately before calling Fish synthesis (e.g., to reserve daily quota). */
   onCacheMiss?: () => Promise<void>;
 };
@@ -2006,7 +2058,14 @@ export async function streamMemorialSpokenPcm(
 
     const sampleRate = upstream.sampleRate;
     const header = wavStreamHeaderWithAiProvenance(sampleRate, provenance);
-    const normaliser = new StreamingLoudnessNormaliser({ sampleRate });
+    const rawPrior =
+      typeof input.calibratedGainDb === "number" && Number.isFinite(input.calibratedGainDb)
+        ? Math.max(STREAM_INITIAL_MIN_GAIN_DB, Math.min(STREAM_INITIAL_MAX_GAIN_DB, input.calibratedGainDb))
+        : readCalibratedGainDb(input.quality);
+    const normaliser = new StreamingLoudnessNormaliser({
+      sampleRate,
+      ...(rawPrior !== undefined ? { initialGainDb: rawPrior } : {}),
+    });
     const teeParts: Uint8Array[] = [];
     let pcmBytesOut = 0;
     let cleanEof = false;

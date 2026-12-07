@@ -264,6 +264,41 @@ describe("StreamingLoudnessNormaliser", () => {
     expect(warm.stats().maxTruePeakDbtp).toBeLessThanOrEqual(-1.0);
   });
 
+  it("bypasses the 160 ms anchor stall immediately after the 5 ms lookahead when calibrated initialGainDb is provided, clamps to [-9, +9] dB, and converges to -16 ± 1.5 LUFS at <= -1.0 dBTP", () => {
+    // 10 ms (240 samples at 24 kHz) exceeds the 5 ms (120 sample) true-peak limiter lookahead
+    // but is far below the 160 ms (3840 sample) cold anchor window.
+    const opening10ms = calibratedSpeech(0.01, -24, 301);
+    const cold = new StreamingLoudnessNormaliser({ sampleRate: RATE });
+    expect(cold.push(floatToPcm16(opening10ms)).byteLength).toBe(0);
+
+    const warm = new StreamingLoudnessNormaliser({ sampleRate: RATE, initialGainDb: 8 });
+    const firstChunkOut = warm.push(floatToPcm16(opening10ms));
+    // Lookahead is 120 samples (+ 2 Catmull-Rom stencil + 1), so 240 samples emits 118 samples (236 bytes) immediately.
+    expect(firstChunkOut.byteLength).toBeGreaterThan(0);
+    expect(warm.stats().initialGainDb).toBe(8);
+
+    // Out-of-range priors clamp strictly to [-9, +9] dB; non-finite priors fall back to the 160 ms cold anchor.
+    const clampedHigh = new StreamingLoudnessNormaliser({ sampleRate: RATE, initialGainDb: 18 });
+    expect(clampedHigh.stats().initialGainDb).toBe(9);
+    const clampedLow = new StreamingLoudnessNormaliser({ sampleRate: RATE, initialGainDb: -18 });
+    expect(clampedLow.stats().initialGainDb).toBe(-9);
+    const nanPrior = new StreamingLoudnessNormaliser({ sampleRate: RATE, initialGainDb: Number.NaN });
+    expect(nanPrior.push(floatToPcm16(opening10ms)).byteLength).toBe(0);
+
+    // Full utterance starting with a slightly off prior (+3 dB on -23 LUFS speech) converges via ±3 dB/s follower
+    // into [-17.5, -14.5] LUFS while holding true peaks at or under -1.0 dBTP.
+    const speech = calibratedSpeech(4.0, -23, 302);
+    const follower = new StreamingLoudnessNormaliser({ sampleRate: RATE, initialGainDb: 3 });
+    const { samples } = runStream(floatToPcm16(speech), [480, 960, 1920], follower);
+    const measured = measureLoudness(samples, RATE);
+    expect(follower.stats().initialGainDb).toBe(3);
+    expect(follower.stats().currentGainDb).toBeGreaterThan(5.5);
+    expect(measured.integratedLufs).toBeGreaterThanOrEqual(-17.5);
+    expect(measured.integratedLufs).toBeLessThanOrEqual(-14.5);
+    expect(measured.truePeakDbtp).toBeLessThanOrEqual(-1.0);
+    expect(follower.stats().maxTruePeakDbtp).toBeLessThanOrEqual(-1.0);
+  });
+
   it("bounds memory on prolonged pure silence and never amplifies it", () => {
     const silence = new Float32Array(Math.round(RATE * 2.5)); // 2.5 s > 1.5 s leading-silence safety cap
     const pcm = floatToPcm16(silence);

@@ -13,7 +13,7 @@ export const SMART_TURN_MELS = 80;
 export const SMART_TURN_FRAMES = 800;
 /** A turn is complete when the model's probability is above this. Same rule as the sample inference.py. */
 export const SMART_TURN_THRESHOLD = 0.5;
-export const SMART_TURN_MODEL_URL = "/smart-turn/smart-turn-v3.1-cpu.onnx";
+export const SMART_TURN_MODEL_URL = "/smart-turn/smart-turn-v3.2-cpu.onnx";
 /** The ONNX Runtime WASM files are served from /vad/ (see scripts/copy-vad-assets.mjs). Same runtime as the VAD. */
 export const SMART_TURN_WASM_PATH = "/vad/";
 

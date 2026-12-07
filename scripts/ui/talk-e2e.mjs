@@ -29,7 +29,7 @@ export const REPO_ROOT = resolve(__dirname, "../..");
 export const WEB_ROOT = resolve(REPO_ROOT, "apps/web");
 export const PUBLIC_DIR = resolve(WEB_ROOT, "public");
 export const WORKLET_FILE = resolve(PUBLIC_DIR, "audio/pcm-stream-worklet.js");
-export const SMART_TURN_MODEL_FILE = resolve(PUBLIC_DIR, "smart-turn/smart-turn-v3.1-cpu.onnx");
+export const SMART_TURN_MODEL_FILE = resolve(PUBLIC_DIR, "smart-turn/smart-turn-v3.2-cpu.onnx");
 
 export const CHECK_SPECS = [
   { id: "audioworklet-pcm-playback", title: "AudioWorklet load & PCM playback (24 kHz + ADR 0007 provenance)" },
@@ -374,8 +374,8 @@ function startHarnessServer(bundleJs) {
         return;
       }
 
-      // Optional Smart Turn ONNX alias at /models/smart-turn-v3.1-cpu.onnx
-      if (pathname === "/models/smart-turn-v3.1-cpu.onnx" && existsSync(SMART_TURN_MODEL_FILE)) {
+      // Optional Smart Turn ONNX alias at /models/smart-turn-v3.2-cpu.onnx
+      if (pathname === "/models/smart-turn-v3.2-cpu.onnx" && existsSync(SMART_TURN_MODEL_FILE)) {
         const data = readFileSync(SMART_TURN_MODEL_FILE);
         res.writeHead(200, {
           "content-type": "application/octet-stream",

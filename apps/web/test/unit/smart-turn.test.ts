@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   SMART_TURN_FRAMES,
   SMART_TURN_MELS,
+  SMART_TURN_MODEL_URL,
   SMART_TURN_SAMPLES,
   SMART_TURN_SAMPLE_RATE,
   SMART_TURN_THRESHOLD,
@@ -191,6 +192,10 @@ describe("smart-turn: model loading and worker offload", () => {
     Object.defineProperty(globalThis, "Worker", { value: originalWorker, configurable: true, writable: true });
   });
 
+  it("pins SMART_TURN_MODEL_URL to smart-turn-v3.2-cpu.onnx", () => {
+    expect(SMART_TURN_MODEL_URL).toBe("/smart-turn/smart-turn-v3.2-cpu.onnx");
+  });
+
   it("rejects outside the browser, so the server never loads the model", async () => {
     await expect(predictComplete(new Float32Array(16_000))).rejects.toThrow(/browser/);
     await expect(loadSmartTurn()).rejects.toThrow(/browser/);
@@ -254,6 +259,7 @@ describe("smart-turn: model loading and worker offload", () => {
     expect(await predictComplete(callerSamples)).toBe(0.88);
     expect(sent).toHaveLength(3);
     expect(sent[0]!.data.type).toBe("warmup");
+    expect(sent[0]!.data.modelUrl).toBe("https://posthumous.example/smart-turn/smart-turn-v3.2-cpu.onnx");
 
     const predictReq = sent[1]!;
     expect(predictReq.data.type).toBe("predict");

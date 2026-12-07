@@ -100,3 +100,59 @@ export async function hasSubjectConsentStatesFn(tx: Tx): Promise<boolean> {
   });
   return present;
 }
+
+/**
+ * Transaction-safe probe for `erasure_tasks.deleted_count` introduced by migration 0046.
+ * Uses `pg_catalog.pg_attribute` so an active transaction is never aborted on an unmigrated database.
+ */
+export async function hasErasureTaskDeletedCount(tx: Tx): Promise<boolean> {
+  const key = "0046:erasure_tasks_deleted_count";
+  const now = Date.now();
+  const hit = cache.get(key);
+  if (hit && hit.expiresAt > now) return hit.present;
+
+  const res = await sql<{ count: number }>`
+    select count(*)::int as count
+    from pg_catalog.pg_attribute a
+    join pg_catalog.pg_class c on c.oid = a.attrelid
+    join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relname = 'erasure_tasks'
+      and a.attname = 'deleted_count'
+      and not a.attisdropped
+  `.execute(tx);
+
+  const present = Number(res.rows[0]?.count ?? 0) === 1;
+  cache.set(key, {
+    present,
+    expiresAt: now + (present ? PRESENT_TTL_MS : ABSENT_TTL_MS),
+  });
+  return present;
+}
+
+/**
+ * Transaction-safe probe for migration 0046's table-returning `app.accept_invitation(text)`
+ * (which returns `(invitation_id, workspace_id, subject_id, role)` instead of a scalar `uuid`).
+ */
+export async function hasAcceptInvitationTableReturn(tx: Tx): Promise<boolean> {
+  const key = "0046:accept_invitation_table_return";
+  const now = Date.now();
+  const hit = cache.get(key);
+  if (hit && hit.expiresAt > now) return hit.present;
+
+  const res = await sql<{ count: number }>`
+    select count(*)::int as count
+    from pg_catalog.pg_proc p
+    join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'app'
+      and p.proname = 'accept_invitation'
+      and p.proretset = true
+  `.execute(tx);
+
+  const present = Number(res.rows[0]?.count ?? 0) >= 1;
+  cache.set(key, {
+    present,
+    expiresAt: now + (present ? PRESENT_TTL_MS : ABSENT_TTL_MS),
+  });
+  return present;
+}

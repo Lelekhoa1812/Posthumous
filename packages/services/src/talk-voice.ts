@@ -1,14 +1,21 @@
 import { thinkingCue } from "@posthumous/answer";
-import { TalkCueRequestSchema, TalkLineAudioRequestSchema, loadLimits } from "@posthumous/contracts";
+import {
+  TalkCueRequestSchema,
+  TalkLineAudioRequestSchema,
+  TalkOriginalClipRequestSchema,
+  UuidSchema,
+  loadLimits,
+} from "@posthumous/contracts";
 import { sql, withActor, type Tx } from "@posthumous/db";
-import { speechSegments, splitSpeechChunks, spokenText } from "@posthumous/voice";
+import { readObjectBytes } from "@posthumous/storage";
+import { encodeWav, normaliseLoudness, parseWav, speechSegments, splitSpeechChunks, spokenText } from "@posthumous/voice";
 import { requireAbac } from "./abac-context";
 import { ServiceError } from "./errors";
 import { mapPgError } from "./pg-errors";
 import { getTalkGate, loadSession } from "./talk";
 import { activeFishVoice } from "./talk-voice-access";
 import { matchSpeech, parseStoredSpeech } from "./talk-view";
-import { speakMemorialSpoken, streamMemorialSpokenPcm } from "./voice";
+import { MAX_CUT_BYTES, speakMemorialSpoken, streamMemorialSpokenPcm } from "./voice";
 import type { ServiceActor } from "./types";
 
 /** Speech rate used for the quota estimate. The person's own rate is not stored yet, so every line uses this one. */
@@ -263,6 +270,7 @@ export async function streamTalkLinePcm(
     replicaId: voice.replicaId,
     ref: voice.ref,
     fishModel: voice.fishModel,
+    ...(voice.calibratedGainDb !== undefined ? { calibratedGainDb: voice.calibratedGainDb } : {}),
     spoken,
     language,
     ...(request.segment === undefined ? {} : { segment: request.segment }),
@@ -366,4 +374,217 @@ export async function speakTalkCue(actor: ServiceActor, input: unknown): Promise
   }
 
   return { bytes: audio.bytes, mime: audio.mime, aiLabel: true, headers: audio.headers, durationMs, segmentCount: audio.segmentCount, gapAfterMs: audio.gapAfterMs };
+}
+
+export type TalkOriginalClipAudio = {
+  bytes: Uint8Array;
+  contentType: string;
+  disclosure: "ORIGINAL_RECORDING";
+};
+
+type CommittedOriginalClipEnvelope = {
+  turnId: string;
+  outcome: string;
+  originalClip: {
+    assetId: string;
+    segmentId: string;
+    startMs?: number;
+    endMs?: number;
+  } | null;
+};
+
+function parseCommittedOriginalClip(raw: unknown): CommittedOriginalClipEnvelope | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const nested =
+    record.envelope && typeof record.envelope === "object" && !Array.isArray(record.envelope)
+      ? (record.envelope as Record<string, unknown>)
+      : null;
+  const envelope = nested && typeof nested.turnId === "string" ? nested : typeof record.turnId === "string" ? record : null;
+  if (!envelope || typeof envelope.turnId !== "string" || typeof envelope.outcome !== "string") return null;
+  const rawClip = envelope.originalClip;
+  if (!rawClip || typeof rawClip !== "object" || Array.isArray(rawClip)) {
+    return { turnId: envelope.turnId, outcome: envelope.outcome, originalClip: null };
+  }
+  const clip = rawClip as Record<string, unknown>;
+  if (typeof clip.assetId !== "string" || typeof clip.segmentId !== "string") {
+    return { turnId: envelope.turnId, outcome: envelope.outcome, originalClip: null };
+  }
+  if (!UuidSchema.safeParse(clip.assetId).success || !UuidSchema.safeParse(clip.segmentId).success) {
+    return { turnId: envelope.turnId, outcome: envelope.outcome, originalClip: null };
+  }
+  const startMs = typeof clip.startMs === "number" && Number.isFinite(clip.startMs) && clip.startMs >= 0 ? clip.startMs : undefined;
+  const endMs = typeof clip.endMs === "number" && Number.isFinite(clip.endMs) && clip.endMs > 0 ? clip.endMs : undefined;
+  return {
+    turnId: envelope.turnId,
+    outcome: envelope.outcome,
+    originalClip: {
+      assetId: clip.assetId,
+      segmentId: clip.segmentId,
+      ...(startMs !== undefined ? { startMs } : {}),
+      ...(endMs !== undefined ? { endMs } : {}),
+    },
+  };
+}
+
+const SAFE_ORIGINAL_AUDIO_MIMES: Record<string, string> = {
+  "audio/wav": "audio/wav",
+  "audio/x-wav": "audio/wav",
+  "audio/wave": "audio/wav",
+  "audio/mpeg": "audio/mpeg",
+  "audio/mp3": "audio/mpeg",
+  "audio/mp4": "audio/mp4",
+  "audio/x-m4a": "audio/mp4",
+  "audio/m4a": "audio/mp4",
+  "audio/ogg": "audio/ogg",
+  "audio/webm": "audio/webm",
+  "audio/flac": "audio/flac",
+};
+
+function safeOriginalAudioMime(mime: string | null | undefined, kind: string): string | null {
+  const base = typeof mime === "string" ? mime.split(";")[0]?.trim().toLowerCase() ?? "" : "";
+  if (base && SAFE_ORIGINAL_AUDIO_MIMES[base]) return SAFE_ORIGINAL_AUDIO_MIMES[base]!;
+  if (kind === "AUDIO") return "audio/wav";
+  return null;
+}
+
+function looksLikeRiffWave(bytes: Uint8Array): boolean {
+  return (
+    bytes.byteLength >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x41 &&
+    bytes[10] === 0x56 &&
+    bytes[11] === 0x45
+  );
+}
+
+/**
+ * Reads the authorised original archive recording for an `ORIGINAL_PLAYBACK` committed turn (ADR 0007 Rule 1).
+ *
+ * Verifies session, actor, active snapshot, `policy_epoch`, talk gate, committed `ORIGINAL_PLAYBACK` envelope, and
+ * viewer-visible approved segment/asset/blob inside a short `withActor` RLS transaction. Loads audio bytes from
+ * object storage strictly outside the transaction. For WAV recordings, trims to `[startMs, endMs]` when present and
+ * loudness-normalises to -16 LUFS / -1 dBTP using plain RIFF/WAVE encoding with ZERO AI provenance tags or headers.
+ */
+export async function readTalkOriginalClip(
+  actor: ServiceActor,
+  input: unknown,
+): Promise<TalkOriginalClipAudio> {
+  const request = TalkOriginalClipRequestSchema.parse(input);
+  const auth = await withActor(actor, async (tx) => {
+    const session = await tx
+      .selectFrom("sessions")
+      .select(["id", "subject_id", "snapshot_id", "workspace_id", "state", "expires_at", "policy_epoch"])
+      .where("id", "=", request.sessionId)
+      .where("viewer_id", "=", actor.accountId)
+      .executeTakeFirst();
+    if (!session?.snapshot_id) throw new ServiceError("not_found", "session_not_found");
+    if (session.state !== "ACTIVE" || new Date(session.expires_at).getTime() <= Date.now()) {
+      throw new ServiceError("forbidden", "session_unavailable");
+    }
+
+    const subject = await tx
+      .selectFrom("subjects")
+      .select(["active_snapshot_id", "policy_epoch"])
+      .where("id", "=", session.subject_id)
+      .executeTakeFirst();
+    if (!subject) throw new ServiceError("not_found", "subject_not_found");
+    if (subject.active_snapshot_id !== session.snapshot_id || Number(subject.policy_epoch) !== Number(session.policy_epoch)) {
+      throw new ServiceError("forbidden", "access_revoked");
+    }
+
+    const turn = await tx
+      .selectFrom("turns")
+      .select(["id", "state", "output_envelope", "policy_epoch"])
+      .where("id", "=", request.turnId)
+      .where("session_id", "=", session.id)
+      .executeTakeFirst();
+    if (!turn || turn.state !== "COMMITTED") throw new ServiceError("not_found", "turn_unknown");
+    if (turn.policy_epoch != null && Number(turn.policy_epoch) !== Number(session.policy_epoch)) {
+      throw new ServiceError("forbidden", "access_revoked");
+    }
+
+    const committed = parseCommittedOriginalClip(turn.output_envelope);
+    if (!committed || committed.turnId !== request.turnId) throw new ServiceError("not_found", "turn_unknown");
+    if (committed.outcome !== "ORIGINAL_PLAYBACK" || !committed.originalClip) {
+      throw new ServiceError("not_found", "original_clip_unavailable");
+    }
+    const clip = committed.originalClip;
+
+    // Under `withActor` RLS, `segments` and `assets` hide unapproved or wrong-audience material from viewers.
+    const segment = await tx
+      .selectFrom("segments")
+      .select(["id", "asset_id"])
+      .where("id", "=", clip.segmentId)
+      .where("asset_id", "=", clip.assetId)
+      .executeTakeFirst();
+    if (!segment) throw new ServiceError("not_found", "original_clip_unavailable");
+
+    const asset = await tx
+      .selectFrom("assets")
+      .select(["id", "workspace_id", "kind", "state", "original_blob_id"])
+      .where("id", "=", clip.assetId)
+      .where("subject_id", "=", session.subject_id)
+      .where("state", "=", "APPROVED")
+      .executeTakeFirst();
+    if (!asset?.original_blob_id) throw new ServiceError("not_found", "original_clip_unavailable");
+
+    const blob = await tx
+      .selectFrom("blobs")
+      .select(["id", "object_key", "mime", "sniffed_mime", "state"])
+      .where("id", "=", asset.original_blob_id)
+      .where("workspace_id", "=", asset.workspace_id)
+      .executeTakeFirst();
+    if (!blob?.object_key || blob.state === "PURGED") throw new ServiceError("not_found", "original_clip_unavailable");
+
+    const contentType = safeOriginalAudioMime(blob.sniffed_mime ?? blob.mime, asset.kind);
+    if (!contentType) throw new ServiceError("not_found", "original_clip_unavailable");
+
+    return {
+      subjectId: session.subject_id,
+      objectKey: blob.object_key,
+      contentType,
+      startMs: clip.startMs,
+      endMs: clip.endMs,
+    };
+  }).catch(rethrow);
+
+  const gate = await getTalkGate(actor, { subjectId: auth.subjectId });
+  if (gate.state === "unpublished") throw new ServiceError("forbidden", "talk_unpublished");
+  if (gate.state !== "open") throw new ServiceError("forbidden", "talk_closed");
+
+  // Storage read happens strictly outside any database transaction.
+  const rawBytes = await readObjectBytes({ key: auth.objectKey, maxBytes: MAX_CUT_BYTES });
+
+  if (auth.contentType === "audio/wav" || looksLikeRiffWave(rawBytes)) {
+    const parsed = parseWav(rawBytes, { minMs: 100, maxMs: 600_000, minRate: 8_000, maxChannels: 2 });
+    if (parsed.ok) {
+      const { samples, sampleRate } = parsed.wav;
+      let slice = samples;
+      if (auth.startMs !== undefined && auth.endMs !== undefined && auth.endMs > auth.startMs) {
+        const startSample = Math.max(0, Math.min(samples.length, Math.floor((auth.startMs / 1000) * sampleRate)));
+        const endSample = Math.max(startSample, Math.min(samples.length, Math.ceil((auth.endMs / 1000) * sampleRate)));
+        if (endSample > startSample) {
+          slice = samples.subarray(startSample, endSample);
+        }
+      }
+      const normalised = normaliseLoudness(slice, sampleRate);
+      // Plain RIFF/WAVE without LIST/INFO AI tags (ADR 0007 Rule 1: original recording, never AI-labelled).
+      return {
+        bytes: encodeWav(normalised.samples, sampleRate),
+        contentType: "audio/wav",
+        disclosure: "ORIGINAL_RECORDING",
+      };
+    }
+  }
+
+  return {
+    bytes: rawBytes,
+    contentType: auth.contentType,
+    disclosure: "ORIGINAL_RECORDING",
+  };
 }

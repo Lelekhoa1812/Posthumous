@@ -53,7 +53,7 @@ describe("Wave 13A/15B talk-e2e.mjs harness: syntax, zero-secret posture, and sc
     expect(source).toContain('page.on("pageerror"');
     expect(source).toContain('msg.type() === "error"');
     expect(source).toContain("/audio/pcm-stream-worklet.js");
-    expect(source).toContain("/models/smart-turn-v3.1-cpu.onnx");
+    expect(source).toContain("/models/smart-turn-v3.2-cpu.onnx");
     expect(source).toContain("missing_ai_provenance");
     expect(source).toContain("NotAllowedError");
     expect(source).toContain("bargeInStop");

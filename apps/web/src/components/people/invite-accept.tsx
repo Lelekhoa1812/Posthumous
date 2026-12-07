@@ -13,17 +13,26 @@ import styles from "./people.module.css";
 
 type NavigationRouter = Pick<ReturnType<typeof useRouter>, "push" | "refresh">;
 
+export type InviteAcceptResult = { ok: true } | { ok: false; code: string };
+
+export async function completeInviteAcceptDetailed(
+  input: { token: string; disclosureVersion: string },
+  router: NavigationRouter,
+): Promise<InviteAcceptResult> {
+  const res = await api<{ subjectId: string }>("/invitations/accept", {
+    json: { token: input.token, confirmAdult: true, disclosureVersion: input.disclosureVersion },
+  });
+  if (!res.ok) return { ok: false, code: res.code };
+  router.push(`/app/m/${res.data.subjectId}`);
+  router.refresh();
+  return { ok: true };
+}
+
 export async function completeInviteAccept(
   input: { token: string; disclosureVersion: string },
   router: NavigationRouter,
 ): Promise<boolean> {
-  const res = await api<{ subjectId: string }>("/invitations/accept", {
-    json: { token: input.token, confirmAdult: true, disclosureVersion: input.disclosureVersion },
-  });
-  if (!res.ok) return false;
-  router.push(`/app/m/${res.data.subjectId}`);
-  router.refresh();
-  return true;
+  return (await completeInviteAcceptDetailed(input, router)).ok;
 }
 
 type Props = {
@@ -55,10 +64,10 @@ export function InviteAccept({ token, preview, copy, signedIn, returnPath, discl
     if (!adult) return;
     setBusy(true);
     setError(null);
-    const ok = await completeInviteAccept({ token, disclosureVersion }, router);
-    if (!ok) {
+    const result = await completeInviteAcceptDetailed({ token, disclosureVersion }, router);
+    if (!result.ok) {
       setBusy(false);
-      setError(copy.acceptInvalid);
+      setError(result.code === "invitation_email_mismatch" ? copy.acceptEmailMismatch : copy.acceptInvalid);
     }
   }
 

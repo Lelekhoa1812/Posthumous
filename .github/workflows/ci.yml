@@ -35,7 +35,7 @@ jobs:
       - run: pnpm test
       - name: Ops & UI script syntax check
         run: |
-          for script in scripts/ops/restore-drill.mjs scripts/ops/smoke.mjs scripts/ops/slo-check.mjs scripts/ui/talk-e2e.mjs scripts/ui/axe-audit.mjs; do
+          for script in scripts/ops/restore-drill.mjs scripts/ops/smoke.mjs scripts/ops/slo-check.mjs scripts/ui/talk-e2e.mjs scripts/ui/axe-audit.mjs scripts/ui/app-e2e.mjs; do
             node --check "$script"
           done
       - name: SLO check (dry-run)
@@ -44,7 +44,7 @@ jobs:
         run: pnpm eval -- --suite conversation
 
   browser-e2e:
-    # Self-contained, zero-secret headless Chromium gates: voice-room E2E (13/13) + UX-5 WCAG/responsive/dark-mode audit (19/19).
+    # Self-contained, zero-secret headless Chromium gates: voice-room E2E (13/13) + UX-5 WCAG/responsive/dark-mode audit + real-page app E2E.
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -77,12 +77,18 @@ jobs:
           NEON_AUTH_COOKIE_SECRET: 0123456789abcdef0123456789abcdef
           NEON_POSTGRES_URL: postgres://placeholder:placeholder@127.0.0.1:5432/placeholder
         run: pnpm --filter web build
-      - name: UX-5 Chromium WCAG 2.1 AA, dark-mode & responsive audit (19/19)
+      - name: UX-5 Chromium WCAG 2.1 AA, dark-mode & responsive audit
         env:
           NEON_AUTH_BASE_URL: https://auth.example.invalid
           NEON_AUTH_COOKIE_SECRET: 0123456789abcdef0123456789abcdef
           NEON_POSTGRES_URL: postgres://placeholder:placeholder@127.0.0.1:5432/placeholder
         run: node scripts/ui/axe-audit.mjs --start-server
+      - name: Real-page Next.js Chromium E2E (trust pages, auth, invite, 404, gates)
+        env:
+          NEON_AUTH_BASE_URL: https://auth.example.invalid
+          NEON_AUTH_COOKIE_SECRET: 0123456789abcdef0123456789abcdef
+          NEON_POSTGRES_URL: postgres://placeholder:placeholder@127.0.0.1:5432/placeholder
+        run: pnpm ui:app-e2e
 
   integration:
     # Runs against the Neon `test` branch only; secrets are unavailable to fork PRs.

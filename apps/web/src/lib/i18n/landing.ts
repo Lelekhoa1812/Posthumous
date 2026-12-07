@@ -72,6 +72,9 @@ const EN = {
   footerTag: "A private family memorial in a loved one's own voice.",
   footerProduct: "Product",
   footerAccount: "Account",
+  footerLegal: "Trust & legal",
+  footerPrivacy: "Privacy Policy",
+  footerTerms: "Terms of Service",
   credits: "by Liam Le",
 } as const;
 
@@ -149,6 +152,9 @@ const VI: LandingCopy = {
   footerTag: "Trang tưởng niệm riêng tư bằng chính giọng nói của người thân.",
   footerProduct: "Sản phẩm",
   footerAccount: "Tài khoản",
+  footerLegal: "Tin cậy & pháp lý",
+  footerPrivacy: "Chính sách bảo mật",
+  footerTerms: "Điều khoản sử dụng",
   credits: "bởi Liam Le",
 };
 

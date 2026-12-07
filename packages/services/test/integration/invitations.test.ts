@@ -292,13 +292,87 @@ describe.skipIf(!runIntegration)("invitations on a frozen memorial", () => {
     const ws = await services.createWorkspace({ accountId: owner }, { name: `Frozen ${run}` });
     const subjectId = (await services.createSubject({ accountId: owner }, { workspaceId: ws.id, displayName: `Fixture f${run}`, locale: "en" })).id;
     const inv = await services.createFamilyInvitation({ accountId: owner }, { subjectId, allowTalk: true, expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
+    // Before freeze, signed-out peek returns the preview.
+    expect(await services.peekInvitation({ token: inv.token! })).not.toBeNull();
     await db.withOwner((tx) => tx.updateTable("subjects").set({ lifecycle_state: "FROZEN" }).where("id", "=", subjectId).execute());
+    // Migration 0046: peek hides FROZEN, DELETION_PENDING, and DELETED subjects.
+    expect(await services.peekInvitation({ token: inv.token! })).toBeNull();
+    await db.withOwner((tx) => tx.updateTable("subjects").set({ lifecycle_state: "DELETION_PENDING" }).where("id", "=", subjectId).execute());
+    expect(await services.peekInvitation({ token: inv.token! })).toBeNull();
+    await db.withOwner((tx) => tx.updateTable("subjects").set({ lifecycle_state: "DELETED" }).where("id", "=", subjectId).execute());
+    expect(await services.peekInvitation({ token: inv.token! })).toBeNull();
     await expect(
       services.acceptFamilyInvitation({ accountId: listener }, { token: inv.token!, confirmAdult: true, disclosureVersion: "listener-ai-disclosure-2026-12" }),
     ).rejects.toMatchObject({ message: "invitation_not_valid" });
     await expect(
       services.createFamilyInvitation({ accountId: owner }, { subjectId, allowTalk: true, expiresAt: new Date(Date.now() + 3_600_000).toISOString() }),
     ).rejects.toMatchObject({ code: "forbidden" });
+    await db.closeDb();
+  }, 120_000);
+
+  it("enforces case-insensitive invited_email match, returns actual role, and enforces MAX_INVITE_MS + audience ownership on createInvitation", async () => {
+    const helpers = await import("./helpers");
+    const db = await import("@posthumous/db");
+    const services = await import("../../src/index");
+    const owner = await helpers.fixtureAccount(helpers.fixtureIdent("e-owner", run));
+    const intendedIdent = helpers.fixtureIdent("e-reviewer", run);
+    const intended = await helpers.fixtureAccount(intendedIdent);
+    const wrongUser = await helpers.fixtureAccount(helpers.fixtureIdent("e-wrong", run));
+    helpers.installStepUpMock();
+    await helpers.grantStepUp(owner);
+    await helpers.attestAdult(owner);
+    await helpers.attestAdult(intended);
+    await helpers.attestAdult(wrongUser);
+
+    const ws = await services.createWorkspace({ accountId: owner }, { name: `EmailLock ${run}` });
+    const subjectA = (await services.createSubject({ accountId: owner }, { workspaceId: ws.id, displayName: `Subj A ${run}`, locale: "en" })).id;
+    const subjectB = (await services.createSubject({ accountId: owner }, { workspaceId: ws.id, displayName: `Subj B ${run}`, locale: "en" })).id;
+
+    const audB = await db.withOwner(async (tx) =>
+      (await tx.insertInto("audiences").values({ workspace_id: ws.id, subject_id: subjectB, name: `other-${run}` }).returning("id").executeTakeFirstOrThrow()).id,
+    );
+
+    // Expiry beyond 30 days is rejected.
+    await expect(
+      services.createInvitation(
+        { accountId: owner },
+        { subjectId: subjectA, role: "REVIEWER", expiresAt: new Date(Date.now() + 35 * 24 * 3_600_000).toISOString() },
+      ),
+    ).rejects.toMatchObject({ code: "invalid", message: "invitation_expiry_out_of_range" });
+
+    // Cross-subject audienceId is rejected.
+    await expect(
+      services.createInvitation(
+        { accountId: owner },
+        { subjectId: subjectA, role: "REVIEWER", audienceId: audB, expiresAt: new Date(Date.now() + 3_600_000).toISOString() },
+      ),
+    ).rejects.toMatchObject({ code: "not_found", message: "audience_not_found" });
+
+    // Create an email-locked REVIEWER invitation using uppercase email to verify case-insensitive matching.
+    const inv = await services.createInvitation(
+      { accountId: owner },
+      {
+        subjectId: subjectA,
+        role: "REVIEWER",
+        invitedEmail: intendedIdent.email!.toUpperCase(),
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      },
+    );
+
+    // Mismatched account email is rejected with 403 invitation_email_mismatch (and token stays unconsumed).
+    await expect(
+      services.acceptInvitation({ accountId: wrongUser }, { token: inv.token! }),
+    ).rejects.toMatchObject({ code: "forbidden", message: "invitation_email_mismatch" });
+
+    // Intended recipient accepts cleanly and receives actual role "REVIEWER" (not hardcoded "VIEWER").
+    const accepted = await services.acceptInvitation({ accountId: intended }, { token: inv.token! });
+    expect(accepted).toMatchObject({
+      invitationId: inv.id,
+      workspaceId: ws.id,
+      subjectId: subjectA,
+      role: "REVIEWER",
+    });
+
     await db.closeDb();
   }, 120_000);
 });

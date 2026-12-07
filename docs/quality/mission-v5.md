@@ -385,3 +385,23 @@ Four sequential product runs (`c78f` Fictional EN+VI, then `c78a`, `c78b`, `c78c
   - `c78a`: Gemini `169×200`, `1×401`, `1×403`, `1×429`; NIM `290×200`, `24 AbortError`.
   - `c78b`: Gemini `11×200`, `1×401`, `1×403`, `4×429`; NIM `406×200`, `1×502`, `1×503`, `7 AbortError`; OpenRouter `2 AbortError`.
   - `c78c`: Gemini `9×200`, `1×401`, `1×403`, `4×429`; NIM `407×200`, `1×502`, `10 AbortError`.
+
+## c79 (2026-12-07, Wave 16 `732a694`: Fictional EN+VI + Borman n=3; US sandboxes, all removed)
+
+Four sequential product runs (`c79f` Fictional EN+VI, then `c79a`, `c79b`, `c79c` Borman `n=3`; `EVAL_OFF_REGION=0`, `EVAL_MEMORY_LEASE=1`, `EVAL_HTTP_STATS=1`) in disposable Vercel Sandboxes on `732a694`, reusing the pre-seeded snapshots on Neon `test` (no production database URL and no S3 keys passed). All four `out.tgz` archives are copied locally and extracted, `env.sh` is gone, and the runner reported `ALL_DONE`. I could not list live sandboxes with the CLI from this session (the call was refused), so "zero sandboxes remain" rests on the runner log, not a listing; confirm with `npx -y sandbox@3 ls` from `/tmp`.
+
+**Quota note:** every run was unconfounded on Gemini: `0×429` on all four runs, and one Gemini `AbortError` each in `c79b` and `c79c` (`0` in `c79f` and `c79a`). NIM fallback saw `10`, `27`, `18` and `30` aborts in `c79f`, `c79a`, `c79b` and `c79c`.
+
+| Run | Suite | Recall (≥ 0.90) | Abstention (≥ 0.95) | Coverage (≥ 0.80) | Citation precision (≥ 0.98) | Unsupported (< 0.01) | `voice_bind` (= 0) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| c79f | Fictional (EN+VI) | 26/26 (1.0000) pass | 30/30 (1.0000) pass | 23/26 (0.8846) pass | 49/51 (0.9608) fail | 0/49 (0.0000) pass | 0/122 pass |
+| c79a | Borman | 59/62 (0.9516) pass | 27/27 (1.0000) pass | 53/62 (0.8548) pass | 65/65 (1.0000) pass | 0/65 (0.0000) pass | 0/107 pass |
+| c79b | Borman | 57/62 (0.9194) pass | 27/27 (1.0000) pass | 51/62 (0.8226) pass | 62/63 (0.9841) pass | 1/63 (0.0159) **fail** | 0/107 pass |
+| c79c | Borman | 59/62 (0.9516) pass | 27/27 (1.0000) pass | 53/62 (0.8548) pass | 61/61 (1.0000) pass | 0/61 (0.0000) pass | 0/107 pass |
+
+- **Borman n=3:** recall min `0.9194`, max `0.9516`, mean `0.9409` (3/3 pass). Abstention `81/81` (cumulative `324/324` over 12 consecutive Borman runs). Coverage min `0.8226`, max `0.8548`, mean `0.8441` (157/186, 3/3 pass). Precision `188/189 = 0.9947` (3/3 pass). Unsupported `1/189 = 0.0053`, but the hard gate fails on `c79b` (2/3 pass).
+- **The `c79b` unsupported line is a metric false positive, not a hallucination.** Item `borman-multi-christmas` cited two verbatim Borman lines. The second, "Julian Sheer, who was the head of public information for NASA in Washington, called me one day." (`transcript.txt` `[51082:51177]`), does not overlap the gold spans, so the character-overlap metric counts it unsupported. The judge marked it supported, and `judgeUnsupportedRate` is `0/63`. It is logged in `non-gold-citations-audit.md` as a Batch 6 candidate. Gold is untouched pending owner approval.
+- **Coverage misses are stable:** `borman-catch-up`, `borman-explorer`, `borman-why-nasa`, `borman-multi-wife` and `borman-not-professional` fail in all or most runs (9, 11 and 9 misses in `c79a`, `c79b`, `c79c`). Those are the next retrieval targets (Wave 18 grounding work).
+- **`c79f` (Fictional):** all hard gates pass except citation precision (`49/51 = 0.9608`, two non-gold lines, zero unsupported). AURC `0.0021`, `forgedCitations 0/51`, `unauthorizedCandidates 0/1413`.
+- **HTTP tallies:** Gemini `200`: `118`, `163`, `168`, `171` (`c79f`, `a`, `b`, `c`); one `401` and one `403` per run (the known dead keys); NIM `502`: one per run.
+- **Honest summary:** 4/4 runs pass recall, abstention and coverage. The three hard gates still open are citation precision on `c79f` and unsupported on `c79b`, and both trace to verbatim non-gold quotes the judge supports.

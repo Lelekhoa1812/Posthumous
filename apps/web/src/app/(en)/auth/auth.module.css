@@ -414,6 +414,38 @@
   transform: none;
 }
 
+.legalNote {
+  margin: 0;
+  text-align: center;
+  color: #5f566a;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.legalNote a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  color: #7a4610;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: color var(--ph-dur) var(--ph-ease);
+}
+
+.legalNote a:hover {
+  color: #241e2e;
+}
+
+.legalNote a:focus-visible {
+  outline: none;
+  border-radius: 4px;
+  box-shadow: var(--ph-focus);
+}
+
 .switch {
   margin: 2px 0 0;
   text-align: center;
@@ -481,6 +513,7 @@
   .submit,
   .control,
   .brand,
+  .legalNote a,
   .switch a {
     transition: none;
   }

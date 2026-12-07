@@ -50,7 +50,10 @@ export interface StreamingLoudnessOptions {
   sampleRate?: number;
   minGainDb?: number;
   maxGainDb?: number;
-  /** Optional prior gain (dB) from a previous utterance of the same voice; bypasses the 160 ms cold anchor buffer. */
+  /**
+   * Optional calibrated prior gain (dB, finite, clamped to [-9, +9] dB) measured for this voice replica;
+   * bypasses the 160 ms cold anchor buffer (0 ms anchor stall) and emits normalised PCM right after the 5 ms limiter look-ahead.
+   */
   initialGainDb?: number;
   maxSlewDbPerSec?: number;
   /** Maximum leading silence buffered before emitting silence at unity gain (ms). Defaults to 1500. */
@@ -207,7 +210,7 @@ export class StreamingLoudnessNormaliser {
     this.maxLeadingSilenceSamples = Math.max(this.blockSamples, Math.round((maxSilenceMs / 1000) * this.sampleRate));
 
     if (options.initialGainDb !== undefined && Number.isFinite(options.initialGainDb)) {
-      const g0 = clamp(options.initialGainDb, this.minGainDb, this.maxGainDb);
+      const g0 = clamp(options.initialGainDb, this.initialMinGainDb, this.initialMaxGainDb);
       this.anchored = true;
       this.initialGainDb = g0;
       this.currentGainDb = g0;

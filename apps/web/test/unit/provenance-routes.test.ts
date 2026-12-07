@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const services = vi.hoisted(() => ({
   previewVoice: vi.fn(),
   speakTalkLine: vi.fn(),
+  streamTalkLinePcm: vi.fn(),
   speakerClip: vi.fn(),
+  readTalkOriginalClip: vi.fn(),
 }));
 
 vi.mock("@posthumous/services", () => {
@@ -49,7 +51,9 @@ function ctx<T extends Record<string, string>>(params: T) {
 beforeEach(() => {
   services.previewVoice.mockReset();
   services.speakTalkLine.mockReset();
+  services.streamTalkLinePcm.mockReset();
   services.speakerClip.mockReset();
+  services.readTalkOriginalClip.mockReset();
 });
 
 describe("synthesised-audio routes carry provenance", () => {
@@ -91,6 +95,40 @@ describe("synthesised-audio routes carry provenance", () => {
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     for (const name of AI_HEADER_NAMES) expect(res.headers.get(name)).toBe(provenance[name as keyof typeof provenance]);
   });
+
+  it("talk line full-line PCM stream (?stream=pcm without ?segment) carries full AI provenance and omits segment", async () => {
+    services.streamTalkLinePcm.mockResolvedValue({
+      stream: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array([82, 73, 70, 70]));
+          controller.close();
+        },
+      }),
+      mime: "audio/wav",
+      aiLabel: true,
+      headers: provenance,
+      sampleRate: 24_000,
+      segmentCount: 2,
+      gapAfterMs: 0,
+      cached: false,
+      done: Promise.resolve({ durationMs: 1200, completed: true }),
+    });
+    const { GET } = await import("../../src/app/api/v1/talk/[sessionId]/turns/[turnId]/lines/[lineIndex]/audio/route");
+    const res = await GET(
+      new Request("http://localhost/api/v1/talk/s1/turns/t1/lines/0/audio?stream=pcm"),
+      ctx({ sessionId: "s1", turnId: "t1", lineIndex: "0" }),
+    );
+    expect(res.status).toBe(200);
+    expect(services.streamTalkLinePcm).toHaveBeenCalledWith(
+      { accountId: "test-account" },
+      { sessionId: "s1", turnId: "t1", lineIndex: 0 },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(res.headers.get("x-ai-voice")).toBe("1");
+    expect(res.headers.get("x-audio-stream")).toBe("pcm");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    for (const name of AI_HEADER_NAMES) expect(res.headers.get(name)).toBe(provenance[name as keyof typeof provenance]);
+  });
 });
 
 describe("original-recording routes do not carry provenance", () => {
@@ -102,5 +140,27 @@ describe("original-recording routes do not carry provenance", () => {
     expect(res.headers.get("content-type")).toBe("audio/wav");
     for (const name of AI_HEADER_NAMES) expect(res.headers.get(name)).toBeNull();
     expect(res.headers.get("x-ai-voice")).toBeNull();
+  });
+
+  it("talk ORIGINAL_PLAYBACK archive clip route emits ZERO AI provenance headers (ADR 0007 Rule 1)", async () => {
+    services.readTalkOriginalClip.mockResolvedValue({
+      bytes: new Uint8Array([82, 73, 70, 70, 36, 0, 0, 0, 87, 65, 86, 69]),
+      contentType: "audio/wav",
+      disclosure: "ORIGINAL_RECORDING",
+    });
+    const { GET } = await import("../../src/app/api/v1/talk/[sessionId]/turns/[turnId]/original/route");
+    const res = await GET(
+      new Request("http://localhost/api/v1/talk/s1/turns/t1/original"),
+      ctx({ sessionId: "s1", turnId: "t1" }),
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("audio/wav");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    for (const name of AI_HEADER_NAMES) expect(res.headers.get(name)).toBeNull();
+    expect(res.headers.get("x-ai-voice")).toBeNull();
+    for (const key of res.headers.keys()) {
+      expect(key.toLowerCase().startsWith("x-ai-")).toBe(false);
+      expect(key.toLowerCase()).not.toBe("content-credentials");
+    }
   });
 });

@@ -17,12 +17,12 @@
  *   0 to 8000 Hz, power spectrum, log10, floor 1e-10, drop the last frame, clamp to max-8, (x+4)/4. With do_normalize,
  *   the waveform (not the features) gets zero mean and unit variance before the STFT:
  *   https://github.com/huggingface/transformers/blob/main/src/transformers/models/whisper/feature_extraction_whisper.py
- * - The ONNX file (smart-turn-v3.1-cpu.onnx, the name inference.py uses) was read with onnx: input "input_features"
+ * - The ONNX file (smart-turn-v3.2-cpu.onnx, latest Pipecat Smart Turn v3 CPU export) was read with onnx: input "input_features"
  *   float32 [batch, 80, 800]; output "logits" float32 [batch, 1]; the graph ends in a Sigmoid node, so the output is
  *   already a probability.
  * - Feature values were checked against the transformers implementation: see test/unit/smart-turn.test.ts.
  *
- * Model file: https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/main/smart-turn-v3.1-cpu.onnx
+ * Model file: https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/main/smart-turn-v3.2-cpu.onnx
  * served from /smart-turn/ by scripts/fetch-smart-turn.mjs (sha256 pinned there).
  *
  * Nothing here logs audio.

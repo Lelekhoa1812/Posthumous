@@ -65,3 +65,11 @@ Note: If those 2 verbatim spans are promoted by owner decision, unconfounded `c7
 ### Owner decision (2026-12-06)
 
 Approved promoting both Batch 5 verbatim spans (`borman-multi-eastern-end` `[78174:78295]` and `borman-multi-moon` `[58095:58143]`) to `packages/evaluation/fixtures/public-record/borman/qas.jsonl` as extra `support` references (original gold references unchanged).
+
+## Batch 6 candidates (c79, 2026-12-07)
+
+| Item | Span (`transcript.txt`) | Cited text (non-gold) | Reading | Status |
+|---|---|---|---|---|
+| `borman-multi-christmas` | `[51082:51177]` | "Julian Sheer, who was the head of public information for NASA in Washington, called me one day." | Verbatim Borman line cited for the Christmas multi-hop question by `c79b`; `judge.supported = true`. Relevance to the question is for the owner to judge | Candidate, pending owner review |
+
+`c79f` (Fictional) also had 2 non-gold lines (`49/51`); they are not yet inspected line by line. Gold in `qas.jsonl` is untouched.

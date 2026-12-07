@@ -1,6 +1,6 @@
 import { UuidSchema, type ReplicaState, type SubjectLifecycleState } from "@posthumous/contracts";
 import { isTransitionOk, transition } from "@posthumous/core";
-import { sql, withJob, type Tx } from "@posthumous/db";
+import { hasErasureTaskDeletedCount, sql, withJob, type Tx } from "@posthumous/db";
 import { withStorageScopePrefix } from "@posthumous/store-scope";
 import { deleteObjectWithReceipt, listObjects } from "@posthumous/storage";
 import { createCloner, parseVoiceRef, replicaLabelPrefix } from "@posthumous/voice";
@@ -104,7 +104,10 @@ export type ErasureStorageLister = (input: { prefix: string; bucket?: string }) 
 /** Named mock/adapter interface over the worker-scoped database steps of the erasure DAG. */
 export type ErasureDagDb = {
   claimRequest: (requestId: string) => Promise<{ workspaceId: string; subjectId: string; scope: string } | null>;
-  listTasks: (scope: ErasureJobScope, requestId: string) => Promise<Array<{ id: string; targetType: string; state: string }>>;
+  listTasks: (
+    scope: ErasureJobScope,
+    requestId: string,
+  ) => Promise<Array<{ id: string; targetType: string; state: string; deletedCount?: number }>>;
   listReplicas: (
     scope: ErasureJobScope,
   ) => Promise<Array<{ id: string; state: string; providerId: string; opaqueProviderRef: string | null }>>;
@@ -117,6 +120,7 @@ export type ErasureDagDb = {
     taskId: string,
     status: "COMPLETED" | "FAILED",
     errorCode?: string | null,
+    deletedCount?: number,
   ) => Promise<void>;
   finaliseRequest: (
     scope: ErasureJobScope,
@@ -258,6 +262,7 @@ export async function requestSubjectErasure(
             scope: "SUBJECT",
             target_id: validated.subjectId,
             state: "PENDING",
+            reason: validated.reason ?? null,
           })
           .returning("id")
           .executeTakeFirstOrThrow();
@@ -410,13 +415,28 @@ const realErasureDagDb: ErasureDagDb = {
 
   async listTasks(scope, requestId) {
     return withJob(scope, async (tx) => {
+      const hasCounts = await hasErasureTaskDeletedCount(tx);
+      if (hasCounts) {
+        const rows = await tx
+          .selectFrom("erasure_tasks")
+          .select(["id", "target_type", "state", "deleted_count"])
+          .where("erasure_request_id", "=", requestId)
+          .where("subject_id", "=", scope.subjectId)
+          .execute();
+        return rows.map((row) => ({
+          id: row.id,
+          targetType: row.target_type,
+          state: row.state,
+          deletedCount: Number(row.deleted_count ?? 0),
+        }));
+      }
       const rows = await tx
         .selectFrom("erasure_tasks")
         .select(["id", "target_type", "state"])
         .where("erasure_request_id", "=", requestId)
         .where("subject_id", "=", scope.subjectId)
         .execute();
-      return rows.map((row) => ({ id: row.id, targetType: row.target_type, state: row.state }));
+      return rows.map((row) => ({ id: row.id, targetType: row.target_type, state: row.state, deletedCount: 0 }));
     });
   },
 
@@ -504,8 +524,15 @@ const realErasureDagDb: ErasureDagDb = {
     });
   },
 
-  async completeTask(scope, taskId, status, errorCode = null) {
+  async completeTask(scope, taskId, status, errorCode = null, deletedCount = 0) {
     await withJob(scope, async (tx) => {
+      const hasCounts = await hasErasureTaskDeletedCount(tx);
+      if (hasCounts) {
+        await sql`
+          select app.complete_erasure_task(${taskId}::uuid, ${status}::text, ${errorCode}::text, ${deletedCount}::int)
+        `.execute(tx);
+        return;
+      }
       await sql`select app.complete_erasure_task(${taskId}::uuid, ${status}::text, ${errorCode}::text)`.execute(tx);
     });
   },
@@ -549,16 +576,21 @@ export async function runErasureDag(requestId: string, runtime?: ErasureTestRunt
 
   const scope: ErasureJobScope = { workspaceId: claimed.workspaceId, subjectId: claimed.subjectId };
   const rawTasks = await db.listTasks(scope, requestId);
-  const taskByStage = new Map<string, { id: string; targetType: string; state: string }>();
+  const taskByStage = new Map<string, { id: string; targetType: string; state: string; deletedCount?: number }>();
   for (const task of rawTasks) taskByStage.set(task.targetType, task);
 
-  let deletedReplicas = 0;
-  let deletedObjects = 0;
+  const voiceTask = taskByStage.get("voice_replicas");
+  const storageTask = taskByStage.get("storage_objects");
+  const priorVoiceDeleted = Math.max(0, Number(voiceTask?.deletedCount ?? 0));
+  const priorStorageDeleted = Math.max(0, Number(storageTask?.deletedCount ?? 0));
+
+  let deletedReplicas = priorVoiceDeleted;
+  let deletedObjects = priorStorageDeleted;
   const completedStages = new Set<ErasureTaskStage>();
 
   // Stage 1: delete external provider voice replicas before touching storage or database rows.
-  const voiceTask = taskByStage.get("voice_replicas");
   if (voiceTask && voiceTask.state !== "COMPLETED") {
+    let stageDeletedReplicas = 0;
     try {
       const replicas = await db.listReplicas(scope);
       for (const replica of replicas) {
@@ -571,12 +603,13 @@ export async function runErasureDag(requestId: string, runtime?: ErasureTestRunt
           opaqueProviderRef: replica.opaqueProviderRef,
         });
         await db.markReplicaDeleted(scope, replica.id);
-        deletedReplicas += 1;
+        stageDeletedReplicas += 1;
+        deletedReplicas = priorVoiceDeleted + stageDeletedReplicas;
       }
-      await db.completeTask(scope, voiceTask.id, "COMPLETED", null);
+      await db.completeTask(scope, voiceTask.id, "COMPLETED", null, stageDeletedReplicas);
       completedStages.add("voice_replicas");
     } catch {
-      await db.completeTask(scope, voiceTask.id, "FAILED", "voice_delete_failed");
+      await db.completeTask(scope, voiceTask.id, "FAILED", "voice_delete_failed", stageDeletedReplicas);
       return {
         status: "FAILED",
         erasureRequestId: requestId,
@@ -592,8 +625,8 @@ export async function runErasureDag(requestId: string, runtime?: ErasureTestRunt
   }
 
   // Stage 2: delete S3 storage objects (referenced blobs, voice samples, exports, and subject-scoped prefixes).
-  const storageTask = taskByStage.get("storage_objects");
   if (storageTask && storageTask.state !== "COMPLETED") {
+    let stageDeletedObjects = 0;
     try {
       const refs = await db.listStorageRefs(scope);
       const unique = new Map<string, { key: string; bucket?: string }>();
@@ -618,12 +651,13 @@ export async function runErasureDag(requestId: string, runtime?: ErasureTestRunt
 
       for (const ref of unique.values()) {
         await deleteStorage({ key: ref.key, ...(ref.bucket ? { bucket: ref.bucket } : {}) });
-        deletedObjects += 1;
+        stageDeletedObjects += 1;
+        deletedObjects = stageDeletedObjects;
       }
-      await db.completeTask(scope, storageTask.id, "COMPLETED", null);
+      await db.completeTask(scope, storageTask.id, "COMPLETED", null, stageDeletedObjects);
       completedStages.add("storage_objects");
     } catch {
-      await db.completeTask(scope, storageTask.id, "FAILED", "storage_delete_failed");
+      await db.completeTask(scope, storageTask.id, "FAILED", "storage_delete_failed", 0);
       return {
         status: "FAILED",
         erasureRequestId: requestId,
@@ -777,17 +811,23 @@ export async function retryRetryableFailedErasures(
     throw err;
   }
 
-  const cutoffMs = Date.now() - cooldownMinutes * 60_000;
+  const nowMs = Date.now();
+  const failedCutoffMs = nowMs - cooldownMinutes * 60_000;
+  const stuckPendingCutoffMs = nowMs - 5 * 60_000;
+  const staleRunningCutoffMs = nowMs - 20 * 60_000;
   let retried = 0;
   let completed = 0;
   let failed = 0;
 
   for (const row of candidates.slice(0, limit)) {
-    if (row.state !== undefined && row.state !== "FAILED") continue;
+    const state = row.state ?? "FAILED";
+    if (state !== "FAILED" && state !== "PENDING" && state !== "RUNNING") continue;
     const attempts = row.failed_attempts == null ? 0 : Number(row.failed_attempts);
     if (!Number.isFinite(attempts) || attempts >= maxAttempts) continue;
     if (row.last_updated_at != null) {
       const updatedMs = new Date(row.last_updated_at).getTime();
+      const cutoffMs =
+        state === "RUNNING" ? staleRunningCutoffMs : state === "PENDING" ? stuckPendingCutoffMs : failedCutoffMs;
       if (Number.isFinite(updatedMs) && updatedMs >= cutoffMs) continue;
     }
 

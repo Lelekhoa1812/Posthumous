@@ -323,6 +323,10 @@ const EN = {
   authErrTooMany: "Too many attempts. Please wait a moment and try again.",
   authErrOffline: "You appear to be offline. Check your connection and try again.",
   authPhotoAlt: "Paper lanterns floating on still water under a night sky",
+  authLegalPrefix: "By creating an account, you agree to our",
+  authTermsLink: "Terms of Service",
+  authLegalAnd: "and",
+  authPrivacyLink: "Privacy Policy",
 } as const;
 
 type Messages = { [K in keyof typeof EN]: string };
@@ -649,6 +653,10 @@ const VI: Messages = {
   authErrTooMany: "Bạn đã thử quá nhiều lần. Hãy đợi một chút rồi thử lại.",
   authErrOffline: "Bạn đang ngoại tuyến. Hãy kiểm tra kết nối rồi thử lại.",
   authPhotoAlt: "Đèn giấy trên mặt nước tĩnh dưới bầu trời đêm",
+  authLegalPrefix: "Khi tạo tài khoản, bạn đồng ý với",
+  authTermsLink: "Điều khoản sử dụng",
+  authLegalAnd: "và",
+  authPrivacyLink: "Chính sách bảo mật",
 };
 
 const REASONS: Record<AppLocale, Record<string, string>> = {
@@ -798,6 +806,10 @@ export type AuthMessages = Pick<
   | "authErrTooMany"
   | "authErrOffline"
   | "authPhotoAlt"
+  | "authLegalPrefix"
+  | "authTermsLink"
+  | "authLegalAnd"
+  | "authPrivacyLink"
   | "language"
   | "english"
   | "vietnamese"

@@ -35,13 +35,25 @@ export const VIEWPORTS = [
 export const PUBLIC_ROUTES = [
   { key: "landing", path: "/", expectedLang: "en-AU", auth: false },
   { key: "vi", path: "/vi", expectedLang: "vi", auth: false },
+  { key: "privacy", path: "/privacy", expectedLang: "en-AU", auth: false },
+  { key: "terms", path: "/terms", expectedLang: "en-AU", auth: false },
+  { key: "vi-privacy", path: "/vi/privacy", expectedLang: "vi", auth: false },
+  { key: "vi-terms", path: "/vi/terms", expectedLang: "vi", auth: false },
   { key: "sign-in", path: "/auth/sign-in", expectedLang: "en-AU", auth: false },
   { key: "sign-up", path: "/auth/sign-up", expectedLang: "en-AU", auth: false },
 ];
 
 export const MIN_INTERACTIVE_FONT_PX = 12;
 export const MIN_MOBILE_TOUCH_TARGET_PX = 44;
-export const DARK_MODE_ROUTE_KEYS = new Set(["landing", "sign-in", "sign-up"]);
+export const DARK_MODE_ROUTE_KEYS = new Set([
+  "landing",
+  "privacy",
+  "terms",
+  "vi-privacy",
+  "vi-terms",
+  "sign-in",
+  "sign-up",
+]);
 
 const PASSWORD = process.env.UI_AUDIT_PASSWORD ?? "AuditShot1!Aa";
 
@@ -961,7 +973,7 @@ export async function runAudit(argv = process.argv.slice(2)) {
       }
     }
 
-    // Dark-mode pass (colorScheme: "dark") checking computed contrast on /, /auth/sign-in, /auth/sign-up
+    // Dark-mode pass (colorScheme: "dark") checking computed contrast on public routes including trust & auth pages.
     const darkRoutes = routes.filter((r) => DARK_MODE_ROUTE_KEYS.has(r.key));
     for (const route of darkRoutes) {
       const vp = VIEWPORTS[0];

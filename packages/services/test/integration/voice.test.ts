@@ -133,7 +133,8 @@ describe.skipIf(!runIntegration)("voice services against live providers (test br
     const replica = await services.createVoiceReplica({ accountId: owner }, { subjectId, displayName: "Fixture voice", language: "en" });
     if (replica.state !== "APPROVED") throw new Error(`voice did not pass: ${replica.failureCode} ${JSON.stringify(replica.quality)}`);
     expect(replica.provider).toBe("fish_audio");
-    expect(replica.quality?.pass).toBe(true);
+    // `pass` needs a measured speaker likeness too (ADR 0011 amendment); with no held-out likeness it stays false while the voice is still APPROVED.
+    expect(replica.quality?.pass).toBe(false);
     expect(replica.quality?.roundTripPass).toBe(true);
     expect(replica.quality?.meanTokenErrorRate).toBeLessThanOrEqual(0.1);
     expect(replica.quality?.spokenLanguages).toEqual(["en"]);

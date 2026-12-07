@@ -93,8 +93,21 @@ vi.mock("../../src/talk", async (importOriginal) => {
   };
 });
 
-const { configureVoiceRuntimeForTests } = await import("../../src/voice");
-const { speakTalkLine, speakTalkCue, streamTalkLinePcm, estimateSeconds } = await import("../../src/talk-voice");
+const storageMock = vi.hoisted(() => ({
+  readObjectBytes: vi.fn(),
+}));
+
+vi.mock("@posthumous/storage", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@posthumous/storage")>();
+  return {
+    ...actual,
+    readObjectBytes: storageMock.readObjectBytes,
+  };
+});
+
+const { computeCalibratedGainDb, configureVoiceRuntimeForTests } = await import("../../src/voice");
+const { buildOriginalClipView, toTalkView } = await import("../../src/talk-view");
+const { readTalkOriginalClip, speakTalkLine, speakTalkCue, streamTalkLinePcm, estimateSeconds } = await import("../../src/talk-voice");
 
 const utterance = (text: string, kind: "DIRECT" | "UNKNOWN" = "DIRECT") => ({ text, kind, claimIds: [], evidence: [] });
 
@@ -893,5 +906,312 @@ describe("streamTalkLinePcm: streaming PCM with provenance, loudness and gates",
     const tags = readWavInfoTags(bytes);
     expect(tags.ICMT).toContain("AI_REPRESENTATION");
     expect(byteStore.size).toBe(1);
+  });
+
+  it("reads replicas.quality.calibratedGainDb and bypasses the 160 ms cold anchor stall (0 ms stall)", async () => {
+    expect(computeCalibratedGainDb([-22, -24, -20])).toBe(6);
+    expect(computeCalibratedGainDb([-35, -34])).toBe(9);
+    expect(computeCalibratedGainDb([-4, -3])).toBe(-9);
+    expect(computeCalibratedGainDb([-90, Number.NaN])).toBeNull();
+
+    let releaseTail!: () => void;
+    const tailGate = new Promise<void>((resolve) => {
+      releaseTail = resolve;
+    });
+    // 20 ms opening PCM chunk (480 samples at 24 kHz): well below the 160 ms cold anchor, above the 5 ms limiter lookahead.
+    const opening20ms = sineInt16Pcm(0.02, 24_000, 0.09);
+    const restPcm = sineInt16Pcm(0.5, 24_000, 0.09);
+
+    fake.rows.replicas = [{ ...replicaRow, quality: { calibratedGainDb: 6 } }];
+    configureVoiceRuntimeForTests({
+      pcmStreamer: async () => ({
+        sampleRate: 24_000,
+        ttfbMs: 5,
+        requestId: "req-stream-prior",
+        stream: {
+          async *[Symbol.asyncIterator]() {
+            yield opening20ms;
+            await tailGate;
+            yield restPcm;
+          },
+        },
+      }),
+      previewCache: {
+        async read() {
+          return null;
+        },
+        async write() {
+          return;
+        },
+      } as never,
+    });
+
+    const out = await streamTalkLinePcm(actor, request);
+    const reader = out.stream.getReader();
+    const first = await reader.read(); // RIFF/WAVE header
+    expect(first.done).toBe(false);
+    // Second chunk must arrive immediately from the 20 ms opening slice while tailGate is still held (0 ms anchor stall!).
+    const second = await reader.read();
+    expect(second.done).toBe(false);
+    expect(second.value!.byteLength).toBeGreaterThan(0);
+
+    releaseTail();
+    while (!(await reader.read()).done) {
+      // drain
+    }
+    reader.releaseLock();
+    const settled = await out.done;
+    expect(settled.completed).toBe(true);
+  });
+
+  it("streams ALL sentences of a multi-sentence line over ONE Fish Live WS session when segment is omitted", async () => {
+    const wsEnv = {
+      FISH_AUDIO_API_KEY_1: "fish-test-full-line-ws-key-1",
+      FISH_AUDIO_MEMORIAL_KEY_INDEXES: "1",
+    };
+    const key = loadSpeechKeys("fish_audio", wsEnv)[0]!;
+    const expectedChunks = splitSpeechChunks(spokenText(SPOKEN, "en"));
+    expect(speechSegments(expectedChunks).length).toBe(2);
+    fake.rows.replicas = [{ ...replicaRow, opaque_provider_ref: `fish_audio:${key.fp}:voice_ws_full_line`, quality: { calibratedGainDb: 5 } }];
+
+    const pcm = sineInt16Pcm(0.8, 24_000, 0.09);
+    const sentTexts: string[] = [];
+    let socketsOpened = 0;
+
+    class MockFullLineFishWebSocket implements FishWebSocketLike {
+      readyState = 0;
+      private listeners: Record<"open" | "message" | "error" | "close", Set<(ev: FishWebSocketEvent) => void>> = {
+        open: new Set(),
+        message: new Set(),
+        error: new Set(),
+        close: new Set(),
+      };
+      constructor() {
+        socketsOpened += 1;
+        queueMicrotask(() => {
+          this.readyState = 1;
+          for (const fn of [...this.listeners.open]) fn({});
+        });
+      }
+      addEventListener(type: "open" | "message" | "error" | "close", fn: (ev: FishWebSocketEvent) => void) {
+        this.listeners[type].add(fn);
+      }
+      removeEventListener(type: "open" | "message" | "error" | "close", fn: (ev: FishWebSocketEvent) => void) {
+        this.listeners[type].delete(fn);
+      }
+      send(data: string | ArrayBufferLike | ArrayBufferView) {
+        const msg = JSON.parse(String(data)) as { event?: string; text?: string };
+        if (msg.event === "text" && typeof msg.text === "string") sentTexts.push(msg.text.trim());
+        if (msg.event === "flush") {
+          for (const fn of [...this.listeners.message]) fn({ data: pcm.subarray(0, pcm.byteLength / 2) });
+        } else if (msg.event === "stop") {
+          for (const fn of [...this.listeners.message]) fn({ data: pcm.subarray(pcm.byteLength / 2) });
+          for (const fn of [...this.listeners.message]) fn({ data: JSON.stringify({ event: "finish" }) });
+        }
+      }
+      close() {
+        this.readyState = 3;
+      }
+    }
+
+    configureVoiceRuntimeForTests({
+      state: new MemoryKeyStateStore(),
+      env: wsEnv,
+      webSocketImpl: MockFullLineFishWebSocket,
+      previewCache: {
+        async read(k: string) {
+          return byteStore.get(k) ?? null;
+        },
+        async write(k: string, bytes: Uint8Array) {
+          byteStore.set(k, bytes);
+        },
+      } as never,
+    });
+
+    // Request WITHOUT segment: opens ONE Fish WS and sends ALL sentence chunks in order.
+    const out = await streamTalkLinePcm(actor, request);
+    expect(out.segmentCount).toBe(2);
+    expect(out.gapAfterMs).toBe(0);
+    await drainReadable(out.stream);
+    await out.done;
+    expect(socketsOpened).toBe(1);
+    expect(sentTexts).toEqual(expectedChunks.map((c) => c.text));
+  });
+});
+
+describe("readTalkOriginalClip: ORIGINAL_PLAYBACK archive audio (ADR 0007 Rule 1)", () => {
+  const ASSET = "00000000-0000-4000-8000-0000000000a1";
+  const SEGMENT = "00000000-0000-4000-8000-0000000000a2";
+  const BLOB = "00000000-0000-4000-8000-0000000000a3";
+
+  function setupOriginalClipRows(overrides?: Partial<Record<string, Record<string, unknown>[]>>) {
+    fake.rows = {
+      sessions: [
+        {
+          id: SESSION,
+          subject_id: SUBJECT,
+          snapshot_id: SNAP,
+          workspace_id: WS,
+          state: "ACTIVE",
+          expires_at: new Date(Date.now() + 60_000).toISOString(),
+          policy_epoch: 7,
+        },
+      ],
+      subjects: [{ active_snapshot_id: SNAP, policy_epoch: 7 }],
+      turns: [
+        {
+          id: TURN,
+          state: "COMMITTED",
+          policy_epoch: 7,
+          output_envelope: {
+            turnId: TURN,
+            snapshotId: SNAP,
+            policyEpoch: 7,
+            mode: "MEMORIAL_TEXT",
+            disclosure: "ORIGINAL_RECORDING",
+            outcome: "ORIGINAL_PLAYBACK",
+            utterances: [{ text: "Here is their own recording.", kind: "SYSTEM", claimIds: [], evidence: [] }],
+            originalClip: {
+              assetId: ASSET,
+              segmentId: SEGMENT,
+              version: 1,
+              startMs: 500,
+              endMs: 1500,
+            },
+          },
+          speech: null,
+        },
+      ],
+      segments: [{ id: SEGMENT, asset_id: ASSET }],
+      assets: [{ id: ASSET, workspace_id: WS, kind: "AUDIO", state: "APPROVED", original_blob_id: BLOB }],
+      blobs: [{ id: BLOB, object_key: "ws/sub/original.wav", mime: "audio/wav", sniffed_mime: "audio/wav", state: "ACTIVE" }],
+      replicas: [], // No active synthetic voice replica required for original recordings!
+      ...overrides,
+    };
+  }
+
+  it("trims WAV to [startMs, endMs], normalises to -16 LUFS / -1 dBTP, and emits ZERO AI provenance tags", async () => {
+    setupOriginalClipRows();
+    // 2.0 s quiet WAV at 24 kHz; clip window is [500 ms, 1500 ms] -> 1.0 s trimmed.
+    const samples = new Float32Array(24_000 * 2);
+    for (let i = 0; i < samples.length; i += 1) {
+      samples[i] = Math.sin((2 * Math.PI * 330 * i) / 24_000) * 0.08;
+    }
+    storageMock.readObjectBytes.mockReset();
+    storageMock.readObjectBytes.mockResolvedValue(encodeWav(samples, 24_000));
+
+    const out = await readTalkOriginalClip(actor, { sessionId: SESSION, turnId: TURN });
+    expect(storageMock.readObjectBytes).toHaveBeenCalledWith(expect.objectContaining({ key: "ws/sub/original.wav" }));
+    expect(out.contentType).toBe("audio/wav");
+    expect(out.disclosure).toBe("ORIGINAL_RECORDING");
+
+    const parsed = parseWav(out.bytes, { minMs: 500 });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.wav.durationMs).toBeGreaterThanOrEqual(950);
+      expect(parsed.wav.durationMs).toBeLessThanOrEqual(1050);
+      const loudness = measureLoudness(parsed.wav.samples, parsed.wav.sampleRate);
+      expect(loudness.integratedLufs).toBeGreaterThan(-17.5);
+      expect(loudness.integratedLufs).toBeLessThan(-14.5);
+      expect(loudness.truePeakDbtp).toBeLessThanOrEqual(-0.95);
+    }
+
+    // ADR 0007 Rule 1: original archive audio must carry ZERO AI provenance tags in the container.
+    const tags = readWavInfoTags(out.bytes);
+    expect(tags.ICMT).toBeUndefined();
+    expect(tags.ISFT).toBeUndefined();
+    expect(Buffer.from(out.bytes).includes(Buffer.from("AI_REPRESENTATION"))).toBe(false);
+    // Did not require memorial_voice ABAC.
+    expect(abac.actions).toHaveLength(0);
+  });
+
+  it("refuses stale policy_epoch, non-ORIGINAL_PLAYBACK turns, hidden assets, and closed talk before reading storage", async () => {
+    storageMock.readObjectBytes.mockReset();
+
+    setupOriginalClipRows({ subjects: [{ active_snapshot_id: SNAP, policy_epoch: 8 }] });
+    await expect(readTalkOriginalClip(actor, { sessionId: SESSION, turnId: TURN })).rejects.toMatchObject({
+      message: "access_revoked",
+    });
+
+    setupOriginalClipRows({
+      turns: [turnRow([utterance(DISPLAY)], null)],
+    });
+    await expect(readTalkOriginalClip(actor, { sessionId: SESSION, turnId: TURN })).rejects.toMatchObject({
+      message: "original_clip_unavailable",
+    });
+
+    setupOriginalClipRows({ assets: [] });
+    await expect(readTalkOriginalClip(actor, { sessionId: SESSION, turnId: TURN })).rejects.toMatchObject({
+      message: "original_clip_unavailable",
+    });
+
+    setupOriginalClipRows();
+    gate.state = "closed";
+    await expect(readTalkOriginalClip(actor, { sessionId: SESSION, turnId: TURN })).rejects.toMatchObject({
+      message: "talk_closed",
+    });
+    gate.state = "open";
+
+    expect(storageMock.readObjectBytes).not.toHaveBeenCalled();
+  });
+
+  it("exposes safe non-secret originalClip metadata on TalkAnswerView only for ORIGINAL_PLAYBACK turns", () => {
+    const clipView = buildOriginalClipView({
+      sessionId: SESSION,
+      turnId: TURN,
+      assetId: ASSET,
+      segmentId: SEGMENT,
+      startMs: 500,
+      endMs: 1500,
+      title: "Porch interview",
+      locale: "en",
+    });
+    expect(clipView).toEqual({
+      assetId: ASSET,
+      segmentId: SEGMENT,
+      startMs: 500,
+      endMs: 1500,
+      title: "Porch interview",
+      audioUrl: `/api/v1/talk/${SESSION}/turns/${TURN}/original`,
+    });
+
+    const playbackView = toTalkView({
+      envelope: {
+        turnId: TURN,
+        snapshotId: SNAP,
+        policyEpoch: 7,
+        mode: "MEMORIAL_TEXT",
+        disclosure: "ORIGINAL_RECORDING",
+        outcome: "ORIGINAL_PLAYBACK",
+        utterances: [{ text: "Here is their own recording.", kind: "SYSTEM", claimIds: [], evidence: [] }],
+        originalClip: { assetId: ASSET, segmentId: SEGMENT, version: 1, startMs: 500, endMs: 1500 },
+      },
+      speech: [],
+      evidence: [],
+      suggestions: [],
+      visibleUnitIds: [],
+      locale: "en",
+      originalClip: clipView,
+    });
+    expect(playbackView.originalClip).toEqual(clipView);
+
+    const normalView = toTalkView({
+      envelope: {
+        turnId: TURN,
+        snapshotId: SNAP,
+        policyEpoch: 7,
+        mode: "MEMORIAL_TEXT",
+        disclosure: "AI_REPRESENTATION",
+        outcome: "ANSWER",
+        utterances: [{ text: DISPLAY, kind: "DIRECT", claimIds: [], evidence: [] }],
+      },
+      speech: [],
+      evidence: [],
+      suggestions: [],
+      visibleUnitIds: [],
+      locale: "en",
+      originalClip: clipView,
+    });
+    expect(normalView.originalClip).toBeUndefined();
   });
 });

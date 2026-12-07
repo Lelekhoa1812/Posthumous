@@ -259,6 +259,7 @@ vi.mock("@posthumous/db", async (importOriginal) => {
     ...actual,
     hasStepUpSessionColumns: async () => true,
     hasSubjectConsentStatesFn: async () => false,
+    hasErasureTaskDeletedCount: async () => true,
     sql: mockSql,
     withActor: async (actor: { accountId: string }, fn: (tx: unknown) => unknown) => fn(createMockActorTx(actor.accountId)),
     withJob: async (_scope: unknown, fn: (tx: unknown) => unknown) => fn(createMockJobTx()),
@@ -293,10 +294,10 @@ function makeMockDagHarness(overrides?: {
   let subjectState: "DELETION_PENDING" | "DELETED" = "DELETION_PENDING";
 
   const tasks = [
-    { id: "00000000-0000-4000-8000-000000000101", targetType: "voice_replicas", state: "PENDING" },
-    { id: "00000000-0000-4000-8000-000000000102", targetType: "storage_objects", state: "PENDING" },
-    { id: "00000000-0000-4000-8000-000000000103", targetType: "postgres_records", state: "PENDING" },
-    { id: "00000000-0000-4000-8000-000000000104", targetType: "deletion_ledger", state: "PENDING" },
+    { id: "00000000-0000-4000-8000-000000000101", targetType: "voice_replicas", state: "PENDING", deletedCount: 0 },
+    { id: "00000000-0000-4000-8000-000000000102", targetType: "storage_objects", state: "PENDING", deletedCount: 0 },
+    { id: "00000000-0000-4000-8000-000000000103", targetType: "postgres_records", state: "PENDING", deletedCount: 0 },
+    { id: "00000000-0000-4000-8000-000000000104", targetType: "deletion_ledger", state: "PENDING", deletedCount: 0 },
   ];
 
   const db: ErasureDagDb = {
@@ -325,9 +326,12 @@ function makeMockDagHarness(overrides?: {
       timeline.push("stage:postgres_records");
       if (overrides?.failPostgres) throw new Error("mock postgres purge failure");
     },
-    completeTask: async (_scope, taskId, status, errorCode = null) => {
+    completeTask: async (_scope, taskId, status, errorCode = null, deletedCount = 0) => {
       const task = tasks.find((t) => t.id === taskId);
-      if (task) task.state = status;
+      if (task) {
+        task.state = status;
+        task.deletedCount += deletedCount;
+      }
       taskCompletions.push({ taskId, stage: task?.targetType ?? "unknown", status, errorCode });
       timeline.push(`task:${task?.targetType ?? "unknown"}:${status}`);
     },
@@ -433,6 +437,7 @@ describe("requestSubjectErasure: step-up, ABAC, and task enqueueing", () => {
       scope: "SUBJECT",
       target_id: SUBJECT,
       state: "PENDING",
+      reason: "family request",
     });
 
     expect(mockState.insertedErasureTasks.map((t) => t.target_type)).toEqual([...ERASURE_TASK_ORDER]);
@@ -776,5 +781,33 @@ describe("retryRetryableFailedErasures: transient FAILED erasure retry (Wave 13C
     mockState.retryFnMissing42883 = true;
     const summary = await retryRetryableFailedErasures({ limit: 3 });
     expect(summary).toEqual({ scanned: 0, retried: 0, completed: 0, failed: 0 });
+  });
+
+  it("reclaims stuck PENDING (>5 min) and stale RUNNING (>20 min) requests in retryRetryableFailedErasures", async () => {
+    const tenMinutesAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+    const thirtyMinutesAgo = new Date(Date.now() - 30 * 60_000).toISOString();
+    const freshPending = new Date(Date.now() - 2 * 60_000).toISOString();
+
+    const REQ_STUCK_PENDING = "00000000-0000-4000-8000-0000000000f1";
+    const REQ_STALE_RUNNING = "00000000-0000-4000-8000-0000000000f2";
+    const REQ_FRESH_PENDING = "00000000-0000-4000-8000-0000000000f3";
+
+    mockState.retryableErasures = [
+      { request_id: REQ_STUCK_PENDING, state: "PENDING", failed_attempts: 0, last_updated_at: tenMinutesAgo },
+      { request_id: REQ_STALE_RUNNING, state: "RUNNING", failed_attempts: 1, last_updated_at: thirtyMinutesAgo },
+      { request_id: REQ_FRESH_PENDING, state: "PENDING", failed_attempts: 0, last_updated_at: freshPending },
+    ];
+
+    const claimedIds: string[] = [];
+    const harness = makeMockDagHarness();
+    const originalClaim = harness.runtime.db!.claimRequest;
+    harness.runtime.db!.claimRequest = async (id) => {
+      claimedIds.push(id);
+      return originalClaim(id);
+    };
+
+    const summary = await retryRetryableFailedErasures({ limit: 10, runtime: harness.runtime });
+    expect(claimedIds).toEqual([REQ_STUCK_PENDING, REQ_STALE_RUNNING]);
+    expect(summary).toEqual({ scanned: 3, retried: 2, completed: 2, failed: 0 });
   });
 });

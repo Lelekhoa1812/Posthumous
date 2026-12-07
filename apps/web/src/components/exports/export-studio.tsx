@@ -300,20 +300,15 @@ export function ExportStudio({ subjectId, initialExports, initialError = null }:
     let res: Response;
     try {
       res = await fetch(path, {
-        method: "GET",
+        method: "POST",
         credentials: "same-origin",
         cache: "no-store",
-        redirect: "manual",
+        headers: { "content-type": "application/json" },
+        body: "{}",
       });
     } catch {
       setDownloadingId(null);
       setErrorCode("offline");
-      return;
-    }
-
-    if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
-      setDownloadingId(null);
-      triggerBrowserDownload(path);
       return;
     }
 

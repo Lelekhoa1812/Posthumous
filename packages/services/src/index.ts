@@ -47,6 +47,7 @@ export {
   activateVoice,
   addVoiceSample,
   chooseCloneSamples,
+  computeCalibratedGainDb,
   configureVoiceRuntimeForTests,
   confirmVoiceTerms,
   createVoiceReplica,
@@ -96,7 +97,15 @@ export {
   talkErrorCode,
   transcribeTalk,
 } from "./talk";
-export { speakTalkLine, speakTalkCue, streamTalkLinePcm, type TalkLineAudio, type TalkLinePcmStream } from "./talk-voice";
+export {
+  readTalkOriginalClip,
+  speakTalkCue,
+  speakTalkLine,
+  streamTalkLinePcm,
+  type TalkLineAudio,
+  type TalkLinePcmStream,
+  type TalkOriginalClipAudio,
+} from "./talk-voice";
 export {
   TALK_TRANSCRIBE_MODEL,
   TALK_TRANSCRIBE_TOKEN_TTL_S,

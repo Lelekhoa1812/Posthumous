@@ -1,0 +1,69 @@
+# Mission v6: enterprise scale, grounding precision and trust
+
+Started 2026-12-07. Continues `mission-v5.md` (kept for history; its c63–c78 records stay there, c79 is recorded when all four runs finish). This file is the single open-items ledger for the autonomous Investigate → Design → Implement → Execute → Test → Evaluate → Audit → Repair → Refine → Revalidate loop. `BUILD_STATE.md` records verified tasks. Research behind this list: `reports/Posthumous benchmark gap analysis.md` and `research_notes/Posthumous benchmark gap analysis/` (public sources; each note marks verified, snippet-only and unverified claims).
+
+## Owner decisions (2026-12-07)
+
+| Decision | Choice |
+| --- | --- |
+| Workstreams | Grounded QA precision; voice naturalness at scale; security, RLS and erasure; scale, SLOs and production blockers |
+| Benchmarks | Voice assistants; memorial and legacy AI; grounded-QA and RAG stacks; enterprise trust UX (public sources only) |
+| Autonomy | Auto-commit and push verified waves to `origin/main`. Apply later forward-only migrations to Neon `production` once they pass on `test` and CI is green. Gold edits, paid or credit-consuming runs, and production credentials in eval sandboxes still need an explicit owner decision |
+| Sequencing | Verify Wave 17 offline now. Apply `0046` to Neon `test` only after `c79` finishes (it reads `test`) |
+| Commits | No `Co-authored-by` or AI trailers, ever |
+
+## Recorded decisions the research must not override
+
+- Death activation needs a verified death record and executor authority, with no inactivity timer (`research/BUILD.md`). A dead-man switch is therefore out unless the owner revises the spec.
+- ADR 0007 records metadata-only synthetic-speech marking (2026-12-03). Re-open the watermark only with provenance-survival data (item P9).
+- Synthetic avatar stays off (ADR 0005).
+
+## Wave 17 close-out (in flight)
+
+| Id | Item | Status |
+| --- | --- | --- |
+| W17-1 | Offline gates: typecheck, unit, lint, build, axe 39/39, talk-e2e 13/13, app-e2e 8/8 | done 2026-12-07 (one test race fixed in `app-e2e.mjs`) |
+| W17-2 | Independent reviews of 17A (security) and 17B (voice) diffs | running |
+| W17-3 | `c79` f/a/b/c recorded in `mission-v5.md`, non-gold lines in `non-gold-citations-audit.md` | `c79f` done; `c79a/b/c` running |
+| W17-4 | `0046` applied to `test`, then live integration suites (db, answer, services) | blocked on `c79` |
+| W17-5 | Commit, push, CI green, `0046` on production, smoke 8/8 | blocked on W17-4 |
+
+## Review findings on Wave 17 (2026-12-07)
+
+| Id | Finding | Status |
+| --- | --- | --- |
+| R1 | `0046` blobs policy would hide the original-clip blob from VIEWER (the only viewer path that reads `blobs`) | fixed in the unapplied `0046`: VIEWER sees only the AVAILABLE original of an APPROVED, audience-visible asset; RLS test updated, live proof pending |
+| R2 | Talk room: mic left live if unmounted during the permission prompt; blob URL leak after unmount; no `nosniff` on original route; Smart Turn fetch had no timeout | fixed, unit tests pass |
+| R3 | Erasure storage-stage counts: failed stage records 0, retries recount ref-based keys and miss prefix-listed ones, so the deletion ledger count is approximate | open: needs a count semantics decision (delete result per key) |
+| R4 | Stale `RUNNING` erasure reclaim (20 min) has no heartbeat or lease id, so a very slow stage could run twice | open: heartbeat in long stages or a lease id checked in `complete_erasure_task` |
+| R5 | `accept_invitation` returns the invitation role even when an existing membership has a higher one (response and audit only) | open, low |
+| R6 | `invite-accept.tsx` shows generic copy for `invitation_email_mismatch`; `completeInviteAccept` returns only a boolean | open, UX |
+| R7 | `blobs` SELECT for CONTRIBUTOR has no uploader or state filter | open, metadata only |
+
+## Backlog from the benchmark report (ranked by impact, then effort)
+
+| Id | Item | Done check |
+| --- | --- | --- |
+| P1 | Passkey or security-key option on step-up (no WebAuthn code exists today; step-up is an emailed code with a 10-minute grant) | Route test: step-up offers a passkey when enrolled; forward-only migration for credentials with `policy_epoch` bump |
+| P2 | Three-level citation labels (supported, partial, not) with evidence sets; strict and lenient precision | Precision reported both ways; judge–human kappa on a stratified sample |
+| P3 | Judges run in both orders; disagreement rate as a health metric | Reported every run; threshold set on a held-out split |
+| P4 | Interval gates: resample by question; minimum claim counts for failure gates (Wilson and zero-failure bounds already exist in `packages/evaluation/src/eval/metrics.ts`) | 95% lower bound on coverage; upper bound on unsupported; about 300 claims for < 1% |
+| P5 | Risk-coverage sweep on margin, reranker and judge verdict versus raw LLM confidence | AURC per signal; coverage at selective risk ≤ 0.01 |
+| P6 | Full-Duplex-Bench-style turn metrics on a consented, labelled EN+VI set (about 700 items, frozen before tuning) | Pause takeover near 0, interruption takeover near 1, smooth latency, false end-of-turn by language. Needs owner input for consent and labelling |
+| P7 | Smart Turn threshold and VAD sweep on production hardware | Per-decision p95 on the production instance; Vietnamese particle false cut-off rate |
+| P8 | Shutdown export drill, deletion certificate, heir-visible expiry date | Drill: export, delete, certificate; expiry visible in heir UI |
+| P9 | Provenance survival round trip through the real transcode and stream path | Tags present after transcode; result goes to the owner's watermark decision |
+| P10 | Vietnamese FTS configurations and embedder bake-off | Recall at 30 by language; cross-lingual query check |
+| P11 | CI gates: axe in both themes, WCAG 2.2 target size 2.5.8, focus not obscured, nonce CSP on subject routes, `microphone=(self)` on talk routes | Playwright and axe reports; header assertions |
+| P12 | Wellbeing controls: session nudges, cool-off, human-support exit, dependence metric | Metric stores no subject content (invariant 7) |
+| P13 | Reranker over top 50; HNSW `ef_search` sweep against exact search | Recall at 30 versus exact; p95 by snapshot tier |
+
+## Carried external blockers (`docs/ops/release-readiness.md` §5)
+
+No malware scanner or media worker; no real TOTP or WebAuthn MFA in Neon Auth; no identity or death-verification service; dev-only shared SMTP; credential rotation and preview store isolation; paid no-retention model and speech contracts; legal sign-off X6. Time-sensitive: confirm the OAIC children's privacy code registration (due 2026-12-10, unconfirmed) before the privacy page claims anything about it.
+
+## Open owner questions
+
+1. P6 needs consented speakers and labelling effort for the EN+VI turn set.
+2. Should a text-only (`MEMORIAL_TEXT`) grantee be able to hear the subject's original archive clip on an `ORIGINAL_PLAYBACK` turn? Today access follows RLS on approved, audience-visible assets plus the Talk gate, with no `memorial_voice` ABAC (BUILD.md F06 and ADR 0010 treat original recordings as a separate tier from synthetic voice). A reviewer flagged it as a gap; I left behaviour unchanged pending your call.
+3. EU AI Act Article 50 application date conflicts across sources; counsel decides scope for audio labelling.

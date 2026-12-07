@@ -64,6 +64,13 @@ describe("VoiceQualitySchema", () => {
     expect(VoiceQualitySchema.parse(oldRow).speakerCriterion).toBeUndefined();
   });
 
+  it("accepts the acoustic F0 tone rate that the clone evaluator emits on every probe", () => {
+    const probe = { probe: 0, lang: "vi" as const, tokenErrorRate: 0, charErrorRate: 0, toneErrorRate: 0, f0ToneErrorRate: 0.12, scriptOk: true, pass: true };
+    const parsed = VoiceQualitySchema.parse({ ...oldRow, probes: [probe, { ...probe, probe: 1, lang: "en" as const, f0ToneErrorRate: null }] });
+    expect(parsed.probes[0]?.f0ToneErrorRate).toBe(0.12);
+    expect(parsed.probes[1]?.f0ToneErrorRate).toBeNull();
+  });
+
   it("stores the gate fields", () => {
     const parsed = VoiceQualitySchema.parse({
       ...oldRow,

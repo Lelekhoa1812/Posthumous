@@ -377,8 +377,9 @@ describe.skipIf(!runIntegration)("subject erasure DAG (migration 0040, test bran
     if (completedRun.status !== "COMPLETED") throw new Error("expected COMPLETED erasure run");
     expect(completedRun.erasureRequestId).toBe(erasureRequestId);
     expect(completedRun.subjectId).toBe(subjectId);
-    // Stage 1 was skipped on retry so removeVoiceReplica was NOT invoked a second time.
-    expect(completedRun.deletedReplicas).toBe(0);
+    // Stage 1 was skipped on retry so removeVoiceReplica was NOT invoked a second time,
+    // while its durable deleted_count (1) is preserved across the retry (Migration 0046).
+    expect(completedRun.deletedReplicas).toBe(1);
     expect(mockVoiceRemoved).toEqual([replicaId]);
     expect(completedRun.deletedObjects).toBe(3);
     expect(new Set(mockDeletedRetry)).toEqual(new Set([blobObjectKey, sampleObjectKey, extraPrefixedKey]));
@@ -442,9 +443,27 @@ describe.skipIf(!runIntegration)("subject erasure DAG (migration 0040, test bran
       target_id: subjectId,
       erasure_request_id: erasureRequestId,
       deleted_objects: 3,
-      deleted_replicas: 0,
+      deleted_replicas: 1,
     });
     expect(JSON.stringify(ledgerRow)).not.toContain(SUBJECT_DISPLAY_NAME);
+
+    // Migration 0046: erasure_requests.reason was persisted and residual invitation PII was scrubbed.
+    const reqAndInv = await db.withOwner(async (tx) => {
+      const reqRow = await tx
+        .selectFrom("erasure_requests")
+        .select(["reason"])
+        .where("id", "=", erasureRequestId)
+        .executeTakeFirstOrThrow();
+      const invRows = await tx
+        .selectFrom("invitations")
+        .select(["invited_email", "invite_label"])
+        .where("subject_id", "=", subjectId)
+        .execute();
+      return { reqRow, invRows };
+    });
+    expect(reqAndInv.reqRow.reason).toBe("integration verification");
+    expect(reqAndInv.invRows.length).toBeGreaterThan(0);
+    expect(reqAndInv.invRows.every((row) => row.invited_email === null && row.invite_label === null)).toBe(true);
 
     // Append-only trigger prevents UPDATE or DELETE on deletion_ledger even under owner connection.
     await expect(
@@ -476,5 +495,60 @@ describe.skipIf(!runIntegration)("subject erasure DAG (migration 0040, test bran
     expect(skipped).toEqual({ status: "SKIPPED", erasureRequestId });
     expect(voiceCalled).toBe(0);
     expect(storageCalled).toBe(0);
+  });
+
+  it("reclaims stuck PENDING (>5 min) and stale RUNNING (>20 min) erasure requests via due_retryable_erasure_requests & claim_erasure_request", async () => {
+    // Create two fresh fixture subjects to test stuck PENDING and stale RUNNING reclaim cleanly.
+    const mPending = await services.createMemorial(
+      { accountId: owner },
+      { displayName: `Stuck Pending ${run}`, locale: "en", kind: "self", deathConfirmed: false, adultConfirmed: true },
+    );
+    const mRunning = await services.createMemorial(
+      { accountId: owner },
+      { displayName: `Stale Running ${run}`, locale: "en", kind: "self", deathConfirmed: false, adultConfirmed: true },
+    );
+
+    const reqPending = await services.requestSubjectErasure({ accountId: owner }, { subjectId: mPending.subjectId });
+    const reqRunning = await services.requestSubjectErasure({ accountId: owner }, { subjectId: mRunning.subjectId });
+
+    // Backdate PENDING request > 5 minutes and mark RUNNING request stale > 20 minutes.
+    await db.withOwner(async (tx) => {
+      await db.sql`
+        update public.erasure_requests
+        set created_at = now() - interval '10 minutes',
+            updated_at = now() - interval '10 minutes'
+        where id = ${reqPending.erasureRequestId}::uuid
+      `.execute(tx);
+
+      await db.sql`
+        update public.erasure_requests
+        set state = 'RUNNING',
+            started_at = now() - interval '30 minutes',
+            updated_at = now() - interval '25 minutes'
+        where id = ${reqRunning.erasureRequestId}::uuid
+      `.execute(tx);
+    });
+
+    const due = await db.withJob({ workspaceId: "00000000-0000-0000-0000-000000000000" }, async (tx) => {
+      const res = await db.sql<{ request_id: string; state: string }>`
+        select request_id, state from app.due_retryable_erasure_requests(100, 5, 5)
+      `.execute(tx);
+      return res.rows;
+    });
+
+    expect(due).toContainEqual({ request_id: reqPending.erasureRequestId, state: "PENDING" });
+    expect(due).toContainEqual({ request_id: reqRunning.erasureRequestId, state: "RUNNING" });
+
+    const noopRuntime = {
+      removeVoiceReplica: async () => undefined,
+      listStorageObjects: async () => [],
+      deleteStorageObject: async () => undefined,
+    };
+
+    const resPending = await services.runErasureDag(reqPending.erasureRequestId, noopRuntime);
+    const resRunning = await services.runErasureDag(reqRunning.erasureRequestId, noopRuntime);
+
+    expect(resPending.status).toBe("COMPLETED");
+    expect(resRunning.status).toBe("COMPLETED");
   });
 });

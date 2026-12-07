@@ -5,6 +5,11 @@ export type TalkCopy = {
   aiTextLabel: string;
   /** Only for a playback that is actually audible. Not shown while the room is text-only. */
   aiVoiceLabel: string;
+  /** Badge for an original archive recording clip (ADR 0007 Rule 1 — distinct from AI voice). */
+  originalRecordingLabel: string;
+  playOriginal: string;
+  stopOriginal: string;
+  originalFailed: string;
   listening: string;
   thinking: string;
   hold: string;
@@ -59,6 +64,10 @@ export type TalkCopy = {
 const EN: TalkCopy = {
   aiTextLabel: "AI-generated replies, made from their stories",
   aiVoiceLabel: "AI voice · made from family recordings",
+  originalRecordingLabel: "Original recording",
+  playOriginal: "Play original recording",
+  stopOriginal: "Stop recording",
+  originalFailed: "The original recording could not play. The words are still here to read.",
   listening: "I'm listening…",
   thinking: "Thinking about their stories…",
   hold: "Hold to talk",
@@ -124,6 +133,10 @@ const EN: TalkCopy = {
 const VI: TalkCopy = {
   aiTextLabel: "Trả lời do AI tạo, từ câu chuyện của họ",
   aiVoiceLabel: "Giọng AI · tạo từ bản ghi của gia đình",
+  originalRecordingLabel: "Bản ghi gốc",
+  playOriginal: "Nghe bản ghi gốc",
+  stopOriginal: "Dừng bản ghi",
+  originalFailed: "Không phát được bản ghi gốc. Lời vẫn ở đây để đọc.",
   listening: "Mình đang nghe…",
   thinking: "Đang nghĩ về những câu chuyện của họ…",
   hold: "Giữ để nói",

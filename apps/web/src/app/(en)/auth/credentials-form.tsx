@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { authClient } from "@/lib/auth/client";
 import { authHref } from "@/lib/auth/return-path";
+import { legalPath } from "@/lib/i18n/legal";
+import type { AppLocale } from "@/lib/i18n/locale";
 import type { AuthMessages } from "@/lib/i18n/messages";
 import styles from "./auth.module.css";
 
@@ -56,7 +58,17 @@ export function localizeAuthError(error: unknown, mode: Mode, copy: AuthMessages
   return fallback;
 }
 
-export function CredentialsForm({ mode, copy, returnTo }: { mode: Mode; copy: AuthMessages; returnTo: string }) {
+export function CredentialsForm({
+  mode,
+  copy,
+  returnTo,
+  locale = "en-AU",
+}: {
+  mode: Mode;
+  copy: AuthMessages;
+  returnTo: string;
+  locale?: AppLocale;
+}) {
   const router = useRouter();
   const passwordId = useId();
   const [error, setError] = useState<string | null>(null);
@@ -167,6 +179,14 @@ export function CredentialsForm({ mode, copy, returnTo }: { mode: Mode; copy: Au
       <Button className={styles.submit} type="submit" variant="primary" fullWidth disabled={pending}>
         {submitLabel}
       </Button>
+      {signUp ? (
+        <p className={styles.legalNote}>
+          {copy.authLegalPrefix}{" "}
+          <Link href={legalPath("terms", locale)}>{copy.authTermsLink}</Link>{" "}
+          {copy.authLegalAnd}{" "}
+          <Link href={legalPath("privacy", locale)}>{copy.authPrivacyLink}</Link>.
+        </p>
+      ) : null}
       {signUp ? (
         <p className={styles.switch}>
           {copy.authHaveAccount} <Link href={authHref("/auth/sign-in", returnTo)}>{copy.authSignInLink}</Link>

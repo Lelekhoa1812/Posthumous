@@ -49,6 +49,7 @@ export type PeopleMessages = {
   acceptJoin: string;
   acceptInvalidTitle: string;
   acceptInvalid: string;
+  acceptEmailMismatch: string;
   acceptMeta: string;
   acceptSentenceBefore: string;
   acceptSentenceEm: string;
@@ -111,6 +112,8 @@ const EN: PeopleMessages = {
   acceptJoin: "Join memorial",
   acceptInvalidTitle: "This invite is not available",
   acceptInvalid: "Each invite link works once, then it expires. Ask your family for a new link.",
+  acceptEmailMismatch:
+    "This invite was sent to a different email address. Sign in with the address your family invited, or ask them for a new link.",
   acceptMeta: "Invitation",
   acceptSentenceBefore: "Your family kept their stories.",
   acceptSentenceEm: "Come and listen.",
@@ -175,6 +178,8 @@ const VI: PeopleMessages = {
   acceptJoin: "Tham gia kỷ niệm",
   acceptInvalidTitle: "Lời mời không còn dùng được",
   acceptInvalid: "Mỗi liên kết mời chỉ dùng một lần rồi hết hạn. Hãy xin gia đình gửi liên kết mới.",
+  acceptEmailMismatch:
+    "Lời mời này được gửi tới một địa chỉ email khác. Hãy đăng nhập bằng đúng email mà gia đình đã mời, hoặc xin họ gửi liên kết mới.",
   acceptMeta: "Lời mời",
   acceptSentenceBefore: "Gia đình đã giữ lại những câu chuyện.",
   acceptSentenceEm: "Mời bạn đến nghe.",

@@ -9,6 +9,8 @@ export interface FishModelCandidate {
   medianTotalMs: number | null;
   likenessPass: boolean;
   roundTripPass: boolean;
+  /** Optional median calibrated gain prior (dB, [-9, +9]) measured from this model's probe WAVs. */
+  calibratedGainDb?: number | null;
 }
 
 /**

@@ -776,7 +776,7 @@
 }
 .lp-footer-grid {
   display: grid;
-  grid-template-columns: 2fr 1fr 1fr;
+  grid-template-columns: 1.8fr 1fr 1fr 1fr;
   gap: 40px;
 }
 .lp-footer .lp-brand {
@@ -928,7 +928,7 @@
     aspect-ratio: 4 / 3;
   }
   .lp-footer-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .lp-footer-grid > :first-child {
     grid-column: 1 / -1;
@@ -1008,5 +1008,8 @@
   }
   .lp-legal {
     flex-direction: column;
+  }
+  .lp-footer-grid {
+    grid-template-columns: 1fr 1fr;
   }
 }

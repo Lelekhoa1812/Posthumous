@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ERASURE_STAGES, erasureMessages } from "@/lib/i18n/erasure";
 import { landingCopy } from "@/lib/i18n/landing";
+import { legalCopy } from "@/lib/i18n/legal";
 import { navMessages } from "@/lib/i18n/messages";
 import { peopleMessages } from "@/lib/i18n/people";
 import { stepUpMessages } from "@/lib/i18n/step-up";
@@ -223,6 +224,7 @@ describe("UX-5 automated accessibility audit", () => {
       "src/components/exports/usage.module.css",
       "src/components/talk/talk.module.css",
       "src/components/voice/voice.module.css",
+      "src/components/legal/legal.module.css",
     ];
 
     for (const cssPath of stylesheets) {
@@ -353,6 +355,10 @@ describe("UX-5 automated accessibility audit", () => {
         { name: "erasure:vi-VN", data: erasureMessages("vi-VN") },
         { name: "usage:en-AU", data: usageMessages("en-AU") },
         { name: "usage:vi-VN", data: usageMessages("vi-VN") },
+        { name: "legal:privacy:en-AU", data: legalCopy("privacy", "en-AU") },
+        { name: "legal:privacy:vi-VN", data: legalCopy("privacy", "vi-VN") },
+        { name: "legal:terms:en-AU", data: legalCopy("terms", "en-AU") },
+        { name: "legal:terms:vi-VN", data: legalCopy("terms", "vi-VN") },
       ];
 
       for (const bundle of bundles) {

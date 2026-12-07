@@ -7,6 +7,7 @@ import { ArrowRight, Eye, Menu, Pause, Play, Users } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PosthumousMark } from "@/components/brand/posthumous-mark";
 import type { LandingCopy } from "@/lib/i18n/landing";
+import { legalPath } from "@/lib/i18n/legal";
 import type { AppLocale } from "@/lib/i18n/locale";
 import { LanternBackdrop } from "./lantern-hero";
 import { LandingLocale } from "./landing-locale";
@@ -369,6 +370,11 @@ export function LandingPage({ t, locale }: { t: LandingCopy; locale: AppLocale }
             <p className="lp-footer-head">{t.footerAccount}</p>
             <Link href="/auth/sign-in">{t.signIn}</Link>
             <Link href="/auth/sign-up">{t.create}</Link>
+          </nav>
+          <nav aria-label={t.footerLegal}>
+            <p className="lp-footer-head">{t.footerLegal}</p>
+            <Link href={legalPath("privacy", locale)}>{t.footerPrivacy}</Link>
+            <Link href={legalPath("terms", locale)}>{t.footerTerms}</Link>
           </nav>
         </div>
         <div className="lp-wrap lp-legal">

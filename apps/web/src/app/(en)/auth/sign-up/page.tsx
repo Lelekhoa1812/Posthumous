@@ -36,7 +36,7 @@ export default async function SignUpPage({ searchParams }: PageProps<"/auth/sign
         </h1>
         <p className={styles.lead}>{copy.authSignUpLead}</p>
       </header>
-      <CredentialsForm mode="sign-up" copy={copy} returnTo={returnTo} />
+      <CredentialsForm mode="sign-up" copy={copy} returnTo={returnTo} locale={locale} />
     </AuthFrame>
   );
 }

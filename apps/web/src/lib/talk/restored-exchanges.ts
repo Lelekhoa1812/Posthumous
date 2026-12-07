@@ -1,4 +1,4 @@
-import type { TalkAnswerView, TalkLine, TalkRestoredTurn, TalkSafety } from "@posthumous/contracts";
+import type { TalkAnswerView, TalkLine, TalkOriginalClip, TalkRestoredTurn, TalkSafety } from "@posthumous/contracts";
 
 /** One question and its answer as the talk room shows them. */
 export type Exchange = {
@@ -11,6 +11,8 @@ export type Exchange = {
   suggestions: TalkAnswerView["suggestions"];
   /** The committed turn. Set once answered; the room asks for each SPEAK line's audio with it. */
   turnId: string | null;
+  /** Original archive recording metadata for `ORIGINAL_PLAYBACK` turns (ADR 0007 Rule 1). */
+  originalClip?: TalkOriginalClip;
 };
 
 /**
@@ -28,5 +30,6 @@ export function exchangesFromRestored(turns: readonly TalkRestoredTurn[]): Excha
     safety: turn.view.safety,
     suggestions: turn.view.suggestions,
     turnId: turn.view.turnId,
+    ...(turn.view.originalClip ? { originalClip: turn.view.originalClip } : {}),
   }));
 }

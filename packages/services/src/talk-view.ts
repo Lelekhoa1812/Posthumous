@@ -1,9 +1,11 @@
 import { textLanguage, type OutputLine } from "@posthumous/answer";
 import {
   TalkAnswerViewSchema,
+  TalkOriginalClipSchema,
   type AnswerEnvelope,
   type TalkAnswerView,
   type TalkLine,
+  type TalkOriginalClip,
   type TalkSafety,
   type TalkSource,
   type TalkSuggestionView,
@@ -78,6 +80,12 @@ export type TalkViewInput = {
   visibleUnitIds: readonly string[];
   locale: "en" | "vi";
   safety?: TalkSafety;
+  /** Authorised original archive recording metadata for `ORIGINAL_PLAYBACK` turns (never S3 keys or presigned URLs). */
+  originalClip?: TalkOriginalClip;
+  /** Optional session id used to build `originalClip` metadata when `originalClip` is not pre-resolved. */
+  sessionId?: string;
+  /** Optional archive recording title when building `originalClip` metadata from `envelope.originalClip`. */
+  originalClipTitle?: string | null;
 };
 
 const GROUNDED = new Set(["DIRECT", "CORROBORATED"]);
@@ -257,6 +265,34 @@ export function buildTalkLine(
   return line;
 }
 
+/** Builds safe viewer-facing `originalClip` metadata for an `ORIGINAL_PLAYBACK` turn (zero storage keys or presigned URLs). */
+export function buildOriginalClipView(input: {
+  sessionId: string;
+  turnId: string;
+  assetId: string;
+  segmentId: string;
+  startMs?: number;
+  endMs?: number;
+  title?: string | null;
+  locale: "en" | "vi";
+}): TalkOriginalClip {
+  const startMs =
+    typeof input.startMs === "number" && Number.isFinite(input.startMs) && input.startMs >= 0
+      ? Math.round(input.startMs)
+      : undefined;
+  const endMs =
+    typeof input.endMs === "number" && Number.isFinite(input.endMs) && input.endMs > 0
+      ? Math.round(input.endMs)
+      : undefined;
+  return TalkOriginalClipSchema.parse({
+    assetId: input.assetId,
+    segmentId: input.segmentId,
+    ...(startMs !== undefined && endMs !== undefined && endMs > startMs ? { startMs, endMs } : {}),
+    title: storyLabel(input.title, input.locale),
+    audioUrl: `/api/v1/talk/${input.sessionId}/turns/${input.turnId}/original`,
+  });
+}
+
 /** Map a committed envelope to the listener view. Evidence that is not on the envelope is dropped. */
 export function toTalkView(input: TalkViewInput): TalkAnswerView {
   const matched = matchSpeech(input.envelope.utterances, input.speech, input.locale);
@@ -271,6 +307,28 @@ export function toTalkView(input: TalkViewInput): TalkAnswerView {
     suggestions.push({ text, unitId: item.unitId });
     if (suggestions.length === 6) break;
   }
+  let originalClip: TalkOriginalClip | undefined;
+  if (input.envelope.outcome === "ORIGINAL_PLAYBACK") {
+    if (input.originalClip) {
+      originalClip = input.originalClip;
+    } else if (
+      input.sessionId &&
+      input.envelope.originalClip &&
+      input.envelope.originalClip.startMs != null &&
+      input.envelope.originalClip.endMs != null &&
+      input.envelope.originalClip.endMs > input.envelope.originalClip.startMs
+    ) {
+      const candidate = TalkOriginalClipSchema.safeParse({
+        assetId: input.envelope.originalClip.assetId,
+        segmentId: input.envelope.originalClip.segmentId,
+        startMs: Math.round(input.envelope.originalClip.startMs),
+        endMs: Math.round(input.envelope.originalClip.endMs),
+        title: storyLabel(input.originalClipTitle, input.locale),
+        audioUrl: `/api/v1/talk/${input.sessionId}/turns/${input.envelope.turnId}/original`,
+      });
+      if (candidate.success) originalClip = candidate.data;
+    }
+  }
   return TalkAnswerViewSchema.parse({
     turnId: input.envelope.turnId,
     outcome: input.envelope.outcome,
@@ -278,5 +336,6 @@ export function toTalkView(input: TalkViewInput): TalkAnswerView {
     safety: input.safety ?? "NONE",
     lines,
     suggestions,
+    ...(originalClip ? { originalClip } : {}),
   });
 }

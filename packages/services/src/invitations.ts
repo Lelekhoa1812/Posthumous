@@ -20,7 +20,7 @@ import {
   type PeekInvitationRequest,
   type RevokeInvitationRequest,
 } from "@posthumous/contracts";
-import { sql } from "@posthumous/db";
+import { hasAcceptInvitationTableReturn, sql } from "@posthumous/db";
 import { requireAbac } from "./abac-context";
 import { runMutation } from "./execute";
 import { assertStepUpFresh } from "./step-up";
@@ -164,6 +164,8 @@ export async function createInvitation(
   opts?: ServiceOpts,
 ): Promise<CreateInvitationResponse> {
   const validatedInput = CreateInvitationRequestSchema.parse(input);
+  const ttlMs = Date.parse(validatedInput.expiresAt) - Date.now();
+  if (!(ttlMs > 0 && ttlMs <= MAX_INVITE_MS)) throw new ServiceError("invalid", "invitation_expiry_out_of_range");
   const { withActor } = await import("@posthumous/db");
   const workspaceId = await withActor(actor, (tx) => subjectWorkspace(tx, validatedInput.subjectId));
   return runMutation(actor, validatedInput, CreateInvitationRequestSchema, opts, {
@@ -183,6 +185,16 @@ export async function createInvitation(
         traceId: actor.traceId,
         ...(actor.sessionFingerprint !== undefined ? { sessionFingerprint: actor.sessionFingerprint } : {}),
       });
+      if (validatedInput.audienceId) {
+        const aud = await tx
+          .selectFrom("audiences")
+          .select("id")
+          .where("id", "=", validatedInput.audienceId)
+          .where("subject_id", "=", validatedInput.subjectId)
+          .where("status", "=", "ACTIVE")
+          .executeTakeFirst();
+        if (!aud) throw new ServiceError("not_found", "audience_not_found");
+      }
     },
     body: async (tx, requestId, validated) => {
       const subject = await tx.selectFrom("subjects").select(["workspace_id"]).where("id", "=", validated.subjectId).executeTakeFirstOrThrow();
@@ -286,6 +298,17 @@ export async function revokeInvitation(
   });
 }
 
+function mapAcceptInvitationError(err: unknown): never {
+  const pgErr = err as { code?: string; detail?: string; message?: string };
+  if (pgErr.detail === "invitation_email_mismatch" || pgErr.message?.includes("invitation_email_mismatch")) {
+    throw new ServiceError("forbidden", "invitation_email_mismatch");
+  }
+  if (pgErr.code === "22023") {
+    throw new ServiceError("invalid", "invitation_not_valid");
+  }
+  throw err;
+}
+
 async function acceptTokenBody(
   tx: import("@posthumous/db").Tx,
   actor: ServiceActor,
@@ -294,18 +317,55 @@ async function acceptTokenBody(
   recordDisclosure?: { version: string },
 ) {
   const hash = tokenSha256(token);
-  const ws = await sql<{ id: string }>`select app.accept_invitation(${hash}) as id`.execute(tx).catch((err: unknown) => {
-    if ((err as { code?: string }).code === "22023") throw new ServiceError("invalid", "invitation_not_valid");
-    throw err;
-  });
-  const workspaceId = ws.rows[0]?.id;
-  if (!workspaceId) throw new ServiceError("invalid", "invitation_not_valid");
+  const returnsTable = await hasAcceptInvitationTableReturn(tx);
 
-  const subjectRow = await sql<{ subject_id: string }>`
-    select app.accepted_invitation_subject(${hash}) as subject_id
-  `.execute(tx);
-  const subjectId = subjectRow.rows[0]?.subject_id;
-  if (!subjectId) throw new ServiceError("invalid", "invitation_not_valid");
+  let invitationId: string | undefined;
+  let workspaceId: string | undefined;
+  let subjectId: string | undefined;
+  let role: string | undefined;
+
+  if (returnsTable) {
+    const res = await sql<{
+      invitation_id: string;
+      workspace_id: string;
+      subject_id: string;
+      role: string;
+    }>`
+      select invitation_id, workspace_id, subject_id, role
+      from app.accept_invitation(${hash})
+    `
+      .execute(tx)
+      .catch(mapAcceptInvitationError);
+    const row = res.rows[0];
+    if (!row) throw new ServiceError("invalid", "invitation_not_valid");
+    invitationId = row.invitation_id;
+    workspaceId = row.workspace_id;
+    subjectId = row.subject_id;
+    role = row.role;
+  } else {
+    const ws = await sql<{ id: string }>`select app.accept_invitation(${hash}) as id`
+      .execute(tx)
+      .catch(mapAcceptInvitationError);
+    workspaceId = ws.rows[0]?.id;
+    if (!workspaceId) throw new ServiceError("invalid", "invitation_not_valid");
+
+    const subjectRow = await sql<{ subject_id: string }>`
+      select app.accepted_invitation_subject(${hash}) as subject_id
+    `.execute(tx);
+    subjectId = subjectRow.rows[0]?.subject_id;
+    if (!subjectId) throw new ServiceError("invalid", "invitation_not_valid");
+
+    const membership = await tx
+      .selectFrom("memberships")
+      .select("role")
+      .where("workspace_id", "=", workspaceId)
+      .where("subject_id", "=", subjectId)
+      .where("account_id", "=", actor.accountId)
+      .where("status", "=", "ACTIVE")
+      .orderBy("created_at", "desc")
+      .executeTakeFirst();
+    role = membership?.role ?? "VIEWER";
+  }
 
   if (recordDisclosure) {
     await sql`
@@ -314,9 +374,10 @@ async function acceptTokenBody(
   }
 
   return AcceptInvitationResponseSchema.parse({
+    ...(invitationId ? { invitationId } : {}),
     workspaceId,
     subjectId,
-    role: "VIEWER",
+    role,
     requestId,
   });
 }

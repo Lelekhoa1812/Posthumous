@@ -305,22 +305,30 @@ export interface ErasureRequests {
   completed_at: Timestamp | null;
   confirmed_at: Timestamp | null;
   created_at: Generated<Timestamp>;
+  error_code: string | null;
   id: Generated<string>;
+  reason: string | null;
   requester_id: string;
   scope: string;
+  started_at: Timestamp | null;
   state: Generated<string>;
   subject_id: string;
   target_id: string;
+  updated_at: Generated<Timestamp>;
   workspace_id: string;
 }
 
 export interface ErasureTasks {
   attempts: Generated<number>;
+  completed_at: Timestamp | null;
+  deleted_count: Generated<number>;
   erasure_request_id: string;
+  error_code: string | null;
   id: Generated<string>;
   proof_ref: string | null;
   provider_ref: string | null;
   state: Generated<string>;
+  step_order: Generated<number>;
   subject_id: string;
   target_id: string;
   target_type: string;
@@ -428,7 +436,10 @@ export interface Invitations {
   created_at: Generated<Timestamp>;
   created_by: string;
   expires_at: Timestamp;
+  grant_memorial_text: Generated<boolean>;
+  grant_memorial_voice: Generated<boolean>;
   id: Generated<string>;
+  invite_label: string | null;
   invited_email: string | null;
   revoked_at: Timestamp | null;
   role: string;

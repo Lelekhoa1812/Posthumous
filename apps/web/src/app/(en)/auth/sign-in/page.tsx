@@ -36,7 +36,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/auth/sign
         </h1>
         <p className={styles.lead}>{copy.authSignInLead}</p>
       </header>
-      <CredentialsForm mode="sign-in" copy={copy} returnTo={returnTo} />
+      <CredentialsForm mode="sign-in" copy={copy} returnTo={returnTo} locale={locale} />
     </AuthFrame>
   );
 }

@@ -41,6 +41,20 @@ export type TalkSuggestionView = z.infer<typeof TalkSuggestionSchema>;
 export const TalkSafetySchema = z.enum(["NONE", "CRISIS"]);
 export type TalkSafety = z.infer<typeof TalkSafetySchema>;
 
+/**
+ * Metadata for an original archive recording attached to an `ORIGINAL_PLAYBACK` turn (ADR 0007 Rule 1).
+ * Contains only safe viewer-facing identifiers and a same-origin playback route — never storage keys or presigned URLs.
+ */
+export const TalkOriginalClipSchema = z.strictObject({
+  assetId: UuidSchema,
+  segmentId: UuidSchema,
+  startMs: z.number().int().nonnegative().optional(),
+  endMs: z.number().int().positive().optional(),
+  title: z.string().min(1).max(120),
+  audioUrl: z.string().regex(/^\/api\/v1\/talk\/[0-9a-f-]{36}\/turns\/[0-9a-f-]{36}\/original$/i),
+});
+export type TalkOriginalClip = z.infer<typeof TalkOriginalClipSchema>;
+
 export const TalkAnswerViewSchema = z.strictObject({
   /** The committed turn. The room asks for a line's audio with this id and the line index. */
   turnId: UuidSchema,
@@ -49,6 +63,7 @@ export const TalkAnswerViewSchema = z.strictObject({
   safety: TalkSafetySchema.default("NONE"),
   lines: z.array(TalkLineSchema).min(1).max(12),
   suggestions: z.array(TalkSuggestionSchema).max(6),
+  originalClip: TalkOriginalClipSchema.optional(),
 });
 export type TalkAnswerView = z.infer<typeof TalkAnswerViewSchema>;
 
@@ -128,6 +143,13 @@ export const TalkLineAudioRequestSchema = z.strictObject({
   segment: z.number().int().nonnegative().max(39).optional(),
 });
 export type TalkLineAudioRequest = z.infer<typeof TalkLineAudioRequestSchema>;
+
+/** Original archive recording for an `ORIGINAL_PLAYBACK` committed turn (ADR 0007 Rule 1). */
+export const TalkOriginalClipRequestSchema = z.strictObject({
+  sessionId: UuidSchema,
+  turnId: UuidSchema,
+});
+export type TalkOriginalClipRequest = z.infer<typeof TalkOriginalClipRequestSchema>;
 
 /** A thinking cue: a position in the fixed catalogue for one language. The server holds the words; the client names neither. */
 export const TalkCueRequestSchema = z.strictObject({

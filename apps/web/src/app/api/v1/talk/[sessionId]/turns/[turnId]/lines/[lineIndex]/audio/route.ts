@@ -10,9 +10,10 @@ export const maxDuration = 60;
  * Audio for one SPEAK line of a committed talk turn. The text is taken from the stored speech plan, never from the URL.
  * Every response is private and uncached, and is marked as AI voice.
  *
- * `?segment=n` returns one sentence group so the first can play while the next is synthesised.
- * `?stream=pcm` returns a streaming RIFF/WAVE response carrying `LIST/INFO` AI provenance before byte 0 of audio,
- * loudness-normalised on the fly to -16 LUFS / <= -1.0 dBTP (unblocks T6).
+ * `?stream=pcm` (without `?segment=`) streams ALL breath-group chunks of the spoken line over ONE Fish Live WS
+ * session in a single streaming RIFF/WAVE response carrying `LIST/INFO` AI provenance before byte 0 of audio,
+ * loudness-normalised on the fly to -16 LUFS / <= -1.0 dBTP (unblocks T6 and preserves intra-line prosody).
+ * `?segment=n` (with or without `?stream=pcm`) returns one sentence group for per-segment `<audio>` fallback and tests.
  */
 export async function GET(
   request: Request,

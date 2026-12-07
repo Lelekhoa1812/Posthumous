@@ -24,10 +24,12 @@ import {
   TalkTurnRequestSchema,
   UuidSchema,
   loadLimits,
+  type AnswerEnvelope,
   type TalkAnswerView,
   type TalkGate,
   type TalkLine,
   type TalkOpenResponse,
+  type TalkOriginalClip,
   type TalkRestoredTurn,
   type TalkSourceDetail,
   type TalkTranscript,
@@ -61,6 +63,7 @@ import { inspectTalkAudio } from "./talk-audio";
 import { talkAccess } from "./talk-access";
 import { consumePrefetchedTalkContext, normalisePrefetchText } from "./talk-prefetch";
 import {
+  buildOriginalClipView,
   buildTalkLine,
   matchSpeech,
   parseStoredSpeech,
@@ -407,6 +410,7 @@ export async function restoreTalkTurns(actor: ServiceActor, sessionId: string): 
         stored.suggestions.map((item) => item.unitId),
       );
       const safety = classify(row.input_text ?? "").route.kind === "CRISIS" ? "CRISIS" : "NONE";
+      const originalClip = await resolveOriginalClipIn(tx, sessionRow, stored.envelope, locale).catch(() => undefined);
       let view: TalkAnswerView;
       try {
         view = toTalkView({
@@ -417,6 +421,7 @@ export async function restoreTalkTurns(actor: ServiceActor, sessionId: string): 
           visibleUnitIds: [...visible],
           locale,
           safety,
+          ...(originalClip ? { originalClip } : {}),
         });
       } catch {
         continue;
@@ -869,6 +874,76 @@ async function loadEvidence(actor: ServiceActor, session: SessionRow, refs: Cita
   return withActor(actor, (tx) => evidenceIn(tx, session, unique, locale));
 }
 
+function isPlayableOriginalAudio(kind: string | null | undefined, mime: string | null | undefined): boolean {
+  if (kind === "AUDIO") return true;
+  if (typeof mime === "string" && mime.toLowerCase().startsWith("audio/")) return true;
+  return false;
+}
+
+/**
+ * Resolves safe viewer-facing `originalClip` metadata for an `ORIGINAL_PLAYBACK` envelope under `withActor` RLS.
+ * Returns undefined when the underlying asset is not an approved audio recording visible to this viewer.
+ * Never exposes S3 keys or presigned URLs.
+ */
+async function resolveOriginalClipIn(
+  tx: Tx,
+  session: SessionRow,
+  envelope: AnswerEnvelope,
+  locale: "en" | "vi",
+): Promise<TalkOriginalClip | undefined> {
+  if (envelope.outcome !== "ORIGINAL_PLAYBACK" || !envelope.originalClip) return undefined;
+  const clip = envelope.originalClip;
+  if (!UuidSchema.safeParse(clip.assetId).success || !UuidSchema.safeParse(clip.segmentId).success) return undefined;
+  if (typeof (tx as { executeQuery?: unknown }).executeQuery !== "function") return undefined;
+  const meta = await sql<{
+    kind: string;
+    state: string;
+    mime: string | null;
+    sniffed_mime: string | null;
+    blob_state: string | null;
+    metadata_json: unknown;
+  }>`
+    select a.kind, a.state, b.mime, b.sniffed_mime, b.state as blob_state, v.metadata_json
+    from segments s
+    join assets a on a.id = s.asset_id
+    join blobs b on b.id = a.original_blob_id and b.workspace_id = a.workspace_id
+    left join lateral (
+      select metadata_json from asset_versions
+      where asset_id = a.id
+      order by version desc
+      limit 1
+    ) v on true
+    where s.id = ${clip.segmentId}::uuid
+      and s.asset_id = ${clip.assetId}::uuid
+      and a.subject_id = ${session.subject_id}::uuid
+      and a.state = 'APPROVED'
+      and b.state <> 'PURGED'
+    limit 1
+  `.execute(tx);
+  const row = meta.rows[0];
+  if (!row || !isPlayableOriginalAudio(row.kind, row.sniffed_mime ?? row.mime)) return undefined;
+  return buildOriginalClipView({
+    sessionId: session.id,
+    turnId: envelope.turnId,
+    assetId: clip.assetId,
+    segmentId: clip.segmentId,
+    startMs: clip.startMs,
+    endMs: clip.endMs,
+    title: readTitle(row.metadata_json),
+    locale,
+  });
+}
+
+async function loadOriginalClip(
+  actor: ServiceActor,
+  session: SessionRow,
+  envelope: AnswerEnvelope,
+  locale: "en" | "vi",
+): Promise<TalkOriginalClip | undefined> {
+  if (envelope.outcome !== "ORIGINAL_PLAYBACK" || !envelope.originalClip) return undefined;
+  return withActor(actor, (tx) => resolveOriginalClipIn(tx, session, envelope, locale)).catch(() => undefined);
+}
+
 async function visibleIn(tx: Tx, session: SessionRow, unitIds: string[]): Promise<Set<string>> {
   const ids = unitIds.filter((id) => UuidSchema.safeParse(id).success);
   if (ids.length === 0) return new Set();
@@ -1243,6 +1318,7 @@ export async function runTalkTurn(
 
     if (opts?.signal?.aborted) throw new ServiceError("conflict", "turn_cancelled");
     const visibleUnitIds = [...new Set([...visibleSuggestions, ...evidence.map((item) => item.unitId)])];
+    const originalClip = await loadOriginalClip(actor, session, result.envelope, speechResult.plan.locale);
     const view = toTalkView({
       envelope: result.envelope,
       speech: speechResult.plan.lines,
@@ -1251,6 +1327,7 @@ export async function runTalkTurn(
       visibleUnitIds,
       locale: speechResult.plan.locale,
       safety: result.route.kind === "CRISIS" ? "CRISIS" : "NONE",
+      ...(originalClip ? { originalClip } : {}),
     });
     const parsed = TalkAnswerViewSchema.safeParse(view);
     if (!parsed.success) throw new ServiceError("invalid", "invalid_view");

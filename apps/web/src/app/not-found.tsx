@@ -49,7 +49,7 @@ export default function RootNotFound() {
         <p className={pageStyles.lead}>{t.notFoundBody}</p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--ph-space-3)", marginTop: "var(--ph-space-2)" }}>
           <ButtonLink href={locale === "vi-VN" ? "/vi" : "/"}>{t.notFoundHomeAction}</ButtonLink>
-          <ButtonLink href="/app" variant="secondary">
+          <ButtonLink href="/app" variant="secondary" prefetch={false}>
             {t.notFoundAppAction}
           </ButtonLink>
         </div>
