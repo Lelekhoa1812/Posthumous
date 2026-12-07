@@ -42,11 +42,15 @@ const AMI = join(REPO_ROOT, "scripts", "voice-bench", ".data", "ami");
 const AUDIO = process.env.PROBE_AUDIO === "mix" ? "mix" : "channels";
 const MEETINGS = (process.env.PROBE_MEETINGS ?? "ES2002a").split(",").map((m) => m.trim()).filter(Boolean);
 const ALLOW_OTHERS = process.env.PROBE_ALLOW_OTHERS === "1";
-const OUT = join(REPO_ROOT, "docs", "quality", "probes", `smart-turn-ami-turns-${AUDIO}.json`);
+const TAG = process.env.PROBE_TAG ?? "";
+const OUT = join(REPO_ROOT, "docs", "quality", "probes", `smart-turn-ami-turns-${AUDIO}${TAG}.json`);
 
-const CANDIDATE_S = 0.4;
-const MIN_GAP_S = 0.4;
-const RESUME_MAX_S = 1.5;
+// Scoring point: seconds of silence before the verdict is read. Default 0.4 is the production candidate point.
+const CANDIDATE_S = Number(process.env.PROBE_SCORE_S ?? 0.4);
+// Mid-turn holds: the same speaker resumes within RESUME_MAX_S. Production waits up to 3.0 s on incomplete verdicts;
+// the default 1.5 s label window excludes longer holds. A pause only counts if it is still silent at CANDIDATE_S.
+const MIN_GAP_S = Math.max(0.4, CANDIDATE_S);
+const RESUME_MAX_S = Number(process.env.PROBE_RESUME_MAX_S ?? 1.5);
 const WINDOW_S = 8;
 const SPEAKERS = ["A", "B", "C", "D"];
 

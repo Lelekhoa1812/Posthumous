@@ -83,4 +83,34 @@ Reading:
 2. **The threshold trade-off is unchanged.** At 0.38, precision is 0.87 to 0.89 and recall is 0.53 to 0.55. About 36 to 37 % of incomplete pauses would be judged complete. Raising the threshold to 0.78 lowers recall to 0.40 to 0.45 without reducing the premature rate much (0.27 to 0.29), so it is not an obvious fix.
 3. **The evidence still does not justify a production change.** The incomplete class is still small in the strict set. Changing a threshold or window would trade more early endings for fewer late ones, and that trade-off needs an owner decision.
 
+## Fifth probe: label window and scoring point (five meetings, channels)
+
+The earlier labels only counted a mid-turn hold if the same speaker resumed within 1.5 s. Production waits up to 3.0 s after an incomplete verdict (`endpoint.ts`), so the labels excluded exactly the holds the long window is for. This probe widens the hold window to 3.0 s and, separately, scores at 1.2 s of silence instead of 400 ms. The 1.2 s variant only keeps pauses still silent at 1.2 s, so its population differs from the 400 ms sets. Raw: `docs/quality/probes/smart-turn-ami-turns-channels-5m-hold3s-{strict,permissive}.json` and `docs/quality/probes/smart-turn-ami-turns-channels-5m-score1.2s-{strict,permissive}.json`.
+
+| Variant | Cases (complete / incomplete) | AUC (95 % bootstrap CI) | Recall at 0.38 | Precision at 0.38 | Incomplete pauses judged complete at 0.38 |
+| --- | --- | --- | --- | --- | --- |
+| Hold 1.5 s, score 0.4 s (earlier 5-meeting set) strict | 47 / 11 | 0.72 (0.55 to 0.87) | 0.55 | 0.87 | 0.36 |
+| Hold 3.0 s, score 0.4 s strict | 47 / 41 | 0.63 (0.51 to 0.75) | 0.55 | 0.58 | 0.46 |
+| Hold 3.0 s, score 0.4 s permissive | 264 / 113 | 0.62 (0.55 to 0.69) | 0.53 | 0.76 | 0.39 |
+| Hold 3.0 s, score 1.2 s strict | 31 / 36 | 0.69 (0.56 to 0.83) | 0.61 | 0.61 | 0.33 |
+| Hold 3.0 s, score 1.2 s permissive | 129 / 90 | 0.65 (0.58 to 0.73) | 0.56 | 0.71 | 0.33 |
+
+Sweep of premature rate (incomplete pauses judged complete) against recall, hold 3.0 s:
+
+| Threshold | 0.38 | 0.5 | 0.78 | 0.9 | 0.95 |
+| --- | --- | --- | --- | --- | --- |
+| Score 0.4 s, permissive | recall 0.53, premature 0.39 | 0.48 / 0.35 | 0.40 / 0.29 | 0.33 / 0.21 | 0.23 / 0.16 |
+| Score 0.4 s, strict | recall 0.55, premature 0.46 | 0.49 / 0.44 | 0.45 / 0.32 | 0.36 / 0.17 | 0.28 / 0.15 |
+| Score 1.2 s, permissive | recall 0.56, premature 0.33 | 0.53 / 0.27 | 0.40 / 0.19 | 0.36 / 0.14 | 0.30 / 0.12 |
+| Score 1.2 s, strict | recall 0.61, premature 0.33 | 0.58 / 0.28 | 0.45 / 0.17 | 0.35 / 0.14 | 0.32 / 0.14 |
+
+Reading:
+
+1. **The earlier premature rate was understated.** On holds up to 3.0 s, the 400 ms verdict cuts 39 to 46 % of incomplete pauses short, not 36 to 37 %. The 1.5 s label window hid the longer holds.
+2. **No threshold reaches a 10 % premature rate while keeping useful recall.** Only the 0.95 threshold gets near 12 to 16 %, and recall then falls to 0.23 to 0.32.
+3. **Scoring at 1.2 s helps, at a latency cost.** At 0.78, premature falls to 0.17 to 0.19 at recall 0.40 to 0.45, against 0.29 to 0.32 for the 400 ms verdict. But every yield that is judged only at 1.2 s waits about 0.8 s longer than the current fast path.
+4. **Sample sizes are small.** The strict sets have 31 to 47 complete and 11 to 41 incomplete cases, so their intervals are wide.
+
+Owner direction (recorded): prefer fewer early cuts over shorter waits. Under that direction, the candidate options are a higher complete threshold (0.78, premature about 0.29 to 0.32, recall about 0.40 to 0.45) or a 1.2 s wait before trusting a complete verdict (premature about 0.17 to 0.19 at the same threshold, recall about 0.40 to 0.45, plus about 0.8 s on every fast yield). Neither is in production. Both need an end-to-end test before any change.
+
 Limits: AMI is a recorded meeting with headset bleed, not a phone call. Energy-based channel mapping can misassign a speaker if two speakers overlap heavily. The AMI licence is unresolved (the Edinburgh page says CC BY 4.0, OpenSLR lists CC BY-NC-SA 2.0), so the audio stays local and git-ignored and only derived metrics are committed. The probe is local, uses no paid API, and publishes nothing.

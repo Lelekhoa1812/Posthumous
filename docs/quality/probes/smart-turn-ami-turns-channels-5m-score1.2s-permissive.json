@@ -1,0 +1,2082 @@
+{
+  "summary": {
+    "model": "smart-turn-v3.2-cpu.onnx",
+    "audio": "per-speaker headset channel (one-to-one mapping by energy)",
+    "allowOthersInWindow": true,
+    "candidateS": 1.2,
+    "meetings": [
+      {
+        "meeting": "ES2002a",
+        "complete": 27,
+        "incomplete": 23
+      },
+      {
+        "meeting": "ES2003a",
+        "complete": 17,
+        "incomplete": 17
+      },
+      {
+        "meeting": "ES2004a",
+        "complete": 27,
+        "incomplete": 17
+      },
+      {
+        "meeting": "ES2005a",
+        "complete": 6,
+        "incomplete": 3
+      },
+      {
+        "meeting": "ES2007a",
+        "complete": 52,
+        "incomplete": 30
+      }
+    ],
+    "cases": 219,
+    "completeCases": 129,
+    "incompleteCases": 90,
+    "aucCompleteVsIncomplete": 0.6505,
+    "completeProbability": {
+      "median": 0.5491,
+      "p10": 0.0064,
+      "p90": 0.9777
+    },
+    "incompleteProbability": {
+      "median": 0.0411,
+      "p10": 0.0055,
+      "p90": 0.966
+    },
+    "thresholds": [
+      {
+        "threshold": 0.38,
+        "precisionComplete": 0.7059,
+        "recallComplete": 0.5581,
+        "accuracy": 0.6027,
+        "falseCompleteRate": 0.3333
+      },
+      {
+        "threshold": 0.5,
+        "precisionComplete": 0.7391,
+        "recallComplete": 0.5271,
+        "accuracy": 0.6119,
+        "falseCompleteRate": 0.2667
+      },
+      {
+        "threshold": 0.78,
+        "precisionComplete": 0.7536,
+        "recallComplete": 0.4031,
+        "accuracy": 0.5708,
+        "falseCompleteRate": 0.1889
+      }
+    ],
+    "inferenceMs": {
+      "p50": 147.8,
+      "p95": 149.9
+    },
+    "channelOf": {
+      "ES2002a": {
+        "A": 0,
+        "B": 1,
+        "C": 2,
+        "D": 3
+      },
+      "ES2003a": {
+        "A": 0,
+        "B": 1,
+        "C": 2,
+        "D": 3
+      },
+      "ES2004a": {
+        "A": 0,
+        "B": 1,
+        "C": 2,
+        "D": 3
+      },
+      "ES2005a": {
+        "A": 0,
+        "B": 1,
+        "C": 2,
+        "D": 3
+      },
+      "ES2007a": {
+        "A": 0,
+        "B": 1,
+        "C": 2,
+        "D": 3
+      }
+    },
+    "licence": "AMI annotations: CC BY 4.0 per the Edinburgh page; OpenSLR lists CC BY-NC-SA 2.0. Local probe, nothing published."
+  },
+  "results": [
+    {
+      "meeting": "ES2002a",
+      "time": 84.46,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.53,
+      "probability": 0.0395,
+      "inferenceMs": 172.5
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 168.84,
+      "speaker": "B",
+      "label": 1,
+      "gap": 5.36,
+      "probability": 0.7202,
+      "inferenceMs": 150.9
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 245.7,
+      "speaker": "B",
+      "label": 1,
+      "gap": 9.37,
+      "probability": 0.7791,
+      "inferenceMs": 148.2
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 273.99,
+      "speaker": "C",
+      "label": 1,
+      "gap": 1.68,
+      "probability": 0.5972,
+      "inferenceMs": 147.9
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 282.65,
+      "speaker": "A",
+      "label": 1,
+      "gap": 3.31,
+      "probability": 0.3043,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 294.25,
+      "speaker": "A",
+      "label": 1,
+      "gap": 1.77,
+      "probability": 0.9647,
+      "inferenceMs": 150.7
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 303.58,
+      "speaker": "B",
+      "label": 1,
+      "gap": 3.48,
+      "probability": 0.8395,
+      "inferenceMs": 149.4
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 307.9,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.48,
+      "probability": 0.9777,
+      "inferenceMs": 148.2
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 346.85,
+      "speaker": "B",
+      "label": 1,
+      "gap": 2.81,
+      "probability": 0.0064,
+      "inferenceMs": 149.3
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 350.84,
+      "speaker": "D",
+      "label": 1,
+      "gap": 3.02,
+      "probability": 0.987,
+      "inferenceMs": 149.1
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 376.27,
+      "speaker": "B",
+      "label": 1,
+      "gap": 2.19,
+      "probability": 0.0075,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 380.97,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.85,
+      "probability": 0.728,
+      "inferenceMs": 148.7
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 383.68,
+      "speaker": "D",
+      "label": 1,
+      "gap": 4.59,
+      "probability": 0.9794,
+      "inferenceMs": 148.5
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 389.07,
+      "speaker": "B",
+      "label": 1,
+      "gap": 4.35,
+      "probability": 0.0062,
+      "inferenceMs": 148.4
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 530.2,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.38,
+      "probability": 0.0053,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 542.15,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.71,
+      "probability": 0.0057,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 544.12,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.31,
+      "probability": 0.0059,
+      "inferenceMs": 147.2
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 546.06,
+      "speaker": "B",
+      "label": 1,
+      "gap": 2.22,
+      "probability": 0.0062,
+      "inferenceMs": 147.1
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 624.87,
+      "speaker": "B",
+      "label": 1,
+      "gap": 30.58,
+      "probability": 0.0062,
+      "inferenceMs": 147.2
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 721.44,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.33,
+      "probability": 0.4123,
+      "inferenceMs": 147.1
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 732.87,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.86,
+      "probability": 0.0232,
+      "inferenceMs": 148.8
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 735.7,
+      "speaker": "B",
+      "label": 1,
+      "gap": 17.97,
+      "probability": 0.0067,
+      "inferenceMs": 147.9
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 879.22,
+      "speaker": "D",
+      "label": 1,
+      "gap": 3.83,
+      "probability": 0.7791,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 922.53,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.82,
+      "probability": 0.5197,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 972.96,
+      "speaker": "D",
+      "label": 1,
+      "gap": 2.28,
+      "probability": 0.1771,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 1020.01,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.54,
+      "probability": 0.9333,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 1042.57,
+      "speaker": "B",
+      "label": 1,
+      "gap": 4.6,
+      "probability": 0.017,
+      "inferenceMs": 148.9
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 50.99,
+      "speaker": "B",
+      "label": 0,
+      "gap": 2.57,
+      "probability": 0.6788,
+      "inferenceMs": 148.1
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 53.96,
+      "speaker": "B",
+      "label": 0,
+      "gap": 2.02,
+      "probability": 0.6957,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 106.58,
+      "speaker": "B",
+      "label": 0,
+      "gap": 2.38,
+      "probability": 0.9836,
+      "inferenceMs": 147.9
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 364.92,
+      "speaker": "B",
+      "label": 0,
+      "gap": 2.09,
+      "probability": 0.0053,
+      "inferenceMs": 149.7
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 413.77,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.23,
+      "probability": 0.0055,
+      "inferenceMs": 149.4
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 453.61,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.9,
+      "probability": 0.1829,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 456.76,
+      "speaker": "B",
+      "label": 0,
+      "gap": 2.16,
+      "probability": 0.0099,
+      "inferenceMs": 150.3
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 462.97,
+      "speaker": "B",
+      "label": 0,
+      "gap": 2.54,
+      "probability": 0.0053,
+      "inferenceMs": 148.7
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 470.66,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.75,
+      "probability": 0.0053,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 522.91,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.3,
+      "probability": 0.0315,
+      "inferenceMs": 149.4
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 617.28,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.73,
+      "probability": 0.0072,
+      "inferenceMs": 150.6
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 705.01,
+      "speaker": "B",
+      "label": 0,
+      "gap": 2.09,
+      "probability": 0.4123,
+      "inferenceMs": 150.4
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 710.07,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.36,
+      "probability": 0.5295,
+      "inferenceMs": 148.9
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 1008.75,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.27,
+      "probability": 0.0717,
+      "inferenceMs": 148.5
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 1031.66,
+      "speaker": "B",
+      "label": 0,
+      "gap": 2.81,
+      "probability": 0.08,
+      "inferenceMs": 148.5
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 1035.27,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.2,
+      "probability": 0.0053,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 1037.69,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.43,
+      "probability": 0.0327,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 1103.2,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.38,
+      "probability": 0.0053,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 188.35,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.66,
+      "probability": 0.8395,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 588.82,
+      "speaker": "D",
+      "label": 0,
+      "gap": 2.18,
+      "probability": 0.0057,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 870.27,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.76,
+      "probability": 0.0111,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 872.56,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.46,
+      "probability": 0.0057,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2002a",
+      "time": 1059.15,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.84,
+      "probability": 0.0057,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 50.77,
+      "speaker": "A",
+      "label": 1,
+      "gap": 2.25,
+      "probability": 0.9446,
+      "inferenceMs": 148
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 56.06,
+      "speaker": "A",
+      "label": 1,
+      "gap": 6.06,
+      "probability": 0.974,
+      "inferenceMs": 148.4
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 241.71,
+      "speaker": "C",
+      "label": 1,
+      "gap": 1.97,
+      "probability": 0.9697,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 252.65,
+      "speaker": "B",
+      "label": 1,
+      "gap": 3.24,
+      "probability": 0.9777,
+      "inferenceMs": 149.5
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 271.26,
+      "speaker": "C",
+      "label": 1,
+      "gap": 2,
+      "probability": 0.5098,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 276.04,
+      "speaker": "C",
+      "label": 1,
+      "gap": 8.47,
+      "probability": 0.0081,
+      "inferenceMs": 147.3
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 291.32,
+      "speaker": "B",
+      "label": 1,
+      "gap": 8.63,
+      "probability": 0.973,
+      "inferenceMs": 147.2
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 305.76,
+      "speaker": "C",
+      "label": 1,
+      "gap": 2.5,
+      "probability": 0.9768,
+      "inferenceMs": 147.3
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 312.85,
+      "speaker": "B",
+      "label": 1,
+      "gap": 4.23,
+      "probability": 0.9836,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 433.99,
+      "speaker": "B",
+      "label": 1,
+      "gap": 5.25,
+      "probability": 0.6436,
+      "inferenceMs": 148.5
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 597.92,
+      "speaker": "A",
+      "label": 1,
+      "gap": 8.27,
+      "probability": 0.2878,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 702.35,
+      "speaker": "B",
+      "label": 1,
+      "gap": 3.25,
+      "probability": 0.9836,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 735.08,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.89,
+      "probability": 0.9685,
+      "inferenceMs": 148
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 811.36,
+      "speaker": "A",
+      "label": 1,
+      "gap": 1.33,
+      "probability": 0.988,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 869.67,
+      "speaker": "A",
+      "label": 1,
+      "gap": 1.22,
+      "probability": 0.0064,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 1015.55,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.41,
+      "probability": 0.9589,
+      "inferenceMs": 148.3
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 1037.74,
+      "speaker": "B",
+      "label": 1,
+      "gap": 8.04,
+      "probability": 0.9759,
+      "inferenceMs": 147.9
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 430.75,
+      "speaker": "B",
+      "label": 0,
+      "gap": 2.01,
+      "probability": 0.0232,
+      "inferenceMs": 148.2
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 718.87,
+      "speaker": "B",
+      "label": 0,
+      "gap": 2.25,
+      "probability": 0.7508,
+      "inferenceMs": 148.7
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 728.59,
+      "speaker": "B",
+      "label": 0,
+      "gap": 2.19,
+      "probability": 0.0395,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 875.32,
+      "speaker": "B",
+      "label": 0,
+      "gap": 2.38,
+      "probability": 0.0057,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 983.98,
+      "speaker": "B",
+      "label": 0,
+      "gap": 2.9,
+      "probability": 0.0051,
+      "inferenceMs": 149.4
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 1031.32,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.86,
+      "probability": 0.0057,
+      "inferenceMs": 149.1
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 16.81,
+      "speaker": "C",
+      "label": 0,
+      "gap": 1.28,
+      "probability": 0.9893,
+      "inferenceMs": 148.3
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 152.07,
+      "speaker": "C",
+      "label": 0,
+      "gap": 2.54,
+      "probability": 0.1659,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 214.73,
+      "speaker": "C",
+      "label": 0,
+      "gap": 1.3,
+      "probability": 0.0426,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 232.79,
+      "speaker": "C",
+      "label": 0,
+      "gap": 1.81,
+      "probability": 0.4219,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 904.84,
+      "speaker": "C",
+      "label": 0,
+      "gap": 1.6,
+      "probability": 0.0411,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 932.25,
+      "speaker": "C",
+      "label": 0,
+      "gap": 1.62,
+      "probability": 0.0069,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 942.58,
+      "speaker": "C",
+      "label": 0,
+      "gap": 1.87,
+      "probability": 0.0057,
+      "inferenceMs": 147.3
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 396.29,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.63,
+      "probability": 0.0059,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 1005.98,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.27,
+      "probability": 0.9816,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 1066.44,
+      "speaker": "A",
+      "label": 0,
+      "gap": 1.63,
+      "probability": 0.987,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2003a",
+      "time": 1070.68,
+      "speaker": "A",
+      "label": 0,
+      "gap": 1.77,
+      "probability": 0.0177,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 1.76,
+      "speaker": "A",
+      "label": 1,
+      "gap": 9.23,
+      "probability": 0.1103,
+      "inferenceMs": 148
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 14.53,
+      "speaker": "B",
+      "label": 1,
+      "gap": 3.35,
+      "probability": 0.0575,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 23.81,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.34,
+      "probability": 0.9634,
+      "inferenceMs": 149
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 34.72,
+      "speaker": "B",
+      "label": 1,
+      "gap": 7.91,
+      "probability": 0.9486,
+      "inferenceMs": 148.1
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 53.18,
+      "speaker": "D",
+      "label": 1,
+      "gap": 10.63,
+      "probability": 0.9673,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 72.06,
+      "speaker": "A",
+      "label": 1,
+      "gap": 8.43,
+      "probability": 0.5781,
+      "inferenceMs": 147.9
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 168.88,
+      "speaker": "A",
+      "label": 1,
+      "gap": 1.5,
+      "probability": 0.9574,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 185.8,
+      "speaker": "B",
+      "label": 1,
+      "gap": 2.48,
+      "probability": 0.0062,
+      "inferenceMs": 147.9
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 250.6,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.88,
+      "probability": 0.704,
+      "inferenceMs": 149
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 252.56,
+      "speaker": "A",
+      "label": 1,
+      "gap": 1.97,
+      "probability": 0.9425,
+      "inferenceMs": 148
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 258.64,
+      "speaker": "A",
+      "label": 1,
+      "gap": 1.25,
+      "probability": 0.5972,
+      "inferenceMs": 148
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 275.8,
+      "speaker": "B",
+      "label": 1,
+      "gap": 3.38,
+      "probability": 0.9574,
+      "inferenceMs": 148
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 296.02,
+      "speaker": "A",
+      "label": 1,
+      "gap": 10.36,
+      "probability": 0.3933,
+      "inferenceMs": 148.2
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 307.2,
+      "speaker": "D",
+      "label": 1,
+      "gap": 2.02,
+      "probability": 0.988,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 351.47,
+      "speaker": "A",
+      "label": 1,
+      "gap": 2.01,
+      "probability": 0.1889,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 384.48,
+      "speaker": "C",
+      "label": 1,
+      "gap": 6.65,
+      "probability": 0.0125,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 391.74,
+      "speaker": "D",
+      "label": 1,
+      "gap": 2.25,
+      "probability": 0.9875,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 406.27,
+      "speaker": "C",
+      "label": 1,
+      "gap": 13.84,
+      "probability": 0.0067,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 446.45,
+      "speaker": "C",
+      "label": 1,
+      "gap": 1.5,
+      "probability": 0.0151,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 451.69,
+      "speaker": "C",
+      "label": 1,
+      "gap": 2.31,
+      "probability": 0.0095,
+      "inferenceMs": 147.9
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 462.16,
+      "speaker": "B",
+      "label": 1,
+      "gap": 3.22,
+      "probability": 0.9523,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 484.72,
+      "speaker": "C",
+      "label": 1,
+      "gap": 2.38,
+      "probability": 0.0315,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 491.34,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.56,
+      "probability": 0.5491,
+      "inferenceMs": 148.5
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 518.66,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.21,
+      "probability": 0.0053,
+      "inferenceMs": 149.3
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 559.33,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.78,
+      "probability": 0.0514,
+      "inferenceMs": 149.9
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 971.68,
+      "speaker": "C",
+      "label": 1,
+      "gap": 1.24,
+      "probability": 0.017,
+      "inferenceMs": 148.4
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 1044.16,
+      "speaker": "B",
+      "label": 1,
+      "gap": 2.26,
+      "probability": 0.0281,
+      "inferenceMs": 149.5
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 321.86,
+      "speaker": "A",
+      "label": 0,
+      "gap": 2.27,
+      "probability": 0.9228,
+      "inferenceMs": 149.2
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 20.29,
+      "speaker": "B",
+      "label": 0,
+      "gap": 2.08,
+      "probability": 0.4803,
+      "inferenceMs": 148.4
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 115.89,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.73,
+      "probability": 0.5972,
+      "inferenceMs": 148.1
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 160.95,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.36,
+      "probability": 0.0062,
+      "inferenceMs": 148.1
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 244.33,
+      "speaker": "B",
+      "label": 0,
+      "gap": 2.6,
+      "probability": 0.4803,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 266.97,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.74,
+      "probability": 0.0103,
+      "inferenceMs": 148.9
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 561.6,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.52,
+      "probability": 0.9786,
+      "inferenceMs": 149.6
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 912.35,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.34,
+      "probability": 0.0067,
+      "inferenceMs": 148
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 979.94,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.26,
+      "probability": 0.0059,
+      "inferenceMs": 152.8
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 26.83,
+      "speaker": "D",
+      "label": 0,
+      "gap": 2.29,
+      "probability": 0.9786,
+      "inferenceMs": 151.5
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 479.35,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.91,
+      "probability": 0.0057,
+      "inferenceMs": 148
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 491.41,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.49,
+      "probability": 0.0315,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 556.77,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.9,
+      "probability": 0.4412,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 651.49,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.92,
+      "probability": 0.0103,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 426.55,
+      "speaker": "C",
+      "label": 0,
+      "gap": 1.57,
+      "probability": 0.0055,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 430.22,
+      "speaker": "C",
+      "label": 0,
+      "gap": 2.26,
+      "probability": 0.0281,
+      "inferenceMs": 148.7
+    },
+    {
+      "meeting": "ES2004a",
+      "time": 849.58,
+      "speaker": "C",
+      "label": 0,
+      "gap": 1.4,
+      "probability": 0.2076,
+      "inferenceMs": 148.3
+    },
+    {
+      "meeting": "ES2005a",
+      "time": 225.58,
+      "speaker": "D",
+      "label": 1,
+      "gap": 3.4,
+      "probability": 0.0426,
+      "inferenceMs": 148.1
+    },
+    {
+      "meeting": "ES2005a",
+      "time": 242.19,
+      "speaker": "B",
+      "label": 1,
+      "gap": 2.37,
+      "probability": 0.0075,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2005a",
+      "time": 248.47,
+      "speaker": "C",
+      "label": 1,
+      "gap": 6.93,
+      "probability": 0.0067,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2005a",
+      "time": 256.03,
+      "speaker": "A",
+      "label": 1,
+      "gap": 23.51,
+      "probability": 0.0184,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2005a",
+      "time": 290.62,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.32,
+      "probability": 0.0924,
+      "inferenceMs": 149.9
+    },
+    {
+      "meeting": "ES2005a",
+      "time": 299.37,
+      "speaker": "B",
+      "label": 1,
+      "gap": 3.34,
+      "probability": 0.0575,
+      "inferenceMs": 153.6
+    },
+    {
+      "meeting": "ES2005a",
+      "time": 34.46,
+      "speaker": "C",
+      "label": 0,
+      "gap": 1.48,
+      "probability": 0.6614,
+      "inferenceMs": 149.6
+    },
+    {
+      "meeting": "ES2005a",
+      "time": 136.23,
+      "speaker": "C",
+      "label": 0,
+      "gap": 2.89,
+      "probability": 0.0099,
+      "inferenceMs": 148.4
+    },
+    {
+      "meeting": "ES2005a",
+      "time": 301.44,
+      "speaker": "C",
+      "label": 0,
+      "gap": 1.27,
+      "probability": 0.0107,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 33.07,
+      "speaker": "A",
+      "label": 1,
+      "gap": 3.18,
+      "probability": 0.0443,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 46.74,
+      "speaker": "B",
+      "label": 1,
+      "gap": 3.22,
+      "probability": 0.8498,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 60.96,
+      "speaker": "D",
+      "label": 1,
+      "gap": 3.63,
+      "probability": 0.1829,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 64.99,
+      "speaker": "B",
+      "label": 1,
+      "gap": 4.4,
+      "probability": 0.9505,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 71.19,
+      "speaker": "D",
+      "label": 1,
+      "gap": 11.04,
+      "probability": 0.8596,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 82.36,
+      "speaker": "A",
+      "label": 1,
+      "gap": 7.11,
+      "probability": 0.9381,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 94.82,
+      "speaker": "A",
+      "label": 1,
+      "gap": 2.05,
+      "probability": 0.9673,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 97.68,
+      "speaker": "D",
+      "label": 1,
+      "gap": 9.47,
+      "probability": 0.9719,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 117.52,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.54,
+      "probability": 0.0303,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 153.84,
+      "speaker": "A",
+      "label": 1,
+      "gap": 2.43,
+      "probability": 0.8341,
+      "inferenceMs": 148.2
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 156.56,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.27,
+      "probability": 0.6525,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 168.11,
+      "speaker": "C",
+      "label": 1,
+      "gap": 5.72,
+      "probability": 0.9523,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 221.55,
+      "speaker": "A",
+      "label": 1,
+      "gap": 1.41,
+      "probability": 0.5877,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 242.48,
+      "speaker": "A",
+      "label": 1,
+      "gap": 3.15,
+      "probability": 0.1404,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 250.51,
+      "speaker": "A",
+      "label": 1,
+      "gap": 2.41,
+      "probability": 0.975,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 253.93,
+      "speaker": "B",
+      "label": 1,
+      "gap": 5.9,
+      "probability": 0.0064,
+      "inferenceMs": 148.4
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 260.01,
+      "speaker": "D",
+      "label": 1,
+      "gap": 5.23,
+      "probability": 0.4412,
+      "inferenceMs": 148.7
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 319.48,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.25,
+      "probability": 0.917,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 325.15,
+      "speaker": "C",
+      "label": 1,
+      "gap": 8.52,
+      "probability": 0.0223,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 342.73,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.35,
+      "probability": 0.1028,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 346.95,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.68,
+      "probability": 0.014,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 377.84,
+      "speaker": "A",
+      "label": 1,
+      "gap": 2.59,
+      "probability": 0.9505,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 384.89,
+      "speaker": "C",
+      "label": 1,
+      "gap": 2.37,
+      "probability": 0.9574,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 403.07,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.96,
+      "probability": 0.9849,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 456.12,
+      "speaker": "A",
+      "label": 1,
+      "gap": 2.01,
+      "probability": 0.914,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 462.76,
+      "speaker": "D",
+      "label": 1,
+      "gap": 10.5,
+      "probability": 0.9634,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 473.72,
+      "speaker": "A",
+      "label": 1,
+      "gap": 7.3,
+      "probability": 0.2419,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 491.88,
+      "speaker": "A",
+      "label": 1,
+      "gap": 10.28,
+      "probability": 0.0072,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 513.61,
+      "speaker": "B",
+      "label": 1,
+      "gap": 2.27,
+      "probability": 0.3655,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 521.35,
+      "speaker": "A",
+      "label": 1,
+      "gap": 1.55,
+      "probability": 0.0055,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 527.95,
+      "speaker": "A",
+      "label": 1,
+      "gap": 3.45,
+      "probability": 0.9768,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 551.7,
+      "speaker": "B",
+      "label": 1,
+      "gap": 2.07,
+      "probability": 0.9777,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 589.43,
+      "speaker": "A",
+      "label": 1,
+      "gap": 2.21,
+      "probability": 0.1659,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 628.58,
+      "speaker": "A",
+      "label": 1,
+      "gap": 4.05,
+      "probability": 0.9523,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 680.81,
+      "speaker": "D",
+      "label": 1,
+      "gap": 2.03,
+      "probability": 0.8447,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 688.76,
+      "speaker": "B",
+      "label": 1,
+      "gap": 2.37,
+      "probability": 0.974,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 697.97,
+      "speaker": "A",
+      "label": 1,
+      "gap": 2.08,
+      "probability": 0.3298,
+      "inferenceMs": 149.1
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 701.12,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.88,
+      "probability": 0.0053,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 704.57,
+      "speaker": "A",
+      "label": 1,
+      "gap": 2.25,
+      "probability": 0.0477,
+      "inferenceMs": 148.2
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 714.46,
+      "speaker": "A",
+      "label": 1,
+      "gap": 1.23,
+      "probability": 0.0078,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 752.64,
+      "speaker": "A",
+      "label": 1,
+      "gap": 1.37,
+      "probability": 0.7858,
+      "inferenceMs": 147.9
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 828.69,
+      "speaker": "D",
+      "label": 1,
+      "gap": 1.8,
+      "probability": 0.0381,
+      "inferenceMs": 148.4
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 885.81,
+      "speaker": "C",
+      "label": 1,
+      "gap": 1.42,
+      "probability": 0.3933,
+      "inferenceMs": 149.2
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 891.85,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.95,
+      "probability": 0.9854,
+      "inferenceMs": 149.6
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 928.55,
+      "speaker": "C",
+      "label": 1,
+      "gap": 2.16,
+      "probability": 0.9801,
+      "inferenceMs": 148.1
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 951.85,
+      "speaker": "C",
+      "label": 1,
+      "gap": 1.58,
+      "probability": 0.1312,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 954.08,
+      "speaker": "A",
+      "label": 1,
+      "gap": 1.73,
+      "probability": 0.5197,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 997.19,
+      "speaker": "A",
+      "label": 1,
+      "gap": 1.59,
+      "probability": 0.9865,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 999.41,
+      "speaker": "D",
+      "label": 1,
+      "gap": 4.29,
+      "probability": 0.017,
+      "inferenceMs": 148.3
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 1098.21,
+      "speaker": "A",
+      "label": 1,
+      "gap": 1.47,
+      "probability": 0.0067,
+      "inferenceMs": 148.7
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 1155.77,
+      "speaker": "B",
+      "label": 1,
+      "gap": 1.7,
+      "probability": 0.987,
+      "inferenceMs": 149.3
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 1199.6,
+      "speaker": "C",
+      "label": 1,
+      "gap": 1.93,
+      "probability": 0.6873,
+      "inferenceMs": 147.9
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 91.92,
+      "speaker": "A",
+      "label": 0,
+      "gap": 2.03,
+      "probability": 0.0643,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 108.41,
+      "speaker": "A",
+      "label": 0,
+      "gap": 2.88,
+      "probability": 0.0353,
+      "inferenceMs": 147.9
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 163.76,
+      "speaker": "A",
+      "label": 0,
+      "gap": 2.42,
+      "probability": 0.1771,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 184.2,
+      "speaker": "A",
+      "label": 0,
+      "gap": 1.55,
+      "probability": 0.9823,
+      "inferenceMs": 149.5
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 208.66,
+      "speaker": "A",
+      "label": 0,
+      "gap": 3,
+      "probability": 0.704,
+      "inferenceMs": 148.7
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 546.64,
+      "speaker": "A",
+      "label": 0,
+      "gap": 2.1,
+      "probability": 0.0078,
+      "inferenceMs": 148.4
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 616.25,
+      "speaker": "A",
+      "label": 0,
+      "gap": 1.98,
+      "probability": 0.012,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 619.47,
+      "speaker": "A",
+      "label": 0,
+      "gap": 1.65,
+      "probability": 0.2012,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 624.17,
+      "speaker": "A",
+      "label": 0,
+      "gap": 2.87,
+      "probability": 0.966,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 1136.33,
+      "speaker": "A",
+      "label": 0,
+      "gap": 1.98,
+      "probability": 0.0064,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 1145.82,
+      "speaker": "A",
+      "label": 0,
+      "gap": 2.94,
+      "probability": 0.0069,
+      "inferenceMs": 149.4
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 1174.82,
+      "speaker": "A",
+      "label": 0,
+      "gap": 1.41,
+      "probability": 0.0495,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 1185.34,
+      "speaker": "A",
+      "label": 0,
+      "gap": 2.05,
+      "probability": 0.8498,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 41.93,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.98,
+      "probability": 0.3475,
+      "inferenceMs": 147.4
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 115.24,
+      "speaker": "B",
+      "label": 0,
+      "gap": 1.98,
+      "probability": 0.0051,
+      "inferenceMs": 147.9
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 334.14,
+      "speaker": "D",
+      "label": 0,
+      "gap": 2.05,
+      "probability": 0.0088,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 371.98,
+      "speaker": "D",
+      "label": 0,
+      "gap": 2.41,
+      "probability": 0.9836,
+      "inferenceMs": 147.5
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 380.76,
+      "speaker": "D",
+      "label": 0,
+      "gap": 2.22,
+      "probability": 0.9381,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 426.15,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.46,
+      "probability": 0.0064,
+      "inferenceMs": 148.7
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 437.71,
+      "speaker": "D",
+      "label": 0,
+      "gap": 2.37,
+      "probability": 0.2076,
+      "inferenceMs": 147.9
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 695.16,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.28,
+      "probability": 0.9786,
+      "inferenceMs": 147.8
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 798.39,
+      "speaker": "D",
+      "label": 0,
+      "gap": 2.83,
+      "probability": 0.8341,
+      "inferenceMs": 148.6
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 1054.37,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.55,
+      "probability": 0.0232,
+      "inferenceMs": 147.6
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 1085.77,
+      "speaker": "D",
+      "label": 0,
+      "gap": 1.33,
+      "probability": 0.0426,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 352.64,
+      "speaker": "C",
+      "label": 0,
+      "gap": 1.41,
+      "probability": 0.0091,
+      "inferenceMs": 147.9
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 358.83,
+      "speaker": "C",
+      "label": 0,
+      "gap": 1.37,
+      "probability": 0.1889,
+      "inferenceMs": 148.3
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 361.17,
+      "speaker": "C",
+      "label": 0,
+      "gap": 2.42,
+      "probability": 0.9523,
+      "inferenceMs": 147.9
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 638.24,
+      "speaker": "C",
+      "label": 0,
+      "gap": 1.7,
+      "probability": 0.8643,
+      "inferenceMs": 147.7
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 668.29,
+      "speaker": "C",
+      "label": 0,
+      "gap": 1.35,
+      "probability": 0.3564,
+      "inferenceMs": 148.2
+    },
+    {
+      "meeting": "ES2007a",
+      "time": 924.94,
+      "speaker": "C",
+      "label": 0,
+      "gap": 1.35,
+      "probability": 0.4803,
+      "inferenceMs": 147.5
+    }
+  ]
+}
