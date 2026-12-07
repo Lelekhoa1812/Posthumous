@@ -46,4 +46,24 @@ Raw: `docs/quality/probes/smart-turn-ami-turns.json` (mixed variant, last run).
 
 Reading: the strict variant is too small to trust (14 cases). The mixed variant is the better estimate but is contaminated: the 8 s window holds other voices, which the model was not trained on. Even so, at the production threshold of 0.38 the model recalls only about half of real turn yields (recall 0.54). A complete turn that scores below 0.38 falls back to the 1.5 s or 3.0 s windows.
 
-Next: single-talker channels (AMI Headset-0 to Headset-3) remove the mixing contamination and are closer to a phone microphone. They are not yet downloaded.
+Raw (ES2002a only, permissive, per-speaker channels): `docs/quality/probes/smart-turn-ami-turns-channels.json`. 73 cases (56 / 17), AUC 0.67 (bootstrap 95 % CI 0.49 to 0.83).
+
+## Third probe: single-talker channels, three meetings (AMI ES2002a, ES2003a, ES2004a)
+
+Audio: per-speaker headset channels (`<meeting>.Headset-0` to `Headset-3`, 16 kHz mono). Each speaker letter maps to one channel by an exhaustive one-to-one permutation that maximises summed log energy over that speaker's annotated words. The mapping was A→0, B→1, C→2, D→3 in all three meetings. Headset bleed from other speakers remains, so the strict variant drops any case with another speaker in the 8 s window. Labels as in the second probe. Scored at 400 ms into the silence.
+
+| Variant | Cases (complete / incomplete) | Per meeting (complete / incomplete) | AUC (95 % bootstrap CI) | Accuracy at 0.38 | Precision complete at 0.38 | Recall complete at 0.38 | Incomplete pauses judged complete at 0.38 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Strict | 40 (30 / 10) | ES2002a 8/6, ES2003a 11/2, ES2004a 11/2 | 0.74 (0.56 to 0.89) | 0.60 | 0.85 | 0.57 | 0.30 |
+| Permissive | 172 (140 / 32) | ES2002a 56/17, ES2003a 31/5, ES2004a 53/10 | 0.62 (0.50 to 0.74) | 0.56 | 0.86 | 0.54 | 0.375 |
+
+Raw: `docs/quality/probes/smart-turn-ami-turns-channels-3m-strict.json` and `docs/quality/probes/smart-turn-ami-turns-channels-3m-permissive.json`. Inference p50 144 to 146 ms, p95 147 to 150 ms.
+
+Reading:
+
+1. **Channels separate the classes better than the mix, but the evidence is thin.** Strict AUC is 0.74 against 0.64 for the mixed single-meeting run. Its interval is wide (0.56 to 0.89) because only 10 cases are incomplete. Pooled permissive AUC is 0.62, and its lower bound sits at chance.
+2. **At the production threshold 0.38 precision is high and recall is about half.** Precision is 0.85 to 0.86, so a "complete" verdict is usually right. Recall is 0.54 to 0.57, so about half of real turn yields score below 0.38. Those turns fall back to the 1.5 s or 3.0 s windows, which costs latency rather than wrong interruptions.
+3. **A minority of mid-turn pauses would end early.** 30 % (strict) to 37.5 % (permissive) of incomplete pauses score above 0.38. Those are premature end-of-turn events, the main risk of lowering the threshold.
+4. **C-G1 is partly supported.** The 400 ms verdict is informative but weak on conversational speech, and it misses about half of real yields. Whether to change the window, threshold or silence policy is still open. The incomplete class is small (10 strict, 32 permissive), so no production change should follow from these numbers alone.
+
+Limits: AMI is a recorded meeting with headset bleed, not a phone call. Energy-based channel mapping can misassign a speaker if two speakers overlap heavily. The AMI licence is unresolved (the Edinburgh page says CC BY 4.0, OpenSLR lists CC BY-NC-SA 2.0), so the audio stays local and git-ignored and only derived metrics are committed. The probe is local, uses no paid API, and publishes nothing.
