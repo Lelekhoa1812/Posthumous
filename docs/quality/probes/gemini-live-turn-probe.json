@@ -1,0 +1,198 @@
+{
+  "model": "models/gemini-3.1-flash-live-preview",
+  "date": "2026-12-07",
+  "speech": "synthetic (macOS say)",
+  "repeats": 5,
+  "summary": {
+    "default": {
+      "n": 5,
+      "medianMs": 1344,
+      "minMs": 1230,
+      "maxMs": 1404,
+      "errors": 0
+    },
+    "silence500": {
+      "n": 5,
+      "medianMs": 1153,
+      "minMs": 1077,
+      "maxMs": 1271,
+      "errors": 0
+    },
+    "silence800": {
+      "n": 5,
+      "medianMs": 1164,
+      "minMs": 1143,
+      "maxMs": 1249,
+      "errors": 0
+    },
+    "silence2000": {
+      "n": 5,
+      "medianMs": 2394,
+      "minMs": 2379,
+      "maxMs": 2446,
+      "errors": 0
+    }
+  },
+  "results": [
+    {
+      "condition": "default",
+      "phraseIndex": 0,
+      "speechMs": 2913,
+      "latencyMs": 1344,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "default",
+      "phraseIndex": 1,
+      "speechMs": 3256,
+      "latencyMs": 1404,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "default",
+      "phraseIndex": 2,
+      "speechMs": 2518,
+      "latencyMs": 1233,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "default",
+      "phraseIndex": 3,
+      "speechMs": 2684,
+      "latencyMs": 1349,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "default",
+      "phraseIndex": 0,
+      "speechMs": 2913,
+      "latencyMs": 1230,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "silence500",
+      "phraseIndex": 0,
+      "speechMs": 2913,
+      "latencyMs": 1123,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "silence500",
+      "phraseIndex": 1,
+      "speechMs": 3256,
+      "latencyMs": 1271,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "silence500",
+      "phraseIndex": 2,
+      "speechMs": 2522,
+      "latencyMs": 1077,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "silence500",
+      "phraseIndex": 3,
+      "speechMs": 2684,
+      "latencyMs": 1232,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "silence500",
+      "phraseIndex": 0,
+      "speechMs": 2885,
+      "latencyMs": 1153,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "silence800",
+      "phraseIndex": 0,
+      "speechMs": 2913,
+      "latencyMs": 1143,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "silence800",
+      "phraseIndex": 1,
+      "speechMs": 3256,
+      "latencyMs": 1236,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "silence800",
+      "phraseIndex": 2,
+      "speechMs": 2522,
+      "latencyMs": 1156,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "silence800",
+      "phraseIndex": 3,
+      "speechMs": 2684,
+      "latencyMs": 1249,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "silence800",
+      "phraseIndex": 0,
+      "speechMs": 2913,
+      "latencyMs": 1164,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "silence2000",
+      "phraseIndex": 0,
+      "speechMs": 2913,
+      "latencyMs": 2381,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "silence2000",
+      "phraseIndex": 1,
+      "speechMs": 3256,
+      "latencyMs": 2446,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "silence2000",
+      "phraseIndex": 2,
+      "speechMs": 2518,
+      "latencyMs": 2379,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "silence2000",
+      "phraseIndex": 3,
+      "speechMs": 2684,
+      "latencyMs": 2433,
+      "turnComplete": false,
+      "error": null
+    },
+    {
+      "condition": "silence2000",
+      "phraseIndex": 0,
+      "speechMs": 2913,
+      "latencyMs": 2394,
+      "turnComplete": false,
+      "error": null
+    }
+  ]
+}

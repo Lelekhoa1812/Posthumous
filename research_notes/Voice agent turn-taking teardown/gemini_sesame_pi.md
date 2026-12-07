@@ -1,12 +1,12 @@
 # Turn-taking teardown: Gemini Live, Sesame, Pi
 
-Research date: 2026-12-07. Public sources only. No paid calls and no live Gemini probe.
+Research date: 2026-12-07. Public sources, plus one free-tier live probe of Gemini Live later the same day (see the Live probe section). No paid calls.
 
 Grades: VERIFIED = page fetched with WebFetch this session (text is a model-processed extraction, not raw HTML). SNIPPET-ONLY = search-result text, page not opened. UNVERIFIED = memory or inference with no source.
 
 Tool budget: about 20 calls, over the 15-call guideline. Parallel web calls were rejected by the auto-mode classifier and reissued one at a time. Two planned fetches (Vertex proactive-audio page, Gemini overview page) were not re-fetched this session.
 
-Probe status: GEMINI_API_KEY is present in the project `.env` (name checked only; value not read or printed). I did not run a live probe because the free-tier status of the key was not confirmed. A probe would need the user's confirmation first.
+Probe status: a live probe ran on 2026-12-07 after the owner approved the free tier only. The key is read from the project `.env` by `scripts/probes/gemini-live-turn-probe.mjs` and is never printed or written. Results: `docs/quality/probes/gemini-live-turn-probe.json`.
 
 ## Gemini Live (Google)
 
@@ -178,9 +178,22 @@ Not covered in the existing notes. This is new material.
 - [Maginative, Pi voice launch](https://www.maginative.com/article/pi-now-lets-you-talk-back-and-forth-with-ai-like-you-would-with-a-friend): 8 July 2023; fetched 2026-12-07.
 - SNIPPET-ONLY, not opened: [Vertex proactive audio](https://cloud.google.com/vertex-ai/generative-ai/docs/live-api/proactive-audio); [Google AI forum feature proposal](https://discuss.ai.google.dev/t/feature-proposal-full-duplex-audio-continuous-conversational-flow-for-gemini-live-antigravity/198232); [TechRadar Sesame review](https://www.techradar.com/computing/artificial-intelligence/i-tried-the-most-realistic-ai-voice-companion-ever-created-if-chatgpt-or-gemini-ever-gets-this-good-reality-is-in-trouble); [PCWorld Sesame review](https://www.pcworld.com/article/3151873/sesame-ai-voice-app-is-the-best-ive-tested-thats-what-worries-me.html); [Hugging Face CSM-1B model card](https://huggingface.co/sesame/csm-1b).
 
+## Live probe (2026-12-07)
+
+Setup: model `models/gemini-3.1-flash-live-preview`; automatic activity detection with the server default, then `silenceDurationMs` of 500, 800 and 2000 ms; five runs per condition. Speech is synthetic (macOS `say`), so no person's voice was sent. The clip is streamed in real time and the timer starts when the clip ends. The reported latency is the time from the end of speech to the first model audio chunk, so it includes server end-of-speech wait plus generation.
+
+| Condition | Median ms | Range ms | Errors |
+| --- | --- | --- | --- |
+| Server default | 1344 | 1230 to 1404 | 0 |
+| silenceDurationMs 500 | 1153 | 1077 to 1271 | 0 |
+| silenceDurationMs 800 | 1164 | 1143 to 1249 | 0 |
+| silenceDurationMs 2000 | 2394 | 2379 to 2446 | 0 |
+
+Reading: the default sits near the 500 to 800 ms settings, not near 2000 ms. Moving from 500 to 2000 ms added about 1.24 s, against a 1.5 s setting change, so generation time is a fixed part of every figure. Five runs per condition with synthetic speech is a small sample. It does not show the default silence value directly, and it does not test barge-in, echo or backchannels. Free-tier status of the key is not shown by the API, so the owner's approval rests on the key being a free-tier key.
+
 ## Open items for a follow-up pass
 1. Open the Vertex proactive-audio page and confirm the backchannel wording.
 2. Find an official source for the `silenceDurationMs` limit, or confirm none exists.
 3. Open the Sesame product or demo page and any engineering post. None were found in search.
 4. Find any Pi or Inflection engineering or product post on voice. None found.
-5. If the user confirms the Gemini key is on the free tier, a small live probe could measure time-to-first-audio and barge-in on the configured silence value. Not run.
+5. Done 2026-12-07: time-to-first-audio on the default and fixed silence windows (Live probe section). Barge-in on Gemini Live is not yet probed.
