@@ -113,6 +113,8 @@ async function writeStory(tx: Tx, actorId: string, traceId: string | null, input
       kms_key_ref: null,
       state: "AVAILABLE",
       deletion_due_at: null,
+      // Set before RETURNING: the blob must pass the SELECT policy for its uploader (migration 0049, review R7).
+      uploader_account_id: actorId,
     })
     .returning("id")
     .executeTakeFirstOrThrow();

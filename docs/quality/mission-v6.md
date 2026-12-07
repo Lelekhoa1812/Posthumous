@@ -36,15 +36,15 @@ Started 2026-12-07. Continues `mission-v5.md` (kept for history; its c63–c78 r
 | R2 | Talk room: mic left live if unmounted during the permission prompt; blob URL leak after unmount; no `nosniff` on original route; Smart Turn fetch had no timeout | fixed, unit tests pass |
 | R3 | Erasure storage-stage counts: failed stage recorded 0, a retry overwrote the running total, and retries recounted objects already removed | fixed in Wave 18, shipped `0b7697b` (`0048`). Counts are per object that existed: `deleteObjectWithReceipt` returns `existed`, a missing key is a 404, and any other head error fails closed. Unit 3 new, live heartbeat test added; `0048` on `test` and production; CI green; smoke 8/8 |
 | R4 | Stale `RUNNING` erasure reclaim (20 min) had no heartbeat, so a live slow stage could be reclaimed and run twice | fixed in Wave 18 (`0b7697b`): worker touches the request every 60 s of storage progress (`app.touch_erasure_request`, `0048`, worker-only, own workspace, RUNNING only). Residual: a single S3 call blocked for more than 20 min is still reclaimable; no lease token yet |
-| R5 | `accept_invitation` returns the invitation role even when an existing membership has a higher one (response and audit only) | open, low |
+| R5 | `accept_invitation` returns the invitation role even when an existing membership has a higher one (response and audit only) | fixed `37cf197`: accept returns the most privileged active membership, with a live regression test (EXECUTOR accepting a VIEWER invite gets EXECUTOR). The `memberships` unique index is per role, so accept adds a row rather than skipping |
 | R6 | `invite-accept.tsx` shows generic copy for `invitation_email_mismatch`; `completeInviteAccept` returns only a boolean | open, UX |
-| R7 | `blobs` SELECT for CONTRIBUTOR has no uploader or state filter | open, metadata only |
+| R7 | `blobs` SELECT for CONTRIBUTOR has no uploader or state filter | in progress: `0049` adds `blobs.uploader_account_id` (backfilled from the asset or upload), narrows CONTRIBUTOR to own blobs, and bumps `policy_epoch`. Applied on `test`; db integration 58/58 with 4 new RLS tests. Story writer sets the uploader before `RETURNING`. Production apply and push follow CI on the R5 commit |
 
 ## Backlog from the benchmark report (ranked by impact, then effort)
 
 | Id | Item | Done check |
 | --- | --- | --- |
-| P1 | Passkey or security-key option on step-up (no WebAuthn code exists today; step-up is an emailed code with a 10-minute grant) | Route test: step-up offers a passkey when enrolled; forward-only migration for credentials with `policy_epoch` bump |
+| P1 | Passkey or security-key option on step-up (no WebAuthn code exists today; step-up is an emailed code with a 10-minute grant) | **Design step done 2026-12-07:** `docs/adr/0012-passkey-second-factor.md` (Proposed). Verified on Neon's docs (Supported plugins, updated 2 Nov 2026) that passkey is not a managed Better Auth plugin, so the options are wait for Neon, app-side WebAuthn, or replace Neon Auth. Needs an owner decision before code. Done check: route test: step-up offers a passkey when enrolled; forward-only migration for credentials with `policy_epoch` bump |
 | P2 | Three-level citation labels (supported, partial, not) with evidence sets; strict and lenient precision | Precision reported both ways; judge–human kappa on a stratified sample |
 | P3 | Judges run in both orders; disagreement rate as a health metric | Reported every run; threshold set on a held-out split |
 | P4 | Interval gates: resample by question; minimum claim counts for failure gates (Wilson and zero-failure bounds already exist in `packages/evaluation/src/eval/metrics.ts`) | 95% lower bound on coverage; upper bound on unsupported; about 300 claims for < 1% |

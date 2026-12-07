@@ -637,3 +637,66 @@ describe("Migration 0046: 14-table least-privilege RLS", () => {
     expect(Number(workerRes.rows[0]?.e)).toBeGreaterThan(Number(ownerRes.rows[0]?.e));
   });
 });
+
+describe("Migration 0049: CONTRIBUTOR reads only the blobs they uploaded (review R7)", () => {
+  let contributorBlob: string;
+  let ownerBlob: string;
+
+  beforeAll(async () => {
+    await withOwner(async (tx) => {
+      const rows = await tx
+        .insertInto("blobs")
+        .values([
+          { workspace_id: ws, bucket: "test-bucket", object_key: `ws/${ws}/r7-contrib-${run}`, state: "AVAILABLE", uploader_account_id: contributor },
+          { workspace_id: ws, bucket: "test-bucket", object_key: `ws/${ws}/r7-owner-${run}`, state: "AVAILABLE", uploader_account_id: owner },
+        ])
+        .returning("id")
+        .execute();
+      contributorBlob = rows[0]!.id;
+      ownerBlob = rows[1]!.id;
+    });
+  });
+
+  it("a CONTRIBUTOR sees their own blob and not another uploader's or an unattributed blob", async () => {
+    const seen = await withActor({ accountId: contributor }, (tx) =>
+      tx.selectFrom("blobs").select("id").where("workspace_id", "=", ws).execute(),
+    );
+    const ids = seen.map((r) => r.id);
+    expect(ids).toContain(contributorBlob);
+    expect(ids).not.toContain(ownerBlob);
+    expect(ids).not.toContain(blobId);
+  });
+
+  it("stewards still read every blob in the workspace", async () => {
+    const seen = await withActor({ accountId: owner }, (tx) =>
+      tx.selectFrom("blobs").select("id").where("workspace_id", "=", ws).execute(),
+    );
+    const ids = seen.map((r) => r.id);
+    expect(ids).toEqual(expect.arrayContaining([contributorBlob, ownerBlob, blobId]));
+  });
+
+  it("a CONTRIBUTOR can insert and read back a blob attributed to themselves (story write path)", async () => {
+    const id = await withActor({ accountId: contributor }, async (tx) =>
+      (
+        await tx
+          .insertInto("blobs")
+          .values({ workspace_id: ws, bucket: "test-bucket", object_key: `ws/${ws}/r7-self-${run}`, state: "AVAILABLE", uploader_account_id: contributor })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id,
+    );
+    expect(id).toBeTruthy();
+  });
+
+  it("a CONTRIBUTOR cannot insert a blob attributed to someone else, because RETURNING fails the SELECT policy", async () => {
+    await expect(
+      withActor({ accountId: contributor }, (tx) =>
+        tx
+          .insertInto("blobs")
+          .values({ workspace_id: ws, bucket: "test-bucket", object_key: `ws/${ws}/r7-spoof-${run}`, state: "AVAILABLE", uploader_account_id: owner })
+          .returning("id")
+          .executeTakeFirstOrThrow(),
+      ),
+    ).rejects.toThrow(/row-level security/i);
+  });
+});

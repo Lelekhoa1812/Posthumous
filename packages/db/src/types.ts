@@ -148,6 +148,7 @@ export interface Blobs {
   size_bytes: Int8 | null;
   sniffed_mime: string | null;
   state: Generated<string>;
+  uploader_account_id: string | null;
   storage_region: Generated<string>;
   version_id: string | null;
   workspace_id: string;
