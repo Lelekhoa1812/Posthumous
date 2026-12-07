@@ -375,4 +375,36 @@ describe.skipIf(!runIntegration)("invitations on a frozen memorial", () => {
 
     await db.closeDb();
   }, 120_000);
+
+  it("accept returns the existing higher membership role, not the lower invitation role (review R5)", async () => {
+    const helpers = await import("./helpers");
+    const db = await import("@posthumous/db");
+    const services = await import("../../src/index");
+    const owner = await helpers.fixtureAccount(helpers.fixtureIdent("r5-owner", run));
+    const invitee = await helpers.fixtureAccount(helpers.fixtureIdent("r5-invitee", run));
+    helpers.installStepUpMock();
+    await helpers.grantStepUp(owner);
+    await helpers.attestAdult(owner);
+    await helpers.attestAdult(invitee);
+
+    const ws = await services.createWorkspace({ accountId: owner }, { name: `R5 ${run}` });
+    const subjectId = (await services.createSubject({ accountId: owner }, { workspaceId: ws.id, displayName: `R5 subj ${run}`, locale: "en" })).id;
+
+    // The invitee already holds an EXECUTOR seat on this subject. A VIEWER invitation must not report VIEWER.
+    await db.withOwner(async (tx) => {
+      await tx
+        .insertInto("memberships")
+        .values({ workspace_id: ws.id, account_id: invitee, subject_id: subjectId, role: "EXECUTOR", granted_by: owner, status: "ACTIVE" })
+        .execute();
+    });
+
+    const inv = await services.createInvitation(
+      { accountId: owner },
+      { subjectId, role: "VIEWER", expiresAt: new Date(Date.now() + 3_600_000).toISOString() },
+    );
+    const accepted = await services.acceptInvitation({ accountId: invitee }, { token: inv.token! });
+    expect(accepted).toMatchObject({ workspaceId: ws.id, subjectId, role: "EXECUTOR" });
+
+    await db.closeDb();
+  }, 120_000);
 });

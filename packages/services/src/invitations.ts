@@ -309,6 +309,23 @@ function mapAcceptInvitationError(err: unknown): never {
   throw err;
 }
 
+/** Most to least privileged, for the roles an invitation can grant. Mirrors the role arrays in the RLS policies. */
+const ROLE_PRIVILEGE_ORDER = ["OWNER", "SUBJECT", "EXECUTOR", "REVIEWER", "CONTRIBUTOR", "VIEWER"] as const;
+
+function mostPrivilegedRole(roles: readonly string[]): string | undefined {
+  let best: string | undefined;
+  let bestRank = Number.POSITIVE_INFINITY;
+  for (const role of roles) {
+    const rank = (ROLE_PRIVILEGE_ORDER as readonly string[]).indexOf(role);
+    const effective = rank === -1 ? Number.POSITIVE_INFINITY - 1 : rank;
+    if (best === undefined || effective < bestRank) {
+      best = role;
+      bestRank = effective;
+    }
+  }
+  return best;
+}
+
 async function acceptTokenBody(
   tx: import("@posthumous/db").Tx,
   actor: ServiceActor,
@@ -322,7 +339,10 @@ async function acceptTokenBody(
   let invitationId: string | undefined;
   let workspaceId: string | undefined;
   let subjectId: string | undefined;
-  let role: string | undefined;
+  // Accepting adds the invitation's role as its own membership row (unique per role), so an account can already hold
+  // a stronger role on this subject. The effective role is the most privileged active membership; the invitation role
+  // is only the fallback when no row is read back.
+  let invitationRole: string | undefined;
 
   if (returnsTable) {
     const res = await sql<{
@@ -341,7 +361,7 @@ async function acceptTokenBody(
     invitationId = row.invitation_id;
     workspaceId = row.workspace_id;
     subjectId = row.subject_id;
-    role = row.role;
+    invitationRole = row.role;
   } else {
     const ws = await sql<{ id: string }>`select app.accept_invitation(${hash}) as id`
       .execute(tx)
@@ -355,17 +375,19 @@ async function acceptTokenBody(
     subjectId = subjectRow.rows[0]?.subject_id;
     if (!subjectId) throw new ServiceError("invalid", "invitation_not_valid");
 
-    const membership = await tx
-      .selectFrom("memberships")
-      .select("role")
-      .where("workspace_id", "=", workspaceId)
-      .where("subject_id", "=", subjectId)
-      .where("account_id", "=", actor.accountId)
-      .where("status", "=", "ACTIVE")
-      .orderBy("created_at", "desc")
-      .executeTakeFirst();
-    role = membership?.role ?? "VIEWER";
+    // Legacy signature returns no role: the membership read below is authoritative.
+    invitationRole = "VIEWER";
   }
+
+  const activeRoles = await tx
+    .selectFrom("memberships")
+    .select("role")
+    .where("workspace_id", "=", workspaceId)
+    .where("subject_id", "=", subjectId)
+    .where("account_id", "=", actor.accountId)
+    .where("status", "=", "ACTIVE")
+    .execute();
+  const role = mostPrivilegedRole(activeRoles.map((r) => r.role)) ?? invitationRole ?? "VIEWER";
 
   if (recordDisclosure) {
     await sql`
