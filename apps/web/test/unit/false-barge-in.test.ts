@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { repairRoute } from "../../src/lib/talk/false-barge-in";
 import {
   isBackchannelOrNonSpeech,
   isDecisiveInterruption,
@@ -350,5 +351,34 @@ describe("isRepeatRequest: repair requests replay the last answer instead of ask
   it("does not match a backchannel or a pause command", () => {
     expect(isRepeatRequest("yeah", "en")).toBe(false);
     expect(isRepeatRequest("wait", "en")).toBe(false);
+  });
+});
+
+describe("repairRoute (where a repeat request goes)", () => {
+  const base = { text: "sorry, what?", locale: "en" as const, held: false, localPause: false, speaking: false, handoff: false, hasAnswer: true };
+
+  it("routes a repeat during a held barge-in or a local pause to replay, before any planner call", () => {
+    expect(repairRoute({ ...base, held: true })).toBe("replay_held");
+    expect(repairRoute({ ...base, localPause: true })).toBe("replay_local_pause");
+    expect(repairRoute({ ...base, text: "nói lại đi", locale: "vi", held: true })).toBe("replay_held");
+  });
+
+  it("stops the current answer and replays it when speaking, and replays when idle", () => {
+    expect(repairRoute({ ...base, speaking: true })).toBe("replay_speaking");
+    expect(repairRoute(base)).toBe("replay_idle");
+  });
+
+  it("drops a repeat during a thinking-cue handoff rather than doubling the answer", () => {
+    expect(repairRoute({ ...base, handoff: true })).toBe("swallow_handoff");
+  });
+
+  it("sends the request to the planner when there is no answer to repeat", () => {
+    expect(repairRoute({ ...base, hasAnswer: false })).toBe("not_repair");
+    expect(repairRoute({ ...base, held: true, hasAnswer: false })).toBe("not_repair");
+  });
+
+  it("leaves ordinary questions and pause or resume commands alone", () => {
+    expect(repairRoute({ ...base, text: "when did grandfather move to Sydney?", held: true })).toBe("not_repair");
+    expect(repairRoute({ ...base, text: "hold on", held: true })).toBe("not_repair");
   });
 });

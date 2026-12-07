@@ -413,3 +413,37 @@ export function isRepeatRequest(text: string, locale?: "en" | "vi"): boolean {
   const core = trimmed.join(" ");
   return EN_REPEAT_REQUESTS.has(core) || VI_REPEAT_REQUESTS.has(core);
 }
+
+/**
+ * Where a repeat request ("sorry, what?", "nói lại đi") goes. Pure, so the Talk room's routing is unit-tested.
+ * - replay_held / replay_local_pause: the request interrupted a held barge-in or a local pause; the interruption
+ *   stands and the last answer replays from its start.
+ * - replay_speaking: the agent is speaking and nothing is held; the current answer stops and the last one replays.
+ * - replay_idle: nothing is playing; the last answer replays.
+ * - swallow_handoff: a thinking cue is handing off to an answer; the request is dropped rather than doubled.
+ * - not_repair: no repair handling; the text goes to the planner as a normal question.
+ */
+export type RepairRoute =
+  | "not_repair"
+  | "replay_held"
+  | "replay_local_pause"
+  | "replay_speaking"
+  | "replay_idle"
+  | "swallow_handoff";
+
+export function repairRoute(input: {
+  text: string;
+  locale?: "en" | "vi";
+  held: boolean;
+  localPause: boolean;
+  speaking: boolean;
+  handoff: boolean;
+  hasAnswer: boolean;
+}): RepairRoute {
+  if (!isRepeatRequest(input.text, input.locale)) return "not_repair";
+  if (input.held) return input.hasAnswer ? "replay_held" : "not_repair";
+  if (input.localPause) return input.hasAnswer ? "replay_local_pause" : "not_repair";
+  if (input.handoff) return "swallow_handoff";
+  if (!input.hasAnswer) return "not_repair";
+  return input.speaking ? "replay_speaking" : "replay_idle";
+}

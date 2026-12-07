@@ -21,7 +21,7 @@ import {
   isBackchannelOrNonSpeech,
   isDecisiveInterruption,
   isPauseCommand,
-  isRepeatRequest,
+  repairRoute,
   isResumeCommand,
 } from "@/lib/talk/false-barge-in";
 import { heardAtBargeIn, type HeardReport } from "@/lib/talk/heard";
@@ -635,56 +635,47 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         resumeLocalPause();
         return;
       }
-      // 3b. Repair request ("sorry, what?", "nói lại đi") with nothing held or playing: replay the last spoken answer.
-      //     No question is asked, so no retrieval or model call runs; the lines' audio is reused from the clip cache.
-      //     While the memorial is speaking, the current answer stops and the last one replays: one voice, never two.
-      if (isRepeatRequest(text, locale) && !held.current && !localPauseRef.current) {
+      // 3b. Repair request ("sorry, what?", "nói lại đi"): where it goes is decided by repairRoute (false-barge-in.ts).
+      //     Replay reuses the lines' audio from the clip cache; no question is asked and no model call runs.
+      const repairLast = [...exchanges]
+        .reverse()
+        .find((item) => item.status === "answered" && item.turnId !== null && item.lines.some((line) => line.voice === "SPEAK"));
+      const repairRouteName = repairRoute({
+        text,
+        locale,
+        held: held.current !== null,
+        localPause: localPauseRef.current !== null,
+        speaking: speaking !== null,
+        handoff: cueToAnswerHandoff,
+        hasAnswer: Boolean(repairLast && repairLast.turnId),
+      });
+      if (repairRouteName === "swallow_handoff") {
         pendingSpokenTurnRef.current = null;
-        if (cueToAnswerHandoff) return;
-        const last = [...exchanges]
-          .reverse()
-          .find((item) => item.status === "answered" && item.turnId !== null && item.lines.some((line) => line.voice === "SPEAK"));
-        if (last && last.turnId) {
-          if (speaking !== null) {
-            // Stop the current answer through the same hold-then-confirm path as an interruption, so the heard
-            // position is recorded and the unheard lines are marked before the replay starts.
-            bargeIn();
-            confirmBargeIn();
-          }
-          void playAnswer(last.requestId, {
-            turnId: last.turnId,
-            outcome: "ANSWER",
-            disclosure: "AI_REPRESENTATION",
-            safety: last.safety,
-            lines: last.lines,
-            suggestions: last.suggestions,
-            ...(last.originalClip ? { originalClip: last.originalClip } : {}),
-          });
-          return;
-        }
+        return;
       }
-      // 3c. Repair request that interrupts a held barge-in or a local pause ("what?" said over the voice): the
-      //     interruption stands (lines not yet heard stay marked) and the last answer replays from its start.
-      //     Without this, a bare "what?" went to ask() as a question, with no answer to repeat.
-      if (isRepeatRequest(text, locale) && (held.current !== null || localPauseRef.current !== null)) {
+      if (repairLast && repairLast.turnId && repairRouteName !== "not_repair") {
         pendingSpokenTurnRef.current = null;
-        const last = [...exchanges]
-          .reverse()
-          .find((item) => item.status === "answered" && item.turnId !== null && item.lines.some((line) => line.voice === "SPEAK"));
-        if (last && last.turnId) {
-          if (held.current) confirmBargeIn();
-          else settleLocalPause();
-          void playAnswer(last.requestId, {
-            turnId: last.turnId,
-            outcome: "ANSWER",
-            disclosure: "AI_REPRESENTATION",
-            safety: last.safety,
-            lines: last.lines,
-            suggestions: last.suggestions,
-            ...(last.originalClip ? { originalClip: last.originalClip } : {}),
-          });
-          return;
+        if (held.current) {
+          // The interruption stands: the heard position is recorded and unheard lines marked, then the replay starts.
+          confirmBargeIn();
+        } else if (localPauseRef.current) {
+          settleLocalPause();
+        } else if (speaking !== null) {
+          // Stop the current answer through the same hold-then-confirm path as an interruption, so the heard
+          // position is recorded before the replay starts. One voice, never two.
+          bargeIn();
+          confirmBargeIn();
         }
+        void playAnswer(repairLast.requestId, {
+          turnId: repairLast.turnId,
+          outcome: "ANSWER",
+          disclosure: "AI_REPRESENTATION",
+          safety: repairLast.safety,
+          lines: repairLast.lines,
+          suggestions: repairLast.suggestions,
+          ...(repairLast.originalClip ? { originalClip: repairLast.originalClip } : {}),
+        });
+        return;
       }
       // 4. Real question/interruption: finalise any held or locally paused turn and submit to ask().
       const sttCommitMs = monotonicMs();
