@@ -637,14 +637,20 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       }
       // 3b. Repair request ("sorry, what?", "nói lại đi") with nothing held or playing: replay the last spoken answer.
       //     No question is asked, so no retrieval or model call runs; the lines' audio is reused from the clip cache.
-      //     While the memorial is speaking, a bare "what?" is ignored rather than started as a second voice.
+      //     While the memorial is speaking, the current answer stops and the last one replays: one voice, never two.
       if (isRepeatRequest(text, locale) && !held.current && !localPauseRef.current) {
         pendingSpokenTurnRef.current = null;
-        if (speaking !== null || cueToAnswerHandoff) return;
+        if (cueToAnswerHandoff) return;
         const last = [...exchanges]
           .reverse()
           .find((item) => item.status === "answered" && item.turnId !== null && item.lines.some((line) => line.voice === "SPEAK"));
         if (last && last.turnId) {
+          if (speaking !== null) {
+            // Stop the current answer through the same hold-then-confirm path as an interruption, so the heard
+            // position is recorded and the unheard lines are marked before the replay starts.
+            bargeIn();
+            confirmBargeIn();
+          }
           void playAnswer(last.requestId, {
             turnId: last.turnId,
             outcome: "ANSWER",
