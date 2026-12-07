@@ -62,6 +62,12 @@ Started 2026-12-07. Continues `mission-v5.md` (kept for history; its c63–c78 r
 
 No malware scanner or media worker; no real TOTP or WebAuthn MFA in Neon Auth; no identity or death-verification service; dev-only shared SMTP; credential rotation and preview store isolation; paid no-retention model and speech contracts; legal sign-off X6. Time-sensitive: confirm the OAIC children's privacy code registration (due 2026-12-10, unconfirmed) before the privacy page claims anything about it.
 
+## Conversation track (2026-12-07)
+
+Full inventory, sources and evidence grades: `docs/quality/conversation-gap-inventory.md`. Ranked gaps: C-G1 end-of-turn is slower than a human gap (fallback 1.5 s; verdict target p50 800 ms); C-G2 no listener acknowledgements from the memorial's voice; C-G3 the verdict pass uses a simulated oracle, not real Smart Turn on real frames; C-G4 no first-audio budget; C-G5 echo and barge-in unverified on hardware; C-G6 Vietnamese turn cues are unlabelled; C-G7 no repair scenarios; C-G8 full-duplex not built (cascade kept on purpose, grounding needs the transcript first).
+
+Next, local and free: C-G3 and C-G5 (real-frame replay, echo tail injection), then C-G7 repair scenarios and the C-G4 budget for owner sign-off. Tuning and acknowledgements wait for the owner decisions in that file, section 5.
+
 ## Open owner questions
 
 1. P6 needs consented speakers and labelling effort for the EN+VI turn set.
