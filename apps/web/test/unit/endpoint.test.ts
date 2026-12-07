@@ -331,6 +331,14 @@ describe("endpoint: agent speaking and barge-in", () => {
     expect(ep.current).toBe("idle");
   });
 
+  it("reports the bounds of a cleared sound, so a short 'what?' can be transcribed for a repair request", () => {
+    const ep = createEndpointer();
+    ep.push({ type: "agentSpeakingStart", tMs: 0 });
+    const { out } = feed(ep, 2000, [[400, VOICED], [1000, SILENT]]);
+    const cleared = out.find((o) => o.type === "bargeInCleared");
+    expect(cleared).toEqual({ type: "bargeInCleared", tMs: 2448, startMs: 2000, endMs: 2384 });
+  });
+
   it("does not count speech inside the grace window after the agent starts, then counts from its end", () => {
     const ep = createEndpointer();
     ep.push({ type: "agentSpeakingStart", tMs: 0 });

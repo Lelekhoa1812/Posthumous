@@ -65,6 +65,11 @@ export type HandsFreeOptions = {
   onBargeInDuck?: () => void;
   /** The possible interruption was a backchannel or noise: the caller restores the memorial's voice. */
   onBargeInCleared?: () => void;
+  /**
+   * The text of a short sound said while the memorial spoke (a cleared possible interruption, such as "what?"). It is not a
+   * turn. Only a repair request should act on it; anything else is ignored by the caller.
+   */
+  onShortSound?: (text: string) => void;
   /** A turn was too quiet, or could not be transcribed. */
   onMissed: () => void;
   /** The microphone or the voice detector could not start. The caller turns the mode off. */
@@ -490,6 +495,33 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     }
   }, [clearReconnectTimer, clearRefreshTimer, openScribe, setPartial]);
 
+  /**
+   * Transcribes a possible interruption that cleared while the memorial spoke. It is not a turn, so nothing is committed
+   * and nothing is sent as a question; the caller decides from the text whether it is a repair request.
+   */
+  const transcribeShortSound = useCallback((startMs: number, endMs: number) => {
+    const { enabled, sessionId, locale, onShortSound } = latest.current;
+    if (!enabled || !sessionId || !onShortSound) return;
+    const frames = history.current.filter((frame) => frame.tMs >= startMs - PRE_ROLL_MS && frame.tMs <= endMs + PRE_ROLL_MS);
+    if (frames.length === 0) return;
+    const gen = generation.current;
+    const blob = encodeWavBlob(concatTail(frames, MAX_TURN_SAMPLES), VAD_SAMPLE_RATE);
+    void (async () => {
+      try {
+        const response = await fetch(`/api/v1/talk/${sessionId}/transcribe?locale=${locale}`, {
+          method: "POST",
+          headers: { "content-type": "audio/wav" },
+          body: blob,
+        });
+        const body = (await response.json().catch(() => null)) as { text?: string } | null;
+        const text = response.ok && body?.text ? body.text.trim() : "";
+        if (text && gen === generation.current) latest.current.onShortSound?.(text);
+      } catch {
+        // A short sound that cannot be transcribed is ignored.
+      }
+    })();
+  }, []);
+
   const handleOutput = useCallback(
     (output: EndpointOutput) => {
       if (output.type === "speechStart") {
@@ -529,6 +561,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
         latest.current.onBargeInDuck?.();
       } else if (output.type === "bargeInCleared") {
         latest.current.onBargeInCleared?.();
+        if (output.startMs !== undefined && output.endMs !== undefined) transcribeShortSound(output.startMs, output.endMs);
       } else if (output.type === "bargeIn") {
         latest.current.onBargeIn();
       } else if (output.type === "turnEnded") {
@@ -567,7 +600,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
         latest.current.onTurnDropped?.();
       }
     },
-    [clearRefreshTimer, discardStreamedTurn, getPrefetcher, judgeTurn, openScribe, resetPrefetch, send, setHearing, setPartial],
+    [clearRefreshTimer, discardStreamedTurn, getPrefetcher, judgeTurn, openScribe, resetPrefetch, send, setHearing, setPartial, transcribeShortSound],
   );
 
   useEffect(() => {

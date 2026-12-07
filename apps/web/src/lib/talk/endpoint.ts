@@ -289,8 +289,12 @@ export type EndpointOutput =
   | { type: "bargeIn"; tMs: number; startMs: number; agentPositionMs: number }
   /** Possible interruption: lower the memorial's voice now. Followed by bargeIn or bargeInCleared. */
   | { type: "bargeInDuck"; tMs: number; startMs: number }
-  /** The possible interruption ended before it was confirmed (a backchannel): restore the memorial's voice. */
-  | { type: "bargeInCleared"; tMs: number }
+  /**
+   * The possible interruption ended before it was confirmed (a backchannel): restore the memorial's voice. startMs and
+   * endMs bound the cleared sound (first and last voiced frame) when the run ended on its own, so a caller can transcribe
+   * it for a repair request ("what?"). Absent when the speaking state ended first.
+   */
+  | { type: "bargeInCleared"; tMs: number; startMs?: number; endMs?: number }
   /**
    * The pause has reached CANDIDATE_MS. The caller may answer with a turnVerdict for this pause. Emitted once per pause.
    * endMs is the last voiced frame before the pause.
@@ -430,7 +434,9 @@ export class Endpointer {
         return [];
       }
       // An unconfirmed run that breaks is noise or a backchannel: a cough, "mm", a door.
-      const cleared: EndpointOutput[] = this.run?.ducked ? [{ type: "bargeInCleared", tMs }] : [];
+      const cleared: EndpointOutput[] = this.run?.ducked
+        ? [{ type: "bargeInCleared", tMs, startMs: this.run.startMs, endMs: this.run.lastMs }]
+        : [];
       this.run = null;
       return cleared;
     }
