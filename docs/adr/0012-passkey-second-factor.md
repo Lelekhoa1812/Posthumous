@@ -1,6 +1,7 @@
 # ADR 0012: Passkey or security key as a second factor
 
-- Status: Proposed (2026-12-07). Needs an owner decision on option A, B or C before implementation starts
+- Status: Accepted (2026-12-07), option B chosen by the owner. Implementation: migrations `0050`–`0053`, `packages/services/src/passkeys.ts`, routes under `/api/v1/passkeys` and `/api/v1/step-up/passkey`, and `/app/security`.
+- Decisions taken by the ADR's recommendations, to confirm: passkey is an extra option and the email code stays as fallback (decision 2); attestation `none` (decision 4); RP ID and origins come from `WEBAUTHN_RP_ID` and `WEBAUTHN_ORIGINS`. Production stays unavailable (fail closed) until those are set (decision 3).
 - Spec: BUILD.md §3 (identity), ADR 0003 (Neon Auth, known gap 1: no MFA), `docs/ops/release-readiness.md` §5 P0 "no real second factor"
 - Mission: `docs/quality/mission-v6.md` item P1
 
@@ -30,7 +31,7 @@ Upstream Better Auth ships a passkey plugin (`@better-auth/passkey`, built on Si
 
 Option B, if the Managed Better Auth roadmap shows no passkey date within the next release window. Keep the email code as the fallback, so a user without a passkey is never locked out of step-up. Revisit option A if Neon ships the plugin before B is implemented.
 
-## Owner decisions needed
+## Owner decisions (decision 1 is recorded; 2 to 4 are open for confirmation)
 
 1. Choose A, B or C. (Recommendation: B, unless the roadmap shows a date.)
 2. Should the passkey replace the email code for step-up, or stay as an extra option? (Recommendation: extra option, with email as fallback.)

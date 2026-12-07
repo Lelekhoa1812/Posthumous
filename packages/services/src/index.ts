@@ -12,6 +12,15 @@ export {
   verifyStepUp,
   type StepUpSender,
 } from "./step-up";
+export {
+  beginPasskeyRegistration,
+  beginPasskeyStepUp,
+  finishPasskeyRegistration,
+  finishPasskeyStepUp,
+  listPasskeys,
+  relyingPartyFromEnv,
+  revokePasskey,
+} from "./passkeys";
 
 export { createWorkspace, listMyWorkspaces } from "./workspaces";
 export { createSubject, getSubject, transitionSubject } from "./subjects";

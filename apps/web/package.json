@@ -26,6 +26,7 @@
     "@react-three/fiber": "9.8.2",
     "@react-three/postprocessing": "3.2.2",
     "@ricky0123/vad-web": "0.0.31",
+    "@simplewebauthn/browser": "14.0.0",
     "@upstash/redis": "1.41.1",
     "@vercel/config": "^0.15.1",
     "@vercel/functions": "3.12.0",

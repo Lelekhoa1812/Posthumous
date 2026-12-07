@@ -62,7 +62,7 @@ export function stepUpAttemptsLeft(attemptsUsed: number): number {
 
 const SESSION_FINGERPRINT_RE = /^[0-9a-f]{64}$/;
 
-function normaliseSessionFingerprint(value: string | null | undefined): string | null {
+export function normaliseSessionFingerprint(value: string | null | undefined): string | null {
   if (value == null) return null;
   if (!SESSION_FINGERPRINT_RE.test(value)) {
     throw new ServiceError("invalid", "invalid_session_fingerprint");

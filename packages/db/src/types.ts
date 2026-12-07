@@ -753,6 +753,30 @@ export interface StepUpChallenges {
   session_fingerprint: Generated<string | null>;
 }
 
+export interface WebauthnCredentials {
+  account_id: string;
+  counter: Generated<string>;
+  created_at: Generated<Timestamp>;
+  credential_id: Buffer;
+  id: Generated<string>;
+  label: Generated<string>;
+  last_used_at: Timestamp | null;
+  public_key: Buffer;
+  revoked_at: Timestamp | null;
+  transports: Generated<string[]>;
+}
+
+export interface WebauthnChallenges {
+  account_id: string;
+  challenge: string;
+  consumed_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  purpose: string;
+  session_fingerprint: string | null;
+}
+
 export interface StepUpGrants {
   account_id: string;
   challenge_id: string;
@@ -957,6 +981,8 @@ export interface DB {
   speech_usage: SpeechUsage;
   step_up_challenges: StepUpChallenges;
   step_up_grants: StepUpGrants;
+  webauthn_credentials: WebauthnCredentials;
+  webauthn_challenges: WebauthnChallenges;
   subjects: Subjects;
   turn_steps: TurnSteps;
   turns: Turns;
