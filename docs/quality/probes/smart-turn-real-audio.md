@@ -72,7 +72,7 @@ Same method as the third probe, with two more meetings (ES2005a, ES2007a). The p
 
 | Variant | Cases (complete / incomplete) | Per meeting (complete / incomplete) | AUC (95 % bootstrap CI) | Accuracy at 0.38 | Precision at 0.38 | Recall at 0.38 | Incomplete pauses judged complete at 0.38 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Strict | 47 (36 / 11) | ES2002a 8/6, ES2003a 11/2, ES2004a 11/2, ES2005a 2/0, ES2007a 15/1 | 0.72 (0.55 to 0.87) | 0.57 | 0.87 | 0.55 | 0.36 |
+| Strict | 58 (47 / 11) | ES2002a 8/6, ES2003a 11/2, ES2004a 11/2, ES2005a 2/0, ES2007a 15/1 | 0.72 (0.55 to 0.87) | 0.57 | 0.87 | 0.55 | 0.36 |
 | Permissive | 313 (264 / 49) | ES2002a 56/17, ES2003a 31/5, ES2004a 53/10, ES2005a 17/4, ES2007a 107/13 | 0.63 (0.53 to 0.72) | 0.55 | 0.89 | 0.53 | 0.37 |
 
 Inference p50 144 to 146 ms, p95 147 to 149 ms.
