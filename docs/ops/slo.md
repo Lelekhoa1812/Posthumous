@@ -19,8 +19,18 @@ Run it with `.env` loaded. It reads `turns.stage_timings`, `turns.state`, `turns
 | Outcome unknown rate | ≤ 0.1 % | A step that may have run and was not repeated; each one needs a look |
 | Server time across recorded stages, p95 | ≤ 8 s | The turn route budget is 60 s; voice-to-voice targets (1.5 s / 2.5 s, `docs/quality/human-likeness-protocol.md`) need the server well under this, so this is a ceiling, not the goal |
 | Abstain rate | report; alert on a week-on-week change over 15 points | Abstaining is correct when the records are silent, so a level is not a fault; a sudden change is |
+| Speech end to first audio (client-side, see below) | p50 ≤ 1.2 s, p95 ≤ 2.0 s; measurement target | Two-human pacing: a reply that starts after about 2 s feels like a stall |
 
 Client-side voice timings (speech end to first audio) come from `window.__talkLatency` (T9) and are not stored server-side.
+
+### First-audio budget (client-side measurement target)
+
+Adopted by the owner on 2026-12-07 as a measurement target, not yet a release gate. Speech end to first audio, measured in the browser from `window.__talkLatency`, is checked by `firstAudioBudget` in `apps/web/src/lib/talk/conversation-metrics.ts` (unit-tested):
+
+- p50 ≤ 1.2 s (`FIRST_AUDIO_P50_BUDGET_MS`)
+- p95 ≤ 2.0 s (`FIRST_AUDIO_P95_BUDGET_MS`)
+
+Each run reports `pass`, `fail` or `no_data` for each percentile. No production traffic exists yet (finding 2 below), so the check runs against the browser E2E and any owner-approved test run. Turn end reasons (`silence`, `incomplete_window`, `backchannel`, `model`, `max_length`) are recorded so the share of each can be reviewed against this budget.
 
 ## First reading: test branch, 30 days to 2026-12-03
 
