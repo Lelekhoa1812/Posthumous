@@ -23,7 +23,7 @@ export function LegalPage({ doc, locale }: { doc: LegalDoc; locale: AppLocale })
       <header className={styles.header}>
         <div className={`${styles.wrap} ${styles.headerRow}`}>
           <Link href={homeHref} className={styles.brand} aria-label="Posthumous">
-            <PosthumousMark size={28} title="Posthumous" />
+            <PosthumousMark size={28} decorative />
             <span>Posthumous</span>
           </Link>
           <div className={styles.headerActions}>

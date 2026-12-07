@@ -54,7 +54,7 @@ Started 2026-12-07. Continues `mission-v5.md` (kept for history; its c63–c78 r
 | P8 | Shutdown export drill, deletion certificate, heir-visible expiry date | Drill: export, delete, certificate; expiry visible in heir UI |
 | P9 | Provenance survival round trip through the real transcode and stream path | Tags present after transcode; result goes to the owner's watermark decision |
 | P10 | Vietnamese FTS configurations and embedder bake-off | Recall at 30 by language; cross-lingual query check |
-| P11 | CI gates: axe in both themes, WCAG 2.2 target size 2.5.8, focus not obscured, nonce CSP on subject routes, `microphone=(self)` on talk routes | Playwright and axe reports; header assertions |
+| P11 | CI gates: axe in both themes, WCAG 2.2 target size 2.5.8, focus not obscured, nonce CSP on subject routes, `microphone=(self)` on talk routes | **Partly done 2026-12-07 (Wave 18):** found that the "axe" audit had never run axe-core (undeclared dependency, silent fallback to built-in heuristics). `axe-core@4.14.1` is now a dev dependency, the `wcag22aa` tag is on, CI fails if axe cannot load, and axe runs before keyboard traversal. 39/39 real axe passes. Still open: focus-not-obscured check, dark-mode axe, nonce CSP assertions (`microphone=(self)` is already set in `next.config.ts`) |
 | P12 | Wellbeing controls: session nudges, cool-off, human-support exit, dependence metric | Metric stores no subject content (invariant 7) |
 | P13 | Reranker over top 50; HNSW `ef_search` sweep against exact search | Recall at 30 versus exact; p95 by snapshot tier |
 

@@ -40,7 +40,7 @@ export default function RootNotFound() {
     >
       <section className={`${pageStyles.panel} ${pageStyles.narrow}`} aria-labelledby="not-found-title">
         <div style={{ display: "inline-flex", alignItems: "center", gap: "var(--ph-space-3)" }}>
-          <PosthumousMark size={30} title="Posthumous" />
+          <PosthumousMark size={30} decorative />
           <span style={{ fontFamily: "var(--ph-font-display)", fontSize: "1.25rem" }}>Posthumous</span>
         </div>
         <h1 id="not-found-title" className={pageStyles.title}>

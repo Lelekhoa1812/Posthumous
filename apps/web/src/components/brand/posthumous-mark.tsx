@@ -5,14 +5,23 @@ type MarkProps = {
   className?: string;
   style?: CSSProperties;
   title?: string;
+  /** Hide from assistive tech when the mark sits beside the visible wordmark (avoids a doubled name). */
+  decorative?: boolean;
 };
 
 /** A locket holding a voice: ink outline, teal waveform. Inherits theme tokens. */
-export function PosthumousMark({ size = 32, className, style, title }: MarkProps) {
+export function PosthumousMark({ size = 32, className, style, title, decorative = false }: MarkProps) {
   const labelled = title ?? "Posthumous";
   return (
-    <svg className={className} style={style} width={size} height={size} viewBox="0 0 32 32" role="img" aria-label={labelled}>
-      <title>{labelled}</title>
+    <svg
+      className={className}
+      style={style}
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      {...(decorative ? { "aria-hidden": true, focusable: false } : { role: "img", "aria-label": labelled })}
+    >
+      {decorative ? null : <title>{labelled}</title>}
       <circle cx="16" cy="3.4" r="1.9" fill="none" stroke="var(--ph-ink, #1c1a16)" strokeWidth="1.4" />
       <circle cx="16" cy="18" r="12.3" fill="var(--ph-surface, #fffdf8)" stroke="var(--ph-ink, #1c1a16)" strokeWidth="1.6" />
       <g fill="var(--ph-accent, #2f5c62)">

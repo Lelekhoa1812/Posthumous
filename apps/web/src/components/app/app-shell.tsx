@@ -59,7 +59,7 @@ export function AppShell({ children, memorials }: { children: ReactNode; memoria
       <aside className={styles.rail} aria-label="Posthumous">
         <div className={styles.railHead}>
           <Link href="/app" className={styles.brandLink}>
-            <PosthumousMark size={32} title="Posthumous" />
+            <PosthumousMark size={32} decorative />
             <span className={styles.brandName}>Posthumous</span>
           </Link>
           <button

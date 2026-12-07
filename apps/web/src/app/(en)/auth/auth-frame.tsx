@@ -36,7 +36,7 @@ export function AuthFrame({ locale, copy, sentence, support, children }: AuthFra
         <div className={styles.nightInner}>
           <div className={styles.nightTop}>
             <Link href={locale === "vi-VN" ? "/vi" : "/"} className={styles.brand} aria-label={copy.authBrandAria}>
-              <PosthumousMark size={32} title="Posthumous" />
+              <PosthumousMark size={32} decorative />
               <span>Posthumous</span>
             </Link>
             <AuthLocaleSwitch locale={locale} copy={copy} />

@@ -782,14 +782,14 @@ async function runAxeIfAvailable(page, axePath) {
   const results = await page.evaluate(async () => {
     // eslint-disable-next-line no-undef
     const res = await axe.run(document, {
-      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
     });
     return res.violations
       .filter((v) => v.impact === "critical" || v.impact === "serious")
       .map((v) => ({
         id: `axe:${v.id}`,
         impact: v.impact,
-        description: v.help,
+        description: `${v.help} :: ${(v.nodes[0]?.any ?? []).concat(v.nodes[0]?.all ?? []).map((c) => c.message).join(" | ").slice(0, 220)}`,
         nodes: v.nodes.slice(0, 6).map((n) => n.target.join(" ")),
       }));
   });
@@ -822,6 +822,10 @@ export async function runAudit(argv = process.argv.slice(2)) {
     }
 
     const axePath = resolveLocalAxePath();
+    // The built-in heuristics are only a fallback. CI must never pass on them alone (axe-core was undeclared until Wave 18).
+    if (!axePath && (process.env.CI || process.env.REQUIRE_AXE === "1")) {
+      throw new Error("axe-core is required in CI but could not be resolved. Run pnpm install.");
+    }
     let authState = null;
     let subjectId = null;
 
@@ -907,8 +911,9 @@ export async function runAudit(argv = process.argv.slice(2)) {
         const structured = await runStructuredWcagChecks(page, route, {
           checkTouchTargets: vp.mobile,
         });
-        const focusViolations = await checkKeyboardFocus(page);
+        // axe runs on the pristine page first: tabbing reveals the skip link over the header and would be scored as an obscured target.
         const axe = await runAxeIfAvailable(page, axePath);
+        const focusViolations = await checkKeyboardFocus(page);
 
         const runtimeViolations = [];
         if (status !== null && status >= 400) {

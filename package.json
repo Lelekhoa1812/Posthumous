@@ -25,6 +25,7 @@
     "ui:app-e2e": "node scripts/ui/app-e2e.mjs --start-server"
   },
   "devDependencies": {
+    "axe-core": "4.14.1",
     "playwright": "1.65.1",
     "typescript": "5.9.3"
   }

@@ -184,7 +184,7 @@ export function LandingPage({ t, locale }: { t: LandingCopy; locale: AppLocale }
       <header className="lp-nav">
         <div className="lp-wrap lp-nav-row">
           <Link href={locale === "vi-VN" ? "/vi" : "/"} className="lp-brand" aria-label="Posthumous">
-            <PosthumousMark size={30} title="Posthumous" />
+            <PosthumousMark size={30} decorative />
             <span>Posthumous</span>
           </Link>
           <nav aria-label={t.navMenu} className="lp-links">
@@ -355,7 +355,7 @@ export function LandingPage({ t, locale }: { t: LandingCopy; locale: AppLocale }
         <div className="lp-wrap lp-footer-grid">
           <div>
             <Link href={locale === "vi-VN" ? "/vi" : "/"} className="lp-brand">
-              <PosthumousMark size={28} title="Posthumous" />
+              <PosthumousMark size={28} decorative />
               <span>Posthumous</span>
             </Link>
             <p>{t.footerTag}</p>
