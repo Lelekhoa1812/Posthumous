@@ -66,4 +66,21 @@ Reading:
 3. **A minority of mid-turn pauses would end early.** 30 % (strict) to 37.5 % (permissive) of incomplete pauses score above 0.38. Those are premature end-of-turn events, the main risk of lowering the threshold.
 4. **C-G1 is partly supported.** The 400 ms verdict is informative but weak on conversational speech, and it misses about half of real yields. Whether to change the window, threshold or silence policy is still open. The incomplete class is small (10 strict, 32 permissive), so no production change should follow from these numbers alone.
 
+## Fourth probe: five meetings (adds ES2005a and ES2007a)
+
+Same method as the third probe, with two more meetings (ES2005a, ES2007a). The per-speaker mapping was checked for each meeting. Raw: `docs/quality/probes/smart-turn-ami-turns-channels-5m-strict.json` and `docs/quality/probes/smart-turn-ami-turns-channels-5m-permissive.json`.
+
+| Variant | Cases (complete / incomplete) | Per meeting (complete / incomplete) | AUC (95 % bootstrap CI) | Accuracy at 0.38 | Precision at 0.38 | Recall at 0.38 | Incomplete pauses judged complete at 0.38 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Strict | 47 (36 / 11) | ES2002a 8/6, ES2003a 11/2, ES2004a 11/2, ES2005a 2/0, ES2007a 15/1 | 0.72 (0.55 to 0.87) | 0.57 | 0.87 | 0.55 | 0.36 |
+| Permissive | 313 (264 / 49) | ES2002a 56/17, ES2003a 31/5, ES2004a 53/10, ES2005a 17/4, ES2007a 107/13 | 0.63 (0.53 to 0.72) | 0.55 | 0.89 | 0.53 | 0.37 |
+
+Inference p50 144 to 146 ms, p95 147 to 149 ms.
+
+Reading:
+
+1. **The permissive lower bound now clears chance.** The permissive AUC interval is 0.53 to 0.72, so it no longer includes 0.5. The strict interval is still wide (0.55 to 0.87) because it has only 11 incomplete cases, and ES2005a contributes none.
+2. **The threshold trade-off is unchanged.** At 0.38, precision is 0.87 to 0.89 and recall is 0.53 to 0.55. About 36 to 37 % of incomplete pauses would be judged complete. Raising the threshold to 0.78 lowers recall to 0.40 to 0.45 without reducing the premature rate much (0.27 to 0.29), so it is not an obvious fix.
+3. **The evidence still does not justify a production change.** The incomplete class is still small in the strict set. Changing a threshold or window would trade more early endings for fewer late ones, and that trade-off needs an owner decision.
+
 Limits: AMI is a recorded meeting with headset bleed, not a phone call. Energy-based channel mapping can misassign a speaker if two speakers overlap heavily. The AMI licence is unresolved (the Edinburgh page says CC BY 4.0, OpenSLR lists CC BY-NC-SA 2.0), so the audio stays local and git-ignored and only derived metrics are committed. The probe is local, uses no paid API, and publishes nothing.
