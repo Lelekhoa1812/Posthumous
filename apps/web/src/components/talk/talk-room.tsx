@@ -657,6 +657,29 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           return;
         }
       }
+      // 3c. Repair request that interrupts a held barge-in or a local pause ("what?" said over the voice): the
+      //     interruption stands (lines not yet heard stay marked) and the last answer replays from its start.
+      //     Without this, a bare "what?" went to ask() as a question, with no answer to repeat.
+      if (isRepeatRequest(text, locale) && (held.current !== null || localPauseRef.current !== null)) {
+        pendingSpokenTurnRef.current = null;
+        const last = [...exchanges]
+          .reverse()
+          .find((item) => item.status === "answered" && item.turnId !== null && item.lines.some((line) => line.voice === "SPEAK"));
+        if (last && last.turnId) {
+          if (held.current) confirmBargeIn();
+          else settleLocalPause();
+          void playAnswer(last.requestId, {
+            turnId: last.turnId,
+            outcome: "ANSWER",
+            disclosure: "AI_REPRESENTATION",
+            safety: last.safety,
+            lines: last.lines,
+            suggestions: last.suggestions,
+            ...(last.originalClip ? { originalClip: last.originalClip } : {}),
+          });
+          return;
+        }
+      }
       // 4. Real question/interruption: finalise any held or locally paused turn and submit to ask().
       const sttCommitMs = monotonicMs();
       if (pendingSpokenTurnRef.current) {
@@ -664,18 +687,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       } else {
         pendingSpokenTurnRef.current = { speechEndMs: sttCommitMs, sttCommitMs };
       }
-      if (localPauseRef.current) {
-        const paused = localPauseRef.current;
-        localPauseRef.current = null;
-        setPausedForHold(false);
-        pendingHeard.current = { turnRequestId: paused.requestId, ...paused.heard };
-        setInterrupted((prev) => {
-          const next = { ...prev };
-          for (const index of paused.unheard) next[`${paused.requestId}:${index}`] = true;
-          return next;
-        });
-        stopVoice();
-      }
+      settleLocalPause();
       confirmBargeIn();
       void ask(text, newId());
     },
@@ -1217,6 +1229,21 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         : null,
       onsetMs,
     };
+  }
+
+  /** A local pause that becomes a real interruption: the heard position is kept and the unheard lines marked. */
+  function settleLocalPause() {
+    const paused = localPauseRef.current;
+    if (!paused) return;
+    localPauseRef.current = null;
+    setPausedForHold(false);
+    pendingHeard.current = { turnRequestId: paused.requestId, ...paused.heard };
+    setInterrupted((prev) => {
+      const next = { ...prev };
+      for (const index of paused.unheard) next[`${paused.requestId}:${index}`] = true;
+      return next;
+    });
+    stopVoice();
   }
 
   /** The interruption stands: playback ends and the unheard lines are marked. */

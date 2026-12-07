@@ -2209,8 +2209,8 @@ async function runCheckWorkletBackpressureZeroDrop(page) {
 /**
  * Check 12: Lexical hesitation threshold modulation & local "Hold on" / "Okay go ahead" pause/resume (Wave 16B).
  * Verifies in live Chromium:
- *  12a. lexicalState() EN/VI hesitant_tail raises threshold to 0.78 (rejecting 0.65), complete_punct lowers to 0.38
- *       (accepting 0.42), backchannel_only resolves at 550 ms.
+ *  12a. lexicalState() EN/VI hesitant_tail raises threshold to 0.78 (rejecting 0.65), complete_punct uses 0.78 too
+ *       (accepting 0.80), backchannel_only resolves at 550 ms.
  *  12b. "Hold on" / "khoan đã" pauses live PcmStreamPlayer locally via native worklet pause with 0 ask() calls,
  *       preserves playedMs, and "Okay go ahead" / "tiếp đi" resumes playback cleanly with zero re-fetch.
  */
@@ -2251,7 +2251,7 @@ async function runCheckLexicalHesitationLocalPauseResume(page) {
     epDone.push({ type: "partial", lexical: lexEnDone });
     const completeThreshold = epDone.turnCompleteThreshold;
     for (let i = 0; i < 16; i += 1, t += 32) epDone.push({ type: "frame", tMs: t, speechProb: 0.05 });
-    const accepted042 = epDone.push({ type: "turnVerdict", tMs: t, complete: false, probability: 0.42 });
+    const accepted080 = epDone.push({ type: "turnVerdict", tMs: t, complete: false, probability: 0.8 });
 
     const epBc = createEndpointer();
     t = 0;
@@ -2327,7 +2327,7 @@ async function runCheckLexicalHesitationLocalPauseResume(page) {
       completeThreshold,
       expectedComplete: LEXICAL_THRESHOLD_COMPLETE,
       rejected065Count: rejected065.length,
-      accepted042Reason: accepted042[0]?.reason ?? null,
+      accepted080Reason: accepted080[0]?.reason ?? null,
       bcSilenceMs: bcEnded ? bcEnded.tMs - lastVoicedBc : null,
       expectedBcMs: BACKCHANNEL_END_MS,
       pauseEn,
@@ -2346,7 +2346,7 @@ async function runCheckLexicalHesitationLocalPauseResume(page) {
   assert(res.lexEnDone === "complete_punct", `expected complete_punct, got ${res.lexEnDone}`);
   assert(res.lexViBc === "backchannel_only", `expected backchannel_only, got ${res.lexViBc}`);
   assert(res.hesitantThreshold === res.expectedHesitant && res.rejected065Count === 0, "expected hesitant 0.78 threshold to reject 0.65");
-  assert(res.completeThreshold === res.expectedComplete && res.accepted042Reason === "model", "expected complete 0.38 threshold to accept 0.42");
+  assert(res.completeThreshold === res.expectedComplete && res.accepted080Reason === "model", "expected complete 0.78 threshold to accept 0.80");
   assert(
     res.bcSilenceMs !== null && res.bcSilenceMs >= res.expectedBcMs && res.bcSilenceMs < res.expectedBcMs + 64,
     `expected fast 550 ms backchannel release, got ${res.bcSilenceMs} ms`,
