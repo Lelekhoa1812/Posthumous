@@ -198,6 +198,7 @@ let lastMockWorkletNode: MockHoldWorkletNode | null = null;
 class MockHoldWorkletNode {
   readonly port = new MockHoldWorkletPort();
   constructor() {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- the mock records its latest instance for assertions
     lastMockWorkletNode = this;
   }
   connect(dest: unknown): unknown {

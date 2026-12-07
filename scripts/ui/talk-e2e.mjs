@@ -33,9 +33,11 @@ export const SMART_TURN_MODEL_FILE = resolve(PUBLIC_DIR, "smart-turn/smart-turn-
 /** Real-audio parity windows and Node reference (C-G3). Local and git-ignored audio; the check is skipped without them. */
 const PARITY_DIR = resolve(REPO_ROOT, "scripts/voice-bench/.data/echo/parity");
 const PARITY_REFERENCE = resolve(REPO_ROOT, "docs/quality/probes/smart-turn-browser-parity.json");
+const SILERO_PARITY_REFERENCE = resolve(REPO_ROOT, "docs/quality/probes/silero-browser-parity.json");
 
 export const CHECK_SPECS = [
   { id: "smart-turn-browser-parity", title: "Smart Turn browser worker matches the Node reference on real audio (C-G3)", optional: true },
+  { id: "silero-browser-parity", title: "Silero VAD v5 browser model matches the Node reference frame by frame on real audio (C-G5)", optional: true },
   { id: "audioworklet-pcm-playback", title: "AudioWorklet load & PCM playback (24 kHz + ADR 0007 provenance)" },
   { id: "worklet-microfade-ringcap", title: "Click-free linear micro-fades, ring cap & bargeInStop()" },
   { id: "rational-resampler-24k-to-44k1", title: "Exact rational 24 kHz -> 44.1 kHz resampler" },
@@ -223,6 +225,9 @@ async function buildTalkClientBundle() {
     'export * from "./apps/web/src/lib/talk/metrics-payload.ts";',
     'export { INTER_LINE_GAP_MS, nextSegmentTarget, recomputeUnheardIndices, resolveBargeInState, shouldSuppressIncomingAudio } from "./apps/web/src/components/talk/talk-room.tsx";',
     'export { predictTurn } from "./apps/web/src/lib/talk/smart-turn.ts";',
+    // The production Silero v5 class from vad-web, and the ONNX Runtime it runs on (wasm build, assets served from /vad/).
+    'export { Silero } from "./apps/web/node_modules/@ricky0123/vad-web/dist/models/silero.js";',
+    'export * as ort from "./apps/web/node_modules/onnxruntime-web/dist/ort.wasm.bundle.min.mjs";',
   ].join("\n");
 
   const result = await esbuild.build({
@@ -852,6 +857,62 @@ async function runCheckSmartTurnBrowserParity(page) {
     );
   }
   return { workers: res.workers, windows: res.rows.length, worstAbsDiff: Number(worst.toExponential(3)), tolerance: reference.tolerance, rows: res.rows };
+}
+
+/**
+ * Check: the production Silero v5 class (vad-web, run on onnxruntime-web/wasm with assets from /vad/) returns the same
+ * speech probability on every 512-sample frame of real AMI audio as the Node reference
+ * (docs/quality/probes/silero-browser-parity.json). Frames run in order through one instance, as the VAD does.
+ */
+async function runCheckSileroBrowserParity(page) {
+  const reference = JSON.parse(readFileSync(SILERO_PARITY_REFERENCE, "utf8"));
+  const res = await page.evaluate(async () => {
+    const { Silero, ort } = window.__TALK_E2E__;
+    ort.env.wasm.wasmPaths = "/vad/";
+    ort.env.wasm.numThreads = 1;
+    const model = await Silero.new(ort, async () => {
+      const response = await fetch("/vad/silero_vad_v5.onnx");
+      if (!response.ok) throw new Error(`model fetch failed: ${response.status}`);
+      return response.arrayBuffer();
+    });
+    const response = await fetch("/parity/silero.wav");
+    if (!response.ok) throw new Error(`parity fetch silero.wav failed: ${response.status}`);
+    const buf = await response.arrayBuffer();
+    const view = new DataView(buf);
+    let off = 12;
+    let samples = null;
+    while (off + 8 <= view.byteLength && !samples) {
+      const id = String.fromCharCode(...new Uint8Array(buf, off, 4));
+      const size = view.getUint32(off + 4, true);
+      if (id === "data") {
+        const n = Math.floor(size / 2);
+        samples = new Float32Array(n);
+        for (let i = 0; i < n; i += 1) samples[i] = view.getInt16(off + 8 + 2 * i, true) / 32768;
+      }
+      off += 8 + size + (size & 1);
+    }
+    if (!samples) throw new Error("no data chunk in silero.wav");
+    const probs = [];
+    for (let f = 0; f + 512 <= samples.length; f += 512) {
+      const result = await model.process(samples.slice(f, f + 512));
+      probs.push(result.isSpeech);
+    }
+    return { probs };
+  });
+  assert(
+    res.probs.length === reference.frames,
+    `expected ${reference.frames} frames, got ${res.probs.length}`,
+  );
+  let worst = 0;
+  let above = 0;
+  for (let f = 0; f < reference.frames; f += 1) {
+    const diff = Math.abs(res.probs[f] - reference.probabilities[f]);
+    worst = Math.max(worst, diff);
+    if (res.probs[f] > 0.5) above += 1;
+    assert(diff <= reference.tolerance, `frame ${f}: browser ${res.probs[f]} vs reference ${reference.probabilities[f]} exceeds ${reference.tolerance}`);
+  }
+  assert(above === reference.framesAbove05, `speech frame count ${above} differs from reference ${reference.framesAbove05}`);
+  return { frames: res.probs.length, framesAbove05: above, worstAbsDiff: Number(worst.toExponential(3)), tolerance: reference.tolerance };
 }
 
 async function runCheckBargeInAndBackchannel(page) {
@@ -2629,12 +2690,20 @@ export async function runTalkE2eSuite(options = {}) {
     "lexical-hesitation-local-pause-resume": async (page) => runCheckLexicalHesitationLocalPauseResume(page),
     "thinking-bargein-audio-suppression": async (page) => runCheckThinkingBargeInAudioSuppression(page),
     "smart-turn-browser-parity": async (page) => runCheckSmartTurnBrowserParity(page),
+    "silero-browser-parity": async (page) => runCheckSileroBrowserParity(page),
   };
 
   // Optional checks need local data that is not in the repository. Without it they are skipped, not failed.
-  const parityReady = existsSync(PARITY_REFERENCE) && existsSync(resolve(PARITY_DIR, "w0.wav"));
-  const selected = CHECK_SPECS.filter((spec) => (!only || only.has(spec.id)) && (!spec.optional || parityReady));
-  if (!parityReady) console.log("Skipped optional check smart-turn-browser-parity: no local parity data (run scripts/probes/smart-turn-browser-parity.ts).");
+  const parityReady = {
+    "smart-turn-browser-parity": existsSync(PARITY_REFERENCE) && existsSync(resolve(PARITY_DIR, "w0.wav")),
+    "silero-browser-parity": existsSync(SILERO_PARITY_REFERENCE) && existsSync(resolve(PARITY_DIR, "silero.wav")),
+  };
+  const selected = CHECK_SPECS.filter((spec) => (!only || only.has(spec.id)) && (!spec.optional || parityReady[spec.id]));
+  for (const spec of CHECK_SPECS) {
+    if (spec.optional && !parityReady[spec.id] && (!only || only.has(spec.id))) {
+      console.log(`Skipped optional check ${spec.id}: no local parity data (run the matching scripts/probes/*-browser-parity.ts).`);
+    }
+  }
   const results = [];
 
   try {

@@ -19,6 +19,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as ort from "onnxruntime-web";
 import { SMART_TURN_FRAMES, SMART_TURN_MELS, lastSeconds, logMelFeatures } from "../../src/lib/talk/smart-turn-core";
+import { readPcm16Wav, writePcm16Wav } from "./wav-io";
 
 const WEB_ROOT = resolve(import.meta.dirname, "..", "..");
 const REPO = resolve(WEB_ROOT, "..", "..");
@@ -32,57 +33,6 @@ const WINDOW = 8 * SR;
 const OFFSETS_S = [20, 60, 100, 140, 180, 220];
 export const PARITY_TOLERANCE = 0.01;
 
-/** Reads a 16-bit mono 16 kHz PCM WAV and returns the raw samples. Rejects anything else. */
-export function readPcm16Wav(path: string): Int16Array {
-  const b = readFileSync(path);
-  if (b.toString("ascii", 0, 4) !== "RIFF" || b.toString("ascii", 8, 12) !== "WAVE") throw new Error(`not a WAV: ${path}`);
-  let off = 12;
-  let fmtOk = false;
-  while (off + 8 <= b.length) {
-    const id = b.toString("ascii", off, off + 4);
-    const size = b.readUInt32LE(off + 4);
-    if (id === "fmt ") {
-      const format = b.readUInt16LE(off + 8);
-      const channels = b.readUInt16LE(off + 10);
-      const rate = b.readUInt32LE(off + 12);
-      const bits = b.readUInt16LE(off + 22);
-      if (!((format === 1 || format === 0xfffe) && channels === 1 && rate === SR && bits === 16)) {
-        throw new Error(`need 16-bit mono 16 kHz PCM, got format ${format} ch ${channels} rate ${rate} bits ${bits}`);
-      }
-      fmtOk = true;
-    }
-    if (id === "data") {
-      if (!fmtOk) throw new Error("data before fmt");
-      const n = Math.floor(size / 2);
-      const out = new Int16Array(n);
-      for (let i = 0; i < n; i++) out[i] = b.readInt16LE(off + 8 + 2 * i);
-      return out;
-    }
-    off += 8 + size + (size & 1);
-  }
-  throw new Error(`no data chunk in ${path}`);
-}
-
-/** Writes 16-bit mono 16 kHz PCM WAV. */
-export function writePcm16Wav(path: string, pcm: Int16Array): void {
-  const data = Buffer.alloc(pcm.length * 2);
-  for (let i = 0; i < pcm.length; i++) data.writeInt16LE(pcm[i]!, 2 * i);
-  const header = Buffer.alloc(44);
-  header.write("RIFF", 0, "ascii");
-  header.writeUInt32LE(36 + data.length, 4);
-  header.write("WAVE", 8, "ascii");
-  header.write("fmt ", 12, "ascii");
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(SR, 24);
-  header.writeUInt32LE(SR * 2, 28);
-  header.writeUInt16LE(2, 32);
-  header.writeUInt16LE(16, 34);
-  header.write("data", 36, "ascii");
-  header.writeUInt32LE(data.length, 40);
-  writeFileSync(path, Buffer.concat([header, data]));
-}
 
 async function main() {
   const source = readPcm16Wav(SOURCE);
