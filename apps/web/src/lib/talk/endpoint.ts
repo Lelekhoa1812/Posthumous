@@ -50,7 +50,12 @@ export const BARGE_IN_RMS_FLOOR = 0.008;
 export const NOISE_FLOOR_MIN_RMS = 0.003;
 export const NOISE_FLOOR_MAX_RMS = 0.025;
 export const NOISE_FLOOR_EMA_ALPHA = 0.05;
-/** Unvoiced frames an interruption run may contain while the memorial speaks (VAD dips mid-word). */
+/**
+ * Unvoiced frames an interruption run may contain while the memorial speaks (VAD dips mid-word). Kept at 1: the
+ * 2026-12-07 echo probe (docs/quality/probes/echo-barge-in-probe.json) showed a 256 ms bridge raised false barge-ins
+ * from echo (4 to 6 of 8 trials) and did not shorten the confirmation, because the gaps between words in the probe
+ * clip run about 450 ms when measured against the loudness floor.
+ */
 export const BARGE_IN_GAP_FRAMES = 1;
 /** A voiced run shorter than this with fewer than BLIP_FRAMES voiced frames is a blip (cough, "mm"). */
 export const BLIP_MS = 250;

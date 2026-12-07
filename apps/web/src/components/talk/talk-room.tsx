@@ -523,6 +523,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     pausePcmInPlace: boolean;
     resumePcm: PcmResume | null;
     onsetMs: number;
+    /** Soft hold: the voice keeps playing ducked until a real interruption is confirmed (see softBargeIn). */
+    soft: boolean;
   } | null>(null);
   /** A pure local pause command ("wait", "hold on", "khoan đã") keeping playback paused until "go ahead" / "tiếp đi" or a new question. */
   const localPauseRef = useRef<{
@@ -596,6 +598,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     },
     onTurnDropped: () => {
       userHearingRef.current = false;
+      // A blip cannot carry a transcript, so a soft hold it started resumes at once.
+      if (held.current?.soft) resumeVoice();
     },
     onPartialTranscript: (partial) => {
       // Confirm a held barge-in as soon as a live partial clearly signals a real interruption,
@@ -618,6 +622,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       if (isPauseCommand(text, locale)) {
         pendingSpokenTurnRef.current = null;
         if (held.current) {
+          hardenSoftHold();
           promoteHeldToLocalPause();
           return;
         }
@@ -700,7 +705,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     onPrefetchAborted: () => {
       metricsRef.current.recordPrefetchAbort();
     },
-    onBargeIn: () => bargeIn(),
+    onBargeIn: () => softBargeIn(),
     // A possible interruption lowers the voice at once, as a person yields; a backchannel brings it back.
     onBargeInDuck: () => {
       metricsRef.current.recordBackchannelHold();
@@ -1139,6 +1144,64 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     setNote("");
   }
 
+  /** Where the playing answer stands now: what was heard and which lines are unheard. */
+  function liveResolution(run: Playback): BargeInHoldResolution {
+    const pcm = pcmPlayer.current;
+    const audio = audioPlayer.current;
+    return resolveBargeInState({
+      lines: run.lines,
+      mode: run.mode,
+      playing: run.playing,
+      next: run.next,
+      lastFinished: run.lastFinished,
+      pcmPlayedMs: pcm ? pcm.getPlayedMs() : null,
+      audioState: audio ? { currentTimeMs: Math.round(audio.currentTime * 1000), paused: audio.paused } : null,
+    });
+  }
+
+  /**
+   * A possible interruption that the endpointer has confirmed for its own window (owner decision 2026-12-07: duck and
+   * keep speaking). The voice stays ducked and keeps playing. It stops only when a decisive partial or the held
+   * transcript confirms a real interruption (confirmBargeIn), and it resumes unducked on a backchannel. A pause command
+   * first hardens the hold into a paused one (hardenSoftHold). Anything that cannot play on falls back to bargeIn().
+   */
+  function softBargeIn() {
+    if (held.current) return;
+    const run = playback.current;
+    if (!run) {
+      bargeIn();
+      return;
+    }
+    const resolution = liveResolution(run);
+    if (resolution.kind === "stop") {
+      bargeIn();
+      return;
+    }
+    cue.stop();
+    setCueToAnswerHandoff(false);
+    setDucked(true);
+    held.current = {
+      requestId: run.requestId,
+      heard: resolution.heard,
+      unheard: resolution.unheard,
+      timer: window.setTimeout(confirmBargeIn, HOLD_MAX_MS),
+      soft: true,
+      pausePcmInPlace: false,
+      resumePcm: null,
+      onsetMs: monotonicMs(),
+    };
+  }
+
+  /** A pause command during a soft hold: the voice pauses in place, as a hard hold does, and the pause logic follows. */
+  function hardenSoftHold() {
+    const hold = held.current;
+    if (!hold?.soft) return;
+    window.clearTimeout(hold.timer);
+    held.current = null;
+    setDucked(false);
+    bargeIn();
+  }
+
   /**
    * The user spoke over the memorial's voice. Playback pauses (or fades and flushes for PCM streaming) where it is;
    * what was heard is worked out now from exact `playedMs`. If the user barges in while thinking (`playback === null`
@@ -1169,15 +1232,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
     const pcm = pcmPlayer.current;
     const audio = audioPlayer.current;
-    const resolution = resolveBargeInState({
-      lines: run.lines,
-      mode: run.mode,
-      playing: run.playing,
-      next: run.next,
-      lastFinished: run.lastFinished,
-      pcmPlayedMs: pcm ? pcm.getPlayedMs() : null,
-      audioState: audio ? { currentTimeMs: Math.round(audio.currentTime * 1000), paused: audio.paused } : null,
-    });
+    const resolution = liveResolution(run);
     if (resolution.kind === "stop") {
       stopVoice();
       return;
@@ -1214,6 +1269,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       heard: resolution.heard,
       unheard: resolution.unheard,
       timer: window.setTimeout(confirmBargeIn, HOLD_MAX_MS),
+      soft: false,
       pausePcmInPlace,
       resumePcm: resolution.resume
         ? {
@@ -1249,13 +1305,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (!hold) return;
     window.clearTimeout(hold.timer);
     held.current = null;
+    // A soft hold kept speaking after its onset, so the heard position is read now, before playback stops.
+    const latest = hold.soft && playback.current ? liveResolution(playback.current) : null;
+    const settled = latest && latest.kind === "hold" ? { heard: latest.heard, unheard: latest.unheard } : hold;
     setPausedForHold(false);
     stopVoice();
     metricsRef.current.recordDecisiveBargeIn(Math.max(0, monotonicMs() - hold.onsetMs));
-    pendingHeard.current = { turnRequestId: hold.requestId, ...hold.heard };
+    pendingHeard.current = { turnRequestId: hold.requestId, ...settled.heard };
     setInterrupted((prev) => {
       const next = { ...prev };
-      for (const index of hold.unheard) next[`${hold.requestId}:${index}`] = true;
+      for (const index of settled.unheard) next[`${hold.requestId}:${index}`] = true;
       return next;
     });
   }
@@ -1270,6 +1329,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     releaseHoldGate();
     metricsRef.current.recordBackchannelResume();
     metricsRef.current.recordFalseBargeInSuppressed();
+    if (hold.soft) {
+      setDucked(false);
+      return;
+    }
     if (hold.pausePcmInPlace && pcmPlayer.current) {
       const pcm = pcmPlayer.current;
       cue.duck(false);

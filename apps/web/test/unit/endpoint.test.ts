@@ -3,6 +3,7 @@ import {
   BACKCHANNEL_END_MS,
   BARGE_IN_CONVERGED_GRACE_MS,
   BARGE_IN_DUCK_MS,
+  BARGE_IN_GAP_FRAMES,
   BARGE_IN_GRACE_MS,
   BARGE_IN_MS,
   BARGE_IN_RMS_FLOOR,
@@ -290,6 +291,28 @@ describe("endpoint: agent speaking and barge-in", () => {
     ep.push({ type: "agentSpeakingStart", tMs: 0 });
     const speech = feed(ep, 0, [[1000, VOICED], [200, SILENT], [600, VOICED]]);
     expect(speech.out.filter((o) => o.type === "bargeIn")).toHaveLength(1);
+  });
+
+  it("bridges a dip between words, up to BARGE_IN_GAP_FRAMES, without restarting the confirmation", () => {
+    const ep = createEndpointer();
+    ep.push({ type: "agentSpeakingStart", tMs: 0 });
+    const quiet = feed(ep, 0, [[1000, SILENT]]);
+    const dipMs = BARGE_IN_GAP_FRAMES * STEP;
+    const speech = feed(ep, quiet.next, [[200, VOICED], [dipMs, SILENT], [400, VOICED]]);
+    const barge = speech.out.find((o) => o.type === "bargeIn");
+    expect(barge).toBeDefined();
+    if (!barge || barge.type !== "bargeIn") throw new Error("expected bargeIn");
+    // Counted from the run start, the dip included: confirmation at BARGE_IN_MS, not BARGE_IN_MS after the dip.
+    expect(barge.tMs).toBeLessThan(quiet.next + BARGE_IN_MS + 2 * STEP);
+  });
+
+  it("resets the confirmation when the dip is longer than the bridge", () => {
+    const ep = createEndpointer();
+    ep.push({ type: "agentSpeakingStart", tMs: 0 });
+    const quiet = feed(ep, 0, [[1000, SILENT]]);
+    const dipMs = (BARGE_IN_GAP_FRAMES + 1) * STEP;
+    const speech = feed(ep, quiet.next, [[200, VOICED], [dipMs, SILENT], [200, VOICED]]);
+    expect(speech.out.some((o) => o.type === "bargeIn")).toBe(false);
   });
 
   it("treats a normal onset as speech again once the agent stops", () => {

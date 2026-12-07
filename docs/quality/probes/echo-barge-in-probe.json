@@ -1,0 +1,1449 @@
+{
+  "date": "2026-12-07",
+  "method": "Synthetic echo (direct path plus reflections, gain g relative to a playback RMS of 0.1), room noise RMS 0.002, Silero v5 on onnxruntime-web Node wasm, real Endpointer. Speech is synthetic (macOS say).",
+  "constants": {
+    "BARGE_IN_RMS_FLOOR": 0.008,
+    "BARGE_IN_MS": 500,
+    "BARGE_IN_GRACE_MS": 1000,
+    "BARGE_IN_CONVERGED_GRACE_MS": 300,
+    "SPEECH_PROB": 0.6,
+    "PLAYBACK_RMS": 0.1,
+    "ROOM_NOISE_RMS": 0.002
+  },
+  "gains": [
+    0.3,
+    0.1,
+    0.05,
+    0.02
+  ],
+  "userLevels": [
+    0.04,
+    0.015
+  ],
+  "summary": {
+    "echo": {
+      "first": {
+        "trials": 8,
+        "falseBargeIns": 4,
+        "falseBargeInsPerAgentMinute": 2.03,
+        "byGain": [
+          {
+            "gain": 0.3,
+            "trials": 2,
+            "falseBargeIns": 2,
+            "echoRmsMedian": 0.0335,
+            "echoVoicedFraction": 0.929
+          },
+          {
+            "gain": 0.1,
+            "trials": 2,
+            "falseBargeIns": 2,
+            "echoRmsMedian": 0.0114,
+            "echoVoicedFraction": 0.895
+          },
+          {
+            "gain": 0.05,
+            "trials": 2,
+            "falseBargeIns": 0,
+            "echoRmsMedian": 0.0059,
+            "echoVoicedFraction": 0.903
+          },
+          {
+            "gain": 0.02,
+            "trials": 2,
+            "falseBargeIns": 0,
+            "echoRmsMedian": 0.003,
+            "echoVoicedFraction": 0.888
+          }
+        ]
+      },
+      "converged": {
+        "trials": 8,
+        "falseBargeIns": 9,
+        "falseBargeInsPerAgentMinute": 3.91,
+        "byGain": [
+          {
+            "gain": 0.3,
+            "trials": 2,
+            "falseBargeIns": 2,
+            "echoRmsMedian": 0.033,
+            "echoVoicedFraction": 0.922
+          },
+          {
+            "gain": 0.1,
+            "trials": 2,
+            "falseBargeIns": 2,
+            "echoRmsMedian": 0.0111,
+            "echoVoicedFraction": 0.897
+          },
+          {
+            "gain": 0.05,
+            "trials": 2,
+            "falseBargeIns": 0,
+            "echoRmsMedian": 0.0058,
+            "echoVoicedFraction": 0.91
+          },
+          {
+            "gain": 0.02,
+            "trials": 2,
+            "falseBargeIns": 0,
+            "echoRmsMedian": 0.003,
+            "echoVoicedFraction": 0.918
+          }
+        ]
+      }
+    },
+    "interrupt": {
+      "first": {
+        "trials": 8,
+        "detected": 6,
+        "latencyMsMedian": 1528,
+        "latencyMsValues": [
+          1176,
+          1208,
+          1208,
+          1528,
+          1528,
+          1560
+        ],
+        "voicedLagMsMedian": -8,
+        "missed": [
+          {
+            "gain": 0.3,
+            "userLevel": 0.04
+          },
+          {
+            "gain": 0.3,
+            "userLevel": 0.015
+          }
+        ],
+        "preOnsetEchoBargeIns": 2
+      },
+      "converged": {
+        "trials": 8,
+        "detected": 6,
+        "latencyMsMedian": 1228,
+        "latencyMsValues": [
+          1164,
+          1196,
+          1228,
+          1228,
+          1516,
+          1516
+        ],
+        "voicedLagMsMedian": 12,
+        "missed": [
+          {
+            "gain": 0.3,
+            "userLevel": 0.04
+          },
+          {
+            "gain": 0.3,
+            "userLevel": 0.015
+          }
+        ],
+        "preOnsetEchoBargeIns": 2
+      }
+    },
+    "backchannel": {
+      "first": {
+        "trials": 4,
+        "holdStarts": 4,
+        "holdMsUntilClipEndMedian": 1016,
+        "duckedTrials": 4
+      },
+      "converged": {
+        "trials": 4,
+        "holdStarts": 4,
+        "holdMsUntilClipEndMedian": 1028,
+        "duckedTrials": 4
+      }
+    },
+    "backchannelTextGate": {
+      "mm-hm, yeah.": true,
+      "Wait, can you tell me more about the lake?": false
+    },
+    "policies": {
+      "first": {
+        "run, 1 gap frame (current)": {
+          "echoFalseTrials": 4,
+          "echoTrials": 8,
+          "echoFalsePerAgentMinute": 2.03,
+          "interruptDetected": 6,
+          "interruptTrials": 8,
+          "interruptPreOnsetFalse": 2,
+          "interruptLatencyMsMedian": 1528
+        },
+        "run, 8 gap frames (256 ms bridge)": {
+          "echoFalseTrials": 6,
+          "echoTrials": 8,
+          "echoFalsePerAgentMinute": 3.05,
+          "interruptDetected": 4,
+          "interruptTrials": 8,
+          "interruptPreOnsetFalse": 4,
+          "interruptLatencyMsMedian": 1208
+        },
+        "window, 500 ms of 1000 ms": {
+          "echoFalseTrials": 4,
+          "echoTrials": 8,
+          "echoFalsePerAgentMinute": 2.03,
+          "interruptDetected": 4,
+          "interruptTrials": 8,
+          "interruptPreOnsetFalse": 4,
+          "interruptLatencyMsMedian": 856
+        }
+      },
+      "converged": {
+        "run, 1 gap frame (current)": {
+          "echoFalseTrials": 4,
+          "echoTrials": 8,
+          "echoFalsePerAgentMinute": 2.03,
+          "interruptDetected": 6,
+          "interruptTrials": 8,
+          "interruptPreOnsetFalse": 2,
+          "interruptLatencyMsMedian": 1228
+        },
+        "run, 8 gap frames (256 ms bridge)": {
+          "echoFalseTrials": 6,
+          "echoTrials": 8,
+          "echoFalsePerAgentMinute": 3.05,
+          "interruptDetected": 4,
+          "interruptTrials": 8,
+          "interruptPreOnsetFalse": 4,
+          "interruptLatencyMsMedian": 1228
+        },
+        "window, 500 ms of 1000 ms": {
+          "echoFalseTrials": 4,
+          "echoTrials": 8,
+          "echoFalsePerAgentMinute": 2.03,
+          "interruptDetected": 4,
+          "interruptTrials": 8,
+          "interruptPreOnsetFalse": 4,
+          "interruptLatencyMsMedian": 844
+        }
+      }
+    }
+  },
+  "trials": [
+    {
+      "mode": "first",
+      "kind": "echo",
+      "gain": 0.3,
+      "userLevel": null,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 1,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 3520,
+        "run, 8 gap frames (256 ms bridge)": 3520,
+        "window, 500 ms of 1000 ms": 3488
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.0335,
+      "echoVoicedFraction": 0.929
+    },
+    {
+      "mode": "first",
+      "kind": "echo",
+      "gain": 0.3,
+      "userLevel": null,
+      "agentVoice": "Moira",
+      "measuredS": 14.29,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 1,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 3520,
+        "run, 8 gap frames (256 ms bridge)": 3520,
+        "window, 500 ms of 1000 ms": 3520
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.0322,
+      "echoVoicedFraction": 0.904
+    },
+    {
+      "mode": "first",
+      "kind": "echo",
+      "gain": 0.1,
+      "userLevel": null,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 1,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 6848,
+        "run, 8 gap frames (256 ms bridge)": 3520,
+        "window, 500 ms of 1000 ms": 3584
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 5,
+      "echoRmsMedian": 0.0114,
+      "echoVoicedFraction": 0.859
+    },
+    {
+      "mode": "first",
+      "kind": "echo",
+      "gain": 0.1,
+      "userLevel": null,
+      "agentVoice": "Moira",
+      "measuredS": 14.29,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 1,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 13568,
+        "run, 8 gap frames (256 ms bridge)": 3520,
+        "window, 500 ms of 1000 ms": 3616
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 11,
+      "echoRmsMedian": 0.011,
+      "echoVoicedFraction": 0.895
+    },
+    {
+      "mode": "first",
+      "kind": "echo",
+      "gain": 0.05,
+      "userLevel": null,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": null,
+        "run, 8 gap frames (256 ms bridge)": 15104,
+        "window, 500 ms of 1000 ms": null
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 0,
+      "echoRmsMedian": 0.0059,
+      "echoVoicedFraction": 0.903
+    },
+    {
+      "mode": "first",
+      "kind": "echo",
+      "gain": 0.05,
+      "userLevel": null,
+      "agentVoice": "Moira",
+      "measuredS": 14.29,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": null,
+        "run, 8 gap frames (256 ms bridge)": 7936,
+        "window, 500 ms of 1000 ms": null
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 0,
+      "echoRmsMedian": 0.0058,
+      "echoVoicedFraction": 0.897
+    },
+    {
+      "mode": "first",
+      "kind": "echo",
+      "gain": 0.02,
+      "userLevel": null,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": null,
+        "run, 8 gap frames (256 ms bridge)": null,
+        "window, 500 ms of 1000 ms": null
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 0,
+      "echoRmsMedian": 0.003,
+      "echoVoicedFraction": 0.863
+    },
+    {
+      "mode": "first",
+      "kind": "echo",
+      "gain": 0.02,
+      "userLevel": null,
+      "agentVoice": "Moira",
+      "measuredS": 14.29,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": null,
+        "run, 8 gap frames (256 ms bridge)": null,
+        "window, 500 ms of 1000 ms": null
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 0,
+      "echoRmsMedian": 0.0029,
+      "echoVoicedFraction": 0.888
+    },
+    {
+      "mode": "first",
+      "kind": "interrupt",
+      "gain": 0.3,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 1,
+      "detected": false,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": -8,
+      "voicedRunsAfterOnset": [
+        [
+          0,
+          448
+        ],
+        [
+          672,
+          1344
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 3520,
+        "run, 8 gap frames (256 ms bridge)": 3520,
+        "window, 500 ms of 1000 ms": 3488
+      },
+      "userOnsetMs": 5000,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.035,
+      "echoVoicedFraction": 0.892
+    },
+    {
+      "mode": "first",
+      "kind": "interrupt",
+      "gain": 0.3,
+      "userLevel": 0.015,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 1,
+      "detected": false,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": -8,
+      "voicedRunsAfterOnset": [
+        [
+          0,
+          448
+        ],
+        [
+          672,
+          1344
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 3520,
+        "run, 8 gap frames (256 ms bridge)": 3520,
+        "window, 500 ms of 1000 ms": 3488
+      },
+      "userOnsetMs": 5000,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.035,
+      "echoVoicedFraction": 0.892
+    },
+    {
+      "mode": "first",
+      "kind": "interrupt",
+      "gain": 0.1,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": true,
+      "firstDetectionLatencyMs": 1208,
+      "voicedLagMs": -8,
+      "voicedRunsAfterOnset": [
+        [
+          0,
+          416
+        ],
+        [
+          704,
+          1312
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 6208,
+        "run, 8 gap frames (256 ms bridge)": 3520,
+        "window, 500 ms of 1000 ms": 4224
+      },
+      "userOnsetMs": 5000,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 3,
+      "echoRmsMedian": 0.0117,
+      "echoVoicedFraction": 0.462
+    },
+    {
+      "mode": "first",
+      "kind": "interrupt",
+      "gain": 0.1,
+      "userLevel": 0.015,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": true,
+      "firstDetectionLatencyMs": 1176,
+      "voicedLagMs": -8,
+      "voicedRunsAfterOnset": [
+        [
+          32,
+          384
+        ],
+        [
+          672,
+          1344
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 6176,
+        "run, 8 gap frames (256 ms bridge)": 3520,
+        "window, 500 ms of 1000 ms": 3584
+      },
+      "userOnsetMs": 5000,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 4,
+      "echoRmsMedian": 0.0117,
+      "echoVoicedFraction": 0.699
+    },
+    {
+      "mode": "first",
+      "kind": "interrupt",
+      "gain": 0.05,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": true,
+      "firstDetectionLatencyMs": 1208,
+      "voicedLagMs": -8,
+      "voicedRunsAfterOnset": [
+        [
+          0,
+          288
+        ],
+        [
+          320,
+          64
+        ],
+        [
+          704,
+          288
+        ],
+        [
+          1024,
+          992
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 6208,
+        "run, 8 gap frames (256 ms bridge)": 6208,
+        "window, 500 ms of 1000 ms": 5824
+      },
+      "userOnsetMs": 5000,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 2,
+      "echoRmsMedian": 0.006,
+      "echoVoicedFraction": 0.753
+    },
+    {
+      "mode": "first",
+      "kind": "interrupt",
+      "gain": 0.05,
+      "userLevel": 0.015,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": true,
+      "firstDetectionLatencyMs": 1528,
+      "voicedLagMs": -8,
+      "voicedRunsAfterOnset": [
+        [
+          32,
+          320
+        ],
+        [
+          672,
+          256
+        ],
+        [
+          1024,
+          832
+        ],
+        [
+          1888,
+          128
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 6528,
+        "run, 8 gap frames (256 ms bridge)": 6176,
+        "window, 500 ms of 1000 ms": 5824
+      },
+      "userOnsetMs": 5000,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 2,
+      "echoRmsMedian": 0.006,
+      "echoVoicedFraction": 0.871
+    },
+    {
+      "mode": "first",
+      "kind": "interrupt",
+      "gain": 0.02,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": true,
+      "firstDetectionLatencyMs": 1560,
+      "voicedLagMs": -8,
+      "voicedRunsAfterOnset": [
+        [
+          0,
+          256
+        ],
+        [
+          736,
+          256
+        ],
+        [
+          1056,
+          960
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 6560,
+        "run, 8 gap frames (256 ms bridge)": 6240,
+        "window, 500 ms of 1000 ms": 5952
+      },
+      "userOnsetMs": 5000,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.003,
+      "echoVoicedFraction": 0.602
+    },
+    {
+      "mode": "first",
+      "kind": "interrupt",
+      "gain": 0.02,
+      "userLevel": 0.015,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": true,
+      "firstDetectionLatencyMs": 1528,
+      "voicedLagMs": -8,
+      "voicedRunsAfterOnset": [
+        [
+          32,
+          288
+        ],
+        [
+          672,
+          256
+        ],
+        [
+          1024,
+          608
+        ],
+        [
+          1696,
+          128
+        ],
+        [
+          1920,
+          96
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 6528,
+        "run, 8 gap frames (256 ms bridge)": 6176,
+        "window, 500 ms of 1000 ms": 5856
+      },
+      "userOnsetMs": 5000,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 2,
+      "echoRmsMedian": 0.003,
+      "echoVoicedFraction": 0.839
+    },
+    {
+      "mode": "first",
+      "kind": "backchannel",
+      "gain": 0.3,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 1,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 3520,
+        "run, 8 gap frames (256 ms bridge)": 3520,
+        "window, 500 ms of 1000 ms": 3488
+      },
+      "userOnsetMs": 5000,
+      "holdStarts": 1,
+      "holdMsUntilClipEnd": 3032,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.035,
+      "echoVoicedFraction": 0.892
+    },
+    {
+      "mode": "first",
+      "kind": "backchannel",
+      "gain": 0.1,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 5536,
+        "run, 8 gap frames (256 ms bridge)": 3520,
+        "window, 500 ms of 1000 ms": 3584
+      },
+      "userOnsetMs": 5000,
+      "holdStarts": 1,
+      "holdMsUntilClipEnd": 1016,
+      "bargeInDucks": 3,
+      "echoRmsMedian": 0.0117,
+      "echoVoicedFraction": 0.602
+    },
+    {
+      "mode": "first",
+      "kind": "backchannel",
+      "gain": 0.05,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 5536,
+        "run, 8 gap frames (256 ms bridge)": 5536,
+        "window, 500 ms of 1000 ms": 5440
+      },
+      "userOnsetMs": 5000,
+      "holdStarts": 1,
+      "holdMsUntilClipEnd": 1016,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.006,
+      "echoVoicedFraction": 0.634
+    },
+    {
+      "mode": "first",
+      "kind": "backchannel",
+      "gain": 0.02,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 5536,
+        "run, 8 gap frames (256 ms bridge)": 5536,
+        "window, 500 ms of 1000 ms": 5472
+      },
+      "userOnsetMs": 5000,
+      "holdStarts": 1,
+      "holdMsUntilClipEnd": 1016,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.003,
+      "echoVoicedFraction": 0.538
+    },
+    {
+      "mode": "converged",
+      "kind": "echo",
+      "gain": 0.3,
+      "userLevel": null,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 1,
+      "echoBargeIns": 1,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 6336,
+        "run, 8 gap frames (256 ms bridge)": 6336,
+        "window, 500 ms of 1000 ms": 6272
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.033,
+      "echoVoicedFraction": 0.922
+    },
+    {
+      "mode": "converged",
+      "kind": "echo",
+      "gain": 0.3,
+      "userLevel": null,
+      "agentVoice": "Moira",
+      "measuredS": 14.29,
+      "warmUpBargeIns": 1,
+      "echoBargeIns": 1,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 6560,
+        "run, 8 gap frames (256 ms bridge)": 6304,
+        "window, 500 ms of 1000 ms": 6368
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.0325,
+      "echoVoicedFraction": 0.906
+    },
+    {
+      "mode": "converged",
+      "kind": "echo",
+      "gain": 0.1,
+      "userLevel": null,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 1,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 10368,
+        "run, 8 gap frames (256 ms bridge)": 6784,
+        "window, 500 ms of 1000 ms": 6880
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 6,
+      "echoRmsMedian": 0.0111,
+      "echoVoicedFraction": 0.859
+    },
+    {
+      "mode": "converged",
+      "kind": "echo",
+      "gain": 0.1,
+      "userLevel": null,
+      "agentVoice": "Moira",
+      "measuredS": 14.29,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 1,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 9056,
+        "run, 8 gap frames (256 ms bridge)": 6336,
+        "window, 500 ms of 1000 ms": 6624
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 3,
+      "echoRmsMedian": 0.011,
+      "echoVoicedFraction": 0.897
+    },
+    {
+      "mode": "converged",
+      "kind": "echo",
+      "gain": 0.05,
+      "userLevel": null,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": null,
+        "run, 8 gap frames (256 ms bridge)": 18496,
+        "window, 500 ms of 1000 ms": null
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 0,
+      "echoRmsMedian": 0.0058,
+      "echoVoicedFraction": 0.91
+    },
+    {
+      "mode": "converged",
+      "kind": "echo",
+      "gain": 0.05,
+      "userLevel": null,
+      "agentVoice": "Moira",
+      "measuredS": 14.29,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": null,
+        "run, 8 gap frames (256 ms bridge)": 6368,
+        "window, 500 ms of 1000 ms": null
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 0,
+      "echoRmsMedian": 0.0058,
+      "echoVoicedFraction": 0.897
+    },
+    {
+      "mode": "converged",
+      "kind": "echo",
+      "gain": 0.02,
+      "userLevel": null,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": null,
+        "run, 8 gap frames (256 ms bridge)": null,
+        "window, 500 ms of 1000 ms": null
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 0,
+      "echoRmsMedian": 0.003,
+      "echoVoicedFraction": 0.918
+    },
+    {
+      "mode": "converged",
+      "kind": "echo",
+      "gain": 0.02,
+      "userLevel": null,
+      "agentVoice": "Moira",
+      "measuredS": 14.29,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": null,
+        "run, 8 gap frames (256 ms bridge)": null,
+        "window, 500 ms of 1000 ms": null
+      },
+      "userOnsetMs": null,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 0,
+      "echoRmsMedian": 0.0029,
+      "echoVoicedFraction": 0.888
+    },
+    {
+      "mode": "converged",
+      "kind": "interrupt",
+      "gain": 0.3,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 1,
+      "echoBargeIns": 1,
+      "detected": false,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": 12,
+      "voicedRunsAfterOnset": [
+        [
+          0,
+          448
+        ],
+        [
+          672,
+          1344
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 6336,
+        "run, 8 gap frames (256 ms bridge)": 6336,
+        "window, 500 ms of 1000 ms": 6272
+      },
+      "userOnsetMs": 8500,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.034,
+      "echoVoicedFraction": 0.894
+    },
+    {
+      "mode": "converged",
+      "kind": "interrupt",
+      "gain": 0.3,
+      "userLevel": 0.015,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 1,
+      "echoBargeIns": 1,
+      "detected": false,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": 12,
+      "voicedRunsAfterOnset": [
+        [
+          0,
+          448
+        ],
+        [
+          672,
+          1344
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 6336,
+        "run, 8 gap frames (256 ms bridge)": 6336,
+        "window, 500 ms of 1000 ms": 6272
+      },
+      "userOnsetMs": 8500,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.034,
+      "echoVoicedFraction": 0.894
+    },
+    {
+      "mode": "converged",
+      "kind": "interrupt",
+      "gain": 0.1,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": true,
+      "firstDetectionLatencyMs": 1196,
+      "voicedLagMs": 12,
+      "voicedRunsAfterOnset": [
+        [
+          0,
+          416
+        ],
+        [
+          672,
+          1344
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 9696,
+        "run, 8 gap frames (256 ms bridge)": 6880,
+        "window, 500 ms of 1000 ms": 6944
+      },
+      "userOnsetMs": 8500,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 5,
+      "echoRmsMedian": 0.0115,
+      "echoVoicedFraction": 0.574
+    },
+    {
+      "mode": "converged",
+      "kind": "interrupt",
+      "gain": 0.1,
+      "userLevel": 0.015,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": true,
+      "firstDetectionLatencyMs": 1164,
+      "voicedLagMs": 12,
+      "voicedRunsAfterOnset": [
+        [
+          0,
+          384
+        ],
+        [
+          640,
+          320
+        ],
+        [
+          992,
+          1024
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 9664,
+        "run, 8 gap frames (256 ms bridge)": 6592,
+        "window, 500 ms of 1000 ms": 6848
+      },
+      "userOnsetMs": 8500,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 5,
+      "echoRmsMedian": 0.0115,
+      "echoVoicedFraction": 0.702
+    },
+    {
+      "mode": "converged",
+      "kind": "interrupt",
+      "gain": 0.05,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": true,
+      "firstDetectionLatencyMs": 1228,
+      "voicedLagMs": 12,
+      "voicedRunsAfterOnset": [
+        [
+          0,
+          352
+        ],
+        [
+          704,
+          288
+        ],
+        [
+          1024,
+          928
+        ],
+        [
+          1984,
+          32
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 9728,
+        "run, 8 gap frames (256 ms bridge)": 9728,
+        "window, 500 ms of 1000 ms": 9344
+      },
+      "userOnsetMs": 8500,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 2,
+      "echoRmsMedian": 0.0058,
+      "echoVoicedFraction": 0.798
+    },
+    {
+      "mode": "converged",
+      "kind": "interrupt",
+      "gain": 0.05,
+      "userLevel": 0.015,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": true,
+      "firstDetectionLatencyMs": 1516,
+      "voicedLagMs": 12,
+      "voicedRunsAfterOnset": [
+        [
+          0,
+          352
+        ],
+        [
+          640,
+          288
+        ],
+        [
+          992,
+          640
+        ],
+        [
+          1664,
+          192
+        ],
+        [
+          1888,
+          128
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 10016,
+        "run, 8 gap frames (256 ms bridge)": 9664,
+        "window, 500 ms of 1000 ms": 9280
+      },
+      "userOnsetMs": 8500,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 3,
+      "echoRmsMedian": 0.0058,
+      "echoVoicedFraction": 0.883
+    },
+    {
+      "mode": "converged",
+      "kind": "interrupt",
+      "gain": 0.02,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": true,
+      "firstDetectionLatencyMs": 1228,
+      "voicedLagMs": 12,
+      "voicedRunsAfterOnset": [
+        [
+          0,
+          256
+        ],
+        [
+          704,
+          288
+        ],
+        [
+          1024,
+          928
+        ],
+        [
+          1984,
+          32
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 9728,
+        "run, 8 gap frames (256 ms bridge)": 9728,
+        "window, 500 ms of 1000 ms": 9440
+      },
+      "userOnsetMs": 8500,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.003,
+      "echoVoicedFraction": 0.862
+    },
+    {
+      "mode": "converged",
+      "kind": "interrupt",
+      "gain": 0.02,
+      "userLevel": 0.015,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": true,
+      "firstDetectionLatencyMs": 1516,
+      "voicedLagMs": 12,
+      "voicedRunsAfterOnset": [
+        [
+          0,
+          288
+        ],
+        [
+          640,
+          288
+        ],
+        [
+          992,
+          640
+        ],
+        [
+          1664,
+          160
+        ],
+        [
+          1888,
+          128
+        ]
+      ],
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 10016,
+        "run, 8 gap frames (256 ms bridge)": 9664,
+        "window, 500 ms of 1000 ms": 9344
+      },
+      "userOnsetMs": 8500,
+      "holdStarts": null,
+      "holdMsUntilClipEnd": null,
+      "bargeInDucks": 3,
+      "echoRmsMedian": 0.003,
+      "echoVoicedFraction": 0.904
+    },
+    {
+      "mode": "converged",
+      "kind": "backchannel",
+      "gain": 0.3,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 1,
+      "echoBargeIns": 1,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 6336,
+        "run, 8 gap frames (256 ms bridge)": 6336,
+        "window, 500 ms of 1000 ms": 6272
+      },
+      "userOnsetMs": 8500,
+      "holdStarts": 1,
+      "holdMsUntilClipEnd": 3716,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.034,
+      "echoVoicedFraction": 0.904
+    },
+    {
+      "mode": "converged",
+      "kind": "backchannel",
+      "gain": 0.1,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 9024,
+        "run, 8 gap frames (256 ms bridge)": 6784,
+        "window, 500 ms of 1000 ms": 6880
+      },
+      "userOnsetMs": 8500,
+      "holdStarts": 1,
+      "holdMsUntilClipEnd": 1028,
+      "bargeInDucks": 4,
+      "echoRmsMedian": 0.0115,
+      "echoVoicedFraction": 0.638
+    },
+    {
+      "mode": "converged",
+      "kind": "backchannel",
+      "gain": 0.05,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 9024,
+        "run, 8 gap frames (256 ms bridge)": 9024,
+        "window, 500 ms of 1000 ms": 8960
+      },
+      "userOnsetMs": 8500,
+      "holdStarts": 1,
+      "holdMsUntilClipEnd": 1028,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.006,
+      "echoVoicedFraction": 0.766
+    },
+    {
+      "mode": "converged",
+      "kind": "backchannel",
+      "gain": 0.02,
+      "userLevel": 0.04,
+      "agentVoice": "Karen",
+      "measuredS": 15.24,
+      "warmUpBargeIns": 0,
+      "echoBargeIns": 0,
+      "detected": null,
+      "firstDetectionLatencyMs": null,
+      "voicedLagMs": null,
+      "voicedRunsAfterOnset": null,
+      "policyFireMs": {
+        "run, 1 gap frame (current)": 9024,
+        "run, 8 gap frames (256 ms bridge)": 9024,
+        "window, 500 ms of 1000 ms": 9024
+      },
+      "userOnsetMs": 8500,
+      "holdStarts": 1,
+      "holdMsUntilClipEnd": 1028,
+      "bargeInDucks": 1,
+      "echoRmsMedian": 0.003,
+      "echoVoicedFraction": 0.798
+    }
+  ]
+}
