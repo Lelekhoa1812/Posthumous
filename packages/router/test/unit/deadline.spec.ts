@@ -53,7 +53,9 @@ describe("router deadlineMs and AbortSignal honouring", () => {
     expect(reply.provider).toBe("nim");
     expect(reply.text).toBe('{"from":"nim"}');
     expect(hitProviders).toEqual(["nim"]);
-    expect(elapsed).toBeLessThan(100);
+    // The property is "no sleep or cooldown wait" (leg-0 cooldown is 30 s). A 100 ms wall-clock bound flaked on shared
+    // CI runners (112 and 124 ms on 351283d and b8e5c44). 1 s still rules out any wait on the cooldown.
+    expect(elapsed).toBeLessThan(1_000);
   });
 
   it("fails over immediately on a live leg-0 429 under deadlineMs: 5000 without sleeping", async () => {
@@ -80,7 +82,7 @@ describe("router deadlineMs and AbortSignal honouring", () => {
 
     expect(reply.provider).toBe("nim");
     expect(hitProviders).toEqual(["gemini", "nim"]);
-    expect(elapsed).toBeLessThan(100);
+    expect(elapsed).toBeLessThan(1_000);
   });
 
   it("wakes immediately on AbortSignal while acquire is waiting and does not cool keys or demote models", async () => {
@@ -208,7 +210,7 @@ describe("router deadlineMs and AbortSignal honouring", () => {
       signal: ac1.signal,
     });
     expect(r1.fp).toBeNull();
-    expect(Date.now() - t1).toBeLessThan(100);
+    expect(Date.now() - t1).toBeLessThan(1_000);
 
     // Mock Redis client returning a 2 s wait on every evalAcquire.
     const fakeRedis = {
@@ -230,6 +232,6 @@ describe("router deadlineMs and AbortSignal honouring", () => {
       signal: ac2.signal,
     });
     expect(r2.fp).toBeNull();
-    expect(Date.now() - t2).toBeLessThan(100);
+    expect(Date.now() - t2).toBeLessThan(1_000);
   });
 });
