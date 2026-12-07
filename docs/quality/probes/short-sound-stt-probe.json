@@ -1,0 +1,11 @@
+{
+  "date": "2026-12-07",
+  "provider": "ElevenLabs Scribe (batch), via createTranscriber stt_batch, language en",
+  "clip": "AMI ES2002a.Headset-0 reference window, voiced run of 18 frames (576 ms incl. padding)",
+  "callsIntended": 1,
+  "ok": true,
+  "errorCode": null,
+  "latencyMs": 692,
+  "wordCount": 2,
+  "nonEmpty": true
+}
