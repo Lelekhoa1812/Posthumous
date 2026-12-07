@@ -113,4 +113,18 @@ Reading:
 
 Owner direction (recorded): prefer fewer early cuts over shorter waits. Under that direction, the candidate options are a higher complete threshold (0.78, premature about 0.29 to 0.32, recall about 0.40 to 0.45) or a 1.2 s wait before trusting a complete verdict (premature about 0.17 to 0.19 at the same threshold, recall about 0.40 to 0.45, plus about 0.8 s on every fast yield). Neither is in production. Both need an end-to-end test before any change.
 
+## Sixth probe: pauses after sentence-final punctuation (production's complete_punct state)
+
+Production uses the 0.38 threshold only when the live partial ends in `.`, `?` or `!` (`endpoint.ts` `lexicalState`). The probe now marks each pause whose preceding word carries a sentence-final punctuation token in the AMI manual annotation. Raw: `docs/quality/probes/smart-turn-ami-turns-channels-5m-hold3s-punct-{strict,permissive}.json`.
+
+| Subset (hold 3.0 s, score 0.4 s) | Cases (complete / incomplete) | Recall at 0.38 / premature | Recall at 0.78 / premature | Recall at 0.90 / premature |
+| --- | --- | --- | --- | --- |
+| Punctuated, strict | 41 / 24 | 0.61 / 0.67 | 0.51 / 0.42 | 0.41 / 0.17 |
+| Punctuated, permissive | 218 / 59 | 0.57 / 0.59 | 0.46 / 0.44 | 0.38 / 0.29 |
+| All pauses, permissive (fifth probe) | 264 / 113 | 0.53 / 0.39 | 0.40 / 0.29 | 0.33 / 0.21 |
+
+Reading: after a sentence-final mark the 0.38 threshold is worse than on all pauses. Premature cuts reach 59 to 67%, so production's most permissive rule is the one that cuts holds short most often. Raising the complete threshold to 0.78 cuts that to 42 to 44% at 46 to 51% recall. Caveat: the annotation's punctuation is a human transcriber's sentence end, while production sees ASR punctuation on partial text, so the proxy is imperfect.
+
+**Change made (owner trial, 2026-12-07):** `LEXICAL_THRESHOLD_COMPLETE` raised from 0.38 to 0.78 (`apps/web/src/lib/talk/endpoint.ts`). The hesitant and neutral thresholds are unchanged. This is a partial fix, not a solution: premature cuts stay above 40% on this subset.
+
 Limits: AMI is a recorded meeting with headset bleed, not a phone call. Energy-based channel mapping can misassign a speaker if two speakers overlap heavily. The AMI licence is unresolved (the Edinburgh page says CC BY 4.0, OpenSLR lists CC BY-NC-SA 2.0), so the audio stays local and git-ignored and only derived metrics are committed. The probe is local, uses no paid API, and publishes nothing.

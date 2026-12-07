@@ -81,7 +81,9 @@ export const HESITANT_INCOMPLETE_END_MS = 4200;
 /** Smart Turn completion probability thresholds modulated by live partial lexical cues. */
 export const LEXICAL_THRESHOLD_NEUTRAL = 0.5;
 export const LEXICAL_THRESHOLD_HESITANT = 0.78;
-export const LEXICAL_THRESHOLD_COMPLETE = 0.38;
+// Raised from 0.38 (owner trial, 2026-12-07): on AMI pauses after sentence-final punctuation the 0.38 threshold
+// cut 59 to 67% of holds short; 0.78 cuts 42 to 44% at 46 to 51% recall (docs/quality/probes/smart-turn-real-audio.md).
+export const LEXICAL_THRESHOLD_COMPLETE = 0.78;
 /** Speech shorter than this is "short": the speaker may only be answering. */
 export const SHORT_UTTERANCE_MS = 1500;
 /** Hesitant frames after the last voiced frame that count as hesitation. One transition frame does not. */

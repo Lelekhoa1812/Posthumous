@@ -535,7 +535,7 @@ describe("endpoint: lexical state, adaptive noise floor, fast backchannel releas
     expect(lexicalState("", "en")).toBe("neutral");
   });
 
-  it("modulates Smart Turn probability threshold (0.78 hesitant / 0.38 complete / 0.50 neutral) and extends silence on hesitant tails", () => {
+  it("modulates Smart Turn probability threshold (0.78 hesitant / 0.78 complete / 0.50 neutral) and extends silence on hesitant tails", () => {
     // Hesitant tail rejects a 0.65 probability (needs >= 0.78) and stays open past SILENCE_END_MS.
     const epHesitant = createEndpointer();
     const s1 = feed(epHesitant, 0, [[2000, VOICED]]);
@@ -545,13 +545,13 @@ describe("endpoint: lexical state, adaptive noise floor, fast backchannel releas
     expect(epHesitant.push({ type: "turnVerdict", tMs: q1.next - STEP, complete: true, probability: 0.65 })).toEqual([]);
     expect(epHesitant.current).toBe("trailing-silence");
 
-    // Complete punctuation accepts a 0.42 probability (>= 0.38) immediately.
+    // Complete punctuation accepts a 0.80 probability (>= 0.78) immediately.
     const epComplete = createEndpointer();
     const s2 = feed(epComplete, 0, [[2000, VOICED]]);
     epComplete.push({ type: "partial", lexical: "complete_punct" });
     expect(epComplete.turnCompleteThreshold).toBe(LEXICAL_THRESHOLD_COMPLETE);
     const q2 = feed(epComplete, s2.next, [[500, SILENT]]);
-    const verdict = epComplete.push({ type: "turnVerdict", tMs: q2.next - STEP, complete: false, probability: 0.42 });
+    const verdict = epComplete.push({ type: "turnVerdict", tMs: q2.next - STEP, complete: false, probability: 0.80 });
     expect(verdict).toHaveLength(1);
     expect(verdict[0]).toMatchObject({ type: "turnEnded", reason: "model" });
 

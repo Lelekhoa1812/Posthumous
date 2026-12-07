@@ -54,21 +54,34 @@ const RESUME_MAX_S = Number(process.env.PROBE_RESUME_MAX_S ?? 1.5);
 const WINDOW_S = 8;
 const SPEAKERS = ["A", "B", "C", "D"];
 
-type Word = { start: number; end: number; speaker: string };
-type Case = { meeting: string; label: 0 | 1; time: number; speaker: string; gap: number };
+type Word = { start: number; end: number; speaker: string; sentenceEnd: boolean };
+type Case = { meeting: string; label: 0 | 1; time: number; speaker: string; gap: number; punct: boolean };
 
 /** Word timings for every speaker of one meeting. Punctuation tokens carry no timing and are skipped. */
 function readWords(meeting: string): Word[] {
   const out: Word[] = [];
   for (const speaker of SPEAKERS) {
     const xml = readFileSync(join(AMI, "manual", "words", `${meeting}.${speaker}.words.xml`), "latin1");
-    const re = /<w [^>]*starttime="([\d.]+)" endtime="([\d.]+)"([^>]*)>([^<]*)<\/w>/g;
+    // Every token in document order. A punctuation token ends the sentence of the word before it, which is how
+    // production's complete_punct lexical state (partial ends in . ? !) can be matched in the labels.
+    const re = /<w ([^>]*)>([^<]*)<\/w>/g;
     let m: RegExpExecArray | null;
+    let last: Word | null = null;
     while ((m = re.exec(xml))) {
-      if (/punc="true"/.test(m[3]!)) continue;
-      const start = Number(m[1]);
-      const end = Number(m[2]);
-      if (end > start) out.push({ start, end, speaker });
+      const attrs = m[1]!;
+      if (/punc="true"/.test(attrs)) {
+        if (last && (m[2] === "." || m[2] === "?" || m[2] === "!")) last.sentenceEnd = true;
+        continue;
+      }
+      const st = /starttime="([\d.]+)"/.exec(attrs);
+      const en = /endtime="([\d.]+)"/.exec(attrs);
+      if (!st || !en) continue;
+      const start = Number(st[1]);
+      const end = Number(en[1]);
+      if (end > start) {
+        last = { start, end, speaker, sentenceEnd: false };
+        out.push(last);
+      }
     }
   }
   return out.sort((a, b) => a.start - b.start);
@@ -94,7 +107,7 @@ function buildCases(meeting: string, words: Word[]): Case[] {
     const gap = next.start - current.end;
     if (gap < MIN_GAP_S) continue;
     if (!ALLOW_OTHERS && othersTalk(current.speaker, current.end - WINDOW_S, current.end)) continue;
-    cases.push({ meeting, label: 1, time: current.end, speaker: current.speaker, gap });
+    cases.push({ meeting, label: 1, time: current.end, speaker: current.speaker, gap, punct: current.sentenceEnd });
   }
   // Mid-turn pause: the same speaker resumes within RESUME_MAX_S and nobody else talks in between.
   for (const [speaker, list] of bySpeaker) {
@@ -105,7 +118,7 @@ function buildCases(meeting: string, words: Word[]): Case[] {
       if (gap < MIN_GAP_S || gap > RESUME_MAX_S) continue;
       if (othersTalk(speaker, a.end, b.start)) continue;
       if (!ALLOW_OTHERS && othersTalk(speaker, a.end - WINDOW_S, a.end)) continue;
-      cases.push({ meeting, label: 0, time: a.end, speaker, gap });
+      cases.push({ meeting, label: 0, time: a.end, speaker, gap, punct: a.sentenceEnd });
     }
   }
   return cases;
@@ -188,7 +201,7 @@ function percentile(values: number[], p: number): number {
   return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)] ?? NaN;
 }
 
-type Result = { meeting: string; time: number; speaker: string; label: 0 | 1; gap: number; probability: number; inferenceMs: number };
+type Result = { meeting: string; time: number; speaker: string; label: 0 | 1; punct: boolean; gap: number; probability: number; inferenceMs: number };
 
 async function main(): Promise<void> {
   ort.env.wasm.numThreads = 1;
@@ -220,6 +233,7 @@ async function main(): Promise<void> {
         time: Number(c.time.toFixed(2)),
         speaker: c.speaker,
         label: c.label,
+        punct: c.punct,
         gap: Number(c.gap.toFixed(3)),
         probability: Number(probability.toFixed(4)),
         inferenceMs: Number((performance.now() - started).toFixed(1)),
