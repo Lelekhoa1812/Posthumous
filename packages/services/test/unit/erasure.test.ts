@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withStorageScopePrefix } from "@posthumous/store-scope";
 import { ServiceError } from "../../src/errors";
-import type { ErasureDagDb, ErasureTestRuntime } from "../../src/erasure";
+import { ERASURE_HEARTBEAT_MS, type ErasureDagDb, type ErasureTestRuntime } from "../../src/erasure";
 
 /**
  * Named mocks for this unit test suite (AGENTS.md invariant 8):
@@ -285,15 +285,20 @@ function makeMockDagHarness(overrides?: {
   failVoiceOnId?: string;
   failStorageOnKey?: string;
   failPostgres?: boolean;
+  /** Keys that a previous attempt already removed: the storage receipt reports existed: false. */
+  alreadyGone?: string[];
+  /** Task rows shared across attempts, so a retry sees the durable counts of the first attempt. */
+  sharedTasks?: Array<{ id: string; targetType: string; state: string; deletedCount: number }>;
 }) {
   const timeline: string[] = [];
+  const touches: string[] = [];
   const taskCompletions: Array<{ taskId: string; stage: string; status: string; errorCode: string | null }> = [];
   const finalisedPayloads: Array<Record<string, unknown>> = [];
   const deletedVoiceIds: string[] = [];
   const deletedStorageKeys: string[] = [];
   let subjectState: "DELETION_PENDING" | "DELETED" = "DELETION_PENDING";
 
-  const tasks = [
+  const tasks = overrides?.sharedTasks ?? [
     { id: "00000000-0000-4000-8000-000000000101", targetType: "voice_replicas", state: "PENDING", deletedCount: 0 },
     { id: "00000000-0000-4000-8000-000000000102", targetType: "storage_objects", state: "PENDING", deletedCount: 0 },
     { id: "00000000-0000-4000-8000-000000000103", targetType: "postgres_records", state: "PENDING", deletedCount: 0 },
@@ -341,6 +346,9 @@ function makeMockDagHarness(overrides?: {
       subjectState = "DELETED";
       return { policyEpoch: 12 };
     },
+    touchRequest: async (_scope, requestId) => {
+      touches.push(requestId);
+    },
   };
 
   const runtime: ErasureTestRuntime = {
@@ -359,11 +367,14 @@ function makeMockDagHarness(overrides?: {
         throw new Error("mock storage outage");
       }
       deletedStorageKeys.push(input.key);
+      return { bucket: input.bucket ?? "posthumous-bucket", key: input.key, bytes: 1, existed: !(overrides?.alreadyGone ?? []).includes(input.key), deletedAt: "2026-12-07T00:00:00.000Z" };
     },
   };
 
   return {
     runtime,
+    touches,
+    tasks,
     timeline,
     taskCompletions,
     finalisedPayloads,
@@ -809,5 +820,58 @@ describe("retryRetryableFailedErasures: transient FAILED erasure retry (Wave 13C
     const summary = await retryRetryableFailedErasures({ limit: 10, runtime: harness.runtime });
     expect(claimedIds).toEqual([REQ_STUCK_PENDING, REQ_STALE_RUNNING]);
     expect(summary).toEqual({ scanned: 3, retried: 2, completed: 2, failed: 0 });
+  });
+});
+
+describe("erasure storage counts and heartbeat (Wave 18, review R3/R4)", () => {
+  const KEYS = [
+    `ws/${WS}/originals/blob-a`,
+    `ws/${WS}/originals/blob-b`,
+    `ws/${WS}/originals/blob-c`,
+  ];
+
+  it("keeps partial progress on a failed storage stage and counts only objects that existed on retry", async () => {
+    const sharedTasks = [
+      { id: "00000000-0000-4000-8000-000000000101", targetType: "voice_replicas", state: "COMPLETED", deletedCount: 0 },
+      { id: "00000000-0000-4000-8000-000000000102", targetType: "storage_objects", state: "PENDING", deletedCount: 0 },
+      { id: "00000000-0000-4000-8000-000000000103", targetType: "postgres_records", state: "PENDING", deletedCount: 0 },
+      { id: "00000000-0000-4000-8000-000000000104", targetType: "deletion_ledger", state: "PENDING", deletedCount: 0 },
+    ];
+    const storageRefs = KEYS.map((key) => ({ key }));
+
+    // Attempt 1: blob-a is removed, blob-b fails.
+    const first = makeMockDagHarness({ storageRefs, sharedTasks, failStorageOnKey: KEYS[1]! });
+    const failed = await runErasureDag(REQ_ID, first.runtime);
+    expect(failed).toMatchObject({ status: "FAILED", failedStage: "storage_objects", deletedObjects: 1 });
+    expect(sharedTasks.find((t) => t.targetType === "storage_objects")?.deletedCount).toBe(1);
+
+    // Attempt 2: blob-a is already gone (retry sees existed: false), blob-b and blob-c are removed now.
+    const second = makeMockDagHarness({ storageRefs, sharedTasks, alreadyGone: [KEYS[0]!] });
+    const completed = await runErasureDag(REQ_ID, second.runtime);
+    expect(completed.status).toBe("COMPLETED");
+    // Durable total is the true number of removals across both attempts: a, b, c. Not 1 + 3 and not 2.
+    expect(sharedTasks.find((t) => t.targetType === "storage_objects")?.deletedCount).toBe(3);
+    expect(completed).toMatchObject({ status: "COMPLETED", deletedObjects: 3 });
+  });
+
+  it("touches the request while a long storage stage makes progress, so the stale reclaim never fires", async () => {
+    const base = 1_000_000;
+    let calls = 0;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => base + (calls++) * (ERASURE_HEARTBEAT_MS + 1));
+    try {
+      const harness = makeMockDagHarness({ storageRefs: KEYS.map((key) => ({ key })) });
+      const result = await runErasureDag(REQ_ID, harness.runtime);
+      expect(result.status).toBe("COMPLETED");
+      expect(harness.touches.length).toBeGreaterThanOrEqual(1);
+      expect(harness.touches.every((id) => id === REQ_ID)).toBe(true);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("does not touch the request for a fast stage", async () => {
+    const harness = makeMockDagHarness({ storageRefs: KEYS.map((key) => ({ key })) });
+    await runErasureDag(REQ_ID, harness.runtime);
+    expect(harness.touches).toEqual([]);
   });
 });

@@ -96,7 +96,17 @@ export type ErasureVoiceRemover = (input: {
 }) => Promise<void>;
 
 /** Named mock/adapter signature for deleting one object from S3-compatible storage. */
+/** Resolves with a receipt. `existed: false` means the object was already gone and must not count as deleted. */
 export type ErasureStorageDeleter = (input: { key: string; bucket?: string }) => Promise<unknown>;
+
+/** Storage deletes are counted only when the receipt says the object existed. Mocks that omit the flag count as deleted. */
+function receiptExisted(receipt: unknown): boolean {
+  const r = receipt as { existed?: unknown } | null | undefined;
+  return r?.existed !== false;
+}
+
+/** Keep a long storage stage alive for the stale-RUNNING reclaim (0046 reclaims after 20 minutes without progress). */
+export const ERASURE_HEARTBEAT_MS = 60_000;
 
 /** Named mock/adapter signature for listing objects under a subject-scoped storage prefix. */
 export type ErasureStorageLister = (input: { prefix: string; bucket?: string }) => Promise<Array<{ key: string }>>;
@@ -126,6 +136,8 @@ export type ErasureDagDb = {
     scope: ErasureJobScope,
     input: { requestId: string; subjectId: string; deletedObjects: number; deletedReplicas: number },
   ) => Promise<{ policyEpoch: number }>;
+  /** Refreshes the request's progress timestamp so a live worker is never reclaimed as stale. Optional for mocks. */
+  touchRequest?: (scope: ErasureJobScope, requestId: string) => Promise<void>;
 };
 
 export type ErasureTestRuntime = {
@@ -537,6 +549,12 @@ const realErasureDagDb: ErasureDagDb = {
     });
   },
 
+  async touchRequest(scope, requestId) {
+    await withJob(scope, async (tx) => {
+      await sql`select app.touch_erasure_request(${requestId}::uuid)`.execute(tx);
+    });
+  },
+
   async finaliseRequest(scope, input) {
     return withJob(scope, async (tx) => {
       const result = await sql<{ epoch: number | string }>`
@@ -625,6 +643,7 @@ export async function runErasureDag(requestId: string, runtime?: ErasureTestRunt
   }
 
   // Stage 2: delete S3 storage objects (referenced blobs, voice samples, exports, and subject-scoped prefixes).
+  // Counts are per object that actually existed: a retry never recounts objects an earlier attempt removed.
   if (storageTask && storageTask.state !== "COMPLETED") {
     let stageDeletedObjects = 0;
     try {
@@ -649,15 +668,22 @@ export async function runErasureDag(requestId: string, runtime?: ErasureTestRunt
         }
       }
 
+      let lastProgressAt = Date.now();
       for (const ref of unique.values()) {
-        await deleteStorage({ key: ref.key, ...(ref.bucket ? { bucket: ref.bucket } : {}) });
-        stageDeletedObjects += 1;
-        deletedObjects = stageDeletedObjects;
+        const receipt = await deleteStorage({ key: ref.key, ...(ref.bucket ? { bucket: ref.bucket } : {}) });
+        if (receiptExisted(receipt)) stageDeletedObjects += 1;
+        if (db.touchRequest && Date.now() - lastProgressAt >= ERASURE_HEARTBEAT_MS) {
+          await db.touchRequest(scope, requestId).catch(() => undefined);
+          lastProgressAt = Date.now();
+        }
       }
+      deletedObjects = priorStorageDeleted + stageDeletedObjects;
       await db.completeTask(scope, storageTask.id, "COMPLETED", null, stageDeletedObjects);
       completedStages.add("storage_objects");
     } catch {
-      await db.completeTask(scope, storageTask.id, "FAILED", "storage_delete_failed", 0);
+      // Record what this attempt removed before failing, so the durable count keeps partial progress.
+      await db.completeTask(scope, storageTask.id, "FAILED", "storage_delete_failed", stageDeletedObjects);
+      deletedObjects = priorStorageDeleted + stageDeletedObjects;
       return {
         status: "FAILED",
         erasureRequestId: requestId,

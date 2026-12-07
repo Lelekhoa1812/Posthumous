@@ -551,4 +551,60 @@ describe.skipIf(!runIntegration)("subject erasure DAG (migration 0040, test bran
     expect(resPending.status).toBe("COMPLETED");
     expect(resRunning.status).toBe("COMPLETED");
   });
+
+  it("heartbeat (0048) refreshes a RUNNING request, so a live worker is never reclaimed; it never touches PENDING or other workspaces", async () => {
+    const m = await services.createMemorial(
+      { accountId: owner },
+      { displayName: `Heartbeat ${run}`, locale: "en", kind: "self", deathConfirmed: false, adultConfirmed: true },
+    );
+    const req = await services.requestSubjectErasure({ accountId: owner }, { subjectId: m.subjectId });
+
+    const ws = await db.withOwner(async (tx) => {
+      const row = await db.sql<{ workspace_id: string }>`
+        select workspace_id from public.erasure_requests where id = ${req.erasureRequestId}::uuid
+      `.execute(tx);
+      return row.rows[0]!.workspace_id;
+    });
+    const touch = (state: "PENDING" | "RUNNING") =>
+      db.withJob({ workspaceId: ws }, async (tx) => {
+        const res = await db.sql<{ touched: boolean }>`select app.touch_erasure_request(${req.erasureRequestId}::uuid) as touched`.execute(tx);
+        return res.rows[0]?.touched ?? null;
+      }).then((v) => ({ state, v }));
+
+    // PENDING requests are not touched: the heartbeat never changes state or masks a stuck claim.
+    expect((await touch("PENDING")).v).toBe(false);
+
+    // A RUNNING request that went quiet 25 minutes ago is refreshed to now, so it leaves the stale-reclaim window.
+    await db.withOwner(async (tx) => {
+      await db.sql`
+        update public.erasure_requests
+        set state = 'RUNNING', started_at = now() - interval '30 minutes', updated_at = now() - interval '25 minutes'
+        where id = ${req.erasureRequestId}::uuid
+      `.execute(tx);
+    });
+    const before = await db.withOwner(async (tx) => {
+      const r = await db.sql<{ stale: boolean }>`
+        select updated_at < now() - interval '20 minutes' as stale from public.erasure_requests where id = ${req.erasureRequestId}::uuid
+      `.execute(tx);
+      return r.rows[0]?.stale;
+    });
+    expect(before).toBe(true);
+
+    expect((await touch("RUNNING")).v).toBe(true);
+    const after = await db.withOwner(async (tx) => {
+      const r = await db.sql<{ stale: boolean }>`
+        select updated_at < now() - interval '20 minutes' as stale from public.erasure_requests where id = ${req.erasureRequestId}::uuid
+      `.execute(tx);
+      return r.rows[0]?.stale;
+    });
+    expect(after).toBe(false);
+
+    // A different workspace's worker cannot touch this request.
+    const otherWs = "11111111-1111-4111-8111-111111111111";
+    const crossTouch = await db.withJob({ workspaceId: otherWs }, async (tx) => {
+      const res = await db.sql<{ touched: boolean }>`select app.touch_erasure_request(${req.erasureRequestId}::uuid) as touched`.execute(tx);
+      return res.rows[0]?.touched;
+    });
+    expect(crossTouch).toBe(false);
+  });
 });
