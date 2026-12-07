@@ -23,10 +23,10 @@ Started 2026-12-07. Continues `mission-v5.md` (kept for history; its c63–c78 r
 | Id | Item | Status |
 | --- | --- | --- |
 | W17-1 | Offline gates: typecheck, unit, lint, build, axe 39/39, talk-e2e 13/13, app-e2e 8/8 | done 2026-12-07 (one test race fixed in `app-e2e.mjs`) |
-| W17-2 | Independent reviews of 17A (security) and 17B (voice) diffs | running |
-| W17-3 | `c79` f/a/b/c recorded in `mission-v5.md`, non-gold lines in `non-gold-citations-audit.md` | `c79f` done; `c79a/b/c` running |
-| W17-4 | `0046` applied to `test`, then live integration suites (db, answer, services) | blocked on `c79` |
-| W17-5 | Commit, push, CI green, `0046` on production, smoke 8/8 | blocked on W17-4 |
+| W17-2 | Independent reviews of 17A (security) and 17B (voice) diffs | done; findings in the review table below |
+| W17-3 | `c79` f/a/b/c recorded in `mission-v5.md`, non-gold lines in `non-gold-citations-audit.md` | done 2026-12-07 |
+| W17-4 | `0046` and `0047` on `test`, then live integration suites (db 54, answer 16, services 79) | done 2026-12-07 |
+| W17-5 | Commit, push, CI green, `0046`/`0047` on production, smoke 8/8 | done 2026-12-07 (`dbbd014`, CI `47733921350`) |
 
 ## Review findings on Wave 17 (2026-12-07)
 
