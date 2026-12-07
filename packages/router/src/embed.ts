@@ -8,8 +8,9 @@ import {
 import { getProvider, resolveBaseUrl } from "./catalog";
 import { classifyHttp } from "./classify";
 import { keyFingerprint, keyHint, loadProviderKeys } from "./keys";
-import { registerSecrets, redact } from "./redact";
+import { addSecrets, redact } from "./redact";
 import { AllBusy, Exhausted, NotConfigured, RouterError, SchemaViolation } from "./errors";
+import { sleep } from "./sleep";
 import type { RouterStateStore } from "./state/types";
 import type { FetchFn, RouterDeps } from "./types";
 
@@ -88,10 +89,6 @@ export interface RerankResult {
   elapsedMs: number;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
-
 async function acquireKey(
   store: RouterStateStore,
   provider: ReturnType<typeof getProvider>,
@@ -101,7 +98,9 @@ async function acquireKey(
   nowMs: number,
   rng: () => number,
   nowFn: () => number,
+  signal?: AbortSignal,
 ): Promise<string> {
+  if (signal?.aborted) throw new RouterError("aborted");
   const fps = keys.map((k) => k.fp);
   for (let i = fps.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -109,6 +108,7 @@ async function acquireKey(
   }
   const rpm = provider.rpm ?? PER_MINUTE;
   while (nowMs < deadlineMs) {
+    if (signal?.aborted) throw new RouterError("aborted");
     const r = await store.acquire({
       provider,
       model,
@@ -117,10 +117,17 @@ async function acquireKey(
       nowMs,
       deadlineMs,
       sharedPaceId: provider.sharedQuota ? provider.name : undefined,
+      signal,
     });
+    if (signal?.aborted) {
+      if (r.fp) await store.release({ provider, fp: r.fp }).catch(() => undefined);
+      throw new RouterError("aborted");
+    }
     if (r.fp) return r.fp;
     if (r.readyAtMs > deadlineMs) throw new AllBusy("all keys busy");
-    await sleep(Math.min(50, r.readyAtMs - nowMs));
+    const remaining = Math.max(0, deadlineMs - nowMs);
+    await sleep(Math.min(50, Math.max(0, r.readyAtMs - nowMs), remaining), signal);
+    if (signal?.aborted) throw new RouterError("aborted");
     nowMs = nowFn();
   }
   throw new AllBusy("all keys busy");
@@ -235,7 +242,7 @@ async function nimPostJson(
   const provider = getProvider("nim");
   const keys = loadProviderKeys(provider, deps.env);
   if (!keys.length) throw new NotConfigured(`no key (${keyHint(provider)})`);
-  registerSecrets(keys);
+  addSecrets(keys);
   const fpToKey = new Map(keys.map((k) => [keyFingerprint(k), k]));
   const allFps = [...fpToKey.keys()];
   const keyRecords = keys.map((s) => ({ fp: keyFingerprint(s), secret: s }));
@@ -249,7 +256,7 @@ async function nimPostJson(
     const attemptDeadline = Math.min(deadlineMs, nowMs + ATTEMPT_BUDGET_S * 1000);
     let fp: string;
     try {
-      fp = await acquireKey(deps.store, provider, model, keyRecords, attemptDeadline, nowMs, rng, nowFn);
+      fp = await acquireKey(deps.store, provider, model, keyRecords, attemptDeadline, nowMs, rng, nowFn, signal);
     } catch (e) {
       if (e instanceof AllBusy) {
         last = String(e);
@@ -344,7 +351,8 @@ export async function embed(deps: RouterDeps, opts: EmbedOptions): Promise<Embed
 
   const nowFn = deps.now ?? (() => Date.now());
   const t0 = nowFn();
-  const deadlineMs = opts.deadlineMs ?? t0 + BUDGET_S * 1000;
+  const budgetMs = opts.deadlineMs != null ? Math.max(0, Math.min(opts.deadlineMs, BUDGET_S * 1000)) : BUDGET_S * 1000;
+  const deadlineMs = t0 + budgetMs;
   const batchSize = opts.maxBatchSize ?? DEFAULT_BATCH_SIZE;
   const batches = chunk(opts.inputs, batchSize);
 
@@ -389,7 +397,8 @@ export async function rerank(deps: RouterDeps, opts: RerankOptions): Promise<Rer
 
   const nowFn = deps.now ?? (() => Date.now());
   const t0 = nowFn();
-  const deadlineMs = opts.deadlineMs ?? t0 + BUDGET_S * 1000;
+  const budgetMs = opts.deadlineMs != null ? Math.max(0, Math.min(opts.deadlineMs, BUDGET_S * 1000)) : BUDGET_S * 1000;
+  const deadlineMs = t0 + budgetMs;
   let lastFp = "";
 
   const body = {

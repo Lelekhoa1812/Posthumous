@@ -100,7 +100,8 @@ describe("templates and prompts", () => {
   it("keeps thinking cues short, neutral and in the catalogue", () => {
     const all = catalogTexts();
     for (const locale of ["en", "vi"] as const) {
-      expect(thinkingCueCount(locale)).toBeGreaterThanOrEqual(2);
+      expect(thinkingCueCount(locale)).toBeGreaterThanOrEqual(5);
+      expect(thinkingCueCount(locale)).toBeLessThanOrEqual(6);
       for (let index = 0; index < thinkingCueCount(locale); index += 1) {
         const line = thinkingCue(locale, index);
         expect(all).toContain(line);

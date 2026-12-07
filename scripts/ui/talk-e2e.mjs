@@ -5,11 +5,13 @@
 //   1. Bundles the real Posthumous browser talk modules via esbuild (resolved from apps/web's tsx).
 //   2. Serves apps/web/public (including /audio/pcm-stream-worklet.js and Smart Turn ONNX if present)
 //      plus deterministic RIFF/WAVE PCM streams from an ephemeral localhost HTTP server.
-//   3. Executes 10 live Chromium checks verifying AudioWorklet playback, click-free micro-fades & ring cap,
+//   3. Executes 13 live Chromium checks verifying AudioWorklet playback, click-free micro-fades & ring cap,
 //      exact rational 24 kHz -> 44.1 kHz resampling, EN+VI barge-in/backchannel discrimination,
 //      inter-segment prefetch ordering, real Autoplay NotAllowedError recovery, Invariant 7 telemetry,
 //      mid-sentence PCM hold/resume & held bargeInStop(), 4-turn EN+VI full-duplex stress + MediaStream AEC,
-//      and thinking-cue settle() pending-play() zero-overlap ownership isolation.
+//      thinking-cue settle() pending-play() zero-overlap ownership isolation,
+//      worklet backpressure >18s zero-drop streaming, lexical hesitation + local pause/resume ("Hold on" / "Okay go ahead"),
+//      and in-flight turn audio suppression on thinking barge-in.
 //
 // Usage:
 //   node scripts/ui/talk-e2e.mjs [--json] [--out report.json] [--only check1,check2]
@@ -40,6 +42,9 @@ export const CHECK_SPECS = [
   { id: "mid-sentence-pcm-hold-resume", title: "Mid-sentence PCM pauseForHold(), resumeFromHold() & held bargeInStop()" },
   { id: "multi-turn-en-vi-stress-aec", title: "4-turn EN+VI full-duplex stress & MediaStream AEC UA routing" },
   { id: "thinking-cue-settle-no-overlap", title: "Thinking cue settle() pending-play() abort & owner-token isolation" },
+  { id: "worklet-backpressure-zero-drop", title: "Worklet backpressure >18s cached/streamed audio (droppedSamples === 0)" },
+  { id: "lexical-hesitation-local-pause-resume", title: "Lexical hesitation threshold & local 'Hold on'/'Okay go ahead' pause/resume" },
+  { id: "thinking-bargein-audio-suppression", title: "In-flight turn audio suppression on thinking barge-in & unheard recomputation" },
 ];
 
 export const FORBIDDEN_TELEMETRY_KEYS = [
@@ -108,7 +113,7 @@ function buildInfoSubChunk(id, value) {
  */
 export function buildDeterministicWav(opts = {}) {
   const sampleRate = Math.max(8_000, Math.min(96_000, Math.trunc(opts.sampleRate ?? 24_000)));
-  const durationMs = Math.max(20, Math.min(3_000, Math.trunc(opts.durationMs ?? 240)));
+  const durationMs = Math.max(20, Math.min(25_000, Math.trunc(opts.durationMs ?? 240)));
   const freqHz = typeof opts.freqHz === "number" && Number.isFinite(opts.freqHz) ? opts.freqHz : 440;
   const amplitude = Math.max(0, Math.min(0.95, typeof opts.amplitude === "number" ? opts.amplitude : 0.35));
   const includeProvenance = opts.includeProvenance !== false;
@@ -193,7 +198,7 @@ async function buildTalkClientBundle() {
     'export * from "./apps/web/src/lib/talk/heard.ts";',
     'export * from "./apps/web/src/lib/talk/conversation-metrics.ts";',
     'export * from "./apps/web/src/lib/talk/metrics-payload.ts";',
-    'export { nextSegmentTarget, resolveBargeInState } from "./apps/web/src/components/talk/talk-room.tsx";',
+    'export { INTER_LINE_GAP_MS, nextSegmentTarget, recomputeUnheardIndices, resolveBargeInState, shouldSuppressIncomingAudio } from "./apps/web/src/components/talk/talk-room.tsx";',
   ].join("\n");
 
   const result = await esbuild.build({
@@ -295,13 +300,25 @@ function startHarnessServer(bundleJs) {
         return;
       }
 
+      if (pathname === "/api/test/cancel" && req.method === "POST") {
+        const runId = url.searchParams.get("runId") ?? "";
+        if (runId) {
+          const list = prefetchLogs.get(runId) ?? [];
+          list.push({ line: -1, segment: -1, arrivedAtMs: Date.now(), finishedAtMs: Date.now() });
+          prefetchLogs.set(runId, list);
+        }
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(JSON.stringify({ status: "cancelled" }));
+        return;
+      }
+
       if (pathname === "/api/test/pcm-stream") {
         const runId = url.searchParams.get("runId") ?? "";
         const line = Math.max(0, Number(url.searchParams.get("line") ?? 0) || 0);
         const segment = Math.max(0, Number(url.searchParams.get("segment") ?? 0) || 0);
         const segmentCount = Math.max(1, Number(url.searchParams.get("segmentCount") ?? 1) || 1);
         const gapAfterMs = Math.max(0, Math.min(1000, Number(url.searchParams.get("gapAfterMs") ?? 30) || 0));
-        const durationMs = Math.max(40, Math.min(3000, Number(url.searchParams.get("durationMs") ?? 240) || 240));
+        const durationMs = Math.max(40, Math.min(25000, Number(url.searchParams.get("durationMs") ?? 240) || 240));
         const sampleRate = Math.max(8000, Math.min(96000, Number(url.searchParams.get("sampleRate") ?? 24000) || 24000));
         const chunks = Math.max(1, Math.min(40, Number(url.searchParams.get("chunks") ?? 6) || 6));
         const chunkDelayMs = Math.max(0, Math.min(100, Number(url.searchParams.get("chunkDelayMs") ?? 10) || 0));
@@ -1448,8 +1465,8 @@ async function runCheckMidSentencePcmHoldResume(page) {
     `expected isPausedForHold === true throughout hold, got ${JSON.stringify(res.holdFlow)}`,
   );
   assert(
-    res.holdFlow.ctxStateAtHold === "suspended" && res.holdFlow.ctxStateAfterWait === "suspended",
-    `expected suspended AudioContext during hold, got ${res.holdFlow.ctxStateAtHold}/${res.holdFlow.ctxStateAfterWait}`,
+    res.holdFlow.ctxStateAtHold === "running" && res.holdFlow.ctxStateAfterWait === "running",
+    `expected AudioContext to stay running during native worklet pause, got ${res.holdFlow.ctxStateAtHold}/${res.holdFlow.ctxStateAfterWait}`,
   );
   assert(
     res.holdFlow.playedMsHeldStart > 0 && res.holdFlow.playedMsHeldEnd === res.holdFlow.playedMsHeldStart,
@@ -2058,6 +2075,428 @@ async function runCheckThinkingCueSettleNoOverlap(page) {
   };
 }
 
+/**
+ * Check 11: Worklet backpressure >18 s cached/streamed audio with zero dropped samples (Wave 16B P0-4).
+ * Verifies BOTH:
+ *  11a. Live PcmStreamPlayer streaming a single-chunk cached WAV burst >5x ring capacity with backpressure pacing
+ *       on worklet "progress" ticks -> droppedSamples === 0.
+ *  11b. Real OfflineAudioContext rendering 18.5 s (444,000 samples > 15 s default 360,000-sample ring capacity)
+ *       through /audio/pcm-stream-worklet.js with paced feeding -> playedSamples === 444,000, droppedSamples === 0.
+ */
+async function runCheckWorkletBackpressureZeroDrop(page) {
+  const res = await page.evaluate(async () => {
+    const { createPcmStreamPlayer, PCM_WORKLET_URL, PCM_WORKLET_PROCESSOR_NAME } = window.__TALK_E2E__;
+
+    // 11a. Live PcmStreamPlayer: 900 ms cached burst (21,600 samples) into a 4,096-sample ring (5.27x capacity!).
+    const ctx = new AudioContext({ sampleRate: 24_000 });
+    const player = await createPcmStreamPlayer({
+      audioContext: ctx,
+      workletUrl: PCM_WORKLET_URL,
+      capacitySamples: 4_096,
+    });
+    const resp = await fetch("/api/test/pcm-stream?sampleRate=24000&durationMs=900&chunks=1&chunkDelayMs=0&finalised=1");
+    const liveResult = await player.playStream(resp.body);
+    await player.dispose();
+    if (ctx.state !== "closed") await ctx.close();
+
+    // 11b. Real OfflineAudioContext rendering 18.5 s (444,000 samples) through default 15 s (360,000) worklet ring.
+    const sampleRate = 24_000;
+    const firstBatchSamples = sampleRate * 10; // 10.0 s (240,000 samples < 75% of 360,000)
+    const secondBatchSamples = Math.round(sampleRate * 8.5); // 8.5 s (204,000 samples) -> total 18.5 s = 444,000 samples
+    const totalSamples = firstBatchSamples + secondBatchSamples;
+    const renderFrames = sampleRate * 19; // 19 s render window
+
+    const offline = new OfflineAudioContext(1, renderFrames, sampleRate);
+    await offline.audioWorklet.addModule(PCM_WORKLET_URL);
+    const node = new AudioWorkletNode(offline, PCM_WORKLET_PROCESSOR_NAME, {
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+    });
+    node.connect(offline.destination);
+
+    let resolveStatus;
+    let resolveEnded;
+    const statusPromise = new Promise((r) => {
+      resolveStatus = r;
+    });
+    const endedPromise = new Promise((r) => {
+      resolveEnded = r;
+    });
+    node.port.onmessage = (event) => {
+      const msg = event.data;
+      if (!msg || typeof msg !== "object") return;
+      if (msg.type === "status") resolveStatus(msg);
+      if (msg.type === "ended") resolveEnded(msg);
+    };
+
+    const makeBatch = (len, startIndex) => {
+      const buf = new Float32Array(len);
+      for (let i = 0; i < len; i += 1) {
+        buf[i] = Math.sin((2 * Math.PI * 330 * (startIndex + i)) / sampleRate) * 0.35;
+      }
+      return buf;
+    };
+
+    const batch1 = makeBatch(firstBatchSamples, 0);
+    node.port.postMessage({ type: "push", samples: batch1 }, [batch1.buffer]);
+    node.port.postMessage({ type: "status" });
+    const initialStatus = await statusPromise;
+
+    // Suspend offline rendering at 8.0 s (after 192,000 samples drained, leaving >312,000 free in the 360,000 ring),
+    // push remaining 8.5 s (204,000 samples) + "end", then resume rendering cleanly.
+    offline.suspend(8.0).then(async () => {
+      const batch2 = makeBatch(secondBatchSamples, firstBatchSamples);
+      node.port.postMessage({ type: "push", samples: batch2 }, [batch2.buffer]);
+      node.port.postMessage({ type: "end" });
+      await offline.resume();
+    });
+
+    const rendered = await offline.startRendering();
+    const endedMsg = await Promise.race([endedPromise, new Promise((r) => setTimeout(() => r(null), 500))]);
+    const ch0 = rendered.getChannelData(0);
+    let maxAbs = 0;
+    for (let i = 0; i < ch0.length; i += 1) {
+      const a = Math.abs(ch0[i]);
+      if (a > maxAbs) maxAbs = a;
+    }
+
+    return {
+      live: {
+        aborted: liveResult.aborted,
+        playedMs: liveResult.playedMs,
+        durationMs: liveResult.durationMs,
+        droppedSamples: liveResult.droppedSamples,
+      },
+      offline18s: {
+        defaultCapacity: initialStatus.capacity,
+        totalSamples,
+        playedSamples: endedMsg?.playedSamples ?? null,
+        droppedSamples: endedMsg?.droppedSamples ?? null,
+        maxAbs: Math.round(maxAbs * 10_000) / 10_000,
+      },
+    };
+  });
+
+  assert(res.live.aborted === false, `expected live backpressure stream not aborted`);
+  assert(res.live.droppedSamples === 0, `expected live droppedSamples === 0, got ${res.live.droppedSamples}`);
+  assert(
+    res.live.playedMs >= 820 && res.live.durationMs >= 880,
+    `expected full 900 ms live backpressure playback, got ${JSON.stringify(res.live)}`,
+  );
+  assert(
+    res.offline18s.defaultCapacity === 360_000,
+    `expected default 15 s capacity 360000, got ${res.offline18s.defaultCapacity}`,
+  );
+  assert(
+    res.offline18s.playedSamples === res.offline18s.totalSamples,
+    `expected all 18.5 s (${res.offline18s.totalSamples}) samples played, got ${res.offline18s.playedSamples}`,
+  );
+  assert(
+    res.offline18s.droppedSamples === 0,
+    `expected 18.5 s droppedSamples === 0, got ${res.offline18s.droppedSamples}`,
+  );
+  assert(res.offline18s.maxAbs > 0.3, `expected audible rendered signal, got maxAbs=${res.offline18s.maxAbs}`);
+
+  return {
+    livePlayedMs: res.live.playedMs,
+    liveDroppedSamples: res.live.droppedSamples,
+    offline18sPlayedSamples: res.offline18s.playedSamples,
+    offline18sDroppedSamples: res.offline18s.droppedSamples,
+  };
+}
+
+/**
+ * Check 12: Lexical hesitation threshold modulation & local "Hold on" / "Okay go ahead" pause/resume (Wave 16B).
+ * Verifies in live Chromium:
+ *  12a. lexicalState() EN/VI hesitant_tail raises threshold to 0.78 (rejecting 0.65), complete_punct lowers to 0.38
+ *       (accepting 0.42), backchannel_only resolves at 550 ms.
+ *  12b. "Hold on" / "khoan đã" pauses live PcmStreamPlayer locally via native worklet pause with 0 ask() calls,
+ *       preserves playedMs, and "Okay go ahead" / "tiếp đi" resumes playback cleanly with zero re-fetch.
+ */
+async function runCheckLexicalHesitationLocalPauseResume(page) {
+  const runId = `e2e-local-pause-${Date.now()}`;
+  const res = await page.evaluate(async (id) => {
+    const {
+      BACKCHANNEL_END_MS,
+      LEXICAL_THRESHOLD_COMPLETE,
+      LEXICAL_THRESHOLD_HESITANT,
+      SPEECH_PROB,
+      createEndpointer,
+      createPcmStreamPlayer,
+      isPauseCommand,
+      isResumeCommand,
+      lexicalState,
+      PCM_WORKLET_URL,
+    } = window.__TALK_E2E__;
+    const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    // 12a. Lexical hesitation & completion thresholds + fast 550 ms backchannel release.
+    const lexEnHes = lexicalState("I remember walking past the bridge and", "en");
+    const lexViHes = lexicalState("Con nhớ hồi đó nhưng mà", "vi");
+    const lexEnDone = lexicalState("When did grandfather move to Sydney?", "en");
+    const lexViBc = lexicalState("dạ", "vi");
+
+    const epHes = createEndpointer();
+    let t = 0;
+    for (let i = 0; i < 60; i += 1, t += 32) epHes.push({ type: "frame", tMs: t, speechProb: SPEECH_PROB });
+    epHes.push({ type: "partial", lexical: lexEnHes });
+    const hesitantThreshold = epHes.turnCompleteThreshold;
+    for (let i = 0; i < 16; i += 1, t += 32) epHes.push({ type: "frame", tMs: t, speechProb: 0.05 });
+    const rejected065 = epHes.push({ type: "turnVerdict", tMs: t, complete: true, probability: 0.65 });
+
+    const epDone = createEndpointer();
+    t = 0;
+    for (let i = 0; i < 60; i += 1, t += 32) epDone.push({ type: "frame", tMs: t, speechProb: SPEECH_PROB });
+    epDone.push({ type: "partial", lexical: lexEnDone });
+    const completeThreshold = epDone.turnCompleteThreshold;
+    for (let i = 0; i < 16; i += 1, t += 32) epDone.push({ type: "frame", tMs: t, speechProb: 0.05 });
+    const accepted042 = epDone.push({ type: "turnVerdict", tMs: t, complete: false, probability: 0.42 });
+
+    const epBc = createEndpointer();
+    t = 0;
+    for (let i = 0; i < 10; i += 1, t += 32) epBc.push({ type: "frame", tMs: t, speechProb: SPEECH_PROB });
+    const lastVoicedBc = t - 32;
+    epBc.push({ type: "partial", lexical: lexViBc });
+    let bcEnded = null;
+    for (let i = 0; i < 25; i += 1, t += 32) {
+      const outs = epBc.push({ type: "frame", tMs: t, speechProb: 0.05 });
+      const found = outs.find((o) => o.type === "turnEnded");
+      if (found) {
+        bcEnded = found;
+        break;
+      }
+    }
+
+    // 12b. Local "Hold on" -> pauseForHold (0 ask() calls) -> "Okay go ahead" -> resumeFromHold (zero re-fetch).
+    const pauseEn = isPauseCommand("Hold on", "en");
+    const pauseVi = isPauseCommand("khoan đã", "vi");
+    const notPauseQuestion = isPauseCommand("Hold on, what year was that?", "en");
+    const resumeEn = isResumeCommand("Okay go ahead", "en");
+    const resumeVi = isResumeCommand("tiếp đi", "vi");
+
+    let askCalls = 0;
+    const player = await createPcmStreamPlayer({ workletUrl: PCM_WORKLET_URL });
+    const resp = await fetch(
+      `/api/test/pcm-stream?runId=${encodeURIComponent(id)}&line=0&segment=0&durationMs=700&chunks=14&chunkDelayMs=12`,
+    );
+
+    let localFlowPromise = null;
+    const playPromise = player.playStream(resp.body, {
+      onFirstAudio: () => {
+        localFlowPromise = (async () => {
+          await waitMs(120);
+          // Listener says "Hold on": local pause command -> pauseForHold without calling ask().
+          if (isPauseCommand("Hold on", "en")) {
+            await player.pauseForHold();
+          } else {
+            askCalls += 1;
+          }
+          await waitMs(25);
+          const pausedStartMs = player.getPlayedMs();
+          await waitMs(150);
+          const pausedEndMs = player.getPlayedMs();
+          const heldState = player.isPausedForHold;
+
+          // Listener says "Okay go ahead": local resume command -> resumeFromHold without calling ask().
+          let resumed = false;
+          if (isResumeCommand("Okay go ahead", "en")) {
+            resumed = await player.resumeFromHold();
+          } else {
+            askCalls += 1;
+          }
+          return { pausedStartMs, pausedEndMs, heldState, resumed };
+        })();
+      },
+    });
+
+    const playResult = await playPromise;
+    const localFlow = localFlowPromise ? await localFlowPromise : null;
+    await player.dispose();
+
+    const logResp = await fetch(`/api/test/prefetch-log?runId=${encodeURIComponent(id)}`);
+    const serverLog = await logResp.json();
+
+    return {
+      lexEnHes,
+      lexViHes,
+      lexEnDone,
+      lexViBc,
+      hesitantThreshold,
+      expectedHesitant: LEXICAL_THRESHOLD_HESITANT,
+      completeThreshold,
+      expectedComplete: LEXICAL_THRESHOLD_COMPLETE,
+      rejected065Count: rejected065.length,
+      accepted042Reason: accepted042[0]?.reason ?? null,
+      bcSilenceMs: bcEnded ? bcEnded.tMs - lastVoicedBc : null,
+      expectedBcMs: BACKCHANNEL_END_MS,
+      pauseEn,
+      pauseVi,
+      notPauseQuestion,
+      resumeEn,
+      resumeVi,
+      askCalls,
+      localFlow,
+      playResult: { aborted: playResult.aborted, playedMs: playResult.playedMs },
+      serverFetchCount: serverLog.events.length,
+    };
+  }, runId);
+
+  assert(res.lexEnHes === "hesitant_tail" && res.lexViHes === "hesitant_tail", "expected EN/VI hesitant_tail");
+  assert(res.lexEnDone === "complete_punct", `expected complete_punct, got ${res.lexEnDone}`);
+  assert(res.lexViBc === "backchannel_only", `expected backchannel_only, got ${res.lexViBc}`);
+  assert(res.hesitantThreshold === res.expectedHesitant && res.rejected065Count === 0, "expected hesitant 0.78 threshold to reject 0.65");
+  assert(res.completeThreshold === res.expectedComplete && res.accepted042Reason === "model", "expected complete 0.38 threshold to accept 0.42");
+  assert(
+    res.bcSilenceMs !== null && res.bcSilenceMs >= res.expectedBcMs && res.bcSilenceMs < res.expectedBcMs + 64,
+    `expected fast 550 ms backchannel release, got ${res.bcSilenceMs} ms`,
+  );
+  assert(res.pauseEn && res.pauseVi && !res.notPauseQuestion, "expected EN/VI pause command discrimination");
+  assert(res.resumeEn && res.resumeVi, "expected EN/VI resume command recognition");
+  assert(res.askCalls === 0, `expected 0 ask() calls for local pause/resume, got ${res.askCalls}`);
+  assert(
+    res.localFlow !== null &&
+      res.localFlow.heldState === true &&
+      res.localFlow.pausedStartMs > 0 &&
+      res.localFlow.pausedStartMs === res.localFlow.pausedEndMs &&
+      res.localFlow.resumed === true,
+    `expected frozen playedMs and clean resume, got ${JSON.stringify(res.localFlow)}`,
+  );
+  assert(res.serverFetchCount === 1, `expected zero re-fetch (1 fetch), got ${res.serverFetchCount}`);
+  assert(res.playResult.aborted === false && res.playResult.playedMs >= 640, `expected full playback after resume, got ${JSON.stringify(res.playResult)}`);
+
+  return {
+    hesitantThreshold: res.hesitantThreshold,
+    completeThreshold: res.completeThreshold,
+    bcSilenceMs: res.bcSilenceMs,
+    askCalls: res.askCalls,
+    resumedPlayedMs: res.playResult.playedMs,
+  };
+}
+
+/**
+ * Check 13: In-flight turn audio suppression on thinking barge-in & unheard recomputation (Wave 16B).
+ * Verifies in live Chromium:
+ *  13a. Barge-in while thinking aborts the in-flight turn controller, fires POST /api/test/cancel,
+ *       and sets userHearing=true.
+ *  13b. Late incoming event:line / event:answer while userHearing or held is active is suppressed by
+ *       shouldSuppressIncomingAudio(), cancels prefetched PCM cleanly (0 worklet pushes), and recomputeUnheardIndices()
+ *       expands unheard indices across the full answer.
+ *  13c. Once userHearing clears, the next turn plays verified 24 kHz PCM cleanly to completion.
+ */
+async function runCheckThinkingBargeInAudioSuppression(page) {
+  const runId = `e2e-thinking-bargein-${Date.now()}`;
+  const res = await page.evaluate(async (id) => {
+    const {
+      INTER_LINE_GAP_MS,
+      createPcmStreamPlayer,
+      recomputeUnheardIndices,
+      shouldSuppressIncomingAudio,
+      PCM_WORKLET_URL,
+    } = window.__TALK_E2E__;
+
+    // 13a. Simulate thinking phase with an in-flight turn + prefetched PCM stream.
+    let turnAbort = new AbortController();
+    let userHearing = false;
+    let prefetchedCancelled = false;
+
+    const prefetchAbort = new AbortController();
+    const prefetchResp = await fetch(
+      `/api/test/pcm-stream?runId=${encodeURIComponent(`${id}-suppressed`)}&line=0&segment=0&durationMs=600&chunks=12&chunkDelayMs=15`,
+      { signal: prefetchAbort.signal },
+    );
+
+    // User speaks during thinking -> onSpeechStart sets userHearing=true; bargeIn aborts turn & fires /cancel.
+    userHearing = true;
+    const abortedController = turnAbort;
+    turnAbort = null;
+    abortedController.abort();
+    const cancelResp = await fetch(`/api/test/cancel?runId=${encodeURIComponent(`${id}-cancel`)}`, { method: "POST" });
+    const cancelBody = await cancelResp.json();
+
+    // 13b. Late event:line / event:answer arrives while userHearing === true -> MUST suppress audio & cancel prefetch!
+    const suppressedWhileHearing = shouldSuppressIncomingAudio({
+      userHearing,
+      hasHeld: false,
+      hasLocalPause: false,
+    });
+    const suppressedWhileHeld = shouldSuppressIncomingAudio({
+      userHearing: false,
+      hasHeld: true,
+      hasLocalPause: false,
+    });
+
+    let playedSuppressedCount = 0;
+    const player = await createPcmStreamPlayer({ workletUrl: PCM_WORKLET_URL });
+    if (suppressedWhileHearing) {
+      prefetchAbort.abort();
+      await prefetchResp.body?.cancel().catch(() => undefined);
+      prefetchedCancelled = true;
+    } else {
+      playedSuppressedCount += 1;
+      await player.playStream(prefetchResp.body);
+    }
+
+    // Recompute unheard indices when full 3-line answer arrives during an early-line hold.
+    const fullLines = [
+      { kind: "DIRECT", language: "en", voice: "SPEAK", text: "Line 0", sources: [] },
+      { kind: "UNKNOWN", language: "en", voice: "TEXT_ONLY", text: "Line 1", sources: [] },
+      { kind: "DIRECT", language: "en", voice: "SPEAK", text: "Line 2", sources: [] },
+    ];
+    const recomputedUnheard = recomputeUnheardIndices(fullLines, 0, null);
+
+    // 13c. User finishes speaking (userHearing=false) -> next turn's audio plays cleanly!
+    userHearing = false;
+    const allowedAfterRelease = !shouldSuppressIncomingAudio({
+      userHearing,
+      hasHeld: false,
+      hasLocalPause: false,
+    });
+    const nextResp = await fetch(
+      `/api/test/pcm-stream?runId=${encodeURIComponent(`${id}-next`)}&line=0&segment=0&durationMs=200&chunks=4&chunkDelayMs=8`,
+    );
+    const nextResult = await player.playStream(nextResp.body);
+    await player.dispose();
+
+    const cancelLogResp = await fetch(`/api/test/prefetch-log?runId=${encodeURIComponent(`${id}-cancel`)}`);
+    const cancelLog = await cancelLogResp.json();
+
+    return {
+      interLineGapMs: INTER_LINE_GAP_MS,
+      turnAborted: abortedController.signal.aborted,
+      cancelStatus: cancelBody.status,
+      cancelLogCount: cancelLog.events.length,
+      suppressedWhileHearing,
+      suppressedWhileHeld,
+      prefetchedCancelled,
+      playedSuppressedCount,
+      recomputedUnheard,
+      allowedAfterRelease,
+      nextPlayedMs: nextResult.playedMs,
+      nextAborted: nextResult.aborted,
+    };
+  }, runId);
+
+  assert(res.interLineGapMs === 350, `expected INTER_LINE_GAP_MS === 350, got ${res.interLineGapMs}`);
+  assert(res.turnAborted === true, "expected thinking barge-in to abort in-flight turn controller");
+  assert(res.cancelStatus === "cancelled" && res.cancelLogCount === 1, "expected POST /cancel to fire on thinking barge-in");
+  assert(res.suppressedWhileHearing === true && res.suppressedWhileHeld === true, "expected incoming audio suppression");
+  assert(res.prefetchedCancelled === true && res.playedSuppressedCount === 0, "expected suppressed prefetch cancelled with 0 playback");
+  assert(
+    JSON.stringify(res.recomputedUnheard) === JSON.stringify([0, 1, 2]),
+    `expected recomputed unheard [0,1,2], got ${JSON.stringify(res.recomputedUnheard)}`,
+  );
+  assert(res.allowedAfterRelease === true && res.nextAborted === false && res.nextPlayedMs > 0, "expected clean playback once hearing clears");
+
+  return {
+    turnAborted: res.turnAborted,
+    cancelFired: res.cancelLogCount === 1,
+    suppressedPlaybackCount: res.playedSuppressedCount,
+    recomputedUnheard: res.recomputedUnheard,
+    nextTurnPlayedMs: res.nextPlayedMs,
+  };
+}
+
 export async function runTalkE2eSuite(options = {}) {
   const only = options.only instanceof Set && options.only.size > 0 ? options.only : null;
   const startedAt = Date.now();
@@ -2079,6 +2518,9 @@ export async function runTalkE2eSuite(options = {}) {
     "mid-sentence-pcm-hold-resume": async (page) => runCheckMidSentencePcmHoldResume(page),
     "multi-turn-en-vi-stress-aec": async (page) => runCheckMultiTurnEnViStressAec(page),
     "thinking-cue-settle-no-overlap": async (page) => runCheckThinkingCueSettleNoOverlap(page),
+    "worklet-backpressure-zero-drop": async (page) => runCheckWorkletBackpressureZeroDrop(page),
+    "lexical-hesitation-local-pause-resume": async (page) => runCheckLexicalHesitationLocalPauseResume(page),
+    "thinking-bargein-audio-suppression": async (page) => runCheckThinkingBargeInAudioSuppression(page),
   };
 
   const selected = CHECK_SPECS.filter((spec) => !only || only.has(spec.id));

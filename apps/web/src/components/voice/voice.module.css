@@ -155,7 +155,7 @@
 
 .miniSeg button {
   min-width: 44px;
-  min-height: 36px;
+  min-height: 44px;
   border: 0;
   border-radius: var(--ph-r-pill);
   background: transparent;
@@ -280,7 +280,8 @@
   color: var(--ph-accent-strong);
 }
 
-.uploadGhost:focus-visible {
+.uploadGhost:focus-visible,
+.uploadGhost:has(input:focus-visible) {
   outline: none;
   border-radius: var(--ph-r-sm);
   box-shadow: var(--ph-focus);
@@ -416,6 +417,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ph-space-2);
+  min-height: 44px;
   font-size: var(--ph-text-sm);
   cursor: pointer;
 }
@@ -424,6 +426,8 @@
   display: flex;
   align-items: flex-start;
   gap: var(--ph-space-2);
+  min-height: 44px;
+  padding-block: 0.35rem;
   font-size: var(--ph-text-sm);
   cursor: pointer;
 }
@@ -573,7 +577,11 @@
 
 .aiLine {
   margin: 0;
+  background: var(--ph-ai-rail);
   color: var(--ph-ai-ink);
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  width: fit-content;
   font-size: var(--ph-text-sm);
   font-weight: 600;
 }

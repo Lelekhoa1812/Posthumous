@@ -9,8 +9,14 @@ const EN = {
   navTalk: "Listening",
   navPrivacy: "Privacy",
   navMenu: "Sections",
+  languageLabel: "Language",
   signIn: "Sign in",
   create: "Create memorial",
+
+  photoAlbumAlt: "Hands turning the pages of an old family photo album",
+  photoTeaAlt: "An elderly pair of hands holding a small cup of tea",
+  photoHandsAlt: "An elderly hand holding a small child's hand",
+  photoCloseAlt: "Paper lanterns on dark water at dusk",
 
   heroEyebrow: "A private memorial for your family",
   heroTitle: "Hear their voice again.",
@@ -80,8 +86,14 @@ const VI: LandingCopy = {
   navTalk: "Lắng nghe",
   navPrivacy: "Riêng tư",
   navMenu: "Các mục",
+  languageLabel: "Ngôn ngữ",
   signIn: "Đăng nhập",
   create: "Tạo trang tưởng niệm",
+
+  photoAlbumAlt: "Đôi tay đang lật từng trang của cuốn album ảnh gia đình cũ",
+  photoTeaAlt: "Đôi bàn tay người lớn tuổi nâng một chén trà nhỏ",
+  photoHandsAlt: "Bàn tay người lớn tuổi nắm lấy bàn tay nhỏ của em bé",
+  photoCloseAlt: "Những chiếc đèn giấy trên mặt nước tối lúc hoàng hôn",
 
   heroEyebrow: "Trang tưởng niệm riêng tư cho gia đình",
   heroTitle: "Nghe lại giọng nói thân thương.",

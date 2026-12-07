@@ -188,24 +188,43 @@ describe("StreamingLoudnessNormaliser", () => {
       off += seg.length;
     }
 
-    const { samples, normaliser } = runStream(floatToPcm16(combined), [2400]);
+    const normaliser = new StreamingLoudnessNormaliser({ sampleRate: RATE });
+    const parts: Uint8Array[] = [];
+    const pushSeg = (seg: Float32Array) => {
+      const bytes = floatToPcm16(seg);
+      for (let pos = 0; pos < bytes.byteLength; pos += 2400) {
+        const out = normaliser.push(bytes.subarray(pos, Math.min(bytes.byteLength, pos + 2400)));
+        if (out.byteLength > 0) parts.push(out);
+      }
+    };
+    pushSeg(leadingSilence);
+    pushSeg(phraseA);
+    const gainBeforePause = normaliser.stats().currentGainDb;
+    pushSeg(midPause);
+    const gainAfterPause = normaliser.stats().currentGainDb;
+    pushSeg(phraseB);
+    const tail = normaliser.flush();
+    if (tail.byteLength > 0) parts.push(tail);
+
+    const samples = pcm16ToFloat(concatBytes(parts));
     const stats = normaliser.stats();
     const measured = measureLoudness(samples, RATE);
 
-    // Anchored on -24 LUFS active speech (~+8 dB), not on the leading silence (+18 dB clamp).
+    // Anchored on -24 LUFS active speech (not on the leading silence), bounded within [-9, +9] dB.
     expect(stats.anchorLufs).toBeGreaterThan(-27);
-    expect(stats.anchorLufs).toBeLessThan(-21);
-    expect(stats.initialGainDb).toBeGreaterThan(5);
-    expect(stats.initialGainDb).toBeLessThan(11);
-    // Mid-sentence pause must not pump gain up above the anchored speech level.
-    expect(Math.abs(stats.currentGainDb - stats.initialGainDb)).toBeLessThan(1.5);
+    expect(stats.anchorLufs).toBeLessThan(-20);
+    expect(stats.initialGainDb).toBeGreaterThan(4);
+    expect(stats.initialGainDb).toBeLessThanOrEqual(9);
+    // Mid-sentence pause must not pump gain up during the 1.0 s silence.
+    expect(Math.abs(gainAfterPause - gainBeforePause)).toBeLessThan(0.5);
+    expect(stats.currentGainDb).toBeLessThan(9.5);
     expect(measured.integratedLufs).toBeGreaterThanOrEqual(-17.5);
     expect(measured.integratedLufs).toBeLessThanOrEqual(-14.5);
     expect(measured.truePeakDbtp).toBeLessThanOrEqual(-1.0);
   });
 
-  it("flushes short clips under 400 ms cleanly at target level", () => {
-    const shortClip = calibratedSpeech(0.2, -24, 77); // 200 ms = 4,800 samples
+  it("flushes short clips under 160 ms cleanly at target level", () => {
+    const shortClip = calibratedSpeech(0.12, -24, 77); // 120 ms < 160 ms cold anchor
     const normaliser = new StreamingLoudnessNormaliser({ sampleRate: RATE });
     const duringPush = normaliser.push(floatToPcm16(shortClip));
     expect(duringPush.byteLength).toBe(0);
@@ -222,6 +241,27 @@ describe("StreamingLoudnessNormaliser", () => {
     expect(measured.integratedLufs).toBeGreaterThanOrEqual(-17.5);
     expect(measured.integratedLufs).toBeLessThanOrEqual(-14.5);
     expect(measured.truePeakDbtp).toBeLessThanOrEqual(-1.0);
+  });
+
+  it("anchors cold streams at 160 ms (cutting TTFA) with [-9, +9] dB initial clamp, and emits immediately with initialGainDb prior", () => {
+    // 1. Cold stream emits audio after 160 ms (200 ms > 160 ms emits during push, not waiting for 400 ms).
+    const clip200ms = calibratedSpeech(0.2, -32, 81);
+    const cold = new StreamingLoudnessNormaliser({ sampleRate: RATE });
+    const emittedCold = cold.push(floatToPcm16(clip200ms));
+    expect(emittedCold.byteLength).toBeGreaterThan(0);
+    cold.flush();
+    const coldStats = cold.stats();
+    expect(coldStats.initialGainDb).toBeLessThanOrEqual(9);
+    expect(coldStats.initialGainDb).toBeGreaterThanOrEqual(-9);
+
+    // 2. With initialGainDb prior, even a tiny 40 ms opening chunk emits immediately (0 ms anchor wait).
+    const clip40ms = calibratedSpeech(0.04, -24, 82);
+    const warm = new StreamingLoudnessNormaliser({ sampleRate: RATE, initialGainDb: 8 });
+    const emittedWarm = warm.push(floatToPcm16(clip40ms));
+    expect(emittedWarm.byteLength).toBeGreaterThan(0);
+    warm.flush();
+    expect(warm.stats().initialGainDb).toBe(8);
+    expect(warm.stats().maxTruePeakDbtp).toBeLessThanOrEqual(-1.0);
   });
 
   it("bounds memory on prolonged pure silence and never amplifies it", () => {

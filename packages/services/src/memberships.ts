@@ -27,18 +27,24 @@ export async function revokeMembership(
     privilegedStepUp: true,
   }, {
     requireStepUp: assertStepUpFresh,
-    precheck: async (tx) => {
+    resolveWorkspaceId: async (tx, v) => {
+      const row = await tx.selectFrom("memberships").select("workspace_id").where("id", "=", v.membershipId).executeTakeFirst();
+      return row?.workspace_id ?? null;
+    },
+    precheck: async (tx, audit) => {
       const row = await tx.selectFrom("memberships").selectAll().where("id", "=", input.membershipId).executeTakeFirst();
       if (!row) throw new ServiceError("not_found", "membership_not_found");
+      audit.setWorkspaceId(row.workspace_id);
       if (!row.subject_id) throw new ServiceError("invalid", "workspace_membership");
       await requireAbac(tx, actor.accountId, row.subject_id, "open_dispute", {
         action: "membership.revoke",
         targetType: "membership",
         targetId: input.membershipId,
         traceId: actor.traceId,
+        ...(actor.sessionFingerprint !== undefined ? { sessionFingerprint: actor.sessionFingerprint } : {}),
       });
     },
-    body: async (tx, requestId) => {
+    body: async (tx, requestId, _validated, audit) => {
       const updated = await tx
         .updateTable("memberships")
         .set({ status: "REVOKED" })
@@ -46,6 +52,7 @@ export async function revokeMembership(
         .returningAll()
         .executeTakeFirst();
       if (!updated) throw new ServiceError("not_found", "membership_not_found");
+      audit.setWorkspaceId(updated.workspace_id);
       return MemberResponseSchema.parse({
         id: updated.id,
         accountId: updated.account_id,

@@ -456,6 +456,7 @@ function Takes({
   onChooseSpeaker: (id: string, speaker: string | null) => Promise<void>;
 }) {
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [confirmTakeId, setConfirmTakeId] = useState<string | null>(null);
   return (
     <section className={styles.section} aria-labelledby="takes-title">
       <h2 id="takes-title" className={styles.panelTitle}>
@@ -480,11 +481,7 @@ function Takes({
                 variant="ghost"
                 aria-label={`${t.delete} ${i + 1}`}
                 disabled={deleting === s.id}
-                onClick={async () => {
-                  setDeleting(s.id);
-                  await onDelete(s.id!);
-                  setDeleting(null);
-                }}
+                onClick={() => setConfirmTakeId(s.id!)}
               >
                 <Trash2 size={16} aria-hidden />
               </Button>
@@ -493,6 +490,34 @@ function Takes({
           </li>
         ))}
       </ul>
+      <Dialog
+        open={confirmTakeId !== null}
+        title={t.confirmDeleteTakeTitle}
+        onClose={deleting !== null ? () => undefined : () => setConfirmTakeId(null)}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setConfirmTakeId(null)} disabled={deleting !== null}>
+              {t.termsCancel}
+            </Button>
+            <Button
+              variant="danger"
+              disabled={deleting !== null}
+              onClick={async () => {
+                if (!confirmTakeId) return;
+                const targetId = confirmTakeId;
+                setConfirmTakeId(null);
+                setDeleting(targetId);
+                await onDelete(targetId);
+                setDeleting(null);
+              }}
+            >
+              {t.delete}
+            </Button>
+          </>
+        }
+      >
+        <p className={styles.muted}>{t.confirmDeleteTakeBody}</p>
+      </Dialog>
     </section>
   );
 }

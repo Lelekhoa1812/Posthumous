@@ -525,4 +525,180 @@ describe("PcmStreamPlayer: Safari/iOS AudioContext resume and lifecycle hardenin
     expect(res.playedMs).toBe(0);
     await player.dispose();
   });
+
+  it("applies worklet backpressure on >15s segments so zero samples are dropped", async () => {
+    vi.stubGlobal("AudioContext", MockSafariAudioContext);
+
+    const capacity = 4_096;
+    let maxBuffered = 0;
+    let dropped = 0;
+    let pushedTotal = 0;
+    let playedTotal = 0;
+    const portBox: { current: MockBackpressurePort | null } = { current: null };
+
+    class MockBackpressurePort {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      constructor() {
+        portBox.current = this;
+      }
+      postMessage(message: { type: string; samples?: Float32Array }): void {
+        if (message.type === "push" && message.samples) {
+          const buffered = pushedTotal - playedTotal;
+          if (buffered + message.samples.length > capacity) {
+            dropped += buffered + message.samples.length - capacity;
+          }
+          pushedTotal += message.samples.length;
+          maxBuffered = Math.max(maxBuffered, pushedTotal - playedTotal);
+        } else if (message.type === "end") {
+          queueMicrotask(() => {
+            playedTotal = pushedTotal;
+            this.onmessage?.({
+              data: { type: "ended", playedSamples: playedTotal, underrunCount: 0, droppedSamples: dropped },
+            } as MessageEvent);
+          });
+        }
+      }
+      advance(samples: number): void {
+        playedTotal = Math.min(pushedTotal, playedTotal + samples);
+        this.onmessage?.({
+          data: {
+            type: "progress",
+            playedSamples: playedTotal,
+            bufferedSamples: pushedTotal - playedTotal,
+            underrunCount: 0,
+            droppedSamples: dropped,
+          },
+        } as MessageEvent);
+      }
+    }
+    class MockBackpressureWorkletNode {
+      readonly port = new MockBackpressurePort();
+      connect(dest: unknown): unknown {
+        return dest;
+      }
+      disconnect(): void {}
+    }
+    vi.stubGlobal("AudioWorkletNode", MockBackpressureWorkletNode);
+
+    const ctx = new MockSafariAudioContext({ sampleRate: 24_000, initialState: "running" });
+    const player = await createPcmStreamPlayer({
+      audioContext: ctx as unknown as AudioContext,
+      capacitySamples: capacity,
+    });
+
+    // Stream 16,384 samples (4x ring capacity!) in one cached chunk.
+    const totalSamples = 16_384;
+    const wav = buildStreamingWav({ sampleRate: 24_000, pcmPayload: new Uint8Array(totalSamples * 2) });
+    const playPromise = player.playStream(streamOf(wav));
+
+    // Pump simulated worklet progress ticks until all 16,384 samples drain.
+    for (let step = 0; step < 32; step += 1) {
+      await new Promise((r) => setTimeout(r, 2));
+      portBox.current?.advance(1_024);
+    }
+
+    const result = await playPromise;
+    expect(result.aborted).toBe(false);
+    expect(result.droppedSamples).toBe(0);
+    expect(dropped).toBe(0);
+    expect(pushedTotal).toBe(totalSamples);
+    expect(maxBuffered).toBeLessThanOrEqual(Math.floor(capacity * 0.75));
+    await player.dispose();
+  });
+
+  it("rejects playStream with context_suspended when MediaStream AEC <audio>.play() rejects with NotAllowedError", async () => {
+    class MockAecCtx extends MockSafariAudioContext {
+      createMediaStreamDestination() {
+        return { stream: { getTracks: () => [{ stop: vi.fn() }] } };
+      }
+    }
+    vi.stubGlobal("AudioContext", MockAecCtx);
+    vi.stubGlobal("AudioWorkletNode", MockWorkletNode);
+
+    const mockAudioEl = {
+      autoplay: false,
+      paused: true,
+      srcObject: null as unknown,
+      setAttribute: vi.fn(),
+      play: vi.fn(async () => {
+        throw new DOMException("NotAllowedError", "NotAllowedError");
+      }),
+      pause: vi.fn(),
+    };
+    vi.stubGlobal("document", { createElement: () => mockAudioEl });
+
+    const ctx = new MockAecCtx({ sampleRate: 24_000, initialState: "running" });
+    const player = await createPcmStreamPlayer({
+      audioContext: ctx as unknown as AudioContext,
+      useMediaStreamAec: true,
+    });
+
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    await expect(player.playStream(body)).rejects.toMatchObject({
+      name: "PcmStreamPlayerError",
+      reason: "context_suspended",
+    });
+    expect(cancelled).toBe(true);
+    await player.dispose();
+  });
+
+  it("recovers from AudioContext statechange -> interrupted during playback and removes listener on dispose", async () => {
+    const listeners = new Set<() => void>();
+    class MockInterruptibleCtx extends MockSafariAudioContext {
+      addEventListener(type: string, cb: () => void) {
+        if (type === "statechange") listeners.add(cb);
+      }
+      removeEventListener(type: string, cb: () => void) {
+        if (type === "statechange") listeners.delete(cb);
+      }
+    }
+    vi.stubGlobal("AudioContext", MockInterruptibleCtx);
+
+    const lastPortBox: {
+      current: { onmessage: ((e: MessageEvent) => void) | null; postMessage: (m: { type: string }) => void } | null;
+    } = { current: null };
+    class MockHoldNode {
+      readonly port = {
+        onmessage: null as ((e: MessageEvent) => void) | null,
+        postMessage(m: { type: string }) {
+          if (m.type === "end") {
+            // hold open until test emits ended
+          }
+        },
+      };
+      constructor() {
+        lastPortBox.current = this.port;
+      }
+      connect(dest: unknown): unknown {
+        return dest;
+      }
+      disconnect(): void {}
+    }
+    vi.stubGlobal("AudioWorkletNode", MockHoldNode);
+
+    const ctx = new MockInterruptibleCtx({ sampleRate: 24_000, initialState: "running" });
+    const player = await createPcmStreamPlayer({ audioContext: ctx as unknown as AudioContext });
+    expect(listeners.size).toBe(1);
+
+    const wav = buildStreamingWav({ sampleRate: 24_000, pcmPayload: new Uint8Array(480 * 2) });
+    const playPromise = player.playStream(streamOf(wav));
+    await new Promise((r) => setTimeout(r, 5));
+
+    // Simulate iOS interruption -> statechange listener calls ctx.resume().
+    ctx.state = "interrupted";
+    for (const cb of listeners) cb();
+    expect(ctx.resumeCalls).toBe(1);
+    expect(ctx.state).toBe("running");
+
+    lastPortBox.current?.onmessage?.({ data: { type: "ended", playedSamples: 480, underrunCount: 0 } } as MessageEvent);
+    await playPromise;
+
+    await player.dispose();
+    expect(listeners.size).toBe(0);
+  });
 });

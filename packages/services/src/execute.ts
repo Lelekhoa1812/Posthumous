@@ -28,6 +28,11 @@ export async function runRead<T>(actor: ServiceActor, fn: (ctx: { requestId: str
   }
 }
 
+export type MutationAuditHandle = {
+  setWorkspaceId: (workspaceId: string | null) => void;
+  setPolicyEpoch: (policyEpoch: number | null) => void;
+};
+
 export async function runMutation<TInput, TResponse extends Record<string, unknown>>(
   actor: ServiceActor,
   input: TInput,
@@ -37,8 +42,10 @@ export async function runMutation<TInput, TResponse extends Record<string, unkno
   options: {
     /** Reads the grant inside this transaction. A caller-supplied timestamp is never trusted. */
     requireStepUp?: (tx: Tx, accountId: string, sessionFingerprint?: string | null) => Promise<void>;
-    precheck?: (tx: import("@posthumous/db").Tx) => Promise<void>;
-    body: (tx: import("@posthumous/db").Tx, requestId: string, validated: TInput) => Promise<TResponse>;
+    /** Resolves workspaceId inside the transaction before precheck so OK and DENY audits land in the workspace hash chain. */
+    resolveWorkspaceId?: (tx: Tx, validated: TInput) => Promise<string | null>;
+    precheck?: (tx: import("@posthumous/db").Tx, audit: MutationAuditHandle) => Promise<void>;
+    body: (tx: import("@posthumous/db").Tx, requestId: string, validated: TInput, audit: MutationAuditHandle) => Promise<TResponse>;
     idempotencyResponse?: (response: TResponse) => Record<string, unknown>;
     httpStatus?: number;
   },
@@ -47,6 +54,16 @@ export async function runMutation<TInput, TResponse extends Record<string, unkno
   const requestId = randomUUID();
   const requestHash = hashRequest(validated);
   const route = meta.route;
+  let resolvedWorkspaceId: string | null = meta.workspaceId ?? null;
+  let resolvedPolicyEpoch: number | null = null;
+  const auditHandle: MutationAuditHandle = {
+    setWorkspaceId: (ws) => {
+      if (ws) resolvedWorkspaceId = ws;
+    },
+    setPolicyEpoch: (epoch) => {
+      if (epoch !== null && Number.isFinite(epoch)) resolvedPolicyEpoch = epoch;
+    },
+  };
 
   try {
     return await withActor(actor, async (tx) => {
@@ -65,14 +82,18 @@ export async function runMutation<TInput, TResponse extends Record<string, unkno
       );
       if (replay) return { ...replay, requestId: replay.requestId ?? requestId } as TResponse;
 
-      if (options.precheck) await options.precheck(tx);
+      if (!resolvedWorkspaceId && options.resolveWorkspaceId) {
+        resolvedWorkspaceId = await options.resolveWorkspaceId(tx, validated);
+      }
 
-      const response = await options.body(tx, requestId, validated);
+      if (options.precheck) await options.precheck(tx, auditHandle);
+
+      const response = await options.body(tx, requestId, validated, auditHandle);
 
       if (!meta.skipSuccessAudit) {
-        const ws = meta.workspaceId ?? (response.workspaceId as string | undefined) ?? null;
+        const ws = resolvedWorkspaceId ?? (response.workspaceId as string | undefined) ?? null;
         const target = (meta.targetId ?? (response.id as string | undefined) ?? null) as string | null;
-        const epoch = (response as { policyEpoch?: number }).policyEpoch ?? null;
+        const epoch = resolvedPolicyEpoch ?? (response as { policyEpoch?: number }).policyEpoch ?? null;
         await sql`
           insert into audit_events (workspace_id, actor_id, action, target_type, target_id, result, policy_epoch, trace_id)
           values (${ws}, ${actor.accountId}, ${meta.auditAction}, ${meta.targetType}, ${target}, ${"OK"}, ${epoch}, ${actor.traceId ?? null})
@@ -91,7 +112,7 @@ export async function runMutation<TInput, TResponse extends Record<string, unkno
       if (err.code === "step_up_required") throw err;
       if (err.code === "forbidden" || err.code === "invalid" || err.code === "conflict") {
         await auditAfterFailure(actor, {
-          workspaceId: meta.workspaceId ?? null,
+          workspaceId: resolvedWorkspaceId,
           action: meta.auditAction,
           targetType: meta.targetType,
           targetId: meta.targetId ?? null,
@@ -104,7 +125,7 @@ export async function runMutation<TInput, TResponse extends Record<string, unkno
     }
     const mapped = mapPgError(err);
     await auditAfterFailure(actor, {
-      workspaceId: meta.workspaceId ?? null,
+      workspaceId: resolvedWorkspaceId,
       action: meta.auditAction,
       targetType: meta.targetType,
       targetId: meta.targetId ?? null,

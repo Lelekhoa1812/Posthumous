@@ -183,9 +183,11 @@ describe("same-origin guard (checkSameOrigin + handle)", () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
-  it("next.config.ts includes Strict-Transport-Security with 2-year max-age and includeSubDomains", () => {
+  it("next.config.ts includes Strict-Transport-Security and connect-src for self + ElevenLabs WS", () => {
     const cfg = readFileSync(resolve(process.cwd(), "next.config.ts"), "utf8");
     expect(cfg).toContain("Strict-Transport-Security");
     expect(cfg).toContain("max-age=63072000; includeSubDomains");
+    expect(cfg).toContain("connect-src 'self' wss://api.elevenlabs.io");
+    expect(cfg).toContain("media-src 'self' blob:");
   });
 });

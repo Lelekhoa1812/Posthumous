@@ -79,6 +79,80 @@ describe("embed", () => {
     expect(seen[0]).not.toBe(seen[1]);
   });
 
+  it("treats deadlineMs as a relative duration budget and executes a real attempt (P0-1)", async () => {
+    let calls = 0;
+    const fetch = makeFetch({
+      "/embeddings": () => {
+        calls += 1;
+        return jsonResponse(200, JSON.stringify({ data: [{ embedding: vec(2048) }] }));
+      },
+    });
+    const out = await embed(
+      { store: new MemoryStateStore(), env, fetch },
+      {
+        modelId: "nim-nemotron-3.5-embed-1b-2048",
+        inputs: ["hello"],
+        inputType: "query",
+        deadlineMs: 400,
+      },
+    );
+    expect(calls).toBe(1);
+    expect(out.vectors).toHaveLength(1);
+    expect(out.vectors[0]).toHaveLength(2048);
+  });
+
+  it("throws Exhausted immediately when relative deadlineMs is 0", async () => {
+    const fetch = makeFetch({
+      "/embeddings": () => jsonResponse(200, JSON.stringify({ data: [{ embedding: vec(2048) }] })),
+    });
+    await expect(
+      embed({ store: new MemoryStateStore(), env, fetch }, {
+        modelId: "nim-nemotron-3.5-embed-1b-2048",
+        inputs: ["a"],
+        inputType: "passage",
+        deadlineMs: 0,
+      }),
+    ).rejects.toBeInstanceOf(Exhausted);
+  });
+
+  it("aborts immediately while waiting in acquireKey sleep when signal fires", async () => {
+    const store = new MemoryStateStore();
+    const ac = new AbortController();
+    // Cool both keys for 200ms (within the 5000ms deadline) so acquireKey enters sleep().
+    const now = Date.now();
+    const { getProvider } = await import("../../src/catalog");
+    const provider = getProvider("nim");
+    await store.cool({
+      provider,
+      fp: keyFingerprint(TEST_KEY),
+      model: "nvidia/nemotron-3.5-embed-1b",
+      seconds: 0.5,
+      nowMs: now,
+    });
+    await store.cool({
+      provider,
+      fp: keyFingerprint(TEST_KEY2),
+      model: "nvidia/nemotron-3.5-embed-1b",
+      seconds: 0.5,
+      nowMs: now,
+    });
+    const fetch = makeFetch({
+      "/embeddings": () => jsonResponse(200, JSON.stringify({ data: [{ embedding: vec(2048) }] })),
+    });
+    const started = Date.now();
+    setTimeout(() => ac.abort(), 15);
+    await expect(
+      embed({ store, env, fetch }, {
+        modelId: "nim-nemotron-3.5-embed-1b-2048",
+        inputs: ["a"],
+        inputType: "query",
+        deadlineMs: 5000,
+        signal: ac.signal,
+      }),
+    ).rejects.toBeInstanceOf(RouterError);
+    expect(Date.now() - started).toBeLessThan(250);
+  });
+
   it("respects deadline", async () => {
     const fetch = makeFetch({
       "/embeddings": () => jsonResponse(429, "slow"),
@@ -174,6 +248,26 @@ describe("rerank", () => {
     });
     expect(out.rankings[0]?.index).toBe(0);
     expect(out.rankings[0]?.score).toBe(2.1);
+  });
+
+  it("treats rerank deadlineMs as a relative duration budget (P0-1)", async () => {
+    let calls = 0;
+    const fetch = makeFetch({
+      "/reranking": () => {
+        calls += 1;
+        return jsonResponse(200, JSON.stringify({ rankings: [{ index: 0, logit: 1.5 }] }));
+      },
+    });
+    const out = await rerank(
+      { store: new MemoryStateStore(), env, fetch },
+      {
+        query: "When?",
+        passages: ["in summer"],
+        deadlineMs: 400,
+      },
+    );
+    expect(calls).toBe(1);
+    expect(out.rankings).toEqual([{ index: 0, score: 1.5 }]);
   });
 
   it("sends model and passage shape", async () => {

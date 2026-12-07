@@ -521,8 +521,8 @@ describe("streamTalkLinePcm: streaming PCM with provenance, loudness and gates",
   });
 
   it("normalises quiet 24 kHz PCM to ~-16 LUFS and caches a finalised WAV on clean EOF", async () => {
-    // Quiet -32 dBFS 440 Hz tone (1.5 s) split across odd-byte chunk boundaries.
-    const quietPcm = sineInt16Pcm(1.5, 24_000, 0.025);
+    // Quiet -24 LUFS 440 Hz tone (1.5 s) split across odd-byte chunk boundaries (within ±9 dB anchor window).
+    const quietPcm = sineInt16Pcm(1.5, 24_000, 0.09);
 
     configureVoiceRuntimeForTests({
       pcmStreamer: async (req) => {
@@ -731,7 +731,7 @@ describe("streamTalkLinePcm: streaming PCM with provenance, loudness and gates",
     ];
     fake.rows.replicas = [{ ...replicaRow, opaque_provider_ref: `fish_audio:${key.fp}:voice_ws_memorial` }];
 
-    const quietPcm = sineInt16Pcm(1.2, 24_000, 0.03);
+    const quietPcm = sineInt16Pcm(1.2, 24_000, 0.09);
     const sentEvents: Record<string, unknown>[] = [];
     let socketsOpened = 0;
 
@@ -802,7 +802,7 @@ describe("streamTalkLinePcm: streaming PCM with provenance, loudness and gates",
     expect(settled.completed).toBe(true);
     expect(socketsOpened).toBe(1);
     expect(httpFallbackCalls).toBe(0);
-    expect(sentEvents.filter((e) => e.event === "text").map((e) => e.text)).toEqual(expectedChunks.map((c) => c.text));
+    expect(sentEvents.filter((e) => e.event === "text").map((e) => String(e.text).trim())).toEqual(expectedChunks.map((c) => c.text));
     expect((sentEvents[0] as { request: { normalize: boolean; prosody: { normalize_loudness: boolean } } }).request).toMatchObject({
       normalize: false,
       prosody: { normalize_loudness: false },

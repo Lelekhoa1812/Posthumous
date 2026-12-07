@@ -1,8 +1,8 @@
+import { ServiceError, getTalkGate } from "@posthumous/services";
 import { ButtonLink } from "@/components/ui/button";
 import { peopleMessages } from "@/lib/i18n/people";
 import { storiesCopy } from "@/lib/i18n/stories";
-import { readLocaleCookie, LOCALE_COOKIE } from "@/lib/i18n/locale";
-import { cookies } from "next/headers";
+import { requireActor } from "@/lib/auth/server";
 import { OpenMemorialButton } from "@/components/app/open-memorial-button";
 import { UsageSummary } from "@/components/exports/usage-summary";
 import { LeaveMemorial } from "@/components/people/leave-memorial";
@@ -19,16 +19,25 @@ type Step = { key: "open" | "voice" | "stories" | "talk"; title: string; body: s
 
 export default async function MemorialOverviewPage({ params }: PageProps<"/app/m/[subjectId]">) {
   const { subjectId } = await params;
+  const actor = await requireActor();
   const memorial = await loadMemorial(subjectId);
   if (!memorial.canManage) {
     await ensureListenerDisclosure(subjectId, `/app/m/${subjectId}/people/disclosure`);
   }
-  const [voice, { t }] = await Promise.all([loadVoice(subjectId), serverCopy()]);
-  const locale = readLocaleCookie((await cookies()).get(LOCALE_COOKIE)?.value);
+  const [voice, talkGate, { locale, t }] = await Promise.all([
+    loadVoice(subjectId),
+    getTalkGate({ accountId: actor.accountId }, { subjectId }).catch((err: unknown) => {
+      if (err instanceof ServiceError && (err.code === "not_found" || err.code === "forbidden")) return null;
+      throw err;
+    }),
+    serverCopy(),
+  ]);
   const peopleCopy = peopleMessages(locale);
   const storyCopy = storiesCopy(locale);
   const opened = memorial.lifecycleState === "ACTIVE_MEMORIAL" || !memorial.deceasedAttested;
   const voiceDone = memorial.voiceState === "APPROVED" || memorial.voiceState === "ACTIVE";
+  const talkReady = talkGate?.state === "open";
+  const storiesDone = talkReady;
   const gathered = voice && voice.acceptedSpeechMs > 0 ? t.gatheredSoFar.replace("{time}", speechInWords(t, voice.acceptedSpeechMs)) : null;
   const voiceHref = `/app/m/${subjectId}/voice`;
   const storiesHref = `/app/m/${subjectId}/stories`;
@@ -44,8 +53,19 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
     body: voiceDone ? t.stepVoiceDone : gathered ? `${t.stepVoiceTodo} ${gathered}` : t.stepVoiceTodo,
     done: voiceDone,
   });
-  steps.push({ key: "stories", title: t.stepStories, body: storyCopy.listLead, done: false });
-  steps.push({ key: "talk", title: t.stepTalk, body: t.stepTalkTodo, done: false, later: true });
+  steps.push({
+    key: "stories",
+    title: t.stepStories,
+    body: storiesDone ? t.stepStoriesDone : storyCopy.listLead,
+    done: storiesDone,
+  });
+  steps.push({
+    key: "talk",
+    title: t.stepTalk,
+    body: talkReady ? t.stepTalkReady : t.stepTalkTodo,
+    done: false,
+    later: !talkReady,
+  });
 
   const next = memorial.canManage ? steps.find((s) => !s.done && !s.later) : undefined;
   const status = memorial.canManage ? memorialStatus(t, memorial) : null;
@@ -55,14 +75,14 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
 
   let heroAction = null;
   if (!memorial.canManage) {
-    if (memorial.voiceState === "ACTIVE") heroAction = <ButtonLink href={talkHref}>{t.talkAction}</ButtonLink>;
+    if (talkReady || memorial.voiceState === "ACTIVE") heroAction = <ButtonLink href={talkHref}>{t.talkAction}</ButtonLink>;
   } else if (next?.key === "open") {
     heroAction = <OpenMemorialButton subjectId={subjectId} />;
   } else if (next?.key === "voice") {
     heroAction = <ButtonLink href={voiceHref}>{t.voiceAction}</ButtonLink>;
   } else if (next?.key === "stories") {
     heroAction = <ButtonLink href={storiesHref}>{storyCopy.add}</ButtonLink>;
-  } else if (voiceDone) {
+  } else if (talkReady || voiceDone) {
     heroAction = <ButtonLink href={talkHref}>{t.talkAction}</ButtonLink>;
   }
 
@@ -94,8 +114,13 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
             {storyCopy.listTitle}
           </ButtonLink>
           <ButtonLink href={`/app/m/${subjectId}/exports`} variant="secondary">
-            {locale === "vi-VN" ? "Lưu trữ xuất" : "Exports"}
+            {t.exports}
           </ButtonLink>
+          {talkReady && next?.key !== "talk" ? (
+            <ButtonLink href={talkHref} variant="secondary">
+              {t.talkAction}
+            </ButtonLink>
+          ) : null}
         </div>
       ) : null}
 

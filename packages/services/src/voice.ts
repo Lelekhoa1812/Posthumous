@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { hkdfSync, randomUUID } from "node:crypto";
 import {
   AddVoiceSampleRequestSchema,
   ConfirmVoiceTermsRequestSchema,
@@ -43,7 +43,7 @@ import { redisKeyNamespace } from "@posthumous/store-scope";
 import { decide, isTransitionOk, transition, type TransitionContext } from "@posthumous/core";
 import { sql, withActor, withJob, type Tx } from "@posthumous/db";
 import {
-  presignRangeGet,
+  deleteObjectWithReceipt,
   putObjectBytes,
   readObjectBytes,
   sha256Hex,
@@ -141,6 +141,8 @@ import { PLAYBACK_TOKEN_TTL_MS, checkPlaybackToken, signPlaybackToken } from "./
 
 /** 60 s of 24 kHz mono 16-bit is about 2.9 MB; the cap stays under the 4.5 MB function body limit. */
 export const MAX_SAMPLE_BYTES = 4_000_000;
+/** Up to ~3 minutes of 48 kHz mono 16-bit PCM WAV (~17.3 MB) for the clean-cut listening proxy. */
+export const MAX_CUT_BYTES = 20_000_000;
 export const MAX_SAMPLE_MS = 90_000;
 export { MIN_CLONE_SPEECH_MS, MIN_SAMPLE_SPEECH_MS };
 export const RECOMMENDED_CLONE_SPEECH_MS = 90_000;
@@ -207,12 +209,38 @@ type VoiceRuntime = {
 let runtime: VoiceRuntime = {};
 let sharedState: KeyStateStore | null = null;
 
+const PLAYBACK_HKDF_SALT = "posthumous:voice-playback-token:v1";
+const PLAYBACK_HKDF_INFO = "hmac-sha256:voice-preview-playback";
+
 /** Tests inject a memory key-state store and a recorded fetch; production uses Redis and the real network. */
 export function configureVoiceRuntimeForTests(next: VoiceRuntime): void {
+  if (!process.env.VITEST || process.env.NODE_ENV === "production") {
+    throw new Error("configureVoiceRuntimeForTests is only available under Vitest outside production");
+  }
   runtime = next;
 }
 
+/** Rejects any injected test override in production (AGENTS.md Invariant 8). */
+function assertNoTestOverridesInProduction(): void {
+  if (process.env.NODE_ENV !== "production") return;
+  if (
+    runtime.state ||
+    runtime.fetchImpl ||
+    runtime.webSocketImpl ||
+    runtime.previewCache ||
+    runtime.speaker ||
+    runtime.synthesiser ||
+    runtime.pcmStreamer ||
+    runtime.fishModelProbe ||
+    runtime.playbackSecret ||
+    runtime.env
+  ) {
+    throw new Error("mock adapters are rejected");
+  }
+}
+
 function stateStore(): KeyStateStore {
+  assertNoTestOverridesInProduction();
   if (runtime.state) return runtime.state;
   sharedState ??= new RedisKeyStateStore(redisKeyNamespace());
   return sharedState;
@@ -242,6 +270,7 @@ function usageSink(actor: ServiceActor, workspaceId: string): UsageSink {
 }
 
 function voiceDeps(actor: ServiceActor, workspaceId: string): VoiceDeps {
+  assertNoTestOverridesInProduction();
   return {
     state: stateStore(),
     usage: usageSink(actor, workspaceId),
@@ -252,19 +281,24 @@ function voiceDeps(actor: ServiceActor, workspaceId: string): VoiceDeps {
   };
 }
 
+function deriveFallbackPlaybackKey(cookieSecret: string): string {
+  return Buffer.from(hkdfSync("sha256", cookieSecret, PLAYBACK_HKDF_SALT, PLAYBACK_HKDF_INFO, 32)).toString("base64url");
+}
+
 function playbackSecret(): string | null {
-  return (
+  assertNoTestOverridesInProduction();
+  const dedicated =
     runtime.playbackSecret ??
     runtime.env?.VOICE_PLAYBACK_TOKEN_SECRET ??
-    process.env.VOICE_PLAYBACK_TOKEN_SECRET ??
-    runtime.env?.NEON_AUTH_COOKIE_SECRET ??
-    process.env.NEON_AUTH_COOKIE_SECRET ??
-    null
-  );
+    process.env.VOICE_PLAYBACK_TOKEN_SECRET;
+  if (dedicated) return dedicated;
+  const fallback = runtime.env?.NEON_AUTH_COOKIE_SECRET ?? process.env.NEON_AUTH_COOKIE_SECRET;
+  return fallback ? deriveFallbackPlaybackKey(fallback) : null;
 }
 
 /** Scheduled jobs record speech usage against the workspace with no account. */
 export function jobVoiceDeps(workspaceId: string): VoiceDeps {
+  assertNoTestOverridesInProduction();
   const usage: UsageSink = {
     async record(e: UsageEvent) {
       await withJob({ workspaceId }, (tx) =>
@@ -436,7 +470,33 @@ export async function moveReplica(
 }
 
 function abacAudit(actor: ServiceActor, action: string, targetType: string, targetId: string) {
-  return { action, targetType, targetId, traceId: actor.traceId };
+  return {
+    action,
+    targetType,
+    targetId,
+    traceId: actor.traceId,
+    ...(actor.sessionFingerprint !== undefined ? { sessionFingerprint: actor.sessionFingerprint } : {}),
+  };
+}
+
+async function resolveSubjectWorkspace(tx: Tx, subjectId: string): Promise<string | null> {
+  const row = await tx.selectFrom("subjects").select("workspace_id").where("id", "=", subjectId).executeTakeFirst();
+  return row?.workspace_id ?? null;
+}
+
+async function resolveReplicaWorkspace(tx: Tx, replicaId: string): Promise<string | null> {
+  const row = await tx
+    .selectFrom("replicas")
+    .select("workspace_id")
+    .where("id", "=", replicaId)
+    .where("modality", "=", "VOICE")
+    .executeTakeFirst();
+  return row?.workspace_id ?? null;
+}
+
+async function resolveSampleWorkspace(tx: Tx, sampleId: string): Promise<string | null> {
+  const row = await tx.selectFrom("voice_samples").select("workspace_id").where("id", "=", sampleId).executeTakeFirst();
+  return row?.workspace_id ?? null;
 }
 
 // ---------- reads ----------
@@ -507,6 +567,7 @@ export async function confirmVoiceTerms(
     targetType: "subject",
     targetId: input.subjectId,
   }, {
+    resolveWorkspaceId: (tx, v) => resolveSubjectWorkspace(tx, v.subjectId),
     precheck: async (tx) => {
       await requireAbac(tx, actor.accountId, input.subjectId, "manage_consent", abacAudit(actor, "voice.terms_confirmed", "subject", input.subjectId));
     },
@@ -548,6 +609,7 @@ export async function recordHeirAttestation(
     privilegedStepUp: true,
   }, {
     requireStepUp: assertStepUpFresh,
+    resolveWorkspaceId: (tx, v) => resolveSubjectWorkspace(tx, v.subjectId),
     precheck: async (tx) => {
       await requireAbac(tx, actor.accountId, input.subjectId, "provision_replica", abacAudit(actor, "voice.heir_attested", "subject", input.subjectId));
     },
@@ -612,6 +674,7 @@ export async function revokeHeirAttestation(
     privilegedStepUp: true,
   }, {
     requireStepUp: assertStepUpFresh,
+    resolveWorkspaceId: (tx, v) => resolveSubjectWorkspace(tx, v.subjectId),
     body: async (tx, requestId, validated) => {
       const bundle = await buildAbacBundle(tx, actor.accountId, validated.subjectId);
       if (!bundle) throw new ServiceError("not_found", "subject_not_found");
@@ -901,20 +964,23 @@ export async function deleteVoiceSample(
   input: SampleRefRequest,
   opts?: ServiceOpts,
 ): Promise<{ id: string; status: "DELETED"; requestId: string }> {
-  return runMutation(actor, input, SampleRefRequestSchema, opts, {
+  let deletedObjectKey: string | null = null;
+  const result = await runMutation(actor, input, SampleRefRequestSchema, opts, {
     route: "voice.sample_delete",
     auditAction: "voice.sample_delete",
     targetType: "voice_sample",
     targetId: input.sampleId,
   }, {
-    body: async (tx, requestId, validated) => {
+    resolveWorkspaceId: (tx, v) => resolveSampleWorkspace(tx, v.sampleId),
+    body: async (tx, requestId, validated, audit) => {
       const sample = await tx
         .selectFrom("voice_samples")
-        .select(["id", "subject_id", "workspace_id", "status"])
+        .select(["id", "subject_id", "workspace_id", "status", "object_key"])
         .where("id", "=", validated.sampleId)
         .forUpdate()
         .executeTakeFirst();
       if (!sample) throw new ServiceError("not_found", "sample_not_found");
+      audit.setWorkspaceId(sample.workspace_id);
       await requireAbac(tx, actor.accountId, sample.subject_id, "provision_replica", abacAudit(actor, "voice.sample_delete", "voice_sample", sample.id));
       if (sample.status !== "DELETED") {
         await tx
@@ -922,10 +988,21 @@ export async function deleteVoiceSample(
           .set({ status: "DELETED", deleted_at: sql<Date>`now()`, transcript: null })
           .where("id", "=", sample.id)
           .execute();
+        const bumped = await sql<{ epoch: number | string }>`
+          select app.bump_policy_epoch(${sample.subject_id}::uuid, ${"voice.sample_delete"}) as epoch
+        `.execute(tx);
+        const epoch = bumped.rows[0]?.epoch !== undefined ? Number(bumped.rows[0].epoch) : null;
+        audit.setPolicyEpoch(epoch);
+        deletedObjectKey = sample.object_key ?? null;
       }
       return { id: sample.id, status: "DELETED" as const, requestId, workspaceId: sample.workspace_id };
     },
   });
+  if (deletedObjectKey) {
+    // Best-effort S3 delete strictly after commit so no Postgres transaction is held open across storage I/O.
+    await deleteObjectWithReceipt({ key: deletedObjectKey }).catch(() => undefined);
+  }
+  return result;
 }
 
 // ---------- replicas ----------
@@ -946,6 +1023,7 @@ export async function createVoiceReplica(
   const requestHash = idemKey ? hashRequest(validated) : "";
   const route = "voice.replica_create";
   // Fail closed: without the speaker model the cut cannot be verified and the likeness cannot be measured. Refuse before any voice exists.
+  assertNoTestOverridesInProduction();
   const speaker = runtime.speaker ?? (await ensureSpeakerVerifier());
   if (!speaker) throw new ServiceError("conflict", "speaker_verifier_unavailable");
 
@@ -1390,6 +1468,7 @@ async function loadActivationReference(actor: ServiceActor, subjectId: string, e
       .orderBy("id")
       .execute(),
   ).catch(rethrowService);
+  assertNoTestOverridesInProduction();
   const speaker = runtime.speaker ?? (await ensureSpeakerVerifier());
   if (!speaker) return null;
   const cut = await selectCleanCut(await cutCandidatesFor(rows), speaker);
@@ -1425,7 +1504,7 @@ async function chooseActivationFishModel(actor: ServiceActor, input: ReplicaRefR
   if (languages.length === 0) return null;
   // Refuse before any paid probe when a deceased person's voice has no heir attestation (ADR 0007 amendment, mission X2).
   await withActor(actor, (tx) => requireCurrentHeirAttestation(tx, replica.subject_id)).catch(rethrowService);
-  if (process.env.NODE_ENV === "production" && runtime.fishModelProbe) throw new Error("mock adapters are rejected");
+  assertNoTestOverridesInProduction();
   const reference = await loadActivationReference(actor, replica.subject_id, quality.data.cut.sha256);
   if (!reference) return null;
   const deps = voiceDeps(actor, replica.workspace_id);
@@ -1445,6 +1524,7 @@ export async function activateVoice(actor: ServiceActor, input: ReplicaRefReques
     privilegedStepUp: true,
   }, {
     requireStepUp: assertStepUpFresh,
+    resolveWorkspaceId: (tx, v) => resolveReplicaWorkspace(tx, v.replicaId),
     body: async (tx, requestId, validated) => {
       const replica = await loadReplica(tx, validated.replicaId, true);
       await requireAbac(tx, actor.accountId, replica.subject_id, "provision_replica", abacAudit(actor, "voice.replica_activate", "replica", replica.id));
@@ -1474,6 +1554,7 @@ export async function suspendVoice(actor: ServiceActor, input: ReplicaRefRequest
     targetType: "replica",
     targetId: input.replicaId,
   }, {
+    resolveWorkspaceId: (tx, v) => resolveReplicaWorkspace(tx, v.replicaId),
     body: async (tx, requestId, validated) => {
       const replica = await loadReplica(tx, validated.replicaId, true);
       await requireAbac(tx, actor.accountId, replica.subject_id, "suspend_replica", abacAudit(actor, "voice.replica_suspend", "replica", replica.id));
@@ -1515,6 +1596,7 @@ export async function deleteVoice(
     },
     {
       requireStepUp: assertStepUpFresh,
+      resolveWorkspaceId: (tx, v) => resolveReplicaWorkspace(tx, v.replicaId),
       body: async (tx, requestId, validated) => {
         const replica = await loadReplica(tx, validated.replicaId, true);
         await requireAbac(
@@ -1623,6 +1705,7 @@ export async function previewVoice(
   const digest = speechCacheDigest({ model: `${model}|lufs-16|spoken-1`, replicaId: replica.id, text, settings: cacheSettings });
   const ext = fish ? "wav" : "mp3";
   const objectKey = voiceSpeechCacheObjectKey(replica.workspace_id, replica.subject_id, digest, ext);
+  assertNoTestOverridesInProduction();
   const cache = runtime.previewCache ?? objectByteCache(4_000_000);
   try {
     const stored = await readThroughByteCache(cache, objectKey, fish ? "audio/wav" : "audio/mpeg", async () => {
@@ -1684,6 +1767,7 @@ type MemorialSpokenInput = {
 };
 
 function resolveMemorialSpeechPlan(actor: ServiceActor, input: MemorialSpokenInput) {
+  assertNoTestOverridesInProduction();
   const deps = voiceDeps(actor, input.workspaceId);
   const env = deps.env ?? process.env;
   const fishModel = resolveFishModel(input.fishModel, fishPaidAllowed(env));
@@ -1752,7 +1836,7 @@ export async function speakMemorialSpoken(
   actor: ServiceActor,
   input: MemorialSpokenInput,
 ): Promise<{ bytes: Uint8Array; mime: "audio/wav"; headers: Record<string, string>; durationMs: number; cacheHit: boolean; segmentCount: number; gapAfterMs: number }> {
-  if (process.env.NODE_ENV === "production" && runtime.synthesiser) throw new Error("mock adapters are rejected");
+  assertNoTestOverridesInProduction();
   if (input.ref.provider !== "fish_audio") throw new ServiceError("conflict", "voice_unavailable");
   const { deps, fishModel, speechChunks, objectKey, cache, segmentCount, gapAfterMs } = resolveMemorialSpeechPlan(actor, input);
   try {
@@ -1818,9 +1902,7 @@ export async function streamMemorialSpokenPcm(
   actor: ServiceActor,
   input: MemorialSpokenInput & { signal?: AbortSignal },
 ): Promise<MemorialPcmStream> {
-  if (process.env.NODE_ENV === "production" && (runtime.synthesiser || runtime.pcmStreamer || runtime.webSocketImpl)) {
-    throw new Error("mock adapters are rejected");
-  }
+  assertNoTestOverridesInProduction();
   if (input.ref.provider !== "fish_audio") throw new ServiceError("conflict", "voice_unavailable");
   const { deps, fishModel, speechChunks, objectKey, cache, segmentCount, gapAfterMs } = resolveMemorialSpeechPlan(actor, input);
   if (speechChunks.length === 0) throw new ServiceError("invalid", "voice_invalid_request");
@@ -2011,24 +2093,57 @@ export async function streamMemorialSpokenPcm(
   }
 }
 
-/** Short-lived URL for the clean minute. This is the person's own audio, not a synthetic voice. */
+async function authoriseVoiceCutKey(
+  tx: Tx,
+  actor: ServiceActor,
+  replicaId: string,
+): Promise<{ replicaId: string; objectKey: string }> {
+  const replica = await loadReplica(tx, replicaId);
+  await requireAbac(tx, actor.accountId, replica.subject_id, "provision_replica", abacAudit(actor, "voice.cut_play", "replica", replica.id));
+  if (replica.state !== "APPROVED" && replica.state !== "ACTIVE" && replica.state !== "SUSPENDED") {
+    throw new ServiceError("conflict", "voice_not_ready");
+  }
+  const quality = VoiceQualitySchema.safeParse(replica.quality);
+  const key = quality.success ? quality.data.cut?.objectKey : null;
+  if (!key) throw new ServiceError("conflict", "cut_missing");
+  return { replicaId: replica.id, objectKey: key };
+}
+
+/**
+ * Same-origin proxy URL for the person's own clean minute (works under `media-src 'self' blob:`).
+ * This is the person's own audio, never a synthetic voice.
+ */
 export async function getVoiceCutPlayback(
   actor: ServiceActor,
   input: ReplicaRefRequest,
 ): Promise<{ url: string; expiresInSeconds: number; disclosure: "ORIGINAL_RECORDING"; requestId: string }> {
   const validated = ReplicaRefRequestSchema.parse(input);
   return runRead(actor, async ({ requestId, tx }) => {
-    const replica = await loadReplica(tx, validated.replicaId);
-    await requireAbac(tx, actor.accountId, replica.subject_id, "provision_replica", abacAudit(actor, "voice.cut_play", "replica", replica.id));
-    if (replica.state !== "APPROVED" && replica.state !== "ACTIVE" && replica.state !== "SUSPENDED") {
-      throw new ServiceError("conflict", "voice_not_ready");
-    }
-    const quality = VoiceQualitySchema.safeParse(replica.quality);
-    const key = quality.success ? quality.data.cut?.objectKey : null;
-    if (!key) throw new ServiceError("conflict", "cut_missing");
-    const signed = await presignRangeGet({ key, expiresInSeconds: 60 });
-    return { url: signed.url, expiresInSeconds: signed.expiresInSeconds, disclosure: "ORIGINAL_RECORDING" as const, requestId };
+    const { replicaId } = await authoriseVoiceCutKey(tx, actor, validated.replicaId);
+    return {
+      url: `/api/v1/voice/replicas/${replicaId}/cut?stream=1`,
+      expiresInSeconds: 60,
+      disclosure: "ORIGINAL_RECORDING" as const,
+      requestId,
+    };
   });
+}
+
+/**
+ * Fetches the authorised clean-cut WAV bytes from storage for same-origin streaming (`?stream=1`).
+ * Runs actor authorisation inside a short transaction and reads S3 bytes outside the transaction.
+ */
+export async function readVoiceCutAudio(
+  actor: ServiceActor,
+  input: ReplicaRefRequest,
+): Promise<{ bytes: Uint8Array; mime: "audio/wav"; disclosure: "ORIGINAL_RECORDING"; requestId: string }> {
+  const validated = ReplicaRefRequestSchema.parse(input);
+  const { objectKey, requestId } = await runRead(actor, async ({ requestId: reqId, tx }) => {
+    const auth = await authoriseVoiceCutKey(tx, actor, validated.replicaId);
+    return { objectKey: auth.objectKey, requestId: reqId };
+  });
+  const bytes = await readObjectBytes({ key: objectKey, maxBytes: MAX_CUT_BYTES });
+  return { bytes, mime: "audio/wav", disclosure: "ORIGINAL_RECORDING", requestId };
 }
 
 /** The keeper heard the clean minute and accepts it. Records who and when. */
@@ -2043,6 +2158,7 @@ export async function acceptVoiceCut(
     targetType: "replica",
     targetId: input.replicaId,
   }, {
+    resolveWorkspaceId: (tx, v) => resolveReplicaWorkspace(tx, v.replicaId),
     body: async (tx, requestId, validated) => {
       const replica = await loadReplica(tx, validated.replicaId, true);
       await requireAbac(tx, actor.accountId, replica.subject_id, "provision_replica", abacAudit(actor, "voice.cut_accept", "replica", replica.id));
@@ -2078,6 +2194,7 @@ export async function recordPreviewEnded(
     targetType: "replica",
     targetId: input.replicaId,
   }, {
+    resolveWorkspaceId: (tx, v) => resolveReplicaWorkspace(tx, v.replicaId),
     body: async (tx, requestId, validated) => {
       const replica = await loadReplica(tx, validated.replicaId, true);
       await requireAbac(

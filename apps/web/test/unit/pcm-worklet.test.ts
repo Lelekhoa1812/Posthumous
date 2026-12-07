@@ -9,7 +9,9 @@ type WorkletHarness = {
   processor: {
     capacity: number;
     fadeSamples: number;
+    prebufferSamples: number;
     available: number;
+    readPos: number;
     ring: Float32Array;
     process: (inputs: Float32Array[][], outputs: Float32Array[][]) => boolean;
   };
@@ -23,7 +25,7 @@ const WORKLET_SOURCE = readFileSync(
   "utf8",
 );
 
-function createWorkletHarness(opts: { sampleRate?: number; capacitySamples?: number } = {}): WorkletHarness {
+function createWorkletHarness(opts: { sampleRate?: number; capacitySamples?: number; prebufferSamples?: number } = {}): WorkletHarness {
   const sr = opts.sampleRate ?? 48_000;
   const messages: PostedWorkletMessage[] = [];
   let registeredCtor: (new (options?: { processorOptions?: Record<string, unknown> }) => WorkletHarness["processor"] & {
@@ -67,8 +69,11 @@ function createWorkletHarness(opts: { sampleRate?: number; capacitySamples?: num
   }) => WorkletHarness["processor"] & {
     port: { onmessage: ((ev: { data: unknown }) => void) | null };
   };
+  const processorOptions: Record<string, unknown> = {};
+  if (opts.capacitySamples !== undefined) processorOptions.capacitySamples = opts.capacitySamples;
+  if (opts.prebufferSamples !== undefined) processorOptions.prebufferSamples = opts.prebufferSamples;
   const processor = new Ctor(
-    opts.capacitySamples !== undefined ? { processorOptions: { capacitySamples: opts.capacitySamples } } : undefined,
+    Object.keys(processorOptions).length > 0 ? { processorOptions } : undefined,
   );
 
   return {
@@ -113,7 +118,7 @@ function concatFloat32(chunks: readonly Float32Array[]): Float32Array {
 
 describe("pcm-stream-worklet.js: click-free micro-fades, bounded ring capacity, and numeric-only telemetry", () => {
   it("applies a 32-64 sample micro-fade on playback start so full-scale onset never clicks", () => {
-    const harness = createWorkletHarness({ sampleRate: 48_000, capacitySamples: 4_096 });
+    const harness = createWorkletHarness({ sampleRate: 48_000, capacitySamples: 4_096, prebufferSamples: 0 });
     expect(harness.processor.fadeSamples).toBe(48);
 
     // Silence before audio starts.
@@ -135,7 +140,7 @@ describe("pcm-stream-worklet.js: click-free micro-fades, bounded ring capacity, 
   });
 
   it("ramps smoothly down on mid-quantum and boundary underrun, ramps smoothly back up on resume, and counts underruns", () => {
-    const harness = createWorkletHarness({ sampleRate: 48_000, capacitySamples: 4_096 });
+    const harness = createWorkletHarness({ sampleRate: 48_000, capacitySamples: 4_096, prebufferSamples: 0 });
 
     // Push 192 samples (1.5 quanta) at +0.85 so underrun occurs mid-second quantum at frame 64.
     harness.send({ type: "push", samples: new Float32Array(192).fill(0.85) });
@@ -186,7 +191,7 @@ describe("pcm-stream-worklet.js: click-free micro-fades, bounded ring capacity, 
 
   it("applies click-free micro-fade on flush, stop, and clear commands instead of hard-stepping to zero", () => {
     for (const command of ["flush", "stop", "clear"] as const) {
-      const harness = createWorkletHarness({ sampleRate: 44_100, capacitySamples: 4_096 });
+      const harness = createWorkletHarness({ sampleRate: 44_100, capacitySamples: 4_096, prebufferSamples: 0 });
       expect(harness.processor.fadeSamples).toBe(44); // ~1.0 ms at 44.1 kHz
 
       harness.send({ type: "push", samples: new Float32Array(512).fill(0.9) });
@@ -253,5 +258,73 @@ describe("pcm-stream-worklet.js: click-free micro-fades, bounded ring capacity, 
         }
       }
     }
+  });
+
+  it("holds ~40 ms jitter pre-buffer without counting underruns and bypasses immediately on end", () => {
+    const harness = createWorkletHarness({ sampleRate: 24_000 });
+    expect(harness.processor.prebufferSamples).toBe(960); // 40 ms at 24 kHz
+
+    // Push 20 ms (480 samples < 960) -> stays silent until pre-buffer fills (zero underruns).
+    harness.send({ type: "push", samples: new Float32Array(480).fill(0.5) });
+    const silent = harness.renderQuantum(128);
+    expect(silent.every((s) => s === 0)).toBe(true);
+    expect(harness.processor.available).toBe(480);
+
+    // Pushing another 480 samples reaches 960 -> playback begins cleanly with micro-fade!
+    harness.send({ type: "push", samples: new Float32Array(480).fill(0.5) });
+    const active = harness.renderQuantum(128);
+    expect(active[0]).toBeGreaterThan(0);
+    expect(active[64]).toBeCloseTo(0.5, 5);
+    expect(harness.processor.available).toBe(960 - 128);
+
+    // Short clip (< 40 ms) followed immediately by "end" bypasses the pre-buffer at once.
+    const shortHarness = createWorkletHarness({ sampleRate: 24_000 });
+    shortHarness.send({ type: "push", samples: new Float32Array(256).fill(0.4) });
+    expect(shortHarness.renderQuantum(128).every((s) => s === 0)).toBe(true);
+    shortHarness.send({ type: "end" });
+    const shortQ0 = shortHarness.renderQuantum(128);
+    expect(shortQ0[64]).toBeCloseTo(0.4, 5);
+    shortHarness.renderQuantum(128);
+    shortHarness.renderQuantum(128);
+    const ended = shortHarness.messages.find((m) => m.type === "ended");
+    expect(ended?.playedSamples).toBe(256);
+    expect(ended?.underrunCount).toBe(0);
+  });
+
+  it("supports native pause and resume with click-free 1 ms micro-fades while preserving readPos and available", () => {
+    const harness = createWorkletHarness({ sampleRate: 48_000, capacitySamples: 8_192, prebufferSamples: 0 });
+    harness.send({ type: "push", samples: new Float32Array(1_024).fill(0.8) });
+
+    const q0 = harness.renderQuantum(128);
+    expect(q0[127]).toBeCloseTo(0.8, 5);
+    expect(harness.processor.readPos).toBe(128);
+    expect(harness.processor.available).toBe(896);
+
+    // Pause -> 1 ms smooth fade-out, preserving exact readPos & available.
+    harness.send({ type: "pause" });
+    const pausedQ1 = harness.renderQuantum(128);
+    expect(pausedQ1[0]).toBeCloseTo(0.8 * (47 / 48), 5);
+    expect(pausedQ1[47]).toBe(0);
+    expect(pausedQ1[127]).toBe(0);
+    expect(harness.processor.readPos).toBe(128);
+    expect(harness.processor.available).toBe(896);
+
+    // Extra samples pushed while paused buffer into the ring without unpausing.
+    harness.send({ type: "push", samples: new Float32Array(256).fill(0.8) });
+    const pausedQ2 = harness.renderQuantum(128);
+    expect(pausedQ2.every((s) => s === 0)).toBe(true);
+    expect(harness.processor.readPos).toBe(128);
+    expect(harness.processor.available).toBe(896 + 256);
+
+    // Resume -> smooth 1 ms fade-in from exact paused readPos!
+    harness.send({ type: "resume" });
+    const resumedQ = harness.renderQuantum(128);
+    expect(resumedQ[0]).toBeCloseTo(0.8 / 48, 5);
+    expect(resumedQ[47]).toBeCloseTo(0.8, 5);
+    expect(harness.processor.readPos).toBe(256);
+    expect(harness.processor.available).toBe(896 + 256 - 128);
+
+    const timeline = concatFloat32([q0, pausedQ1, pausedQ2, resumedQ]);
+    expect(maxAdjacentDelta(timeline)).toBeLessThanOrEqual(0.8 / 48 + 1e-5);
   });
 });

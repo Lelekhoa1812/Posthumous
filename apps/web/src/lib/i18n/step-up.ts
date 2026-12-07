@@ -17,6 +17,7 @@ export type StepUpMessages = {
   rateLimited: string;
   expired: string;
   unavailable: string;
+  offline: string;
 };
 
 const EN: StepUpMessages = {
@@ -35,6 +36,7 @@ const EN: StepUpMessages = {
   rateLimited: "You've asked for several codes. Wait 15 minutes, then try again.",
   expired: "That code has expired. Send a new code.",
   unavailable: "We couldn't send a code. Try again in a moment.",
+  offline: "You appear to be offline. Check your connection and try again.",
 };
 
 const VI: StepUpMessages = {
@@ -53,6 +55,7 @@ const VI: StepUpMessages = {
   rateLimited: "Bạn đã yêu cầu nhiều mã. Hãy đợi 15 phút rồi thử lại.",
   expired: "Mã đã hết hạn. Hãy gửi mã mới.",
   unavailable: "Chưa gửi được mã. Hãy thử lại sau ít phút.",
+  offline: "Bạn đang ngoại tuyến. Hãy kiểm tra kết nối rồi thử lại.",
 };
 
 export function stepUpMessages(locale: AppLocale): StepUpMessages {

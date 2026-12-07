@@ -40,6 +40,8 @@ export const PUBLIC_ROUTES = [
 ];
 
 export const MIN_INTERACTIVE_FONT_PX = 12;
+export const MIN_MOBILE_TOUCH_TARGET_PX = 44;
+export const DARK_MODE_ROUTE_KEYS = new Set(["landing", "sign-in", "sign-up"]);
 
 const PASSWORD = process.env.UI_AUDIT_PASSWORD ?? "AuditShot1!Aa";
 
@@ -196,9 +198,10 @@ async function ensureMemorial(ctx) {
  * In-page WCAG 2.1 AA + responsive layout checks that require zero network access.
  * Returns structured violations matching axe severity levels ("critical" | "serious" | "moderate").
  */
-async function runStructuredWcagChecks(page, routeSpec) {
+async function runStructuredWcagChecks(page, routeSpec, options = {}) {
+  const { checkTouchTargets = false, checkComputedContrast = false } = options;
   return page.evaluate(
-    ({ spec, minInteractiveFontPx }) => {
+    ({ spec, minInteractiveFontPx, minTouchTargetPx, shouldCheckTouchTargets, shouldCheckComputedContrast }) => {
       const violations = [];
       const add = (id, impact, description, nodes = []) => {
         violations.push({ id, impact, description, nodes: nodes.slice(0, 8) });
@@ -388,6 +391,41 @@ async function runStructuredWcagChecks(page, routeSpec) {
         );
       }
 
+      // 6b. 390px mobile touch-target floor (>= 44px) on primary interactive controls
+      const undersizedTouchTargets = [];
+      if (shouldCheckTouchTargets) {
+        const primarySelectors = [
+          "header button",
+          "header a[href]",
+          "main button",
+          "main [role='button']",
+          "main input[type='submit']",
+          "main a[href]",
+        ].join(", ");
+        const primaryControls = [...document.querySelectorAll(primarySelectors)].filter((el) => {
+          if (el.classList.contains("ph-skip")) return false;
+          return isVisible(el);
+        });
+        for (const el of primaryControls) {
+          const rect = el.getBoundingClientRect();
+          const minH = minTouchTargetPx - 0.5;
+          const minW = minTouchTargetPx - 0.5;
+          if (rect.height < minH || rect.width < minW) {
+            undersizedTouchTargets.push(
+              `${describeEl(el)} (${Math.round(rect.width)}x${Math.round(rect.height)}px)`,
+            );
+          }
+        }
+        if (undersizedTouchTargets.length > 0) {
+          add(
+            "mobile-touch-target",
+            "serious",
+            `${undersizedTouchTargets.length} primary interactive control(s) at mobile viewport are smaller than ${minTouchTargetPx}x${minTouchTargetPx}px.`,
+            undersizedTouchTargets,
+          );
+        }
+      }
+
       // 7. Button and link accessible names (WCAG 4.1.2)
       const unnamedButtons = [...document.querySelectorAll('button, [role="button"]')]
         .filter(isVisible)
@@ -504,11 +542,27 @@ async function runStructuredWcagChecks(page, routeSpec) {
         if (hexMatch) {
           let hex = hexMatch[1];
           if (hex.length === 3) hex = hex.split("").map((c) => c + c).join("");
-          return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
+          return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16), 1];
         }
-        const rgbMatch = value.match(/^rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/i);
-        if (rgbMatch) return [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])];
+        const rgbMatch = value.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i);
+        if (rgbMatch) {
+          let alpha = 1;
+          if (rgbMatch[4] !== undefined) {
+            alpha = rgbMatch[4].endsWith("%") ? parseFloat(rgbMatch[4]) / 100 : parseFloat(rgbMatch[4]);
+          }
+          return [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3]), Number.isFinite(alpha) ? alpha : 1];
+        }
         return null;
+      };
+
+      const compositeOver = (fg, bg) => {
+        const a = fg[3] ?? 1;
+        return [
+          fg[0] * a + bg[0] * (1 - a),
+          fg[1] * a + bg[1] * (1 - a),
+          fg[2] * a + bg[2] * (1 - a),
+          1,
+        ];
       };
 
       const relativeLuminance = ([r, g, b]) => {
@@ -555,6 +609,91 @@ async function runStructuredWcagChecks(page, routeSpec) {
         }
       }
 
+      // 14. Computed foreground/background contrast on solid-surface elements (used in dark-mode pass)
+      if (shouldCheckComputedContrast) {
+        const hasPhotoOrCanvasBackdrop = (el) => {
+          let cur = el;
+          while (cur && cur !== document.documentElement) {
+            const st = window.getComputedStyle(cur);
+            if (st.backgroundImage && st.backgroundImage.includes("url(")) return true;
+            if (cur.classList?.contains("lp-hero") || cur.classList?.contains("lp-close")) return true;
+            const bg = parseHexOrRgb(st.backgroundColor);
+            if (bg && bg[3] >= 0.99 && (!st.backgroundImage || st.backgroundImage === "none")) {
+              return false;
+            }
+            cur = cur.parentElement;
+          }
+          return false;
+        };
+
+        const resolveEffectiveBg = (el) => {
+          const layers = [];
+          let cur = el;
+          while (cur) {
+            const st = window.getComputedStyle(cur);
+            // Skip elements styled with CSS gradients where computed backgroundColor is transparent/fallback.
+            if (st.backgroundImage && st.backgroundImage !== "none") {
+              const bg = parseHexOrRgb(st.backgroundColor);
+              if (!bg || bg[3] < 0.99) return null;
+            }
+            const parsed = parseHexOrRgb(st.backgroundColor);
+            if (parsed && parsed[3] > 0) {
+              layers.push(parsed);
+              if (parsed[3] >= 0.99) break;
+            }
+            cur = cur.parentElement;
+          }
+          if (layers.length === 0) return null;
+          let acc = layers[layers.length - 1];
+          if (acc[3] < 0.99) return null;
+          for (let i = layers.length - 2; i >= 0; i -= 1) {
+            acc = compositeOver(layers[i], acc);
+          }
+          return acc;
+        };
+
+        const contrastFailures = [];
+        const textNodes = [...document.querySelectorAll("main h1, main h2, main h3, main p, main label, main a[href], main button, main input, main li")].filter(
+          (el) => {
+            if (el.classList.contains("ph-skip")) return false;
+            if (!isVisible(el)) return false;
+            if (hasPhotoOrCanvasBackdrop(el)) return false;
+            const directText = [...el.childNodes]
+              .filter((n) => n.nodeType === Node.TEXT_NODE)
+              .map((n) => (n.textContent || "").trim())
+              .join("");
+            if (!directText && el.tagName !== "INPUT") return false;
+            return true;
+          },
+        );
+
+        for (const el of textNodes) {
+          const st = window.getComputedStyle(el);
+          const fgParsed = parseHexOrRgb(st.color);
+          const bgParsed = resolveEffectiveBg(el);
+          if (!fgParsed || !bgParsed) continue;
+          const fgEff = fgParsed[3] < 0.99 ? compositeOver(fgParsed, bgParsed) : fgParsed;
+          const ratio = contrastRatio(fgEff, bgParsed);
+          const fontSize = parseFloat(st.fontSize) || 16;
+          const fontWeight = parseInt(st.fontWeight, 10) || 400;
+          const isLarge = fontSize >= 24 || (fontSize >= 18.66 && fontWeight >= 700);
+          const minRatio = isLarge ? 3.0 : 4.5;
+          if (ratio < minRatio) {
+            contrastFailures.push(
+              `${describeEl(el)} ratio=${ratio.toFixed(2)}:1 (< ${minRatio}:1, fg=${st.color})`,
+            );
+          }
+        }
+        if (contrastFailures.length > 0) {
+          add(
+            "dark-mode-computed-contrast",
+            "serious",
+            `${contrastFailures.length} visible element(s) failed computed WCAG AA contrast in dark mode.`,
+            contrastFailures,
+          );
+        }
+      }
+
       return {
         lang,
         innerWidth,
@@ -566,11 +705,18 @@ async function runStructuredWcagChecks(page, routeSpec) {
         skipLinkCount: skipLinks.length,
         interactiveCount: mainInteractives.length,
         minInteractiveFontPx: minInteractiveFontPxObserved,
+        undersizedTouchTargetCount: undersizedTouchTargets.length,
         liveRegionCount: document.querySelectorAll('[role="status"], [role="alert"], [aria-live]').length,
         violations,
       };
     },
-    { spec: routeSpec, minInteractiveFontPx: MIN_INTERACTIVE_FONT_PX },
+    {
+      spec: routeSpec,
+      minInteractiveFontPx: MIN_INTERACTIVE_FONT_PX,
+      minTouchTargetPx: MIN_MOBILE_TOUCH_TARGET_PX,
+      shouldCheckTouchTargets: checkTouchTargets,
+      shouldCheckComputedContrast: checkComputedContrast,
+    },
   );
 }
 
@@ -746,7 +892,9 @@ export async function runAudit(argv = process.argv.slice(2)) {
 
         await page.waitForTimeout(route.key === "landing" || route.key === "vi" ? 800 : 300);
 
-        const structured = await runStructuredWcagChecks(page, route);
+        const structured = await runStructuredWcagChecks(page, route, {
+          checkTouchTargets: vp.mobile,
+        });
         const focusViolations = await checkKeyboardFocus(page);
         const axe = await runAxeIfAvailable(page, axePath);
 
@@ -811,6 +959,122 @@ export async function runAudit(argv = process.argv.slice(2)) {
 
         await context.close();
       }
+    }
+
+    // Dark-mode pass (colorScheme: "dark") checking computed contrast on /, /auth/sign-in, /auth/sign-up
+    const darkRoutes = routes.filter((r) => DARK_MODE_ROUTE_KEYS.has(r.key));
+    for (const route of darkRoutes) {
+      const vp = VIEWPORTS[0];
+      const context = await browser.newContext({
+        viewport: { width: vp.w, height: vp.h },
+        deviceScaleFactor: 1,
+        isMobile: false,
+        hasTouch: false,
+        colorScheme: "dark",
+        storageState: route.auth ? authState : undefined,
+      });
+      const page = await context.newPage();
+      const pageErrors = [];
+      const consoleErrors = [];
+      page.on("pageerror", (err) => pageErrors.push(err.message.slice(0, 200)));
+      page.on("console", (msg) => {
+        if (msg.type() === "error") {
+          consoleErrors.push(msg.text().slice(0, 200));
+        }
+      });
+
+      let status = null;
+      try {
+        const res = await page.goto(base + route.path, { waitUntil: "networkidle", timeout: 60_000 });
+        status = res?.status() ?? null;
+      } catch (err) {
+        entries.push({
+          route: route.key,
+          path: route.path,
+          viewport: `${vp.name}-dark`,
+          colorScheme: "dark",
+          width: vp.w,
+          height: vp.h,
+          status: "NAV_ERROR",
+          pageErrors,
+          consoleErrors,
+          violations: [
+            {
+              id: "navigation",
+              impact: "critical",
+              description: err instanceof Error ? err.message : String(err),
+              nodes: [route.path],
+            },
+          ],
+        });
+        failingChecks += 1;
+        await context.close();
+        continue;
+      }
+
+      await page.waitForTimeout(route.key === "landing" ? 800 : 300);
+
+      const structured = await runStructuredWcagChecks(page, route, {
+        checkComputedContrast: true,
+      });
+      const axe = await runAxeIfAvailable(page, axePath);
+
+      const runtimeViolations = [];
+      if (status !== null && status >= 400) {
+        runtimeViolations.push({
+          id: "http-status",
+          impact: "critical",
+          description: `Route ${route.path} returned HTTP ${status} in dark mode.`,
+          nodes: [route.path],
+        });
+      }
+      if (pageErrors.length > 0) {
+        runtimeViolations.push({
+          id: "page-error",
+          impact: "critical",
+          description: `${pageErrors.length} uncaught page error(s) in dark mode.`,
+          nodes: pageErrors.slice(0, 6),
+        });
+      }
+      if (consoleErrors.length > 0) {
+        runtimeViolations.push({
+          id: "console-error",
+          impact: "serious",
+          description: `${consoleErrors.length} browser console error(s) in dark mode.`,
+          nodes: consoleErrors.slice(0, 6),
+        });
+      }
+
+      const allViolations = [...structured.violations, ...axe.violations, ...runtimeViolations];
+      const blocking = allViolations.filter((v) => v.impact === "critical" || v.impact === "serious");
+      failingChecks += blocking.length;
+
+      entries.push({
+        route: route.key,
+        path: route.path,
+        viewport: `${vp.name}-dark`,
+        colorScheme: "dark",
+        width: vp.w,
+        height: vp.h,
+        status,
+        lang: structured.lang,
+        scrollWidth: structured.scrollWidth,
+        innerWidth: structured.innerWidth,
+        overflowPx: structured.overflowPx,
+        h1Count: structured.h1Count,
+        mainCount: structured.mainCount,
+        mainBox: structured.mainBox,
+        skipLinkCount: structured.skipLinkCount,
+        interactiveCount: structured.interactiveCount,
+        minInteractiveFontPx: structured.minInteractiveFontPx,
+        liveRegionCount: structured.liveRegionCount,
+        axeEngine: axe.available ? "axe-core" : "built-in-wcag",
+        pageErrors,
+        consoleErrors,
+        violations: allViolations,
+      });
+
+      await context.close();
     }
 
     const summary = {

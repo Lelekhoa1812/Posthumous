@@ -31,9 +31,9 @@ export const HISTORY_TURNS = 3;
 const ANSWER_CHARS = 280;
 
 /** Openers and phrases that continue the previous turn on their own ("And then?", "After that, ..."). Folded English. */
-const EN_CONTINUE = /^(and|then|so|but|also|ok so|okay so)\b|\b(after that|before that|what about|how about|and then|what then|then what|what else|who else|where else|anything else|tell me more|more about that|why not|how come)\b|^(why|really|how)$/;
+const EN_CONTINUE = /^(and|then|so|but|also|ok so|okay so)\b|\b(after that|before that|what about|how about|and then|what then|then what|what else|who else|where else|anything else|tell me more|more about that|why not|how come|what happened next|go on|keep going|continue|tell me another|elaborate|more details)\b|^(why|really|how)$/;
 /** Vietnamese is matched with its diacritics: folded, "còn" (and) is "con" (child) and "họ" (they) is "hồ" (lake). */
-const VI_CONTINUE = /^(còn|rồi|thế|vậy)(?=\s|$)|(^|\s)(rồi sau đó|sau đó|trước đó|thì sao|thế còn|kể thêm|kể tiếp|nói thêm|còn gì nữa|tại sao vậy|vì sao vậy|sao vậy)(?=\s|$)/u;
+const VI_CONTINUE = /^(còn|rồi|thế|vậy)(?=\s|$)|(^|\s)(rồi sau đó|sau đó|trước đó|thì sao|thế còn|kể thêm|kể tiếp|nói thêm|còn gì nữa|tại sao vậy|vì sao vậy|sao vậy|sao nữa|tiếp đi|nói tiếp|còn nữa không|xong rồi sao)(?=\s|$)/u;
 
 /** Third-person reference. It needs an antecedent outside the question unless the question names someone itself. */
 const EN_PRONOUN = /\b(he|him|his|she|her|hers|they|them|their)\b/;
@@ -54,9 +54,10 @@ function namesSomeone(text: string): boolean {
   });
 }
 
-export function isContextDependent(text: string, locale: Locale): boolean {
+export function isContextDependent(text: string, locale: Locale, history?: readonly PriorTurn[]): boolean {
   const folded = fold(text).replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim();
   if (!folded) return false;
+  if (history?.at(-1)?.cut === true) return true;
   const named = namesSomeone(text);
   // English questions often carry Vietnamese names ("Thu Hà"), so the rules follow the turn locale, and Vietnamese
   // rules also run on any text with Vietnamese letters.
@@ -84,7 +85,7 @@ function anchorTurn(history: readonly PriorTurn[], locale: Locale): PriorTurn | 
  * "what about him?" finds the person the listener was just asking about. Independent questions are unchanged.
  */
 export function retrievalText(text: string, history: readonly PriorTurn[], locale: Locale): string {
-  if (history.length === 0 || !isContextDependent(text, locale)) return text;
+  if (history.length === 0 || !isContextDependent(text, locale, history)) return text;
   const anchor = anchorTurn(history, locale);
   return anchor ? `${anchor.question} ${text}` : text;
 }
@@ -146,6 +147,40 @@ function answerEnvelope(raw: unknown): { utterances: unknown[] } | null {
   const envelope = (record.envelope && typeof record.envelope === "object" ? record.envelope : record) as Record<string, unknown>;
   if (envelope.outcome !== "ANSWER" && envelope.outcome !== "PARTIAL") return null;
   return { utterances: Array.isArray(envelope.utterances) ? envelope.utterances : [] };
+}
+
+/** Grounded utterances already spoken/shown in earlier turns of this session (for multi-turn anti-repetition). */
+export function priorSpokenQuotes(history: readonly PriorTurn[]): string[] {
+  return history.flatMap((turn) => turn.answer).filter((line) => line.trim().length > 0);
+}
+
+/**
+ * Distinct evidence segmentIds already heard/shown in earlier committed turns of this session.
+ * When `heard` is present for the immediately preceding cut turn, only segments from lines heard in full are included.
+ */
+export function priorSegmentIdsFrom(rows: readonly PriorTurnRow[], heard?: HeardSpan | null): string[] {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const envelope = answerEnvelope(row.output_envelope);
+    if (!envelope) continue;
+    const isCutRow = Boolean(heard && row.request_id != null && row.request_id === heard.turnRequestId);
+    const maxIndex = isCutRow
+      ? Math.min(heard!.lastFullLineIndex ?? -1, envelope.utterances.length - 1)
+      : envelope.utterances.length - 1;
+    for (let i = 0; i <= maxIndex; i += 1) {
+      const item = envelope.utterances[i];
+      if (!item || typeof item !== "object") continue;
+      const record = item as Record<string, unknown>;
+      if (typeof record.kind !== "string" || !isGrounded(record.kind)) continue;
+      if (!Array.isArray(record.evidence)) continue;
+      for (const ref of record.evidence) {
+        if (!ref || typeof ref !== "object") continue;
+        const segId = (ref as Record<string, unknown>).segmentId;
+        if (typeof segId === "string" && segId.length > 0) seen.add(segId);
+      }
+    }
+  }
+  return [...seen];
 }
 
 /** Each utterance as a screen line, in envelope order. Positions match the line indexes the room reports. */

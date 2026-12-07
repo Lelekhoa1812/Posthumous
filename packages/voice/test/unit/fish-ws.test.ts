@@ -155,7 +155,7 @@ describe("fishTtsLiveWs", () => {
       model: FISH_DEFAULT_MEMORIAL_MODEL,
     });
 
-    // Exact wire sequence: start -> text(0) -> flush -> text(1) -> stop
+    // Exact wire sequence: start -> text(0 + trailing space) -> flush -> text(1) -> stop
     expect(sock.sentEvents).toEqual([
       {
         event: "start",
@@ -171,7 +171,7 @@ describe("fishTtsLiveWs", () => {
           reference_id: "voice-ws-1",
         },
       },
-      { event: "text", text: "First verified sentence." },
+      { event: "text", text: "First verified sentence. " },
       { event: "flush" },
       { event: "text", text: "Second verified sentence." },
       { event: "stop" },
@@ -458,7 +458,6 @@ describe("synthesiseSpokenPcmLive (WS-first with pre-first-byte HTTP fallback)",
 
     const pcm0 = new Uint8Array([1, 2, 3, 4]);
     const pcm1 = new Uint8Array([5, 6, 7, 8]);
-    const pcm2 = new Uint8Array([9, 10, 11, 12]);
     let flushCount = 0;
 
     MockFishWebSocket.onCreate = (sock) => {
@@ -466,9 +465,9 @@ describe("synthesiseSpokenPcmLive (WS-first with pre-first-byte HTTP fallback)",
         const msg = JSON.parse(raw) as { event: string };
         if (msg.event === "flush") {
           flushCount += 1;
-          sock.emitMessage(flushCount === 1 ? pcm0 : pcm1);
+          sock.emitMessage(pcm0);
         } else if (msg.event === "stop") {
-          sock.emitMessage(pcm2);
+          sock.emitMessage(pcm1);
           sock.emitMessage(JSON.stringify({ event: "finish" }));
         }
       };
@@ -494,11 +493,50 @@ describe("synthesiseSpokenPcmLive (WS-first with pre-first-byte HTTP fallback)",
 
     const out: number[] = [];
     for await (const frame of res.stream) out.push(...frame);
-    expect(out).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(out).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(httpCalls).toBe(0);
     expect(MockFishWebSocket.instances).toHaveLength(1);
+    expect(flushCount).toBe(1);
 
-    // Multi-chunk flush ordering over one WS session: start -> text(0) -> flush -> text(1) -> flush -> text(2) -> stop
+    // Mid-sentence comma chunks do NOT flush after chunk 1 (avoids choppy prosody); trailing spaces separate text frames.
+    const sock = MockFishWebSocket.instances[0]!;
+    expect(sock.sentEvents.map((e) => e.event)).toEqual([
+      "start",
+      "text",
+      "flush",
+      "text",
+      "text",
+      "stop",
+    ]);
+    expect(sock.sentEvents.filter((e) => e.event === "text").map((e) => e.text)).toEqual(
+      chunks.map((c, idx) => (idx < chunks.length - 1 ? `${c.text} ` : c.text)),
+    );
+    expect((sock.sentEvents[0] as { request: { normalize: boolean; prosody: { normalize_loudness: boolean } } }).request).toMatchObject({
+      normalize: false,
+      prosody: { normalize_loudness: false },
+    });
+    expect(usage.events).toEqual([expect.objectContaining({ status: "OK" })]);
+  });
+
+  it("flushes after intermediate sentence-ending chunks while avoiding mid-sentence flushes", async () => {
+    const key = loadSpeechKeys("fish_audio", TEST_ENV)[0]!;
+    MockFishWebSocket.onCreate = (sock) => {
+      sock.onSend = (raw) => {
+        const msg = JSON.parse(raw) as { event: string };
+        if (msg.event === "flush") sock.emitMessage(new Uint8Array([1, 2]));
+        else if (msg.event === "stop") sock.emitMessage(JSON.stringify({ event: "finish" }));
+      };
+      queueMicrotask(() => sock.emitOpen());
+    };
+    const res = await fishTtsLiveWs({
+      key,
+      voiceId: "voice-sent-flush",
+      chunks: ["First sentence.", "Second sentence.", "Third sentence."],
+      WebSocketImpl: MockWsCtor,
+    });
+    for await (const _ of res.stream) {
+      /* drain */
+    }
     const sock = MockFishWebSocket.instances[0]!;
     expect(sock.sentEvents.map((e) => e.event)).toEqual([
       "start",
@@ -509,12 +547,11 @@ describe("synthesiseSpokenPcmLive (WS-first with pre-first-byte HTTP fallback)",
       "text",
       "stop",
     ]);
-    expect(sock.sentEvents.filter((e) => e.event === "text").map((e) => e.text)).toEqual(chunks.map((c) => c.text));
-    expect((sock.sentEvents[0] as { request: { normalize: boolean; prosody: { normalize_loudness: boolean } } }).request).toMatchObject({
-      normalize: false,
-      prosody: { normalize_loudness: false },
-    });
-    expect(usage.events).toEqual([expect.objectContaining({ status: "OK" })]);
+    expect(sock.sentEvents.filter((e) => e.event === "text").map((e) => e.text)).toEqual([
+      "First sentence. ",
+      "Second sentence. ",
+      "Third sentence.",
+    ]);
   });
 
   it("falls back transparently to HTTP fishTtsPcmStream when WS fails BEFORE the first PCM byte", async () => {

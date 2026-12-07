@@ -273,8 +273,22 @@ export function catalogTexts(): string[] {
  * catalogue, so the speech check treats them like every other fixed line and no free text can reach the voice through them.
  */
 const THINKING_CUES: Record<Locale, readonly string[]> = {
-  en: ["Mm, one moment.", "Hmm, just a moment."],
-  vi: ["Ừm, chờ một chút.", "Ừ, một chút nhé."],
+  en: [
+    "Mm, one moment.",
+    "Hmm, just a moment.",
+    "One moment.",
+    "Just a second.",
+    "Ah, one second.",
+    "Hmm, one second.",
+  ],
+  vi: [
+    "Ừm, chờ một chút.",
+    "Ừ, một chút nhé.",
+    "Chờ một chút nhé.",
+    "À, chờ một chút.",
+    "Ừm, một lát nhé.",
+    "Khoan một chút nhé.",
+  ],
 };
 
 export function thinkingCueCount(locale: Locale): number {

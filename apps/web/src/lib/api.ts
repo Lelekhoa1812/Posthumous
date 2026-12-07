@@ -17,6 +17,7 @@ const STATUS: Record<string, number> = {
 
 const NO_STORE = { "cache-control": "no-store" };
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
 
 function expectedOrigin(request: Request): string | null {
   try {
@@ -91,9 +92,11 @@ export async function apiActor(request: Request): Promise<ServiceActor> {
   const rawSessionId = typeof data?.session?.id === "string" && data.session.id.length > 0 ? data.session.id : undefined;
   // Derive a 64-hex SHA-256 fingerprint for session-bound step-up (B01.4); never expose or log the raw session id.
   const sessionFingerprint = rawSessionId ? createHash("sha256").update(rawSessionId).digest("hex") : undefined;
+  const rawRequestId = request.headers.get("x-request-id")?.trim();
+  const traceId = rawRequestId && REQUEST_ID_RE.test(rawRequestId) ? rawRequestId : randomUUID();
   return {
     accountId,
-    traceId: request.headers.get("x-request-id") ?? randomUUID(),
+    traceId,
     ...(sessionFingerprint ? { sessionFingerprint } : {}),
   };
 }
@@ -128,6 +131,36 @@ export async function handle(request: Request, fn: (actor: ServiceActor) => Prom
     console.error("api_error", { name: err instanceof Error ? err.name : "unknown" });
     return problem(500, "internal_error");
   }
+}
+
+/**
+ * Streams a request body up to `maxBytes`. `Content-Length` is only a fast refusal; chunked bodies
+ * with no length are cancelled as soon as cumulative bytes exceed `maxBytes`. Returns `null` on overflow.
+ */
+export async function readCapped(request: Request, maxBytes: number): Promise<Uint8Array | null> {
+  const claimed = Number(request.headers.get("content-length"));
+  if (Number.isFinite(claimed) && claimed > maxBytes) return null;
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const step = await reader.read();
+    if (step.done) break;
+    total += step.value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(step.value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 export async function readJson(request: Request): Promise<unknown> {

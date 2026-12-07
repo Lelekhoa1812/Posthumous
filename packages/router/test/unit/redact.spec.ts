@@ -26,12 +26,19 @@ describe("speech vendor keys", () => {
     expect(out).not.toContain(fish);
   });
 
-  it("addSecrets keeps earlier registrations", async () => {
+  it("addSecrets keeps earlier registrations and enforces a bounded cap", async () => {
     const { addSecrets } = await import("../../src/redact");
     registerSecrets(["first-secret-literal"]);
     addSecrets(["second-secret-literal"]);
     const out = scrubKeys("first-secret-literal second-secret-literal");
     expect(out).toBe("[key] [key]");
+
+    // Adding >256 secrets evicts oldest while keeping the most recent 256.
+    const batch = Array.from({ length: 300 }, (_, i) => `bounded-secret-item-${String(i).padStart(4, "0")}`);
+    addSecrets(batch);
+    expect(scrubKeys(batch[299]!)).toBe("[key]");
+    expect(scrubKeys(batch[44]!)).toBe("[key]");
+    expect(scrubKeys(batch[0]!)).toBe(batch[0]);
   });
 });
 

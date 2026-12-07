@@ -25,7 +25,7 @@ export default async function ExportsPage({ params }: { params: Promise<{ subjec
   } catch (err) {
     if (err instanceof ServiceError && err.code === "not_found") notFound();
     if (err instanceof ServiceError && err.code === "forbidden") {
-      initialError = err.message;
+      initialError = err.code;
     } else {
       throw err;
     }

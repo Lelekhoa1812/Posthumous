@@ -12,8 +12,10 @@ import {
  * Causal ITU-R BS.1770 streaming loudness normaliser with a 5 ms look-ahead 4× true-peak limiter.
  *
  * Designed for raw 16-bit signed little-endian mono PCM chunks streamed from TTS (default 24 kHz):
- * 1. Buffers the opening 400 ms of active speech (skipping leading silence below −55 dBFS, bounded by a safety cap),
- *    measures initial momentary loudness L0, and anchors g0 = clamp(targetLufs − L0, −12 dB, +18 dB) before sample 0.
+ * 1. If an `initialGainDb` prior is provided (e.g. cached per voice replica), anchors immediately with 0 ms
+ *    cold buffer. Otherwise buffers the opening 160 ms of active speech (skipping leading silence below −55 dBFS,
+ *    bounded by a safety cap), measures initial loudness L0, and anchors g0 = clamp(targetLufs − L0, −9 dB, +9 dB)
+ *    before sample 0.
  * 2. Updates a gated 3.0 s short-term K-weighted energy ring buffer every 100 ms hop (ignoring blocks below −45 LUFS
  *    or below L̄ − 10 LU so pauses and breaths never pump), slewing gain smoothly at max ±3 dB/s (0.3 dB / 100 ms).
  * 3. Applies a causal 5 ms look-ahead 4× Catmull-Rom true-peak limiter (smooth attack ramp, 50 ms exponential release,
@@ -27,9 +29,11 @@ export const STREAM_DEFAULT_SAMPLE_RATE = 24_000;
 export const STREAM_DEFAULT_TRUE_PEAK_CEILING_DBTP = -1.05;
 export const STREAM_MIN_GAIN_DB = -12;
 export const STREAM_MAX_GAIN_DB = 18;
+export const STREAM_INITIAL_MIN_GAIN_DB = -9;
+export const STREAM_INITIAL_MAX_GAIN_DB = 9;
+export const STREAM_ANCHOR_MS = 160;
 export const STREAM_MAX_SLEW_DB_PER_SEC = 3;
 
-const BLOCK_MS = 400;
 const HOP_MS = 100;
 const SUB_BLOCKS_PER_BLOCK = 4; // 4 × 100 ms = 400 ms
 const SHORT_TERM_BLOCKS = 30; // 30 × 100 ms = 3.0 s
@@ -46,6 +50,8 @@ export interface StreamingLoudnessOptions {
   sampleRate?: number;
   minGainDb?: number;
   maxGainDb?: number;
+  /** Optional prior gain (dB) from a previous utterance of the same voice; bypasses the 160 ms cold anchor buffer. */
+  initialGainDb?: number;
   maxSlewDbPerSec?: number;
   /** Maximum leading silence buffered before emitting silence at unity gain (ms). Defaults to 1500. */
   maxLeadingSilenceMs?: number;
@@ -112,8 +118,11 @@ export class StreamingLoudnessNormaliser {
   readonly sampleRate: number;
   private readonly minGainDb: number;
   private readonly maxGainDb: number;
+  private readonly initialMinGainDb: number;
+  private readonly initialMaxGainDb: number;
   private readonly maxSlewPerSampleDb: number;
   private readonly blockSamples: number;
+  private readonly anchorTargetSamples: number;
   private readonly hopSamples: number;
   private readonly maxLeadingSilenceSamples: number;
 
@@ -124,7 +133,7 @@ export class StreamingLoudnessNormaliser {
   // Odd-byte carry across arbitrary Int16 LE chunk boundaries.
   private carryByte: number | null = null;
 
-  // Opening 400 ms active speech anchor state.
+  // Opening 160 ms active speech anchor state (bypassed when `initialGainDb` prior is given).
   private anchored = false;
   private speechStarted = false;
   private activeStartIndex = 0;
@@ -134,6 +143,7 @@ export class StreamingLoudnessNormaliser {
   // Sliding 100 ms hop + 3.0 s gated short-term energy follower state.
   private readonly subEnergies = new Float64Array(SUB_BLOCKS_PER_BLOCK);
   private subIndex = 0;
+  private subFilled = 0;
   private hopEnergySum = 0;
   private hopCount = 0;
   private readonly shortTermRing = new Float64Array(SHORT_TERM_BLOCKS);
@@ -185,13 +195,25 @@ export class StreamingLoudnessNormaliser {
     }
     this.minGainDb = options.minGainDb ?? STREAM_MIN_GAIN_DB;
     this.maxGainDb = options.maxGainDb ?? STREAM_MAX_GAIN_DB;
+    this.initialMinGainDb = Math.max(this.minGainDb, STREAM_INITIAL_MIN_GAIN_DB);
+    this.initialMaxGainDb = Math.min(this.maxGainDb, STREAM_INITIAL_MAX_GAIN_DB);
     const maxSlewDbPerSec = options.maxSlewDbPerSec ?? STREAM_MAX_SLEW_DB_PER_SEC;
     this.maxSlewPerSampleDb = Math.max(0, maxSlewDbPerSec) / this.sampleRate;
 
     this.hopSamples = Math.max(1, Math.round((HOP_MS / 1000) * this.sampleRate));
     this.blockSamples = this.hopSamples * SUB_BLOCKS_PER_BLOCK;
+    this.anchorTargetSamples = Math.max(1, Math.round((STREAM_ANCHOR_MS / 1000) * this.sampleRate));
     const maxSilenceMs = options.maxLeadingSilenceMs ?? DEFAULT_MAX_LEADING_SILENCE_MS;
     this.maxLeadingSilenceSamples = Math.max(this.blockSamples, Math.round((maxSilenceMs / 1000) * this.sampleRate));
+
+    if (options.initialGainDb !== undefined && Number.isFinite(options.initialGainDb)) {
+      const g0 = clamp(options.initialGainDb, this.minGainDb, this.maxGainDb);
+      this.anchored = true;
+      this.initialGainDb = g0;
+      this.currentGainDb = g0;
+      this.targetGainDb = g0;
+      this.anchorLufs = this.targetLufs - g0;
+    }
 
     this.shelf = createBiquadState(kWeightShelf(this.sampleRate));
     this.hp = createBiquadState(kWeightHighPass(this.sampleRate));
@@ -265,7 +287,7 @@ export class StreamingLoudnessNormaliser {
       }
       const meanSq = count > 0 ? sumSq / count : 0;
       const l0 = blockLoudness(meanSq);
-      const g0 = l0 <= BS1770_ABSOLUTE_GATE_LUFS ? 0 : clamp(this.targetLufs - l0, this.minGainDb, this.maxGainDb);
+      const g0 = l0 <= BS1770_ABSOLUTE_GATE_LUFS ? 0 : clamp(this.targetLufs - l0, this.initialMinGainDb, this.initialMaxGainDb);
       this.anchorLufs = l0;
       this.initialGainDb = g0;
       this.currentGainDb = g0;
@@ -323,7 +345,7 @@ export class StreamingLoudnessNormaliser {
         return;
       }
 
-      if (this.speechStarted && this.anchorSamples.length - this.activeStartIndex >= this.blockSamples) {
+      if (this.speechStarted && this.anchorSamples.length - this.activeStartIndex >= this.anchorTargetSamples) {
         this.anchorOpeningBlock(outSamples);
       }
       return;
@@ -353,21 +375,20 @@ export class StreamingLoudnessNormaliser {
 
   private anchorOpeningBlock(outSamples: number[]): void {
     const start = this.activeStartIndex;
+    const count = Math.max(1, this.anchorSamples.length - start);
     let totalSq = 0;
+    for (let i = start; i < this.anchorSamples.length; i += 1) {
+      totalSq += this.anchorWeightedSq[i] ?? 0;
+    }
+    const meanSq = totalSq / count;
     for (let q = 0; q < SUB_BLOCKS_PER_BLOCK; q += 1) {
-      let subSum = 0;
-      const subStart = start + q * this.hopSamples;
-      for (let i = 0; i < this.hopSamples; i += 1) {
-        subSum += this.anchorWeightedSq[subStart + i] ?? 0;
-      }
-      this.subEnergies[q] = subSum / this.hopSamples;
-      totalSq += subSum;
+      this.subEnergies[q] = meanSq;
     }
     this.subIndex = 0;
+    this.subFilled = SUB_BLOCKS_PER_BLOCK;
 
-    const meanSq = totalSq / this.blockSamples;
     const l0 = blockLoudness(meanSq);
-    const g0 = l0 <= BS1770_ABSOLUTE_GATE_LUFS ? 0 : clamp(this.targetLufs - l0, this.minGainDb, this.maxGainDb);
+    const g0 = l0 <= BS1770_ABSOLUTE_GATE_LUFS ? 0 : clamp(this.targetLufs - l0, this.initialMinGainDb, this.initialMaxGainDb);
 
     this.anchorLufs = l0;
     this.initialGainDb = g0;
@@ -375,7 +396,7 @@ export class StreamingLoudnessNormaliser {
     this.targetGainDb = g0;
     this.anchored = true;
 
-    // Seed the 3.0 s short-term ring buffer with the opening 400 ms block.
+    // Seed the 3.0 s short-term ring buffer with the opening 160 ms active speech block.
     this.shortTermRing[0] = meanSq;
     this.shortTermPos = 1 % SHORT_TERM_BLOCKS;
     this.shortTermCount = 1;
@@ -391,13 +412,13 @@ export class StreamingLoudnessNormaliser {
   private completeHop(subMeanSq: number): void {
     this.subEnergies[this.subIndex] = subMeanSq;
     this.subIndex = (this.subIndex + 1) % SUB_BLOCKS_PER_BLOCK;
+    if (this.subFilled < SUB_BLOCKS_PER_BLOCK) this.subFilled += 1;
 
-    const blockMeanSq =
-      ((this.subEnergies[0] ?? 0) +
-        (this.subEnergies[1] ?? 0) +
-        (this.subEnergies[2] ?? 0) +
-        (this.subEnergies[3] ?? 0)) /
-      SUB_BLOCKS_PER_BLOCK;
+    let subSum = 0;
+    for (let i = 0; i < this.subFilled; i += 1) {
+      subSum += this.subEnergies[i] ?? 0;
+    }
+    const blockMeanSq = subSum / this.subFilled;
 
     this.shortTermRing[this.shortTermPos] = blockMeanSq;
     this.shortTermPos = (this.shortTermPos + 1) % SHORT_TERM_BLOCKS;

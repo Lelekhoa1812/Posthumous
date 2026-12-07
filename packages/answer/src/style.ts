@@ -13,6 +13,7 @@ import { KIN_ADDRESS_WORDS, bareDeixisQuote, leadingAddressWord, listenerVocativ
 import { planVoice, type VoiceInputLine } from "./voice";
 import { quoteCaption } from "./language";
 import { capFillers } from "./filler-cap";
+import type { PriorTurn } from "./context";
 
 export type LineSource = FrameSource;
 
@@ -30,16 +31,44 @@ export type StyleContext = {
   question?: string;
   /** Units that belong to a conflict whose both sides are visible. */
   conflictUnitIds?: ReadonlySet<string>;
+  /** Earlier turns in this session; drives 2-turn vocative cooldown & rotation when non-empty. */
+  history?: readonly PriorTurn[];
 };
 
 const LENGTH_RATIO = 1.5;
 const LENGTH_SLACK = 6;
 
-export function addressAllowed(profile: StyleProfile | null, listenerScope: string | null, viewerRelation?: string | null): string | null {
+function startsWithAddress(line: string, term: string): boolean {
+  const foldedLine = fold(line).trimStart();
+  const foldedTerm = fold(term).trim();
+  if (!foldedTerm || !foldedLine.startsWith(foldedTerm)) return false;
+  const nextChar = foldedLine[foldedTerm.length];
+  return nextChar === undefined || /[,!\s.:;]/.test(nextChar);
+}
+
+export function addressAllowed(
+  profile: StyleProfile | null,
+  listenerScope: string | null,
+  viewerRelation?: string | null,
+  history?: readonly PriorTurn[],
+): string | null {
   if (!profile || profile.fidelity === "NONE") return null;
   if (profile.relationshipScope && profile.relationshipScope !== listenerScope) return null;
   const guide = renderStyleGuide(profile, { relationshipScope: listenerScope });
-  return listenerVocative(guide.addressTerms, viewerRelation);
+  if (!history || history.length === 0) {
+    return listenerVocative(guide.addressTerms, viewerRelation);
+  }
+  const valid = guide.addressTerms
+    .map((term) => term.trim())
+    .filter((term) => term.length > 0 && termAllowedForListener(term, viewerRelation));
+  if (valid.length === 0) return null;
+  // 2-turn cooldown: if either of the last 2 turns opened with a listener vocative, skip this turn.
+  const recentLines = history.slice(-2).flatMap((turn) => turn.answer);
+  if (recentLines.some((line) => valid.some((term) => startsWithAddress(line, term)))) {
+    return null;
+  }
+  // Rotate across valid terms on eligible follow-up turns so multi-turn replies stay natural.
+  return valid[history.length % valid.length] ?? null;
 }
 
 function fillerAllowed(profile: StyleProfile | null): string | null {
@@ -71,7 +100,7 @@ function sourceFor(prop: VerifiedProposition, ctx: StyleContext): FrameSource | 
 
 export function templateLine(prop: VerifiedProposition, ctx: StyleContext, options: { address: boolean; filler: boolean; signature: boolean }): string {
   const quote = prop.evidence[0]?.quote ?? prop.text.trim();
-  const vocative = options.address ? addressAllowed(ctx.profile, ctx.listenerScope, ctx.viewerRelation) : null;
+  const vocative = options.address ? addressAllowed(ctx.profile, ctx.listenerScope, ctx.viewerRelation, ctx.history) : null;
   let text = renderQuote({ quote, locale: ctx.locale, source: sourceFor(prop, ctx), vocative }).text;
   if (options.signature && prop.kind === "DIRECT") {
     const phrase = signatureAllowed(ctx.profile, { answerWords: words(text).length, history: ctx.signatureHistory, hiddenPhrases: ctx.hiddenPhrases });

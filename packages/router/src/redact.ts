@@ -9,16 +9,24 @@ const _QUERY_KEY = /(?<=[?&])(key|token)=[^\s&"';,}\]]{8,}/gi;
 const _NAMED_JSON =
   /"(api[_-]?key|apikey|access[_-]?token|auth[_-]?token|secret|password)"\s*:\s*"[^"]+"/gi;
 
+const MAX_SECRET_LITERALS = 256;
 let _secretLiterals: string[] = [];
 
 export function registerSecrets(secrets: Iterable<string>): void {
-  _secretLiterals = [...secrets].filter((s) => s.length >= 8);
+  _secretLiterals = [];
+  addSecrets(secrets);
 }
 
 export function addSecrets(secrets: Iterable<string>): void {
   const merged = new Set(_secretLiterals);
-  for (const s of secrets) if (s.length >= 8) merged.add(s);
-  _secretLiterals = [...merged];
+  for (const s of secrets) {
+    if (s.length >= 8) {
+      if (merged.has(s)) merged.delete(s);
+      merged.add(s);
+    }
+  }
+  const list = [...merged];
+  _secretLiterals = list.length > MAX_SECRET_LITERALS ? list.slice(list.length - MAX_SECRET_LITERALS) : list;
 }
 
 export function scrubKeys(text: string, mark = "[key]"): string {

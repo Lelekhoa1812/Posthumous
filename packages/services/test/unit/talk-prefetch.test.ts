@@ -29,6 +29,7 @@ type FakeState = {
   snapshotStatus: string;
   roles: Array<{ role: string }>;
   grants: Array<{ action: string; revoked_at: Date | null; valid_from: Date; expires_at: Date | null }>;
+  turns: Array<{ id: string; request_id: string; input_text: string; output_envelope: unknown }>;
 };
 
 const fakeDbState: FakeState = {
@@ -40,6 +41,7 @@ const fakeDbState: FakeState = {
   snapshotStatus: "PUBLISHED",
   roles: [{ role: "OWNER" }],
   grants: [],
+  turns: [],
 };
 
 function makeQueryChain(table: string) {
@@ -50,6 +52,8 @@ function makeQueryChain(table: string) {
       if (typeof col === "string") filters[col] = val;
       return chain;
     },
+    orderBy: () => chain,
+    limit: () => chain,
     executeTakeFirst: async () => {
       if (table === "sessions") {
         const id = filters.id as string;
@@ -86,6 +90,7 @@ function makeQueryChain(table: string) {
     execute: async () => {
       if (table === "memberships") return fakeDbState.roles;
       if (table === "grants") return fakeDbState.grants;
+      if (table === "turns") return fakeDbState.turns;
       return [];
     },
   };
@@ -166,6 +171,7 @@ beforeEach(() => {
   fakeDbState.snapshotStatus = "PUBLISHED";
   fakeDbState.roles = [{ role: "OWNER" }];
   fakeDbState.grants = [];
+  fakeDbState.turns = [];
   clearPrefetchCacheForTests();
   configureTalkPrefetchForTests({
     now: () => nowMs,
@@ -370,6 +376,72 @@ describe("talk-prefetch: validation, talk gate and Invariant 8", () => {
         text: "Tell me about the garden",
       }),
     ).toBeNull();
+  });
+
+  it("binds prefetch cache key to latest committed turnId and expands context-dependent follow-ups with history", async () => {
+    const TURN_1 = "00000000-0000-4000-8000-000000000901";
+    const TURN_2 = "00000000-0000-4000-8000-000000000902";
+    fakeDbState.turns = [
+      {
+        id: TURN_1,
+        request_id: "00000000-0000-4000-8000-000000000911",
+        input_text: "Who lived next door?",
+        output_envelope: {
+          outcome: "ANSWER",
+          utterances: [{ kind: "DIRECT", text: "Uncle Hai lived next door.", evidence: [] }],
+        },
+      },
+    ];
+
+    const seenEmbeds: string[] = [];
+    const seenRetrieveQueries: string[] = [];
+    const seenHistoryCounts: number[] = [];
+    configureTalkPrefetchForTests({
+      now: () => nowMs,
+      embedQuery: async (text) => {
+        seenEmbeds.push(text);
+        return [0.1, 0.2, 0.3];
+      },
+      retrieve: async (_tx, _scope, query, _vec, opts) => {
+        seenRetrieveQueries.push(query.raw);
+        seenHistoryCounts.push(opts?.history?.length ?? 0);
+        return makePack("followup");
+      },
+      loadStyle: async () => mockStyle,
+    });
+
+    await prefetchTalkContext(actorA, SESSION_A, {
+      text: "Tell me more about him",
+      locale: "en",
+    });
+
+    expect(seenEmbeds).toEqual(["Who lived next door? Tell me more about him"]);
+    expect(seenRetrieveQueries).toEqual(["Who lived next door? Tell me more about him"]);
+    expect(seenHistoryCounts).toEqual([1]);
+
+    // Different latest committed turnId must miss cleanly.
+    expect(
+      consumePrefetchedTalkContext({
+        accountId: VIEWER_A,
+        sessionId: SESSION_A,
+        policyEpoch: 3,
+        lastTurnId: TURN_2,
+        text: "Tell me more about him",
+      }),
+    ).toBeNull();
+
+    // Matching latest committed turnId hits with expanded lookup metadata.
+    const hit = consumePrefetchedTalkContext({
+      accountId: VIEWER_A,
+      sessionId: SESSION_A,
+      policyEpoch: 3,
+      lastTurnId: TURN_1,
+      text: "Tell me more about him",
+    });
+    expect(hit).not.toBeNull();
+    expect(hit?.contextDependent).toBe(true);
+    expect(hit?.lastTurnId).toBe(TURN_1);
+    expect(hit?.lookupRaw).toBe("Who lived next door? Tell me more about him");
   });
 
   it("rejects test runtime injection outside Vitest or in production (Invariant 8)", () => {

@@ -42,6 +42,30 @@ describe("pickWarmQuote", () => {
   it("returns null when the record holds no warm words", () => {
     expect(pickWarmQuote([unit("The engine was a Rolls-Royce Merlin with two stages.")], { reason: "GRIEF", locale: "en", viewerRelation: null })).toBeNull();
   });
+
+  it("skips already-spoken warm quotes on follow-up turns when another qualifying quote exists, falling back if none remain", () => {
+    const first = unit("Tell the boys I love them and I am proud of them.", { score: 2 });
+    const second = unit("I always treasure the days we spent together.", { score: 1 });
+    const pick1 = pickWarmQuote([first, second], { reason: "GRIEF", locale: "en", viewerRelation: "child" });
+    expect(pick1?.quote).toBe("Tell the boys I love them and I am proud of them.");
+
+    const pick2 = pickWarmQuote([first, second], {
+      reason: "GRIEF",
+      locale: "en",
+      viewerRelation: "child",
+      priorQuotes: [pick1!.quote],
+    });
+    expect(pick2?.quote).toBe("I always treasure the days we spent together.");
+
+    // When all qualifying warm quotes were already spoken, falls back cleanly instead of returning null.
+    const pick3 = pickWarmQuote([first], {
+      reason: "GRIEF",
+      locale: "en",
+      viewerRelation: "child",
+      priorQuotes: [pick1!.quote],
+    });
+    expect(pick3?.quote).toBe("Tell the boys I love them and I am proud of them.");
+  });
 });
 
 describe("warm routing", () => {

@@ -197,3 +197,148 @@ export function isDecisiveInterruption(text: string, locale?: "en" | "vi"): bool
 
   return countNonBackchannelWords(tokens, locale) >= 2;
 }
+
+const PAUSE_PREFIX_FILLERS = new Set(["hey", "oh", "um", "uh", "uhm", "ok", "okay", "sorry", "dạ", "ừ", "ừm", "à", "ơi"]);
+const PAUSE_SUFFIX_FILLERS = new Set(["please", "nhé", "nha", "ạ", "đi"]);
+
+const EN_PAUSE_COMMANDS = new Set([
+  "wait",
+  "wait a second",
+  "wait a sec",
+  "wait a moment",
+  "wait a minute",
+  "hold on",
+  "hold up",
+  "hold on a second",
+  "hold on a moment",
+  "one second",
+  "one sec",
+  "one moment",
+  "just a second",
+  "just a sec",
+  "just a moment",
+  "hang on",
+  "stop",
+  "stop talking",
+  "pause",
+  "give me a second",
+  "give me a moment",
+]);
+
+const VI_PAUSE_COMMANDS = new Set([
+  "khoan",
+  "khoan đã",
+  "đợi",
+  "đợi chút",
+  "đợi một chút",
+  "đợi tí",
+  "đợi xíu",
+  "chờ chút",
+  "chờ một chút",
+  "chờ tí",
+  "chờ xíu",
+  "dừng",
+  "dừng lại",
+  "tạm dừng",
+  "ngừng lại",
+]);
+
+const RESUME_PREFIX_FILLERS = new Set([
+  "ok",
+  "okay",
+  "alright",
+  "yes",
+  "yeah",
+  "sure",
+  "please",
+  "rồi",
+  "ừ",
+  "dạ",
+  "vâng",
+  "à",
+]);
+
+const EN_RESUME_COMMANDS = new Set([
+  "go ahead",
+  "continue",
+  "keep going",
+  "resume",
+  "carry on",
+  "go on",
+  "keep talking",
+  "you can continue",
+  "you can go ahead",
+  "all right go ahead",
+  "all right continue",
+]);
+
+const VI_RESUME_COMMANDS = new Set([
+  "tiếp đi",
+  "nói tiếp",
+  "nói tiếp đi",
+  "kể tiếp",
+  "kể tiếp đi",
+  "tiếp tục",
+  "tiếp tục đi",
+  "tiếp nhé",
+  "nói tiếp nhé",
+  "kể tiếp nhé",
+  "được rồi tiếp đi",
+  "được rồi nói tiếp đi",
+  "được rồi kể tiếp đi",
+]);
+
+/**
+ * Pure local pause/stop command classifier (EN + VI).
+ * Matches standalone pause requests ("wait", "hold on", "one second", "stop", "khoan đã", "đợi chút", "dừng lại")
+ * so TalkRoom can pause playback locally without sending a turn to `ask()` and preserve `resumePcm`.
+ * Returns `false` whenever a question mark or additional question content is present.
+ */
+export function isPauseCommand(text: string, locale?: "en" | "vi"): boolean {
+  void locale;
+  const withoutEvents = stripNonSpeechEvents(text);
+  if (withoutEvents.includes("?")) return false;
+  if (!/\p{L}/u.test(withoutEvents)) return false;
+
+  const tokens = tokeniseTranscript(withoutEvents);
+  if (tokens.length === 0 || tokens.length > 6) return false;
+
+  const full = tokens.join(" ");
+  if (EN_PAUSE_COMMANDS.has(full) || VI_PAUSE_COMMANDS.has(full)) return true;
+
+  let start = 0;
+  let end = tokens.length;
+  if (end - start > 1 && PAUSE_PREFIX_FILLERS.has(tokens[start]!)) start += 1;
+  if (end - start > 1 && PAUSE_SUFFIX_FILLERS.has(tokens[end - 1]!)) end -= 1;
+  const core = tokens.slice(start, end).join(" ");
+  return EN_PAUSE_COMMANDS.has(core) || VI_PAUSE_COMMANDS.has(core);
+}
+
+/**
+ * Pure local resume/continue command classifier (EN + VI).
+ * Matches standalone resume requests ("okay go ahead", "continue", "tiếp đi", "nói tiếp đi")
+ * while playback is locally paused, so TalkRoom resumes preserved PCM/audio without calling `ask()`.
+ */
+export function isResumeCommand(text: string, locale?: "en" | "vi"): boolean {
+  void locale;
+  const withoutEvents = stripNonSpeechEvents(text);
+  if (withoutEvents.includes("?")) return false;
+  if (!/\p{L}/u.test(withoutEvents)) return false;
+
+  const tokens = tokeniseTranscript(withoutEvents);
+  if (tokens.length === 0 || tokens.length > 6) return false;
+
+  const full = tokens.join(" ");
+  if (EN_RESUME_COMMANDS.has(full) || VI_RESUME_COMMANDS.has(full)) return true;
+
+  let start = 0;
+  let end = tokens.length;
+  while (end - start > 1 && RESUME_PREFIX_FILLERS.has(tokens[start]!)) start += 1;
+  const withoutPrefix = tokens.slice(start, end).join(" ");
+  if (EN_RESUME_COMMANDS.has(withoutPrefix) || VI_RESUME_COMMANDS.has(withoutPrefix)) return true;
+  if (end - start > 1 && (tokens[end - 1] === "please" || tokens[end - 1] === "nhé" || tokens[end - 1] === "nha" || tokens[end - 1] === "ạ")) {
+    end -= 1;
+  }
+  const core = tokens.slice(start, end).join(" ");
+  return EN_RESUME_COMMANDS.has(core) || VI_RESUME_COMMANDS.has(core);
+}

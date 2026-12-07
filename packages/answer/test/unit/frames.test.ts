@@ -61,6 +61,35 @@ describe("deixis, vocative, and attribution", () => {
     expect(vietnamese.text).not.toMatch(/tôi viết|I wrote/i);
     const bare = renderQuote({ quote: "Yesterday I arrived.", locale: "en", vocative: null, source: { ...dated, timeFrom: null, sourceDateText: null } });
     expect(bare.text.startsWith("From one letter:")).toBe(true);
+    // Non-deictic idioms ("now and then", "here is", "here's") must NOT trigger clerk deixis framing.
+    const idiom1 = renderQuote({ quote: "Every now and then we walked by the lake.", locale: "en", vocative: null, source: { ...dated, timeFrom: null, sourceDateText: null } });
+    expect(idiom1.text).toBe("Every now and then we walked by the lake.");
+    const idiom2 = renderQuote({ quote: "Here is the picture from the boat.", locale: "en", vocative: null, source: { ...dated, timeFrom: null, sourceDateText: null } });
+    expect(idiom2.text).toBe("Here is the picture from the boat.");
+  });
+
+  it("applies a 2-turn vocative cooldown and rotation when history is non-empty", () => {
+    const p = profile(["Bích", "con"]);
+    // Single-turn (no history): always returns first valid vocative.
+    expect(addressAllowed(p, null, "daughter")).toBe("Bích");
+    expect(addressAllowed(p, null, "daughter", [])).toBe("Bích");
+    // Turn 1 after vocative used in Turn 0 -> cooldown suppresses vocative.
+    expect(addressAllowed(p, null, "daughter", [{ question: "Q1", answer: ["Bích, I remember that."] }])).toBeNull();
+    // Turn 2 (vocative was 2 turns ago in Turn 0) -> still within 2-turn cooldown.
+    expect(
+      addressAllowed(p, null, "daughter", [
+        { question: "Q1", answer: ["Bích, I remember that."] },
+        { question: "Q2", answer: ["We lived in Huế."] },
+      ]),
+    ).toBeNull();
+    // Turn 3 (last 2 turns had no vocative) -> eligible again, rotates across valid terms.
+    expect(
+      addressAllowed(p, null, "daughter", [
+        { question: "Q1", answer: ["Bích, I remember that."] },
+        { question: "Q2", answer: ["We lived in Huế."] },
+        { question: "Q3", answer: ["The garden had lemon trees."] },
+      ]),
+    ).toBe("con");
   });
 
   it("uses one approved vocative and the normal case of the next word", () => {

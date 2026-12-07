@@ -42,10 +42,11 @@
 .input,
 .select {
   width: 100%;
+  min-height: 44px;
   padding: var(--ph-space-3);
-  border: 1px solid var(--ph-line);
+  border: 1px solid var(--ph-line-strong);
   border-radius: var(--ph-r-md);
-  background: var(--ph-surface);
+  background: var(--ph-raised);
   color: var(--ph-ink);
   font: inherit;
 }
@@ -69,6 +70,35 @@
   display: flex;
   gap: var(--ph-space-3);
   align-items: flex-start;
+  min-height: 44px;
+  padding-block: 0.35rem;
+  cursor: pointer;
+}
+
+.checkbox {
+  width: 20px;
+  height: 20px;
+  margin-top: 0.1rem;
+  accent-color: var(--ph-accent);
+  flex: none;
+  cursor: pointer;
+}
+
+.error {
+  margin: 0;
+  padding: var(--ph-space-3) var(--ph-space-4);
+  border-radius: var(--ph-r-md);
+  background: var(--ph-danger-soft);
+  color: var(--ph-danger);
+  font-size: var(--ph-text-sm);
+  line-height: 1.45;
+}
+
+.status {
+  margin: 0;
+  color: var(--ph-muted);
+  font-size: var(--ph-text-sm);
+  min-height: 1.25em;
 }
 
 .hint {

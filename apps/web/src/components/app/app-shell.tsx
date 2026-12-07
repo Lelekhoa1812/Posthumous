@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Archive, AudioLines, BookOpen, House, Menu, MessageCircle, Plus, ScrollText, X } from "lucide-react";
+import { Archive, AudioLines, BookOpen, House, Menu, MessageCircle, Plus, ScrollText, Users, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { LocaleSwitch } from "@/components/locale/locale-switch";
 import { useLocale } from "@/components/locale/locale-provider";
@@ -15,7 +15,7 @@ export type ShellMemorial = { subjectId: string; displayName: string; deceased: 
 
 export function AppShell({ children, memorials }: { children: ReactNode; memorials: ShellMemorial[] }) {
   const pathname = usePathname();
-  const { messages: t, locale } = useLocale();
+  const { messages: t } = useLocale();
   const [navOpen, setNavOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
   const navId = useId();
@@ -41,8 +41,9 @@ export function AppShell({ children, memorials }: { children: ReactNode; memoria
         ...(current?.canManage
           ? [
               { key: "voice", href: `/app/m/${currentId}/voice`, label: current.deceased ? t.voice : t.voiceSelf, icon: AudioLines },
-              { key: "stories", href: `/app/m/${currentId}/stories`, label: locale === "vi-VN" ? "Câu chuyện" : "Stories", icon: BookOpen },
-              { key: "exports", href: `/app/m/${currentId}/exports`, label: locale === "vi-VN" ? "Lưu trữ xuất" : "Exports", icon: Archive },
+              { key: "stories", href: `/app/m/${currentId}/stories`, label: t.stories, icon: BookOpen },
+              { key: "people", href: `/app/m/${currentId}/people`, label: t.people, icon: Users },
+              { key: "exports", href: `/app/m/${currentId}/exports`, label: t.exports, icon: Archive },
             ]
           : []),
         { key: "talk", href: `/app/m/${currentId}/talk`, label: t.talk, icon: MessageCircle },

@@ -364,7 +364,9 @@ describe("Stress 2: 5-segment Vietnamese tonal passage over one Fish WS session 
       "text",
       "stop",
     ]);
-    expect(sock.sentEvents.filter((e) => e.event === "text").map((e) => e.text)).toEqual(expectedNfcSegments);
+    expect(sock.sentEvents.filter((e) => e.event === "text").map((e) => e.text)).toEqual(
+      expectedNfcSegments.map((seg, idx) => (idx < expectedNfcSegments.length - 1 ? `${seg} ` : seg)),
+    );
 
     // 2. Verify AI provenance tags inside both unfinalised header and finalised WAV (ADR 0007 / Invariant 6).
     const tags = readWavInfoTags(finalisedWav);

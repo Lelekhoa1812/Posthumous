@@ -49,16 +49,22 @@ export async function openCase(
     auditAction: "authority_case.open",
     targetType: "authority_case",
   }, {
+    resolveWorkspaceId: async (tx, v) => {
+      const subject = await tx.selectFrom("subjects").select("workspace_id").where("id", "=", v.subjectId).executeTakeFirst();
+      return subject?.workspace_id ?? null;
+    },
     precheck: async (tx) => {
       await requireAbac(tx, actor.accountId, input.subjectId, "open_dispute", {
         action: "authority_case.open",
         targetType: "authority_case",
         targetId: null,
         traceId: actor.traceId,
+        ...(actor.sessionFingerprint !== undefined ? { sessionFingerprint: actor.sessionFingerprint } : {}),
       });
     },
-    body: async (tx, requestId) => {
+    body: async (tx, requestId, _validated, audit) => {
       const subject = await tx.selectFrom("subjects").select(["workspace_id"]).where("id", "=", input.subjectId).executeTakeFirstOrThrow();
+      audit.setWorkspaceId(subject.workspace_id);
       const inserted = await tx
         .insertInto("authority_cases")
         .values({
@@ -95,14 +101,20 @@ export async function recordDecision(
     privilegedStepUp: true,
   }, {
     requireStepUp: assertStepUpFresh,
-    precheck: async (tx) => {
+    resolveWorkspaceId: async (tx, v) => {
+      const row = await tx.selectFrom("authority_cases").select("workspace_id").where("id", "=", v.caseId).executeTakeFirst();
+      return row?.workspace_id ?? null;
+    },
+    precheck: async (tx, audit) => {
       const row = await tx.selectFrom("authority_cases").selectAll().where("id", "=", input.caseId).executeTakeFirst();
       if (!row) throw new ServiceError("not_found", "case_not_found");
+      audit.setWorkspaceId(row.workspace_id);
       await requireAbac(tx, actor.accountId, row.subject_id, "review_activation", {
         action: "authority_case.decision",
         targetType: "authority_case",
         targetId: input.caseId,
         traceId: actor.traceId,
+        ...(actor.sessionFingerprint !== undefined ? { sessionFingerprint: actor.sessionFingerprint } : {}),
       }, {
         requesterId: row.requester_id,
         requiredApprovals: row.required_approvals,
@@ -110,8 +122,14 @@ export async function recordDecision(
         approverIds: [],
       });
     },
-    body: async (tx, requestId) => {
-      const current = await tx.selectFrom("authority_cases").selectAll().where("id", "=", input.caseId).executeTakeFirstOrThrow();
+    body: async (tx, requestId, _validated, audit) => {
+      const current = await tx
+        .selectFrom("authority_cases")
+        .selectAll()
+        .where("id", "=", input.caseId)
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      audit.setWorkspaceId(current.workspace_id);
       const decisions = Array.isArray(current.reviewer_decisions) ? [...(current.reviewer_decisions as ReviewerDecision[])] : [];
       decisions.push({ reviewer_id: actor.accountId, decision: input.decision });
       const approves = decisions.filter((d) => d.decision === "APPROVE").length;
@@ -127,6 +145,11 @@ export async function recordDecision(
         .where("id", "=", input.caseId)
         .returningAll()
         .executeTakeFirstOrThrow();
+      const bumped = await sql<{ epoch: number | string }>`
+        select app.bump_policy_epoch(${updated.subject_id}::uuid, ${"authority_case.decision"}) as epoch
+      `.execute(tx);
+      const epoch = bumped.rows[0]?.epoch !== undefined ? Number(bumped.rows[0].epoch) : null;
+      audit.setPolicyEpoch(epoch);
       return toCaseResponse(updated, requestId);
     },
     idempotencyResponse: (r) => ({ id: r.id, status: r.status, approvalCount: r.approvalCount, requestId: r.requestId }),

@@ -23,6 +23,7 @@ import {
 } from "@posthumous/contracts";
 import { sql } from "@posthumous/db";
 import { requireAbac } from "./abac-context";
+import { insertAuditOk } from "./audit";
 import { runMutation, runRead } from "./execute";
 import { assertStepUpFresh } from "./step-up";
 import { ServiceError } from "./errors";
@@ -31,13 +32,24 @@ import type { ServiceActor, ServiceOpts } from "./types";
 const STEWARD_ACTION = "open_dispute" as const;
 const TALK_ACTIONS = ["MEMORIAL_TEXT", "MEMORIAL_VOICE"] as const;
 
-async function requireSteward(tx: import("@posthumous/db").Tx, actorId: string, subjectId: string, meta: { action: string; traceId?: string }) {
-  await requireAbac(tx, actorId, subjectId, STEWARD_ACTION, {
+async function requireSteward(
+  tx: import("@posthumous/db").Tx,
+  actor: ServiceActor,
+  subjectId: string,
+  meta: { action: string; traceId?: string },
+) {
+  await requireAbac(tx, actor.accountId, subjectId, STEWARD_ACTION, {
     action: meta.action,
     targetType: "subject",
     targetId: subjectId,
     traceId: meta.traceId,
+    ...(actor.sessionFingerprint !== undefined ? { sessionFingerprint: actor.sessionFingerprint } : {}),
   });
+}
+
+async function resolveSubjectWorkspace(tx: import("@posthumous/db").Tx, subjectId: string): Promise<string | null> {
+  const row = await tx.selectFrom("subjects").select("workspace_id").where("id", "=", subjectId).executeTakeFirst();
+  return row?.workspace_id ?? null;
 }
 
 async function grantFlags(
@@ -62,7 +74,7 @@ async function grantFlags(
 
 export async function listAudiences(actor: ServiceActor, subjectId: string): Promise<AudienceListResponse> {
   return runRead(actor, async ({ requestId, tx }) => {
-    await requireSteward(tx, actor.accountId, subjectId, { action: "people.audiences", traceId: actor.traceId });
+    await requireSteward(tx, actor, subjectId, { action: "people.audiences", traceId: actor.traceId });
     const rows = await tx
       .selectFrom("audiences")
       .select(["id", "name"])
@@ -80,7 +92,7 @@ export async function listAudiences(actor: ServiceActor, subjectId: string): Pro
 export async function listPeople(actor: ServiceActor, input: { subjectId: string }): Promise<PeopleListResponse> {
   const validated = PeopleListRequestSchema.parse(input);
   return runRead(actor, async ({ requestId, tx }) => {
-    await requireSteward(tx, actor.accountId, validated.subjectId, { action: "people.list", traceId: actor.traceId });
+    await requireSteward(tx, actor, validated.subjectId, { action: "people.list", traceId: actor.traceId });
 
     const audiences = await tx
       .selectFrom("audiences")
@@ -182,8 +194,9 @@ export async function stopTalk(actor: ServiceActor, input: { subjectId: string; 
     privilegedStepUp: true,
   }, {
     requireStepUp: assertStepUpFresh,
+    resolveWorkspaceId: (tx, v) => resolveSubjectWorkspace(tx, v.subjectId),
     precheck: async (tx) => {
-      await requireSteward(tx, actor.accountId, validated.subjectId, { action: "people.stop_talk", traceId: actor.traceId });
+      await requireSteward(tx, actor, validated.subjectId, { action: "people.stop_talk", traceId: actor.traceId });
     },
     body: async (tx, requestId) => {
       const membership = await tx
@@ -232,8 +245,9 @@ export async function removeFromMemorial(
     privilegedStepUp: true,
   }, {
     requireStepUp: assertStepUpFresh,
+    resolveWorkspaceId: (tx, v) => resolveSubjectWorkspace(tx, v.subjectId),
     precheck: async (tx) => {
-      await requireSteward(tx, actor.accountId, validated.subjectId, { action: "people.remove", traceId: actor.traceId });
+      await requireSteward(tx, actor, validated.subjectId, { action: "people.remove", traceId: actor.traceId });
     },
     body: async (tx, requestId) => {
       const membership = await tx
@@ -260,6 +274,13 @@ export async function removeFromMemorial(
         .where("account_id", "=", membership.account_id)
         .where("workspace_id", "=", membership.workspace_id)
         .where("revoked_at", "is", null)
+        .where("audience_id", "in", (eb) =>
+          eb
+            .selectFrom("audiences")
+            .select("id")
+            .where("subject_id", "=", validated.subjectId)
+            .where("workspace_id", "=", membership.workspace_id),
+        )
         .execute();
 
       await tx.updateTable("memberships").set({ status: "REVOKED", revoked_at: new Date() }).where("id", "=", membership.id).execute();
@@ -283,8 +304,23 @@ export async function leaveMemorial(actor: ServiceActor, input: LeaveMemorialReq
     auditAction: "people.leave",
     targetType: "subject",
     targetId: validated.subjectId,
+    // Record the workspace-scoped OK audit inside body BEFORE app.leave_memorial revokes the caller's last seat
+    // (audit_events INSERT RLS requires app.is_member(workspace_id)). If app.leave_memorial fails, the tx rolls back.
+    skipSuccessAudit: true,
   }, {
-    body: async (tx, requestId, v) => {
+    resolveWorkspaceId: (tx, v) => resolveSubjectWorkspace(tx, v.subjectId),
+    body: async (tx, requestId, v, audit) => {
+      const ws = await resolveSubjectWorkspace(tx, v.subjectId);
+      if (ws) {
+        audit.setWorkspaceId(ws);
+        await insertAuditOk(tx, actor.accountId, {
+          workspaceId: ws,
+          action: "people.leave",
+          targetType: "subject",
+          targetId: v.subjectId,
+          traceId: actor.traceId,
+        });
+      }
       const result = await sql<{ seats: number }>`select app.leave_memorial(${v.subjectId}) as seats`.execute(tx).catch((err: unknown) => {
         const code = (err as { code?: string }).code;
         if (code === "22023") throw new ServiceError("conflict", "steward_cannot_leave");
@@ -345,6 +381,7 @@ export async function recordListenerDisclosure(
     targetType: "subject",
     targetId: validated.subjectId,
   }, {
+    resolveWorkspaceId: (tx, v) => resolveSubjectWorkspace(tx, v.subjectId),
     precheck: async (tx) => {
       const member = await tx
         .selectFrom("memberships")
@@ -355,8 +392,9 @@ export async function recordListenerDisclosure(
         .executeTakeFirst();
       if (!member) throw new ServiceError("forbidden", "role_insufficient");
     },
-    body: async (tx, requestId, v) => {
+    body: async (tx, requestId, v, audit) => {
       const subject = await tx.selectFrom("subjects").select(["workspace_id"]).where("id", "=", v.subjectId).executeTakeFirstOrThrow();
+      audit.setWorkspaceId(subject.workspace_id);
       await recordAdultAttestation(tx, actor.accountId);
       await sql`select app.record_listener_disclosure(${v.subjectId}, ${v.disclosureVersion})`.execute(tx);
       return { subjectId: v.subjectId, disclosureVersion: v.disclosureVersion, requestId };

@@ -13,6 +13,32 @@ export const PCM_WORKLET_URL = "/audio/pcm-stream-worklet.js";
 export const PCM_WORKLET_PROCESSOR_NAME = "pcm-stream-processor";
 export const PCM_DEFAULT_SAMPLE_RATE = 24_000;
 export const MAX_WAV_HEADER_BYTES = 65_536;
+/** Max Float32 samples transferred per worklet push so backpressure stays fine-grained and bounded. */
+export const PCM_PUSH_CHUNK_SAMPLES = 4_096;
+/** Pause stream reads once in-flight worklet buffer exceeds 75% of ring capacity (zero dropped samples). */
+export const PCM_BACKPRESSURE_HIGH_WATER_RATIO = 0.75;
+
+const WORKLET_DEFAULT_CAPACITY_SECONDS = 15;
+const WORKLET_MAX_CAPACITY_SECONDS = 30;
+const WORKLET_MIN_CAPACITY_FLOOR_SAMPLES = 1_024;
+const WORKLET_MIN_DEFAULT_CAPACITY_SAMPLES = 24_000 * WORKLET_DEFAULT_CAPACITY_SECONDS;
+const WORKLET_MAX_CAPACITY_HARD_SAMPLES = 96_000 * WORKLET_MAX_CAPACITY_SECONDS;
+
+function effectiveWorkletCapacity(sampleRate: number, requested?: number): number {
+  const sr = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : PCM_DEFAULT_SAMPLE_RATE;
+  const maxCap = Math.min(
+    WORKLET_MAX_CAPACITY_HARD_SAMPLES,
+    Math.max(WORKLET_MIN_DEFAULT_CAPACITY_SAMPLES * 2, Math.round(sr * WORKLET_MAX_CAPACITY_SECONDS)),
+  );
+  const defaultCap = Math.min(
+    maxCap,
+    Math.max(WORKLET_MIN_DEFAULT_CAPACITY_SAMPLES, Math.round(sr * WORKLET_DEFAULT_CAPACITY_SECONDS)),
+  );
+  if (typeof requested === "number" && Number.isFinite(requested) && requested >= WORKLET_MIN_CAPACITY_FLOOR_SAMPLES) {
+    return Math.min(maxCap, Math.floor(requested));
+  }
+  return defaultCap;
+}
 
 /** Smooth ducking transition window (ms). `setTargetAtTime` reaches ~95% of target in 3 time constants. */
 export const DUCK_RAMP_MS = 60;
@@ -536,12 +562,15 @@ export type PcmStreamPlayResult = {
   header: StreamingWavHeader;
   aborted: boolean;
   underrunCount: number;
+  droppedSamples: number;
 };
 
 type WorkletMessage =
   | { type: "progress"; playedSamples: number; bufferedSamples: number; underrunCount: number; droppedSamples?: number }
   | { type: "ended"; playedSamples: number; underrunCount: number; droppedSamples?: number }
-  | { type: "flushed"; playedSamples: number; underrunCount?: number; droppedSamples?: number };
+  | { type: "flushed"; playedSamples: number; underrunCount?: number; droppedSamples?: number }
+  | { type: "paused"; playedSamples: number; bufferedSamples: number; underrunCount?: number; droppedSamples?: number }
+  | { type: "resumed"; playedSamples: number; bufferedSamples: number; underrunCount?: number; droppedSamples?: number };
 
 const loadedWorkletContexts = new WeakSet<BaseAudioContext>();
 
@@ -571,17 +600,22 @@ export class PcmStreamPlayer {
   private readonly mediaDest: MediaStreamAudioDestinationNode | null;
   private readonly audioEl: HTMLAudioElement | null;
   private readonly tracker: PlayedTimeTracker;
+  private readonly ringCapacity: number;
+  private readonly onContextStateChange: () => void;
 
   private disposed = false;
   private held = false;
-  private suspendPending: Promise<void> | null = null;
   private activeAbort: AbortController | null = null;
-  private activeFinish: ((result: { aborted: boolean; underrunCount: number }) => void) | null = null;
+  private activeFinish: ((result: { aborted: boolean; underrunCount: number; droppedSamples: number }) => void) | null = null;
   private activeDecoder: PcmInt16Decoder | null = null;
   private activeResampler: StreamResampler | null = null;
   private fadeTimer: ReturnType<typeof setTimeout> | null = null;
   private fadeResolve: (() => void) | null = null;
   private lastUnderrunCount = 0;
+  private lastDroppedSamples = 0;
+  private streamPushedSamples = 0;
+  private streamReportedSamples = 0;
+  private backpressureWaiters = new Set<() => void>();
 
   private constructor(
     ctx: AudioContext,
@@ -590,6 +624,7 @@ export class PcmStreamPlayer {
     gainNode: GainNode,
     mediaDest: MediaStreamAudioDestinationNode | null,
     audioEl: HTMLAudioElement | null,
+    ringCapacity: number,
   ) {
     this.ctx = ctx;
     this.ownsContext = ownsContext;
@@ -597,27 +632,61 @@ export class PcmStreamPlayer {
     this.gainNode = gainNode;
     this.mediaDest = mediaDest;
     this.audioEl = audioEl;
+    this.ringCapacity = ringCapacity;
     this.tracker = new PlayedTimeTracker(ctx.sampleRate);
+
+    this.onContextStateChange = () => {
+      if (this.disposed) return;
+      const state = this.ctx.state as string;
+      if (state === "interrupted" && this.activeFinish !== null && !this.held) {
+        void this.ctx.resume().catch(() => undefined);
+      }
+    };
+    if (typeof this.ctx.addEventListener === "function") {
+      this.ctx.addEventListener("statechange", this.onContextStateChange);
+    }
 
     this.workletNode.port.onmessage = (event: MessageEvent<WorkletMessage>) => {
       const msg = event.data;
       if (!msg || typeof msg !== "object") return;
       if (msg.type === "progress") {
         this.lastUnderrunCount = msg.underrunCount;
+        if (typeof msg.droppedSamples === "number") this.lastDroppedSamples = msg.droppedSamples;
+        this.streamReportedSamples = Math.max(this.streamReportedSamples, msg.playedSamples);
         this.tracker.onWorkletProgress(msg.playedSamples, monotonicNowMs());
+        this.notifyBackpressure();
       } else if (msg.type === "ended") {
         this.held = false;
         this.clearFadeTimer();
         this.lastUnderrunCount = msg.underrunCount;
+        if (typeof msg.droppedSamples === "number") this.lastDroppedSamples = msg.droppedSamples;
+        this.streamReportedSamples = Math.max(this.streamReportedSamples, msg.playedSamples);
         this.tracker.onStop(msg.playedSamples);
+        this.notifyBackpressure();
         const finish = this.activeFinish;
         this.activeFinish = null;
-        finish?.({ aborted: false, underrunCount: msg.underrunCount });
+        finish?.({
+          aborted: false,
+          underrunCount: msg.underrunCount,
+          droppedSamples: this.lastDroppedSamples,
+        });
       } else if (msg.type === "flushed") {
         if (typeof msg.underrunCount === "number") {
           this.lastUnderrunCount = msg.underrunCount;
         }
+        if (typeof msg.droppedSamples === "number") {
+          this.lastDroppedSamples = msg.droppedSamples;
+        }
         this.tracker.onStop(msg.playedSamples);
+        this.notifyBackpressure();
+      } else if (msg.type === "paused" || msg.type === "resumed") {
+        if (typeof msg.playedSamples === "number") {
+          this.streamReportedSamples = Math.max(this.streamReportedSamples, msg.playedSamples);
+          this.tracker.onWorkletProgress(msg.playedSamples, monotonicNowMs());
+        }
+        if (msg.type === "resumed") {
+          this.notifyBackpressure();
+        }
       }
     };
   }
@@ -684,7 +753,54 @@ export class PcmStreamPlayer {
       gainNode.connect(ctx.destination);
     }
 
-    return new PcmStreamPlayer(ctx, ownsContext, workletNode, gainNode, mediaDest, audioEl);
+    const ringCapacity = effectiveWorkletCapacity(ctx.sampleRate, options.capacitySamples);
+    return new PcmStreamPlayer(ctx, ownsContext, workletNode, gainNode, mediaDest, audioEl, ringCapacity);
+  }
+
+  private notifyBackpressure(): void {
+    if (this.backpressureWaiters.size === 0) return;
+    const waiters = [...this.backpressureWaiters];
+    this.backpressureWaiters.clear();
+    for (const wake of waiters) wake();
+  }
+
+  private waitForBackpressure(signal: AbortSignal): Promise<void> {
+    if (signal.aborted || this.disposed) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const wake = () => {
+        signal.removeEventListener("abort", wake);
+        this.backpressureWaiters.delete(wake);
+        resolve();
+      };
+      this.backpressureWaiters.add(wake);
+      signal.addEventListener("abort", wake, { once: true });
+    });
+  }
+
+  /**
+   * Ensures the AEC `<audio>` element actually starts playing (bounded wait) so Android/Firefox
+   * autoplay restrictions surface cleanly as `context_suspended` instead of playing silence.
+   */
+  private async ensureAudioElementPlaying(timeoutMs = AUDIO_CONTEXT_RESUME_TIMEOUT_MS): Promise<boolean> {
+    const el = this.audioEl;
+    if (!el || !el.paused) return true;
+    if (this.disposed) return false;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const outcome = await Promise.race<"ok" | "timeout">([
+        el.play().then(() => "ok" as const),
+        new Promise<"timeout">((resolve) => {
+          timer = setTimeout(() => resolve("timeout"), timeoutMs);
+        }),
+      ]);
+      if (outcome === "ok") return !this.disposed;
+      return !this.disposed && !el.paused;
+    } catch {
+      return false;
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
   }
 
   /**
@@ -745,13 +861,26 @@ export class PcmStreamPlayer {
       );
     }
     if (this.audioEl && this.audioEl.paused) {
-      void this.audioEl.play().catch(() => undefined);
+      const audioPlaying = await this.ensureAudioElementPlaying();
+      if (!audioPlaying) {
+        await body.cancel().catch(() => undefined);
+        if (this.disposed) {
+          throw new PcmStreamPlayerError("disposed", "PcmStreamPlayer has been disposed");
+        }
+        throw new PcmStreamPlayerError(
+          "context_suspended",
+          "AEC audio element playback was blocked by browser autoplay policy",
+        );
+      }
     }
 
     this.gainNode.gain.cancelScheduledValues(this.ctx.currentTime);
     this.gainNode.gain.setValueAtTime(1, this.ctx.currentTime);
     this.tracker.reset(this.ctx.sampleRate);
     this.lastUnderrunCount = 0;
+    this.lastDroppedSamples = 0;
+    this.streamPushedSamples = 0;
+    this.streamReportedSamples = 0;
 
     const abortController = new AbortController();
     this.activeAbort = abortController;
@@ -788,24 +917,56 @@ export class PcmStreamPlayer {
     let firstAudioEmitted = false;
     let aborted = false;
 
-    const drainPromise = new Promise<{ aborted: boolean; underrunCount: number }>((resolve) => {
+    const drainPromise = new Promise<{ aborted: boolean; underrunCount: number; droppedSamples: number }>((resolve) => {
       this.activeFinish = resolve;
     });
 
-    const pushPcmBytes = (pcmBytes: Uint8Array) => {
+    const maxSliceSamples = Math.min(
+      PCM_PUSH_CHUNK_SAMPLES,
+      Math.max(128, Math.floor(this.ringCapacity * 0.25)),
+    );
+    const highWaterSamples = Math.floor(this.ringCapacity * PCM_BACKPRESSURE_HIGH_WATER_RATIO);
+
+    const pushPcmBytes = async (pcmBytes: Uint8Array): Promise<void> => {
       if (!decoder || !resampler || pcmBytes.byteLength === 0) return;
       const decoded = decoder.decode(pcmBytes);
       if (decoded.length === 0) return;
       const ready = resampler.process(decoded);
       if (ready.length === 0) return;
 
-      // Ensure the buffer transferred to the worklet owns only its slice.
-      const transferable = ready.byteOffset === 0 && ready.byteLength === ready.buffer.byteLength ? ready : ready.slice();
-      this.tracker.onPush(transferable.length, monotonicNowMs());
-      this.workletNode.port.postMessage({ type: "push", samples: transferable }, [transferable.buffer]);
-      if (!firstAudioEmitted) {
-        firstAudioEmitted = true;
-        opts.onFirstAudio?.();
+      let offset = 0;
+      while (offset < ready.length && !abortController.signal.aborted && !this.disposed) {
+        const end = Math.min(ready.length, offset + maxSliceSamples);
+        const sliceLen = end - offset;
+
+        // Apply worklet backpressure whenever buffered-but-unplayed samples exceed 75% of ring capacity
+        // so 15 s+ cached or streamed segments drop zero samples.
+        while (
+          !abortController.signal.aborted &&
+          !this.disposed &&
+          this.streamPushedSamples > this.streamReportedSamples &&
+          this.streamPushedSamples - this.streamReportedSamples + sliceLen > highWaterSamples
+        ) {
+          await this.waitForBackpressure(abortController.signal);
+        }
+        if (abortController.signal.aborted || this.disposed) return;
+
+        // Ensure the buffer transferred to the worklet owns only its slice.
+        const transferable =
+          offset === 0 &&
+          end === ready.length &&
+          ready.byteOffset === 0 &&
+          ready.byteLength === ready.buffer.byteLength
+            ? ready
+            : ready.slice(offset, end);
+        this.streamPushedSamples += transferable.length;
+        this.tracker.onPush(transferable.length, monotonicNowMs());
+        this.workletNode.port.postMessage({ type: "push", samples: transferable }, [transferable.buffer]);
+        if (!firstAudioEmitted) {
+          firstAudioEmitted = true;
+          opts.onFirstAudio?.();
+        }
+        offset = end;
       }
     };
 
@@ -835,10 +996,10 @@ export class PcmStreamPlayer {
           const trailingPcm = headerBuf.subarray(header.dataOffset);
           headerBuf = new Uint8Array(0);
           if (trailingPcm.byteLength > 0) {
-            pushPcmBytes(trailingPcm);
+            await pushPcmBytes(trailingPcm);
           }
         } else {
-          pushPcmBytes(chunk);
+          await pushPcmBytes(chunk);
         }
       }
 
@@ -847,7 +1008,11 @@ export class PcmStreamPlayer {
         await reader.cancel().catch(() => undefined);
         const finish = this.activeFinish;
         this.activeFinish = null;
-        finish?.({ aborted: true, underrunCount: this.lastUnderrunCount });
+        finish?.({
+          aborted: true,
+          underrunCount: this.lastUnderrunCount,
+          droppedSamples: this.lastDroppedSamples,
+        });
       } else if (!header) {
         this.activeFinish = null;
         throw new PcmStreamPlayerError("not_riff", "Streaming WAV ended before a complete header arrived");
@@ -863,6 +1028,7 @@ export class PcmStreamPlayer {
         header: header!,
         aborted,
         underrunCount: drained.underrunCount,
+        droppedSamples: drained.droppedSamples,
       };
     } finally {
       readerSettled = true;
@@ -904,10 +1070,10 @@ export class PcmStreamPlayer {
   }
 
   /**
-   * Freezes active PCM playback in place for a tentative backchannel hold without flushing the
-   * worklet ring buffer or aborting the active stream. Call `resumeFromHold()` on a backchannel
-   * to continue from the exact paused millisecond with zero re-fetch, or `bargeInStop()` on a
-   * decisive interruption to flush buffered audio immediately.
+   * Freezes active PCM playback in place for a tentative backchannel or local pause hold using the
+   * worklet's native `"pause"` message (preserving `readPos`/`available` and keeping `AudioContext`
+   * running smoothly without OS audio-hardware suspend glitches). Call `resumeFromHold()` to continue
+   * from the exact paused millisecond with zero re-fetch, or `bargeInStop()` to flush immediately.
    */
   async pauseForHold(): Promise<{ playedMs: number; paused: boolean }> {
     const currentMs = this.tracker.currentPlayedMs(monotonicNowMs());
@@ -922,50 +1088,21 @@ export class PcmStreamPlayer {
     const frozenMs = this.tracker.onPause(monotonicNowMs());
     this.clearFadeTimer();
 
+    // Native worklet pause applies a click-free ~1 ms micro-fade and preserves readPos/available.
+    this.workletNode.port.postMessage({ type: "pause" });
+
     const now = this.ctx.currentTime;
     const currentGain = this.gainNode.gain.value;
     this.gainNode.gain.cancelScheduledValues(now);
     this.gainNode.gain.setValueAtTime(currentGain, now);
     this.gainNode.gain.linearRampToValueAtTime(0, now + BARGE_IN_FADE_MS / 1000);
 
-    await new Promise<void>((resolve) => {
-      this.fadeResolve = resolve;
-      this.fadeTimer = setTimeout(() => {
-        this.fadeTimer = null;
-        this.fadeResolve = null;
-        resolve();
-      }, BARGE_IN_FADE_MS);
-    });
-
-    if (!this.held || this.disposed || !this.activeFinish) {
-      return { playedMs: frozenMs, paused: false };
-    }
-
-    if (this.audioEl && !this.audioEl.paused) {
-      this.audioEl.pause();
-    }
-    if (typeof this.ctx.suspend === "function" && (this.ctx.state as string) === "running") {
-      const pending = this.ctx
-        .suspend()
-        .catch(() => undefined)
-        .finally(() => {
-          if (this.suspendPending === pending) this.suspendPending = null;
-        });
-      this.suspendPending = pending;
-      await pending;
-    }
-
-    // If `resumeFromHold()` ran while `ctx.suspend()` was in flight, bring the context back up.
-    if (!this.held && !this.disposed && this.activeFinish !== null && (this.ctx.state as string) === "suspended") {
-      await this.ensureContextRunning();
-    }
-
     return { playedMs: frozenMs, paused: this.held && !this.disposed };
   }
 
   /**
-   * Resumes a stream suspended by `pauseForHold()` from the exact buffered sample without
-   * flushing the ring buffer or re-fetching audio. Returns `false` if no held stream remains.
+   * Resumes a stream paused by `pauseForHold()` via the worklet's native `"resume"` message from the
+   * exact buffered sample without flushing the ring buffer or re-fetching audio.
    */
   async resumeFromHold(): Promise<boolean> {
     if (this.disposed || !this.held) return false;
@@ -973,15 +1110,11 @@ export class PcmStreamPlayer {
     this.clearFadeTimer();
     if (!this.activeFinish) return false;
 
-    if (this.suspendPending) {
-      await this.suspendPending;
-    }
-    if (this.disposed || this.held || !this.activeFinish) return false;
-
     const running = await this.ensureContextRunning();
     if (!running || this.disposed || this.held || !this.activeFinish) return false;
     if (this.audioEl && this.audioEl.paused) {
-      void this.audioEl.play().catch(() => undefined);
+      const audioPlaying = await this.ensureAudioElementPlaying();
+      if (!audioPlaying || this.disposed || this.held || !this.activeFinish) return false;
     }
 
     const now = this.ctx.currentTime;
@@ -989,7 +1122,10 @@ export class PcmStreamPlayer {
     this.gainNode.gain.cancelScheduledValues(now);
     this.gainNode.gain.setValueAtTime(currentGain, now);
     this.gainNode.gain.linearRampToValueAtTime(1, now + BARGE_IN_FADE_MS / 1000);
+
+    this.workletNode.port.postMessage({ type: "resume" });
     this.tracker.onResume(monotonicNowMs());
+    this.notifyBackpressure();
     return true;
   }
 
@@ -1009,12 +1145,12 @@ export class PcmStreamPlayer {
     this.activeResampler?.reset();
     this.activeResampler = null;
     this.clearFadeTimer();
+    this.notifyBackpressure();
 
     if (!this.disposed) {
       if (wasHeld) {
-        // Playback was already faded/suspended during hold: flush frozen ring buffer immediately (< 30 ms).
+        // Playback was already faded/paused during hold: flush frozen ring buffer immediately (< 30 ms).
         this.workletNode.port.postMessage({ type: "flush" });
-        this.audioEl?.pause();
         const now = this.ctx.currentTime;
         this.gainNode.gain.cancelScheduledValues(now);
         this.gainNode.gain.setValueAtTime(1, now);
@@ -1043,7 +1179,11 @@ export class PcmStreamPlayer {
 
     const finish = this.activeFinish;
     this.activeFinish = null;
-    finish?.({ aborted: true, underrunCount: this.lastUnderrunCount });
+    finish?.({
+      aborted: true,
+      underrunCount: this.lastUnderrunCount,
+      droppedSamples: this.lastDroppedSamples,
+    });
 
     return { playedMs };
   }
@@ -1058,12 +1198,17 @@ export class PcmStreamPlayer {
     this.activeResampler?.reset();
     this.activeResampler = null;
     this.tracker.onStop();
+    this.notifyBackpressure();
     if (!this.disposed) {
       this.workletNode.port.postMessage({ type: "flush" });
     }
     const finish = this.activeFinish;
     this.activeFinish = null;
-    finish?.({ aborted: true, underrunCount: this.lastUnderrunCount });
+    finish?.({
+      aborted: true,
+      underrunCount: this.lastUnderrunCount,
+      droppedSamples: this.lastDroppedSamples,
+    });
   }
 
   /** Current elapsed playback time of the active or most recent stream (ms). */
@@ -1076,6 +1221,10 @@ export class PcmStreamPlayer {
     if (this.disposed) return;
     this.stopImmediate();
     this.disposed = true;
+    this.notifyBackpressure();
+    if (typeof this.ctx.removeEventListener === "function") {
+      this.ctx.removeEventListener("statechange", this.onContextStateChange);
+    }
     this.workletNode.port.postMessage({ type: "dispose" });
     this.workletNode.disconnect();
     this.gainNode.disconnect();

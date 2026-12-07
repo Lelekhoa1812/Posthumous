@@ -17,7 +17,7 @@ import {
   type ExportFailureCode,
 } from "@posthumous/contracts";
 import { sql, withJob, type Tx } from "@posthumous/db";
-import { putObjectBytes, readObjectBytes, subjectExportObjectKey } from "@posthumous/storage";
+import { bucketName, deleteObjectWithReceipt, putObjectBytes, readObjectBytes, subjectExportObjectKey } from "@posthumous/storage";
 import { createHash } from "node:crypto";
 import {
   ExportBuildError,
@@ -353,6 +353,7 @@ function storedCounts(scopeJson: unknown): ExportCounts {
  * epoch and refuses (export_stale) if it has moved since the claim.
  */
 export async function buildSubjectExportArchive(input: ExportJobInput): Promise<ExportBuildOutcome> {
+  let stagedObject: { key: string; bucket: string } | null = null;
   try {
     const collected = await withJob({ workspaceId: input.workspaceId, subjectId: input.subjectId }, (tx) => collectSubjectRows(tx, input));
     const current = collected.exportRow;
@@ -386,9 +387,25 @@ export async function buildSubjectExportArchive(input: ExportJobInput): Promise<
     const archiveSha = sha256Hex(archive);
 
     const exportKey = subjectExportObjectKey(input.workspaceId, input.subjectId, input.exportId);
+    const targetBucket = bucketName();
+    // Persist (bucket, object_key) on the BUILDING row before uploading so a crash or stale failure never leaves an
+    // untracked S3 orphan; migration 0040's orphan sweep will clean it up even if immediate delete fails.
+    await withJob({ workspaceId: input.workspaceId, subjectId: input.subjectId }, (tx) =>
+      tx
+        .updateTable("exports")
+        .set({ bucket: targetBucket, object_key: exportKey })
+        .where("id", "=", input.exportId)
+        .where("workspace_id", "=", input.workspaceId)
+        .where("subject_id", "=", input.subjectId)
+        .where("state", "=", "BUILDING")
+        .execute(),
+    );
+    stagedObject = { key: exportKey, bucket: targetBucket };
+
     let storedBucket: { bucket: string };
     try {
-      storedBucket = await putObjectBytes({ key: exportKey, bytes: archive, contentType: "application/zip" });
+      storedBucket = await putObjectBytes({ key: exportKey, bucket: targetBucket, bytes: archive, contentType: "application/zip" });
+      stagedObject = { key: exportKey, bucket: storedBucket.bucket };
     } catch {
       throw new ExportBuildError("storage_unavailable", "the archive could not be stored");
     }
@@ -424,17 +441,35 @@ export async function buildSubjectExportArchive(input: ExportJobInput): Promise<
     return { status: "READY", byteSize: archive.byteLength, sha256: archiveSha, counts };
   } catch (err) {
     const code: ExportFailureCode = err instanceof ExportBuildError ? err.code : "build_failed";
-    await markExportFailed(input, code);
+    let objectCleared = false;
+    if (stagedObject) {
+      try {
+        await deleteObjectWithReceipt({ key: stagedObject.key, bucket: stagedObject.bucket });
+        objectCleared = true;
+      } catch {
+        // Best-effort cleanup: leave (bucket, object_key) on the FAILED row so migration 0040's orphan sweep retries.
+      }
+    }
+    await markExportFailed(input, code, { clearObjectPointer: objectCleared });
     return { status: "FAILED", failureCode: code };
   }
 }
 
 /** Records a failure code on an export that has not finished. Conditional, so a finished export is never rewritten. */
-export async function markExportFailed(input: ExportJobInput, code: ExportFailureCode): Promise<void> {
+export async function markExportFailed(
+  input: ExportJobInput,
+  code: ExportFailureCode,
+  opts?: { clearObjectPointer?: boolean },
+): Promise<void> {
   await withJob({ workspaceId: input.workspaceId, subjectId: input.subjectId }, (tx) =>
     tx
       .updateTable("exports")
-      .set({ state: "FAILED", failure_code: code, finished_at: sql`now()` })
+      .set({
+        state: "FAILED",
+        failure_code: code,
+        finished_at: sql`now()`,
+        ...(opts?.clearObjectPointer ? { bucket: null, object_key: null } : {}),
+      })
       .where("id", "=", input.exportId)
       .where("workspace_id", "=", input.workspaceId)
       .where("subject_id", "=", input.subjectId)

@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { StepUpRequestResponse, StepUpVerifyResponse } from "@posthumous/contracts";
-import { Button } from "@/components/ui/button";
-import { Field } from "@/components/ui/field";
 import pageStyles from "@/components/app/page.module.css";
+import { useLocale } from "@/components/locale/locale-provider";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { api } from "@/lib/client-api";
-import type { AppLocale } from "@/lib/i18n/locale";
 import { stepUpMessages, type StepUpMessages } from "@/lib/i18n/step-up";
 import styles from "./step-up.module.css";
 
@@ -20,18 +21,15 @@ type Props = {
 
 type Notice = { tone: "info" | "error"; text: string };
 
-/** The page sets `<html lang>` from the locale cookie, so this follows the person's chosen language. */
-function currentLocale(): AppLocale {
-  if (typeof document === "undefined") return "en-AU";
-  return document.documentElement.lang.toLowerCase().startsWith("vi") ? "vi-VN" : "en-AU";
-}
-
 function requestFailure(copy: StepUpMessages, code: string): string {
+  if (code === "offline") return copy.offline;
   return code === "step_up_rate_limited" ? copy.rateLimited : copy.unavailable;
 }
 
 function verifyFailure(copy: StepUpMessages, code: string, reasons: string[] | undefined): string {
   switch (code) {
+    case "offline":
+      return copy.offline;
     case "step_up_code_invalid": {
       const left = reasons?.find((r) => r.startsWith("attempts_left:"))?.split(":")[1];
       return left === undefined ? copy.invalid : `${copy.invalid} ${copy.attemptsLeft.replace("{count}", left)}`;
@@ -50,7 +48,8 @@ function verifyFailure(copy: StepUpMessages, code: string, reasons: string[] | u
  * step_up_required. A correct code calls `onVerified`, and the caller retries the action.
  */
 export function StepUpDialog({ onCancel, onVerified }: Props) {
-  const copy = stepUpMessages(currentLocale());
+  const { locale } = useLocale();
+  const copy = stepUpMessages(locale);
   const [code, setCode] = useState("");
   const [sending, setSending] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -72,14 +71,6 @@ export function StepUpDialog({ onCancel, onVerified }: Props) {
     void sendNewCode();
   }, [sendNewCode]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onCancel]);
-
   async function verify(e: FormEvent) {
     e.preventDefault();
     if (!/^\d{6}$/.test(code) || verifying) return;
@@ -97,40 +88,39 @@ export function StepUpDialog({ onCancel, onVerified }: Props) {
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="step-up-title" className={styles.dialog}>
-      <h3 id="step-up-title" className={styles.title}>
-        {copy.title}
-      </h3>
-      <p className={pageStyles.muted}>{copy.lead}</p>
-      <form onSubmit={verify} noValidate className={styles.form}>
-        <Field
-          label={copy.codeLabel}
-          hint={copy.codeHint}
-          name="step-up-code"
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          maxLength={6}
-          value={code}
-          onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-          autoFocus
-        />
-        <div className={styles.actions}>
-          <Button type="submit" disabled={verifying || code.length !== 6}>
-            {copy.verify}
-          </Button>
-          <Button type="button" variant="ghost" onClick={onCancel}>
-            {copy.cancel}
+    <Dialog open title={copy.title} onClose={verifying ? () => undefined : onCancel}>
+      <div className={styles.body}>
+        <p className={pageStyles.muted}>{copy.lead}</p>
+        <form onSubmit={verify} noValidate className={styles.form}>
+          <Field
+            label={copy.codeLabel}
+            hint={copy.codeHint}
+            name="step-up-code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            autoFocus
+          />
+          <div className={styles.actions}>
+            <Button type="submit" disabled={verifying || code.length !== 6}>
+              {copy.verify}
+            </Button>
+            <Button type="button" variant="ghost" onClick={onCancel} disabled={verifying}>
+              {copy.cancel}
+            </Button>
+          </div>
+        </form>
+        <div className={styles.footer}>
+          <p role="status" aria-live="polite" className={notice?.tone === "error" ? styles.error : styles.info}>
+            {sending ? copy.sending : notice?.text ?? ""}
+          </p>
+          <Button type="button" variant="ghost" onClick={() => void sendNewCode()} disabled={sending || verifying}>
+            {copy.resend}
           </Button>
         </div>
-      </form>
-      <div className={styles.footer}>
-        <p role="status" aria-live="polite" className={notice?.tone === "error" ? styles.error : styles.info}>
-          {sending ? copy.sending : notice?.text ?? ""}
-        </p>
-        <Button type="button" variant="ghost" onClick={() => void sendNewCode()} disabled={sending}>
-          {copy.resend}
-        </Button>
       </div>
-    </div>
+    </Dialog>
   );
 }

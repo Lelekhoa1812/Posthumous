@@ -15,6 +15,7 @@ const MIN_CAPACITY_FLOOR_SAMPLES = 1_024;
 const MIN_DEFAULT_CAPACITY_SAMPLES = 24_000 * DEFAULT_CAPACITY_SECONDS; // 360,000 samples (15 s at 24 kHz)
 const MAX_CAPACITY_HARD_SAMPLES = 96_000 * MAX_CAPACITY_SECONDS; // 2,880,000 samples (~11.5 MB hard cap)
 const FADE_DURATION_SECONDS = 0.001; // ~1 ms anti-click micro-fade
+const PREBUFFER_DURATION_SECONDS = 0.04; // ~40 ms jitter pre-buffer (bypassed immediately on "end")
 const MIN_FADE_SAMPLES = 32;
 const MAX_FADE_SAMPLES = 64;
 const SILENCE_EPSILON = 1e-6;
@@ -44,6 +45,15 @@ class PcmStreamProcessor extends AudioWorkletProcessor {
       Math.min(MAX_FADE_SAMPLES, Math.round(sr * FADE_DURATION_SECONDS)),
     );
 
+    // ~40 ms jitter pre-buffer (bypassed immediately on "end" or when explicitly set to 0 in processorOptions).
+    const defaultPrebuffer = Math.min(Math.floor(this.capacity / 4), Math.round(sr * PREBUFFER_DURATION_SECONDS));
+    const requestedPrebuffer = options && options.processorOptions && options.processorOptions.prebufferSamples;
+    this.prebufferSamples =
+      typeof requestedPrebuffer === "number" && Number.isFinite(requestedPrebuffer) && requestedPrebuffer >= 0
+        ? Math.min(Math.floor(this.capacity / 2), Math.floor(requestedPrebuffer))
+        : defaultPrebuffer;
+    this.primed = this.prebufferSamples === 0;
+
     // Allocated once; process() never allocates typed arrays or views.
     this.ring = new Float32Array(this.capacity);
     this.readPos = 0;
@@ -53,6 +63,7 @@ class PcmStreamProcessor extends AudioWorkletProcessor {
     this.ended = false;
     this.drainedNotified = false;
     this.stopped = false;
+    this.paused = false;
     this.disposed = false;
 
     this.playedSamples = 0;
@@ -148,12 +159,56 @@ class PcmStreamProcessor extends AudioWorkletProcessor {
       }
       this.writePos = wp;
       this.available += count;
+      if (!this.primed && this.available >= this.prebufferSamples) {
+        this.primed = true;
+      }
+      return;
+    }
+
+    if (msg.type === "pause") {
+      if (!this.paused) {
+        this.paused = true;
+        this.needsFadeIn = true;
+        this.startFadeOut(this.lastSample);
+      }
+      this.port.postMessage({
+        type: "paused",
+        playedSamples: this.playedSamples,
+        bufferedSamples: this.available,
+        underrunCount: this.underrunCount,
+        droppedSamples: this.droppedSamples,
+      });
+      return;
+    }
+
+    if (msg.type === "resume") {
+      if (this.paused) {
+        this.paused = false;
+        this.needsFadeIn = true;
+      }
+      this.port.postMessage({
+        type: "resumed",
+        playedSamples: this.playedSamples,
+        bufferedSamples: this.available,
+        underrunCount: this.underrunCount,
+        droppedSamples: this.droppedSamples,
+      });
+      if (this.ended && this.available === 0 && !this.drainedNotified) {
+        this.drainedNotified = true;
+        this.port.postMessage({
+          type: "ended",
+          playedSamples: this.playedSamples,
+          underrunCount: this.underrunCount,
+          droppedSamples: this.droppedSamples,
+        });
+      }
       return;
     }
 
     if (msg.type === "end") {
       this.ended = true;
-      if (this.available === 0) {
+      this.primed = true;
+      if (!this.paused && this.available === 0) {
         this.needsFadeIn = true;
         if (this.fadeOutTotal === 0 && (this.lastSample > SILENCE_EPSILON || this.lastSample < -SILENCE_EPSILON)) {
           this.startFadeOut(this.lastSample);
@@ -180,6 +235,8 @@ class PcmStreamProcessor extends AudioWorkletProcessor {
       this.available = 0;
       this.ended = false;
       this.drainedNotified = false;
+      this.paused = false;
+      this.primed = this.prebufferSamples === 0;
       this.inUnderrun = false;
       this.reportCounter = 0;
       this.needsFadeIn = true;
@@ -237,13 +294,18 @@ class PcmStreamProcessor extends AudioWorkletProcessor {
     const ring = this.ring;
     const cap = this.capacity;
 
-    if (this.stopped || this.available === 0) {
+    if (this.paused) {
+      if (this.fadeOutTotal === 0 && (this.lastSample > SILENCE_EPSILON || this.lastSample < -SILENCE_EPSILON)) {
+        this.startFadeOut(this.lastSample);
+      }
+      this.writeFadeOut(ch0, 0, frames);
+    } else if (this.stopped || (!this.primed && !this.ended) || this.available === 0) {
       if (this.fadeOutTotal === 0 && (this.lastSample > SILENCE_EPSILON || this.lastSample < -SILENCE_EPSILON)) {
         this.startFadeOut(this.lastSample);
       }
       this.writeFadeOut(ch0, 0, frames);
 
-      if (!this.stopped && !this.ended && this.playedSamples > 0 && !this.inUnderrun) {
+      if (!this.stopped && !this.ended && this.primed && this.playedSamples > 0 && !this.inUnderrun) {
         this.inUnderrun = true;
         this.underrunCount += 1;
         this.needsFadeIn = true;

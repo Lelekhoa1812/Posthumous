@@ -4,7 +4,7 @@ import { fold } from "./text";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-const DEIXIS = /\b(yesterday|today|tomorrow|last week|last month|last year|next week|now|here|this morning|hom qua|hom nay|ngay mai|tuan truoc|thang truoc|nam ngoai|bay gio|o day|sang nay)\b/;
+const DEIXIS = /\b(yesterday|today|tomorrow|last week|last month|last year|next week|now(?!\s+and\s+then\b)|here(?!\s+(?:is|are)\b|['’]s\b)|this morning|hom qua|hom nay|ngay mai|tuan truoc|thang truoc|nam ngoai|bay gio|o day|sang nay)\b/;
 
 const VI_KIN: Record<string, string> = {
   cousin: "anh họ",

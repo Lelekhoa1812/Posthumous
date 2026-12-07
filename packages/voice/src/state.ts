@@ -65,7 +65,12 @@ export class RedisKeyStateStore implements KeyStateStore {
     redis?: Redis,
   ) {
     this.redis =
-      redis ?? new Redis({ url: process.env.UPSTASH_REDIS_REST_URL ?? "", token: process.env.UPSTASH_REDIS_REST_TOKEN ?? "" });
+      redis ??
+      new Redis({
+        url: process.env.UPSTASH_REDIS_REST_URL ?? "",
+        token: process.env.UPSTASH_REDIS_REST_TOKEN ?? "",
+        signal: () => AbortSignal.timeout(2_000),
+      });
   }
 
   private k(provider: SpeechProvider, fp: string, ...parts: string[]): string {

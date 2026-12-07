@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from "react";
 
 /** A silence this long before any answer audio gets a short spoken cue. Shorter feels like interrupting; longer feels like a dead line. */
 export const THINKING_CUE_AFTER_MS = 700;
-/** The catalogue holds this many cues per language. The server wraps any position, so a larger count only repeats. */
-const CUE_COUNT = 2;
+/** The catalogue holds 6 cues per language (`packages/answer/src/templates.ts`). Non-repeating shuffled bag avoids back-to-back repeats. */
+export const CUE_COUNT = 6;
+/** Smooth fade-out duration when answer audio arrives while a thinking cue is already playing (ms). */
+export const CUE_SETTLE_FADE_MS = 120;
 /** A cue that has not finished in this long is dropped so the answer is never held up by it. */
 const CUE_MAX_WAIT_MS = 2500;
 /** Bounded wait when resuming a suspended or iOS-interrupted AudioContext before cue playback. */
@@ -52,7 +54,31 @@ export function useThinkingCue(input: {
   const finish = useRef<(() => void) | null>(null);
   const clips = useRef(new Map<string, Promise<string | null>>());
   const urls = useRef<string[]>([]);
-  const turns = useRef(0);
+  const cueBag = useRef<number[]>([]);
+  const lastCue = useRef<number | null>(null);
+
+  /** Non-repeating shuffled-bag selection across the expanded catalogue so the same cue never plays twice in a row. */
+  function nextCueIndex(): number {
+    if (cueBag.current.length === 0) {
+      const bag = Array.from({ length: CUE_COUNT }, (_, i) => i);
+      for (let i = bag.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = bag[i]!;
+        bag[i] = bag[j]!;
+        bag[j] = tmp;
+      }
+      // Guarantee the first element of a freshly shuffled bag never repeats the immediately preceding cue.
+      if (bag.length > 1 && bag[0] === lastCue.current) {
+        const swap = bag[0]!;
+        bag[0] = bag[bag.length - 1]!;
+        bag[bag.length - 1] = swap;
+      }
+      cueBag.current = bag;
+    }
+    const chosen = cueBag.current.shift()!;
+    lastCue.current = chosen;
+    return chosen;
+  }
 
   function cancelRamp() {
     if (ramp.current !== null && typeof cancelAnimationFrame === "function") {
@@ -146,6 +172,8 @@ export function useThinkingCue(input: {
     finish.current = null;
     pending?.();
     clips.current.clear();
+    cueBag.current = [];
+    lastCue.current = null;
   }, [sessionId, locale]);
 
   function clipFor(cue: number): Promise<string | null> {
@@ -223,7 +251,7 @@ export function useThinkingCue(input: {
     stop();
     if (!sessionId || !wanted()) return;
     const mine = token.current;
-    const cue = turns.current++ % CUE_COUNT;
+    const cue = nextCueIndex();
     // Fetch now so the clip is ready by the time the wait is up.
     const clip = clipFor(cue);
     timer.current = window.setTimeout(() => {
@@ -334,18 +362,60 @@ export function useThinkingCue(input: {
       return Promise.resolve();
     }
     return new Promise<void>((resolve) => {
+      let doneSettling = false;
+      const element = player.current;
+      let fadeTimer: number | null = null;
       const guard = window.setTimeout(() => {
-        stop();
-        resolve();
+        finishSettle();
       }, CUE_MAX_WAIT_MS);
       const previous = finish.current;
-      const wrapped = () => {
+      const finishSettle = () => {
+        if (doneSettling) return;
+        doneSettling = true;
         window.clearTimeout(guard);
+        if (fadeTimer !== null) {
+          window.clearTimeout(fadeTimer);
+          fadeTimer = null;
+        }
+        cancelRamp();
         if (finish.current === wrapped) finish.current = null;
+        stop();
         previous?.();
         resolve();
       };
+      const wrapped = () => {
+        finishSettle();
+      };
       finish.current = wrapped;
+
+      // Fast, click-free fade-out when answer audio is already ready so the cue never stalls the reply.
+      if (element && !element.paused) {
+        cancelRamp();
+        const startVolume = element.volume;
+        if (typeof requestAnimationFrame === "function" && typeof performance !== "undefined" && startVolume > 0.005) {
+          const startTime = performance.now();
+          const step = (now: number) => {
+            if (doneSettling || !mounted.current || player.current !== element) {
+              ramp.current = null;
+              return;
+            }
+            const progress = Math.min(1, Math.max(0, (now - startTime) / CUE_SETTLE_FADE_MS));
+            element.volume = startVolume * (1 - progress);
+            if (progress < 1) {
+              ramp.current = requestAnimationFrame(step);
+            } else {
+              ramp.current = null;
+              element.volume = 0;
+              finishSettle();
+            }
+          };
+          ramp.current = requestAnimationFrame(step);
+        }
+        fadeTimer = window.setTimeout(() => {
+          fadeTimer = null;
+          finishSettle();
+        }, CUE_SETTLE_FADE_MS + 16);
+      }
     });
   }
 

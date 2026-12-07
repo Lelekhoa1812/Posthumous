@@ -55,6 +55,7 @@ export {
   getVoiceCutPlayback,
   getVoiceOverview,
   previewVoice,
+  readVoiceCutAudio,
   recordHeirAttestation,
   recordPreviewEnded,
   revokeHeirAttestation,

@@ -55,6 +55,14 @@
   text-align: left;
 }
 
+.empty {
+  margin: 1.5rem 0;
+  color: #c3b8cf;
+  font-size: 1rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
 .line {
   margin: 0 0 1rem;
 }
@@ -159,6 +167,10 @@
   resize: vertical;
 }
 
+.ask::placeholder {
+  color: #c3b8cf;
+}
+
 .send,
 .hold,
 .stop {
@@ -169,6 +181,13 @@
   background: #e9b65c;
   color: #2a1d0c;
   font-weight: 600;
+}
+
+.send:disabled,
+.hold:disabled,
+.goodbye:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .hold {

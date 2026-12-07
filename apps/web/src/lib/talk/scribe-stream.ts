@@ -29,9 +29,11 @@ export interface ScribeSocketLike {
 
 export type ScribeSocketConstructor = new (url: string) => ScribeSocketLike;
 
+export type ScribeLocale = "en" | "vi" | "auto";
+
 export type ScribeStreamOptions = {
   token: string;
-  locale: "en" | "vi";
+  locale: ScribeLocale;
   /** Maximum time to wait for `committed_transcript` after `commit()`. */
   commitTimeoutMs?: number;
   /** Invoked when the socket closes or encounters a transport/server error. */
@@ -68,18 +70,19 @@ const SERVER_ERROR_TYPES = new Set([
   "unaccepted_terms",
   "queue_overflow",
   "chunk_size_exceeded",
-  "insufficient_audio_activity",
 ]);
 
-/** Builds the ElevenLabs Scribe v2 Realtime WebSocket URL with manual commit strategy. */
-export function buildScribeStreamUrl(token: string, locale: "en" | "vi"): string {
+/** Builds the ElevenLabs Scribe v2 Realtime WebSocket URL with manual commit strategy. Omits `language_code` when `locale === "auto"` for bilingual auto-detect. */
+export function buildScribeStreamUrl(token: string, locale: ScribeLocale): string {
   const params = new URLSearchParams({
     model_id: "scribe_v2_realtime",
     token,
-    language_code: locale,
-    audio_format: "pcm_16000",
-    commit_strategy: "manual",
   });
+  if (locale !== "auto") {
+    params.set("language_code", locale);
+  }
+  params.set("audio_format", "pcm_16000");
+  params.set("commit_strategy", "manual");
   return `wss://api.elevenlabs.io/v1/speech-to-text/realtime?${params.toString()}`;
 }
 
@@ -265,6 +268,12 @@ export function createScribeStream(options: ScribeStreamOptions): ScribeStream {
 
     if (msg.message_type === "committed_transcript" && typeof msg.text === "string") {
       settleCommit(msg.text.trim());
+      return;
+    }
+
+    if (msg.message_type === "insufficient_audio_activity") {
+      // Benign empty commit (silence or brief breath): settle cleanly without failing/closing WS or triggering cooldown.
+      settleCommit("");
       return;
     }
 

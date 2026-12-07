@@ -274,6 +274,10 @@ async function decodeWsPayload(data: unknown): Promise<DecodedWsFrame> {
   return { kind: "malformed", reason: "fish ws returned unsupported frame" };
 }
 
+function isSentenceEnding(text: string): boolean {
+  return /[.!?…！？。]["”’»)\]]*$/u.test(text);
+}
+
 function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
   if (typeof timer === "object" && timer !== null && "unref" in timer && typeof timer.unref === "function") {
     timer.unref();
@@ -467,8 +471,9 @@ export async function fishTtsLiveWs(options: FishTtsLiveWsOptions): Promise<Fish
           if (ended || aborted || ws.readyState !== WS_OPEN) return;
           const clean = raw.normalize("NFC").trim();
           if (!clean) continue;
+          const wireText = sent === 0 ? clean : ` ${clean}`;
           totalUnits += [...clean].length;
-          ws.send(JSON.stringify({ event: "text", text: clean }));
+          ws.send(JSON.stringify({ event: "text", text: wireText }));
           sent += 1;
           if (sent === 1) {
             // Flush immediately after chunk 0 so Fish emits first audio without waiting for later chunks.
@@ -480,11 +485,12 @@ export async function fishTtsLiveWs(options: FishTtsLiveWsOptions): Promise<Fish
         for (let i = 0; i < list.length; i += 1) {
           const clean = list[i]!;
           if (ended || aborted || ws.readyState !== WS_OPEN) return;
+          const wireText = i < list.length - 1 ? `${clean} ` : clean;
           totalUnits += [...clean].length;
-          ws.send(JSON.stringify({ event: "text", text: clean }));
+          ws.send(JSON.stringify({ event: "text", text: wireText }));
           sent += 1;
-          if (sent === 1 || i < list.length - 1) {
-            // Flush chunk 0 immediately for lowest TTFA, and flush every intermediate breath-group boundary.
+          if (sent === 1 || (i < list.length - 1 && isSentenceEnding(clean))) {
+            // Flush chunk 0 immediately for lowest TTFA, and flush only at sentence-ending boundaries (never mid-sentence clauses).
             ws.send(JSON.stringify({ event: "flush" }));
           }
         }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import forms from "@/components/app/forms.module.css";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { errorSentence, postJson } from "./client";
 import { StoryClaims } from "./story-claims";
 import { StoryQuote } from "./story-quote";
@@ -37,6 +38,7 @@ export function StoryReview({
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<ReviewOutcome | null>(null);
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const story = desk.stories[index];
 
   const approvedStories = desk.approvedStories ?? [];
@@ -116,6 +118,7 @@ export function StoryReview({
       return next.length === current.length ? current : next;
     });
     setFactIndex(nextIndex);
+    setEditing(false);
   }
 
   function choose(claimId: string, choice: Choice) {
@@ -196,13 +199,25 @@ export function StoryReview({
           ) : null}
           <div className={styles.actions}>
             {editing ? (
-              <Button
-                type="button"
-                disabled={wording.trim().length < 3}
-                onClick={() => choose(fact.claimId, { decision: "APPROVE", correctedStatement: wording.trim() })}
-              >
-                {copy.useWording}
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  disabled={wording.trim().length < 3}
+                  onClick={() => choose(fact.claimId, { decision: "APPROVE", correctedStatement: wording.trim() })}
+                >
+                  {copy.useWording}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setEditing(false);
+                    setWording("");
+                  }}
+                >
+                  {copy.cancel}
+                </Button>
+              </>
             ) : (
               <Button type="button" onClick={() => choose(fact.claimId, { decision: "APPROVE" })}>
                 {copy.keepFact}
@@ -260,10 +275,7 @@ export function StoryReview({
           type="button"
           variant="ghost"
           disabled={pending}
-          onClick={() => {
-            const rejected = Object.fromEntries(ids.map((id) => [id, { decision: "REJECT" as const }]));
-            void save(false, rejected);
-          }}
+          onClick={() => setConfirmLeave(true)}
         >
           {copy.leaveStory}
         </Button>
@@ -274,6 +286,32 @@ export function StoryReview({
         </p>
       ) : null}
       {approvedSection}
+      <Dialog
+        open={confirmLeave}
+        title={copy.confirmLeaveStoryTitle}
+        onClose={pending ? () => undefined : () => setConfirmLeave(false)}
+        footer={
+          <>
+            <Button type="button" variant="ghost" disabled={pending} onClick={() => setConfirmLeave(false)}>
+              {copy.cancel}
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={pending}
+              onClick={() => {
+                setConfirmLeave(false);
+                const rejected = Object.fromEntries(ids.map((id) => [id, { decision: "REJECT" as const }]));
+                void save(false, rejected);
+              }}
+            >
+              {copy.leaveStory}
+            </Button>
+          </>
+        }
+      >
+        <p className={styles.status}>{copy.confirmLeaveStoryBody}</p>
+      </Dialog>
     </div>
   );
 }

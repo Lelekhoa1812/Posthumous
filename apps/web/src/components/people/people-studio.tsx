@@ -1,13 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { PeopleListResponse } from "@posthumous/contracts";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { MemorialRole, MembershipRole, PeopleListResponse } from "@posthumous/contracts";
+import { useLocale } from "@/components/locale/locale-provider";
 import type { PeopleMessages } from "@/lib/i18n/people";
+import { reasonText } from "@/lib/i18n/messages";
+import { roleLabel } from "@/lib/memorial-labels";
 import { api } from "@/lib/client-api";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { StepUpDialog } from "@/components/step-up/step-up-dialog";
 import pageStyles from "@/components/app/page.module.css";
 import styles from "./people.module.css";
+
+const MEMBERSHIP_ROLE_MAP: Record<MembershipRole, MemorialRole> = {
+  OWNER: "keeper",
+  SUBJECT: "self",
+  EXECUTOR: "executor",
+  CONTRIBUTOR: "contributor",
+  REVIEWER: "reviewer",
+  VIEWER: "listener",
+  TRUST_OPERATOR: "operator",
+};
 
 type Props = {
   subjectId: string;
@@ -17,6 +31,7 @@ type Props = {
 };
 
 export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
+  const { locale, messages: t } = useLocale();
   const [rows, setRows] = useState(initial.items);
   const [audiences] = useState(initial.audiences);
   const [inviteLabel, setInviteLabel] = useState("");
@@ -24,10 +39,25 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
   const [allowTalk, setAllowTalk] = useState(false);
   const [freshLink, setFreshLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<{ kind: "stop" | "remove"; id: string; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stepUpRetry, setStepUpRetry] = useState<{ run: () => Promise<void> } | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const formatError = useCallback(
+    (code: string) => (code === "offline" ? t.errOffline : reasonText(locale, code)),
+    [locale, t.errOffline],
+  );
 
   const reload = useCallback(async () => {
     const res = await api<PeopleListResponse>(`/memorials/${subjectId}/people`);
@@ -54,11 +84,15 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
         setStepUpRetry({ run: () => createInvitation(payload) });
         return;
       }
-      setError(res.code);
+      setError(formatError(res.code));
       return;
     }
     const token = res.data.token;
-    if (token) setFreshLink(`${siteOrigin}/invite/${token}`);
+    if (token) {
+      setFreshLink(`${siteOrigin}/invite/${token}`);
+      setCopied(false);
+      setCopyStatus(null);
+    }
     await reload();
   }
 
@@ -73,9 +107,20 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
 
   async function copyLink() {
     if (!freshLink) return;
-    await navigator.clipboard.writeText(freshLink);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(freshLink);
+      setCopied(true);
+      setCopyStatus(copy.inviteCopied);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+        setCopyStatus(null);
+      }, 2000);
+    } catch {
+      setCopied(false);
+      setCopyStatus(copy.inviteCopyFailed);
+    }
   }
 
   async function shareLink() {
@@ -97,7 +142,7 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
         setStepUpRetry({ run: () => revokeInvite(id) });
         return;
       }
-      setError(res.code);
+      setError(formatError(res.code));
       return;
     }
     await reload();
@@ -114,7 +159,7 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
         return;
       }
       setConfirm(null);
-      setError(res.code);
+      setError(formatError(res.code));
       return;
     }
     setConfirm(null);
@@ -132,7 +177,7 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
         return;
       }
       setConfirm(null);
-      setError(res.code);
+      setError(formatError(res.code));
       return;
     }
     setConfirm(null);
@@ -196,81 +241,100 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
               <Button variant="secondary" onClick={() => void copyLink()}>
                 {copied ? copy.inviteCopied : copy.inviteCopy}
               </Button>
-              {"share" in navigator ? (
+              {typeof navigator !== "undefined" && "share" in navigator ? (
                 <Button variant="ghost" onClick={() => void shareLink()}>
                   {copy.inviteShare}
                 </Button>
               ) : null}
             </div>
+            <p className={styles.status} role="status" aria-live="polite">
+              {copyStatus ?? ""}
+            </p>
           </div>
         ) : null}
-        {error ? <p role="alert">{error}</p> : null}
+        {error ? (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        ) : null}
       </section>
 
       <section className={pageStyles.panel} aria-labelledby="people-list-heading">
         <h2 id="people-list-heading" className={pageStyles.sectionTitle}>
           {copy.peopleTitle}
         </h2>
-        <div style={{ overflowX: "auto" }}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>{copy.colName}</th>
-                <th>{copy.colAudience}</th>
-                <th>{copy.colTalk}</th>
-                <th>{copy.colRole}</th>
-                <th><span className={pageStyles.srOnly}>Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.invitationId ?? row.membershipId ?? row.displayName}>
-                  <td>
-                    {row.displayName}
-                    {row.kind === "pending" ? (
-                      <p className={styles.hint}>
-                        {copy.invitePending}
-                        {row.inviteExpiresAt ? ` · ${copy.inviteExpires}` : ""}
-                      </p>
-                    ) : null}
-                  </td>
-                  <td>{row.audienceName ?? "—"}</td>
-                  <td>
-                    {row.talk.memorialText || row.talk.memorialVoice ? copy.talkOn : copy.talkOff}
-                  </td>
-                  <td>{row.kind === "pending" ? copy.invitePending : row.role}</td>
-                  <td>
-                    <div className={styles.rowActions}>
-                      {row.kind === "pending" && row.invitationId ? (
-                        <Button variant="ghost" onClick={() => void revokeInvite(row.invitationId!)} disabled={busy}>
-                          {copy.revokeInvite}
-                        </Button>
-                      ) : null}
-                      {row.kind === "member" && row.membershipId && (row.talk.memorialText || row.talk.memorialVoice) ? (
-                        <Button
-                          variant="secondary"
-                          onClick={() => setConfirm({ kind: "stop", id: row.membershipId!, name: row.displayName })}
-                          disabled={busy}
-                        >
-                          {copy.stopTalk}
-                        </Button>
-                      ) : null}
-                      {row.kind === "member" && row.membershipId ? (
-                        <Button
-                          variant="danger"
-                          onClick={() => setConfirm({ kind: "remove", id: row.membershipId!, name: row.displayName })}
-                          disabled={busy}
-                        >
-                          {copy.removeMember}
-                        </Button>
-                      ) : null}
-                    </div>
-                  </td>
+        {rows.length === 0 ? (
+          <p className={pageStyles.muted}>{copy.peopleEmpty}</p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>{copy.colName}</th>
+                  <th>{copy.colAudience}</th>
+                  <th>{copy.colTalk}</th>
+                  <th>{copy.colRole}</th>
+                  <th>
+                    <span className={pageStyles.srOnly}>{copy.colActions}</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.invitationId ?? row.membershipId ?? row.displayName}>
+                    <td>
+                      {row.displayName}
+                      {row.kind === "pending" ? (
+                        <p className={styles.hint}>
+                          {copy.invitePending}
+                          {row.inviteExpiresAt ? ` · ${copy.inviteExpires}` : ""}
+                        </p>
+                      ) : null}
+                    </td>
+                    <td>{row.audienceName ?? "—"}</td>
+                    <td>
+                      {row.talk.memorialText || row.talk.memorialVoice ? copy.talkOn : copy.talkOff}
+                    </td>
+                    <td>
+                      {row.kind === "pending"
+                        ? copy.invitePending
+                        : row.role
+                          ? roleLabel(t, MEMBERSHIP_ROLE_MAP[row.role])
+                          : "—"}
+                    </td>
+                    <td>
+                      <div className={styles.rowActions}>
+                        {row.kind === "pending" && row.invitationId ? (
+                          <Button variant="ghost" onClick={() => void revokeInvite(row.invitationId!)} disabled={busy}>
+                            {copy.revokeInvite}
+                          </Button>
+                        ) : null}
+                        {row.kind === "member" && row.membershipId && (row.talk.memorialText || row.talk.memorialVoice) ? (
+                          <Button
+                            variant="secondary"
+                            onClick={() => setConfirm({ kind: "stop", id: row.membershipId!, name: row.displayName })}
+                            disabled={busy}
+                          >
+                            {copy.stopTalk}
+                          </Button>
+                        ) : null}
+                        {row.kind === "member" && row.membershipId ? (
+                          <Button
+                            variant="danger"
+                            onClick={() => setConfirm({ kind: "remove", id: row.membershipId!, name: row.displayName })}
+                            disabled={busy}
+                          >
+                            {copy.removeMember}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       {stepUpRetry ? (
@@ -287,51 +351,25 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
         />
       ) : null}
 
-      {confirm && !stepUpRetry ? (
-        <MotionDialog
-          title={confirm.kind === "stop" ? copy.confirmStopTitle : copy.confirmRemoveTitle}
-          body={confirm.kind === "stop" ? copy.confirmStopBody : copy.confirmRemoveBody}
-          onCancel={() => setConfirm(null)}
-          onConfirm={() => void runConfirm()}
-          yes={copy.yesContinue}
-          cancel={copy.cancel}
-          busy={busy}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-function MotionDialog(props: {
-  title: string;
-  body: string;
-  yes: string;
-  cancel: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-  busy: boolean;
-}) {
-  const { onCancel } = props;
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCancel();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onCancel]);
-
-  return (
-    <div role="dialog" aria-modal="true" aria-labelledby="confirm-title" className={styles.dialog}>
-      <h3 id="confirm-title">{props.title}</h3>
-      <p className={pageStyles.muted}>{props.body}</p>
-      <div className={styles.linkActions}>
-        <Button variant="danger" onClick={props.onConfirm} disabled={props.busy}>
-          {props.yes}
-        </Button>
-        <Button variant="ghost" onClick={props.onCancel}>
-          {props.cancel}
-        </Button>
-      </div>
+      <Dialog
+        open={Boolean(confirm && !stepUpRetry)}
+        title={confirm?.kind === "stop" ? copy.confirmStopTitle : copy.confirmRemoveTitle}
+        onClose={busy ? () => undefined : () => setConfirm(null)}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setConfirm(null)} disabled={busy}>
+              {copy.cancel}
+            </Button>
+            <Button variant="danger" onClick={() => void runConfirm()} disabled={busy}>
+              {copy.yesContinue}
+            </Button>
+          </>
+        }
+      >
+        <p className={pageStyles.muted}>
+          {confirm?.kind === "stop" ? copy.confirmStopBody : copy.confirmRemoveBody}
+        </p>
+      </Dialog>
     </div>
   );
 }

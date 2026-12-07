@@ -31,8 +31,18 @@ describe("V3-8 English spoken text", () => {
     expect(spokenText("We had 1500 guests", "en")).toBe("We had one thousand five hundred guests");
   });
 
-  it("reads dates as an ordinal day, month and year", () => {
+  it("reads dates as an ordinal day, month and year (UK and US formats)", () => {
     expect(spokenText("Died 12 March 2026.", "en")).toBe("Died twelfth of March twenty twenty-six.");
+    expect(spokenText("Launched December 21, 1968.", "en")).toBe("Launched December twenty-first, nineteen sixty-eight.");
+    expect(spokenText("On July 4 we gathered.", "en")).toBe("On July fourth we gathered.");
+  });
+
+  it("reads standalone 4-digit years (1800-2099), decades, clock times, and strips decorative ASCII quotes", () => {
+    expect(spokenText("Apollo 8 flew 1968.", "en")).toBe("Apollo eight flew nineteen sixty-eight.");
+    expect(spokenText("It cost $1950 then.", "en")).toBe("It cost one thousand nine hundred fifty dollars then.");
+    expect(spokenText("Back in the 1960s and 2000s.", "en")).toBe("Back in the nineteen sixties and two thousands.");
+    expect(spokenText("We left at 10:15 AM and returned at 7:05 p.m.", "en")).toBe("We left at ten fifteen AM and returned at seven oh five PM");
+    expect(spokenText('She wrote: "It was a good day."', "en")).toBe("She wrote: It was a good day.");
   });
 
   it("expands common abbreviations so they do not split sentences", () => {
@@ -79,6 +89,12 @@ describe("V3-8 Vietnamese spoken text and number tables", () => {
   it("expands TP.HCM and v.v.", () => {
     expect(spokenText("ở TP.HCM, v.v.", "vi")).toBe("ở Thành phố Hồ Chí Minh, vân vân");
     expect(spokenText("TP HCM", "vi")).toBe("Thành phố Hồ Chí Minh");
+  });
+
+  it("reads Vietnamese slash dates and year ranges", () => {
+    expect(spokenText("Sinh ngày 3/3/1979.", "vi")).toBe("Sinh ngày ba tháng ba năm một nghìn chín trăm bảy mươi chín.");
+    expect(spokenText("Từ 3/3/1979 đến nay.", "vi")).toBe("Từ ngày ba tháng ba năm một nghìn chín trăm bảy mươi chín đến nay.");
+    expect(spokenText("Giai đoạn 1975-1980 rất khó khăn.", "vi")).toBe("Giai đoạn một nghìn chín trăm bảy mươi lăm đến một nghìn chín trăm tám mươi rất khó khăn.");
   });
 
   it("passes plain text through unchanged", () => {

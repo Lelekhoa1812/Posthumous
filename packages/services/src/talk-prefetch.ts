@@ -1,10 +1,17 @@
 import { createHash } from "node:crypto";
 import {
+  HISTORY_TURNS,
   extractQuery,
+  isContextDependent,
   loadApprovedStyle,
+  priorSegmentIdsFrom,
+  priorTurnsFrom,
+  retrievalText,
   retrieve,
   type EvidencePack,
+  type PriorTurnRow,
   type RetrieveFn,
+  type RetrieveOptions,
   type TurnScope,
 } from "@posthumous/answer";
 import { UuidSchema } from "@posthumous/contracts";
@@ -50,6 +57,14 @@ export type PrefetchedTalkContext = {
   style: StyleProfile | null;
   policyEpoch: number;
   expiresAt: number;
+  /** Latest committed turn id at prefetch time, or null when no committed turns exist yet. */
+  lastTurnId: string | null;
+  /** Raw lookup text used for embedding & retrieval (equals `retrievalText` on context-dependent follow-ups). */
+  lookupRaw: string;
+  /** Normalised lookup text matching `normalisePrefetchText(lookupRaw)`. */
+  lookupText: string;
+  /** True when the prefetched retrieval expanded a context-dependent follow-up with prior turn history. */
+  contextDependent: boolean;
 };
 
 export type TalkPrefetchTestRuntime = {
@@ -127,18 +142,20 @@ function countWords(text: string): number {
 }
 
 /**
- * Computes the SHA-256 cache digest bound to `(accountId, sessionId, policyEpoch, normalise(text))`.
- * A `policy_epoch` bump or different account/session always hashes to a distinct key.
+ * Computes the SHA-256 cache digest bound to `(accountId, sessionId, policyEpoch, lastTurnId, normalise(text))`.
+ * A `policy_epoch` bump, newly committed turn, or different account/session always hashes to a distinct key.
  */
 export function prefetchCacheKey(input: {
   accountId: string;
   sessionId: string;
   policyEpoch: number;
+  lastTurnId?: string | null;
   text: string;
 }): string {
   const normalised = normalisePrefetchText(input.text);
+  const turnToken = input.lastTurnId ?? "";
   return createHash("sha256")
-    .update(`${input.accountId}|${input.sessionId}|${input.policyEpoch}|${normalised}`, "utf8")
+    .update(`${input.accountId}|${input.sessionId}|${input.policyEpoch}|${turnToken}|${normalised}`, "utf8")
     .digest("hex");
 }
 
@@ -232,7 +249,7 @@ export async function prefetchTalkContext(
       throw new ServiceError("forbidden", "talk_closed");
     }
 
-    const [subject, snapshot, memberships, grants] = await Promise.all([
+    const [subject, snapshot, memberships, grants, recentTurnsDesc] = await Promise.all([
       tx
         .selectFrom("subjects")
         .select(["id", "workspace_id", "active_snapshot_id", "lifecycle_state", "policy_epoch"])
@@ -258,6 +275,16 @@ export async function prefetchTalkContext(
         .where("grantee_account_id", "=", actor.accountId)
         .where("subject_id", "=", session.subject_id)
         .execute(),
+      tx
+        .selectFrom("turns")
+        .select(["id", "request_id", "input_text", "output_envelope"])
+        .where("session_id", "=", session.id)
+        .where("state", "=", "COMMITTED")
+        .where("policy_epoch", "=", session.policy_epoch)
+        .orderBy("seq", "desc")
+        .limit(HISTORY_TURNS)
+        .execute()
+        .catch(() => []),
     ]);
 
     if (!subject) {
@@ -288,6 +315,9 @@ export async function prefetchTalkContext(
       throw new ServiceError("forbidden", "talk_closed");
     }
 
+    const lastTurnId = typeof recentTurnsDesc[0]?.id === "string" ? recentTurnsDesc[0].id : null;
+    const historyRows: PriorTurnRow[] = [...recentTurnsDesc].reverse();
+
     return {
       sessionId: session.id,
       subjectId: session.subject_id,
@@ -296,6 +326,8 @@ export async function prefetchTalkContext(
       policyEpoch: subjectEpoch,
       embeddingModelId: snapshot?.embedding_model_id ?? DEFAULT_EMBEDDING_MODEL_ID,
       personaVersionId: snapshot?.persona_version_id ?? null,
+      lastTurnId,
+      historyRows,
     };
   });
 
@@ -303,7 +335,21 @@ export async function prefetchTalkContext(
     throw new ServiceError("conflict", "turn_cancelled");
   }
 
-  const query = extractQuery(validated.text);
+  // Match runTurn's context-dependent query expansion & prior-segment diversity under the same policy_epoch
+  // so T7 speculative prefetch hits cleanly on multi-turn follow-ups as well as standalone questions.
+  const history = priorTurnsFrom(authContext.historyRows);
+  const contextDependent = history.length > 0 && isContextDependent(validated.text, validated.locale, history);
+  const lookupRaw = contextDependent ? retrievalText(validated.text, history, validated.locale) : validated.text;
+  const query = extractQuery(lookupRaw);
+  const priorSegmentIds = history.length > 0 ? priorSegmentIdsFrom(authContext.historyRows) : [];
+  const retrieveOptions: RetrieveOptions | undefined =
+    history.length > 0 && (contextDependent || priorSegmentIds.length > 0)
+      ? {
+          ...(contextDependent ? { history, locale: validated.locale } : {}),
+          ...(priorSegmentIds.length > 0 ? { priorSegmentIds } : {}),
+        }
+      : undefined;
+
   const retrieveFn: RetrieveFn = testRuntime.retrieve ?? retrieve;
   const loadStyleFn = testRuntime.loadStyle ?? loadApprovedStyle;
 
@@ -317,7 +363,7 @@ export async function prefetchTalkContext(
     : Promise.resolve(null);
 
   const packPromise: Promise<EvidencePack | null> = (async () => {
-    const embedding = await embedPrefetchQuery(validated.text, {
+    const embedding = await embedPrefetchQuery(lookupRaw, {
       signal: opts?.signal,
       deadlineMs: EMBED_DEADLINE_MS,
     });
@@ -330,7 +376,9 @@ export async function prefetchTalkContext(
       policyEpoch: authContext.policyEpoch,
       embeddingModelId: authContext.embeddingModelId,
     };
-    return withActor(actor, (tx) => retrieveFn(tx, scope, query, embedding));
+    return withActor(actor, (tx) =>
+      retrieveOptions ? retrieveFn(tx, scope, query, embedding, retrieveOptions) : retrieveFn(tx, scope, query, embedding),
+    );
   })();
 
   const [pack, style] = await Promise.all([packPromise, stylePromise]);
@@ -343,6 +391,7 @@ export async function prefetchTalkContext(
     accountId: actor.accountId,
     sessionId: authContext.sessionId,
     policyEpoch: authContext.policyEpoch,
+    lastTurnId: authContext.lastTurnId,
     text: validated.text,
   });
   storePrefetchEntry(
@@ -352,6 +401,10 @@ export async function prefetchTalkContext(
       style,
       policyEpoch: authContext.policyEpoch,
       expiresAt: storedAt + TALK_PREFETCH_TTL_MS,
+      lastTurnId: authContext.lastTurnId,
+      lookupRaw,
+      lookupText: normalisePrefetchText(lookupRaw),
+      contextDependent,
     },
     storedAt,
   );
@@ -364,15 +417,16 @@ export async function prefetchTalkContext(
 }
 
 /**
- * Consumes and removes a warm speculative context matching `(accountId, sessionId, policyEpoch, text)`.
+ * Consumes and removes a warm speculative context matching `(accountId, sessionId, policyEpoch, lastTurnId, text)`.
  *
  * Always deletes the entry on lookup (whether hit or expired) so packs are single-use and never
- * linger in memory. Returns `null` on cold miss, different instance, bumped `policyEpoch`, or expiry.
+ * linger in memory. Returns `null` on cold miss, different instance, bumped `policyEpoch`, new committed turn, or expiry.
  */
 export function consumePrefetchedTalkContext(input: {
   accountId: string;
   sessionId: string;
   policyEpoch: number;
+  lastTurnId?: string | null;
   text: string;
 }): PrefetchedTalkContext | null {
   const key = prefetchCacheKey(input);

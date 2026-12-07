@@ -1,4 +1,5 @@
 import { ServiceError, speakTalkLine, streamTalkLinePcm } from "@posthumous/services";
+import { waitUntil } from "@vercel/functions";
 import { handle, problem } from "@/lib/api";
 import { NextResponse } from "next/server";
 
@@ -28,6 +29,10 @@ export async function GET(
 
       if (streamMode === "pcm") {
         const streamed = await streamTalkLinePcm(actor, payload, { signal: request.signal });
+        if (streamed.done) {
+          // Keep the serverless invocation alive until post-stream cache write and quota overrun recording settle.
+          waitUntil(streamed.done.catch(() => undefined));
+        }
         return new NextResponse(streamed.stream as BodyInit, {
           status: 200,
           headers: {

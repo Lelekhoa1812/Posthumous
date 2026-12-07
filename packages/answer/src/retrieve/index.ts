@@ -1,5 +1,21 @@
-export { analyzeCandidate, explainRetrieval, retrieve } from "./retrieve";
+export {
+  PRIOR_SEGMENT_DIVERSITY_PENALTY,
+  analyzeCandidate,
+  applyPriorSegmentPenalty,
+  explainRetrieval,
+  retrieve,
+} from "./retrieve";
 export type { RetrieveOptions, RetrievalPlans, RetrievalTimings, RetrievalTrace, StatementSample } from "./retrieve";
+export {
+  HISTORY_TURNS,
+  isContextDependent,
+  priorSegmentIdsFrom,
+  priorSpokenQuotes,
+  priorTurnsFrom,
+  retrievalText,
+  type PriorTurn,
+  type PriorTurnRow,
+} from "../context";
 export {
   applyDiversity,
   collapseClaimsIntoWindows,

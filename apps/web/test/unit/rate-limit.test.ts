@@ -126,12 +126,18 @@ describe("sliding-window rate limiter", () => {
     expect(mockRedisState.keysTouched).toHaveLength(0);
   });
 
-  it("fails open on Redis errors and logs only the error name (Invariant 7)", async () => {
+  it("falls back to a bounded in-process token bucket on Redis errors and logs only the error name (Invariant 7)", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       mockRedisState.setFail(new TypeError("secret-token-should-not-log"));
-      const res = await checkRateLimit({ key: "talk:metrics:acct-1", limit: 5, windowSec: 60 });
-      expect(res).toEqual({ allowed: true, remaining: 5, retryAfterSec: 0 });
+      const r1 = await checkRateLimit({ key: "talk:metrics:acct-1", limit: 2, windowSec: 60 });
+      const r2 = await checkRateLimit({ key: "talk:metrics:acct-1", limit: 2, windowSec: 60 });
+      const r3 = await checkRateLimit({ key: "talk:metrics:acct-1", limit: 2, windowSec: 60 });
+      expect(r1).toEqual({ allowed: true, remaining: 1, retryAfterSec: 0 });
+      expect(r2).toEqual({ allowed: true, remaining: 0, retryAfterSec: 0 });
+      expect(r3.allowed).toBe(false);
+      expect(r3.remaining).toBe(0);
+      expect(r3.retryAfterSec).toBeGreaterThanOrEqual(1);
       expect(errSpy).toHaveBeenCalledWith("rate_limit_error", { name: "TypeError" });
       expect(JSON.stringify(errSpy.mock.calls)).not.toContain("secret-token-should-not-log");
       expect(JSON.stringify(errSpy.mock.calls)).not.toContain("acct-1");
@@ -188,6 +194,29 @@ describe("sliding-window rate limiter", () => {
       headers: { "x-real-ip": ip },
     });
     expect(hashClientIp(fromRealIp)).toBe(expected);
+
+    // Prefers x-vercel-forwarded-for > x-real-ip > x-forwarded-for so spoofed XFF cannot bypass limits.
+    const vercelIp = "198.51.100.10";
+    const realIp = "198.51.100.20";
+    const spoofedXff = "198.51.100.99";
+    const withVercel = new Request("https://app.example.test/api/v1/invitations/peek", {
+      method: "POST",
+      headers: {
+        "x-vercel-forwarded-for": `${vercelIp}, 10.0.0.1`,
+        "x-real-ip": realIp,
+        "x-forwarded-for": spoofedXff,
+      },
+    });
+    expect(hashClientIp(withVercel)).toBe(createHash("sha256").update(vercelIp).digest("hex"));
+
+    const withRealOverXff = new Request("https://app.example.test/api/v1/invitations/peek", {
+      method: "POST",
+      headers: {
+        "x-real-ip": realIp,
+        "x-forwarded-for": spoofedXff,
+      },
+    });
+    expect(hashClientIp(withRealOverXff)).toBe(createHash("sha256").update(realIp).digest("hex"));
 
     const fallback = new Request("https://app.example.test/api/v1/invitations/peek", {
       method: "POST",

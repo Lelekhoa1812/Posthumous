@@ -464,4 +464,23 @@ describe("Wave 13B drainPendingExtractions", () => {
     expect(result).toEqual({ scanned: 0, processed: 0, failed: 0 });
     expect(mockRunClaimExtraction).not.toHaveBeenCalled();
   });
+
+  it("stops sequential extractions once deadlineMs is reached so the 60s cron budget is respected", async () => {
+    mockDb.pendingExtractions = [
+      { job_id: makeUuid("e300", 1), workspace_id: WS, subject_id: SUBJECT, asset_id: makeUuid("f300", 1) },
+      { job_id: makeUuid("e300", 2), workspace_id: WS, subject_id: SUBJECT, asset_id: makeUuid("f300", 2) },
+    ];
+    const nowSpy = vi.spyOn(Date, "now");
+    try {
+      // 1st call (pre-query check): t=1000, 2nd call (before job 1): t=1000, 3rd call (before job 2): t=5000 (past deadline 2000).
+      nowSpy.mockReturnValueOnce(1000).mockReturnValueOnce(1000).mockReturnValueOnce(5000);
+      mockRunClaimExtraction.mockResolvedValue({ claims: 1 });
+
+      const result = await storiesService.drainPendingExtractions({ limit: 3, deadlineMs: 2000 });
+      expect(result).toEqual({ scanned: 2, processed: 1, failed: 0 });
+      expect(mockRunClaimExtraction).toHaveBeenCalledTimes(1);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });

@@ -26,7 +26,7 @@ import {
   type Provider,
 } from "./catalog";
 import { keyFingerprint, keyHint, loadProviderKeys } from "./keys";
-import { registerSecrets, redact } from "./redact";
+import { addSecrets, redact } from "./redact";
 import { AllBusy, Exhausted, NotConfigured, RouterError, SchemaViolation } from "./errors";
 import type { RouterStateStore } from "./state/types";
 import {
@@ -114,7 +114,7 @@ export function createRouter(deps: RouterDeps): Router {
     const provider = getProvider(providerName);
     const keys = loadProviderKeys(provider, deps.env);
     if (!keys.length) throw new NotConfigured(`no key (${keyHint(provider)})`);
-    registerSecrets(keys);
+    addSecrets(keys);
     const baseURL = resolveBaseUrl(provider, deps.env);
     if (!baseURL) throw new NotConfigured(`no endpoint for ${provider.name}`);
 
@@ -156,192 +156,215 @@ export function createRouter(deps: RouterDeps): Router {
         let reshapes = 0;
         let tried = 0;
         let reuseFp: string | null = null;
+        let heldFp: string | null = null;
         let repairs = 0;
         let truncations = 0;
         let loops = 0;
         let repair: Message[] = [];
 
-        while (tried < MAX_KEYS_PER_MODEL && dispatched < maxDispatch) {
-          if (opts.signal?.aborted) throw new RouterError("aborted");
-          if (nowFn() >= deadlineMs) throw new Exhausted(`budget spent; last: ${last}`);
-          opts.checkpoint?.();
+        const releaseHeld = async () => {
+          if (!heldFp) return;
+          const toRelease = heldFp;
+          heldFp = null;
+          await deps.store.release({ provider, fp: toRelease }).catch(() => undefined);
+        };
 
-          const nowMs = nowFn();
-          const attemptDeadline = Math.min(deadlineMs, nowMs + ATTEMPT_BUDGET_S * 1000);
-          let fp: string;
-          try {
-            if (reuseFp) {
-              fp = reuseFp;
-              reuseFp = null;
-            } else {
-              fp = await acquireKey(
-                provider,
-                model,
-                keys.map((s) => ({ fp: keyFingerprint(s), secret: s })),
-                attemptDeadline,
-                nowMs,
-                opts.signal,
-              );
-            }
-          } catch (e) {
-            if (e instanceof AllBusy) {
-              last = String(e);
-              waitable = true;
-              break;
-            }
-            throw e;
-          }
-          const key = fpToKey.get(fp);
-          if (!key) continue;
-          tried++;
-          dispatched++;
+        try {
+          while (tried < MAX_KEYS_PER_MODEL && dispatched < maxDispatch) {
+            if (opts.signal?.aborted) throw new RouterError("aborted");
+            if (nowFn() >= deadlineMs) throw new Exhausted(`budget spent; last: ${last}`);
+            opts.checkpoint?.();
 
-          const bodyOpts: BodyOpts = {
-            thinking: opts.thinking ?? false,
-            maxTokens: opts.maxTokens ?? 16384,
-            ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
-            schema: opts.schema ?? null,
-            schemaName: opts.schemaName ?? "output",
-            tools: null,
-            ...(opts.reasoningEffort ? { reasoningEffort: opts.reasoningEffort } : {}),
-          };
-          const msgs = prepareMessages(provider, messages, opts.schema ?? null, shape, false, repair);
-          const t0 = nowFn();
-          const out = await runAttempt({
-            provider,
-            model,
-            key,
-            keyFp: fp,
-            baseURL,
-            messages: msgs,
-            opts: bodyOpts,
-            shape,
-            deadlineMs: attemptDeadline,
-            nowMs: t0,
-            fetch: fetchFn,
-            store: deps.store,
-            allFps,
-            signal: opts.signal,
-            checkpoint: opts.checkpoint,
-            onDelta: (text) => {
-              /* noop — stream yields below */
-            },
-          });
-          await deps.store.release({ provider, fp });
-
-          const rec: AttemptRecord = {
-            model,
-            provider: provider.name,
-            keyFp: fp,
-            status: out.status,
-            outcome: out.kind,
-            reason: redact(out.reason),
-            elapsedMs: nowFn() - t0,
-          };
-          attempts.push(rec);
-          opts.onAttempt?.(rec);
-          yield { type: "attempt", attempt: rec };
-          if (opts.signal?.aborted) throw new RouterError("aborted");
-
-          if (out.kind === "ok" && out.reply) {
-            await deps.store.clearOverload({ provider, model });
-            const text = carried ? joinContinuation(carried, out.raw ?? out.reply.text) : out.reply.text;
-            let parsed: unknown;
-            if (opts.schema) {
-              try {
-                parsed = JSON.parse(jsonSlice(text, opts.schema));
-              } catch {
-                parsed = undefined;
+            const nowMs = nowFn();
+            const attemptDeadline = Math.min(deadlineMs, nowMs + ATTEMPT_BUDGET_S * 1000);
+            let fp: string;
+            try {
+              if (reuseFp) {
+                fp = reuseFp;
+                reuseFp = null;
+              } else {
+                fp = await acquireKey(
+                  provider,
+                  model,
+                  keys.map((s) => ({ fp: keyFingerprint(s), secret: s })),
+                  attemptDeadline,
+                  nowMs,
+                  opts.signal,
+                );
+                heldFp = fp;
               }
+            } catch (e) {
+              if (e instanceof AllBusy) {
+                last = String(e);
+                waitable = true;
+                break;
+              }
+              throw e;
             }
-            const reply: Reply = {
-              ...out.reply,
-              text,
-              json: parsed,
-              attempts,
-              elapsedMs: nowFn() - callStart,
+            const key = fpToKey.get(fp);
+            if (!key) {
+              await releaseHeld();
+              continue;
+            }
+            tried++;
+            dispatched++;
+
+            const bodyOpts: BodyOpts = {
+              thinking: opts.thinking ?? false,
+              maxTokens: opts.maxTokens ?? 16384,
+              ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
+              schema: opts.schema ?? null,
+              schemaName: opts.schemaName ?? "output",
+              tools: null,
+              ...(opts.reasoningEffort ? { reasoningEffort: opts.reasoningEffort } : {}),
             };
-            yield { type: "done", reply };
-            return;
-          }
+            const msgs = prepareMessages(provider, messages, opts.schema ?? null, shape, false, repair);
+            const t0 = nowFn();
+            const out = await runAttempt({
+              provider,
+              model,
+              key,
+              keyFp: fp,
+              baseURL,
+              messages: msgs,
+              opts: bodyOpts,
+              shape,
+              deadlineMs: attemptDeadline,
+              nowMs: t0,
+              fetch: fetchFn,
+              store: deps.store,
+              allFps,
+              signal: opts.signal,
+              checkpoint: opts.checkpoint,
+              onDelta: (text) => {
+                /* noop — stream yields below */
+              },
+            });
 
-          last = out.reason;
-          lastInvalid = Boolean(out.invalid);
-          if (out.status != null && RATE_STATUSES.has(out.status)) {
-            waitable = true;
-            rateSeen = true;
-          }
-          if (out.network) waitable = true;
+            const rec: AttemptRecord = {
+              model,
+              provider: provider.name,
+              keyFp: fp,
+              status: out.status,
+              outcome: out.kind,
+              reason: redact(out.reason),
+              elapsedMs: nowFn() - t0,
+            };
+            attempts.push(rec);
+            opts.onAttempt?.(rec);
+            yield { type: "attempt", attempt: rec };
+            if (opts.signal?.aborted) throw new RouterError("aborted");
 
-          if (out.kind === "cut") {
-            cuts++;
-            if (cuts > MAX_CONTINUATIONS) throw new RouterError("continuation limit");
-            carried += out.partial ?? "";
-            messages = [
-              ...baseMessages,
-              { role: "assistant", content: carried },
-              { role: "user", content: CONTINUE_PROMPT },
-            ];
-            deadlineMs =
-              opts.deadlineMs != null ? Math.min(nowFn() + budgetMs, hardEnd) : nowFn() + budgetMs;
-            dispatched--;
-            tried--;
-            continue;
-          }
-          if (out.kind === "budget") break;
-          if (out.kind === "reshape") {
-            reshapes++;
-            if (reshapes > MAX_RESHAPES) {
-              await deps.store.demote({ provider, model, untilMs: nowFn() + DEMOTE_S * 1000 });
-              dead.add(model);
+            if (out.kind === "ok" && out.reply) {
+              await releaseHeld();
+              await deps.store.clearOverload({ provider, model });
+              const text = carried ? joinContinuation(carried, out.raw ?? out.reply.text) : out.reply.text;
+              let parsed: unknown;
+              if (opts.schema) {
+                try {
+                  parsed = JSON.parse(jsonSlice(text, opts.schema));
+                } catch {
+                  parsed = undefined;
+                }
+              }
+              const reply: Reply = {
+                ...out.reply,
+                text,
+                json: parsed,
+                attempts,
+                elapsedMs: nowFn() - callStart,
+              };
+              yield { type: "done", reply };
+              return;
+            }
+
+            last = out.reason;
+            lastInvalid = Boolean(out.invalid);
+            if (out.status != null && RATE_STATUSES.has(out.status)) {
+              waitable = true;
+              rateSeen = true;
+            }
+            if (out.network) waitable = true;
+
+            if (out.kind === "cut") {
+              await releaseHeld();
+              cuts++;
+              if (cuts > MAX_CONTINUATIONS) throw new RouterError("continuation limit");
+              carried += out.partial ?? "";
+              messages = [
+                ...baseMessages,
+                { role: "assistant", content: carried },
+                { role: "user", content: CONTINUE_PROMPT },
+              ];
+              deadlineMs =
+                opts.deadlineMs != null ? Math.min(nowFn() + budgetMs, hardEnd) : nowFn() + budgetMs;
+              dispatched--;
+              tried--;
+              continue;
+            }
+            if (out.kind === "budget") {
+              await releaseHeld();
               break;
             }
-            shape = out.shape ?? shape;
-            tried--;
-            reuseFp = fp;
-            continue;
-          }
-          if (out.kind === "truncated" && repeatingTail(out.text ?? "")) {
-            if (loops < 1) {
-              loops++;
-              const unit = repeatingTail(out.text ?? "");
-              repair = [
-                { role: "assistant", content: (out.text ?? "").slice(0, 400) },
-                { role: "user", content: LOOP_PROMPT.replace("{unit}", unit) },
-              ];
+            if (out.kind === "reshape") {
+              reshapes++;
+              if (reshapes > MAX_RESHAPES) {
+                await releaseHeld();
+                await deps.store.demote({ provider, model, untilMs: nowFn() + DEMOTE_S * 1000 });
+                dead.add(model);
+                break;
+              }
+              shape = out.shape ?? shape;
               tried--;
               reuseFp = fp;
               continue;
             }
-            dead.add(model);
-            break;
-          }
-          if (
-            out.kind === "truncated" &&
-            truncations < MAX_TRUNCATION_RETRIES &&
-            (opts.maxTokens ?? 16384) < TRUNCATION_TOKEN_CAP
-          ) {
-            truncations++;
-            opts.maxTokens = Math.min(TRUNCATION_TOKEN_CAP, (opts.maxTokens ?? 16384) * 2);
-            tried--;
-            reuseFp = fp;
-            continue;
-          }
-          if (out.invalid && repairs < MAX_REPAIRS) {
-            repairs++;
-            if (repairs === 2 && shape.mode === "strict" && opts.schema) {
-              shape = { mode: "json_object", drop: shape.drop };
+            if (out.kind === "truncated" && repeatingTail(out.text ?? "")) {
+              if (loops < 1) {
+                loops++;
+                const unit = repeatingTail(out.text ?? "");
+                repair = [
+                  { role: "assistant", content: (out.text ?? "").slice(0, 400) },
+                  { role: "user", content: LOOP_PROMPT.replace("{unit}", unit) },
+                ];
+                tried--;
+                reuseFp = fp;
+                continue;
+              }
+              await releaseHeld();
+              dead.add(model);
+              break;
             }
-            repair = buildRepairMessages(out.text ?? "", out.reason);
-            tried--;
-            reuseFp = fp;
-            continue;
+            if (
+              out.kind === "truncated" &&
+              truncations < MAX_TRUNCATION_RETRIES &&
+              (opts.maxTokens ?? 16384) < TRUNCATION_TOKEN_CAP
+            ) {
+              truncations++;
+              opts.maxTokens = Math.min(TRUNCATION_TOKEN_CAP, (opts.maxTokens ?? 16384) * 2);
+              tried--;
+              reuseFp = fp;
+              continue;
+            }
+            if (out.invalid && repairs < MAX_REPAIRS) {
+              repairs++;
+              if (repairs === 2 && shape.mode === "strict" && opts.schema) {
+                shape = { mode: "json_object", drop: shape.drop };
+              }
+              repair = buildRepairMessages(out.text ?? "", out.reason);
+              tried--;
+              reuseFp = fp;
+              continue;
+            }
+            await releaseHeld();
+            if (out.kind === "model") {
+              if (out.demote) await deps.store.demote({ provider, model, untilMs: nowFn() + DEMOTE_S * 1000 });
+              if (out.status == null || !RATE_STATUSES.has(out.status)) dead.add(model);
+              break;
+            }
           }
-          if (out.kind === "model") {
-            if (out.demote) await deps.store.demote({ provider, model, untilMs: nowFn() + DEMOTE_S * 1000 });
-            if (out.status == null || !RATE_STATUSES.has(out.status)) dead.add(model);
-            break;
-          }
+        } finally {
+          await releaseHeld();
         }
       }
 

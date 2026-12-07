@@ -470,6 +470,8 @@ function isMissingPendingExtractionFn(err: unknown): boolean {
 export async function drainPendingExtractions(opts?: {
   limit?: number;
   graceSeconds?: number;
+  /** Epoch ms deadline after which no further sequential extractions are started (prevents cron overruns). */
+  deadlineMs?: number;
 }): Promise<ExtractionDrainResult> {
   const rawLimit = opts?.limit;
   const limit =
@@ -481,6 +483,11 @@ export async function drainPendingExtractions(opts?: {
     typeof rawGrace === "number" && Number.isFinite(rawGrace)
       ? Math.max(0, Math.min(3600, Math.floor(rawGrace)))
       : EXTRACTION_DRAIN_GRACE_SECONDS;
+  const deadlineMs =
+    typeof opts?.deadlineMs === "number" && Number.isFinite(opts.deadlineMs) ? opts.deadlineMs : null;
+  if (deadlineMs !== null && Date.now() >= deadlineMs) {
+    return { scanned: 0, processed: 0, failed: 0 };
+  }
 
   let candidates: PendingExtractionJobRow[] = [];
   try {
@@ -502,6 +509,9 @@ export async function drainPendingExtractions(opts?: {
   let failed = 0;
   const router = candidates.length > 0 ? storiesRouter() : null;
   for (const row of candidates) {
+    if (deadlineMs !== null && Date.now() >= deadlineMs) {
+      break;
+    }
     try {
       await runClaimExtraction(
         { workspaceId: row.workspace_id, subjectId: row.subject_id, jobId: row.job_id },

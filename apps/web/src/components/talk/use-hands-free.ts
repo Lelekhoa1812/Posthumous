@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TalkLocale } from "@/lib/i18n/talk";
-import { createEndpointer, type Endpointer, type EndpointOutput, type TurnEndReason } from "@/lib/talk/endpoint";
+import { createEndpointer, lexicalState, type Endpointer, type EndpointOutput, type TurnEndReason } from "@/lib/talk/endpoint";
 import { talkLatency } from "@/lib/talk/latency";
 import { createTalkPrefetcher, type TalkPrefetcher } from "@/lib/talk/prefetch";
-import { createScribeStream, type ScribeStream } from "@/lib/talk/scribe-stream";
-import { SMART_TURN_SAMPLES, isTurnComplete, loadSmartTurn, predictComplete } from "@/lib/talk/smart-turn";
+import { createScribeStream, type ScribeLocale, type ScribeStream } from "@/lib/talk/scribe-stream";
+import { SMART_TURN_SAMPLES, loadSmartTurn, predictComplete } from "@/lib/talk/smart-turn";
 import { VAD_SAMPLE_RATE, createVoiceDetector, type VoiceDetector, type VoiceFrame } from "@/lib/talk/voice-detector";
 import { encodeWavBlob } from "@/lib/talk/wav";
 
@@ -30,6 +30,12 @@ const SCRIBE_REFRESH_LEAD_MS = 30_000;
 const SCRIBE_MIN_REFRESH_MS = 10_000;
 /** Maximum transcript length, matching the server's batch route cap. */
 const MAX_TRANSCRIPT_CHARS = 500;
+/** Debounce before re-acquiring a disconnected microphone/Bluetooth track (ms). */
+const MIC_RECOVERY_DELAY_MS = 250;
+/** Maximum rapid consecutive mic recovery attempts before surfacing failure. */
+const MIC_RECOVERY_MAX_ATTEMPTS = 3;
+/** Healthy track uptime after which mic recovery retry counter resets (ms). */
+const MIC_HEALTHY_RESET_MS = 5_000;
 
 type Frame = { tMs: number; samples: Float32Array };
 
@@ -45,10 +51,14 @@ export type HandsFreeOptions = {
   onPartialTranscript?: (text: string) => void;
   /** Use Scribe v2 Realtime WebSocket when the browser supports WebSocket. Defaults to true. */
   realtime?: boolean;
+  /** Optional Scribe language override ("auto" omits language_code for bilingual auto-detect). Defaults to `locale`. */
+  scribeLocale?: ScribeLocale;
   /** Browser WebRTC noise suppression. Defaults to true until T8 A/B completes; AEC and AGC stay on. */
   noiseSuppression?: boolean;
   /** The user started speaking (VAD speech onset). */
   onSpeechStart?: () => void;
+  /** A tentative speech burst was dropped as a blip without committing a turn. */
+  onTurnDropped?: () => void;
   /** The user spoke over the memorial's voice. The caller stops playback and marks the line. */
   onBargeIn: () => void;
   /** The user may be cutting in: the caller lowers the memorial's voice until onBargeIn or onBargeInCleared. */
@@ -135,6 +145,9 @@ function frameRms(samples: Float32Array): number {
 export function useHandsFree(options: HandsFreeOptions): HandsFree {
   const latest = useRef(options);
   const [status, setStatus] = useState<HandsFreeStatus>(IDLE);
+  const [micRestartTick, setMicRestartTick] = useState(0);
+  const micRecoveryAttemptsRef = useRef(0);
+  const micRecoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const endpointer = useRef<Endpointer | null>(null);
   const history = useRef<Frame[]>([]);
   const recording = useRef<Frame[] | null>(null);
@@ -200,6 +213,10 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
   const setPartial = useCallback((text: string) => {
     if (partialRef.current === text) return;
     partialRef.current = text;
+    if (endpointer.current) {
+      const lexical = lexicalState(text, latest.current.locale);
+      endpointer.current.push({ type: "partial", lexical, tMs: lastT.current });
+    }
     setStatus((prev) => (prev.partialTranscript === text ? prev : { ...prev, partialTranscript: text }));
     latest.current.onPartialTranscript?.(text);
   }, []);
@@ -240,8 +257,9 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     async (gen: number, force = false): Promise<void> => {
       if (gen !== generation.current) return;
       if (hiddenRef.current) return;
-      const { enabled, sessionId, locale, realtime } = latest.current;
+      const { enabled, sessionId, locale, scribeLocale, realtime } = latest.current;
       if (!enabled || !sessionId || !realtimeWanted({ realtime })) return;
+      const effectiveScribeLocale: ScribeLocale = scribeLocale ?? locale;
       if (scribeOpeningRef.current) return;
       if (!force && Date.now() < scribeCooldownUntilRef.current) return;
 
@@ -278,7 +296,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
         const openedAt = Date.now();
         const stream = createScribeStream({
           token: body.token,
-          locale,
+          locale: effectiveScribeLocale,
           onClose: () => {
             if (scribeRef.current !== stream) return;
             clearRefreshTimer();
@@ -442,8 +460,9 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     predictComplete(samples).then(
       (probability) => {
         if (gen !== generation.current || endpointer.current !== machine) return;
-        const complete = isTurnComplete(probability);
-        for (const output of machine.push({ type: "turnVerdict", tMs: lastT.current, complete })) {
+        if (typeof probability !== "number" || !Number.isFinite(probability)) return;
+        const complete = probability >= machine.turnCompleteThreshold;
+        for (const output of machine.push({ type: "turnVerdict", tMs: lastT.current, complete, probability })) {
           outputSink.current(output);
         }
       },
@@ -534,12 +553,18 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
         }
         setHearing(false);
         setPartial("");
+        // Pre-warm the next Scribe WS immediately in parallel with commit() to eliminate the cold-socket dead zone.
+        if (realtimeWanted(latest.current) && !scribeRef.current && !hiddenRef.current && latest.current.enabled) {
+          scribeRefreshPendingRef.current = false;
+          void openScribe(generation.current);
+        }
         send(frames, activeStream);
       } else if (output.type === "turnDropped") {
         resetPrefetch();
         recording.current = null;
         setHearing(false);
         discardStreamedTurn();
+        latest.current.onTurnDropped?.();
       }
     },
     [clearRefreshTimer, discardStreamedTurn, getPrefetcher, judgeTurn, openScribe, resetPrefetch, send, setHearing, setPartial],
@@ -593,16 +618,56 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     [resetMachine],
   );
 
-  // Open the microphone and the detector while enabled. The cleanup releases both.
+  // Open the microphone and the detector while enabled. The cleanup releases both and recovers on BT/mic disconnects.
   useEffect(() => {
-    if (!options.enabled || !options.sessionId) return;
+    if (!options.enabled || !options.sessionId) {
+      micRecoveryAttemptsRef.current = 0;
+      return;
+    }
     // Start loading the end-of-turn model with the microphone. A failed load only means the fixed windows are used.
     void loadSmartTurn().catch(() => undefined);
     let cancelled = false;
     let stream: MediaStream | null = null;
     let detector: VoiceDetector | null = null;
+    let healthyTimer: ReturnType<typeof setTimeout> | null = null;
+    const trackedEnds: Array<{ track: MediaStreamTrack; listener: () => void }> = [];
     const gen = ++generation.current;
     const stopStream = () => stream?.getTracks().forEach((track) => track.stop());
+
+    const clearMicRecoveryTimer = () => {
+      if (micRecoveryTimerRef.current !== null) {
+        clearTimeout(micRecoveryTimerRef.current);
+        micRecoveryTimerRef.current = null;
+      }
+    };
+
+    const scheduleMicRecovery = () => {
+      if (cancelled || gen !== generation.current || !latest.current.enabled || hiddenRef.current) return;
+      if (micRecoveryTimerRef.current !== null) return;
+      if (micRecoveryAttemptsRef.current >= MIC_RECOVERY_MAX_ATTEMPTS) {
+        latest.current.onFailed("mic");
+        return;
+      }
+      micRecoveryAttemptsRef.current += 1;
+      micRecoveryTimerRef.current = setTimeout(() => {
+        micRecoveryTimerRef.current = null;
+        if (cancelled || gen !== generation.current || !latest.current.enabled) return;
+        setMicRestartTick((tick) => tick + 1);
+      }, MIC_RECOVERY_DELAY_MS);
+    };
+
+    const onDeviceChange = () => {
+      if (cancelled || gen !== generation.current || !latest.current.enabled || hiddenRef.current) return;
+      const tracks = streamRef.current?.getAudioTracks() ?? [];
+      if (tracks.length === 0 || tracks.some((track) => track.readyState === "ended")) {
+        scheduleMicRecovery();
+      }
+    };
+
+    const mediaDevices = typeof navigator !== "undefined" ? navigator.mediaDevices : undefined;
+    if (typeof mediaDevices?.addEventListener === "function") {
+      mediaDevices.addEventListener("devicechange", onDeviceChange);
+    }
 
     void (async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -624,8 +689,15 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
       }
       hiddenRef.current = typeof document !== "undefined" && document.visibilityState === "hidden";
       streamRef.current = stream;
-      if (hiddenRef.current) {
-        for (const track of stream.getAudioTracks()) track.enabled = false;
+      for (const track of stream.getAudioTracks()) {
+        if (hiddenRef.current) track.enabled = false;
+        if (typeof track.addEventListener === "function") {
+          const onTrackEnded = () => {
+            scheduleMicRecovery();
+          };
+          track.addEventListener("ended", onTrackEnded);
+          trackedEnds.push({ track, listener: onTrackEnded });
+        }
       }
       try {
         detector = await createVoiceDetector(stream, handleFrame);
@@ -642,6 +714,12 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
         if (!cancelled && gen === generation.current) latest.current.onFailed("detector");
         return;
       }
+      healthyTimer = setTimeout(() => {
+        healthyTimer = null;
+        if (!cancelled && gen === generation.current) {
+          micRecoveryAttemptsRef.current = 0;
+        }
+      }, MIC_HEALTHY_RESET_MS);
       history.current = [];
       sampleCount.current = 0;
       lastT.current = 0;
@@ -653,6 +731,20 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     return () => {
       cancelled = true;
       generation.current += 1;
+      clearMicRecoveryTimer();
+      if (healthyTimer !== null) {
+        clearTimeout(healthyTimer);
+        healthyTimer = null;
+      }
+      if (typeof mediaDevices?.removeEventListener === "function") {
+        mediaDevices.removeEventListener("devicechange", onDeviceChange);
+      }
+      for (const { track, listener } of trackedEnds) {
+        if (typeof track.removeEventListener === "function") {
+          track.removeEventListener("ended", listener);
+        }
+      }
+      trackedEnds.length = 0;
       resetPrefetch();
       closeScribe();
       void detector?.destroy().catch(() => undefined);
@@ -666,7 +758,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
       partialRef.current = "";
       setStatus(IDLE);
     };
-  }, [options.enabled, options.sessionId, options.noiseSuppression, closeScribe, handleFrame, resetMachine, resetPrefetch]);
+  }, [options.enabled, options.sessionId, options.noiseSuppression, micRestartTick, closeScribe, handleFrame, resetMachine, resetPrefetch]);
 
   // Guard against background-tab mic capture: mute VAD tracks, discard partial utterances, and abort
   // speculative prefetch whenever the tab becomes hidden; restore cleanly when visible again.

@@ -29,6 +29,10 @@ describe("splitSpeechSentences", () => {
     expect(splitSpeechSentences("Giá là 1.000,50 đồng. Cảm ơn bạn.")).toEqual(["Giá là 1.000,50 đồng.", "Cảm ơn bạn."]);
     expect(splitSpeechSentences("Wait... then we go home.")).toEqual(["Wait... then we go home."]);
     expect(splitSpeechSentences("Chờ đã… Rồi nói tiếp.")).toEqual(["Chờ đã…", "Rồi nói tiếp."]);
+    expect(splitSpeechSentences("Capt. Lovell and Col. Borman flew in Dec. 1968 near Mt. Rainier. Rev. Smith attended in Sept. too.")).toEqual([
+      "Capt. Lovell and Col. Borman flew in Dec. 1968 near Mt. Rainier.",
+      "Rev. Smith attended in Sept. too.",
+    ]);
   });
 
   it("packs a long sentence near 220 characters without cutting a number", () => {

@@ -10,7 +10,12 @@ const EN = {
   overview: "At home",
   voice: "Their voice",
   voiceSelf: "Your voice",
+  stories: "Stories",
+  people: "People",
+  exports: "Exports",
   talk: "Listening room",
+  close: "Close",
+  closeDialog: "Close dialog",
   account: "Signed in as",
   signOut: "Sign out",
   language: "Language",
@@ -103,8 +108,10 @@ const EN = {
   voiceAction: "Add voice recordings",
   stepStories: "Gather stories and keepsakes",
   stepStoriesTodo: "Letters, videos and photos. This part is still being made.",
+  stepStoriesDone: "Stories are shared with your family.",
   stepTalk: "Talk with them",
   stepTalkTodo: "Talk opens once stories are gathered. For now, start with the voice.",
+  stepTalkReady: "The listening room is open for your family.",
   talkAction: "Visit the listening room",
   comingNext: "Coming soon",
   done: "Done",
@@ -191,6 +198,8 @@ const EN = {
   speech: "speech",
   snr: "clarity",
   delete: "Delete",
+  confirmDeleteTakeTitle: "Delete this recording?",
+  confirmDeleteTakeBody: "This recording will be removed from the memorial. You can record or upload another anytime.",
   accepted: "Saved",
   rejected: "Not saved",
   warned: "Saved — a bit noisy",
@@ -270,6 +279,15 @@ const EN = {
   errGeneric: "Something went wrong. Please try again.",
   errOffline: "You're offline. Check your connection and try again.",
 
+  notFoundTitle: "This page could not be found",
+  notFoundBody: "The memorial or page you are looking for may have moved, or you may not have access to it.",
+  notFoundAppAction: "Return to family home",
+  notFoundHomeAction: "Go to home page",
+  errorTitle: "Something unexpected happened",
+  errorBody: "Please try again. If this keeps happening, return to your family home and open the page again.",
+  errorRetry: "Try again",
+  loadingLabel: "Loading memorial…",
+
   authSkip: "Skip to the form",
   authBrandAria: "Posthumous",
   authSignInMeta: "Sign in",
@@ -287,6 +305,9 @@ const EN = {
   authNameLabel: "Your name",
   authEmailLabel: "Email",
   authPasswordLabel: "Password",
+  authPasswordHint: "At least 8 characters.",
+  authShowPassword: "Show password",
+  authHidePassword: "Hide password",
   authPleaseWait: "Please wait",
   authSignInAction: "Sign in",
   authSignUpAction: "Create account",
@@ -294,8 +315,13 @@ const EN = {
   authSignInLink: "Sign in",
   authNewHere: "New here?",
   authCreateAccountLink: "Create an account",
-  authSignInFailed: "Sign-in failed.",
-  authSignUpFailed: "Sign-up failed.",
+  authSignInFailed: "Sign-in failed. Please check your email and password.",
+  authSignUpFailed: "Sign-up failed. Please check your details and try again.",
+  authErrInvalidCredentials: "That email or password does not match our records.",
+  authErrEmailExists: "An account with this email already exists. Try signing in instead.",
+  authErrPasswordShort: "Please choose a password with at least 8 characters.",
+  authErrTooMany: "Too many attempts. Please wait a moment and try again.",
+  authErrOffline: "You appear to be offline. Check your connection and try again.",
   authPhotoAlt: "Paper lanterns floating on still water under a night sky",
 } as const;
 
@@ -311,7 +337,12 @@ const VI: Messages = {
   overview: "Trang chủ tưởng niệm",
   voice: "Giọng của người ấy",
   voiceSelf: "Giọng của bạn",
+  stories: "Câu chuyện",
+  people: "Mọi người",
+  exports: "Lưu trữ xuất",
   talk: "Góc lắng nghe",
+  close: "Đóng",
+  closeDialog: "Đóng hộp thoại",
   account: "Đang đăng nhập",
   signOut: "Đăng xuất",
   language: "Ngôn ngữ",
@@ -403,8 +434,10 @@ const VI: Messages = {
   voiceAction: "Thêm bản ghi giọng nói",
   stepStories: "Gom câu chuyện và kỷ vật",
   stepStoriesTodo: "Thư, video và ảnh. Phần này vẫn đang được làm.",
+  stepStoriesDone: "Các câu chuyện đã được chia sẻ với gia đình.",
   stepTalk: "Trò chuyện cùng người ấy",
   stepTalkTodo: "Trò chuyện sẽ mở khi câu chuyện được gom lại. Trước mắt, hãy bắt đầu với giọng nói.",
+  stepTalkReady: "Góc lắng nghe đã mở cho gia đình bạn.",
   talkAction: "Vào góc lắng nghe",
   comingNext: "Sắp có",
   done: "Xong rồi",
@@ -491,6 +524,8 @@ const VI: Messages = {
   speech: "giọng nói",
   snr: "độ rõ",
   delete: "Xoá",
+  confirmDeleteTakeTitle: "Xoá bản ghi này?",
+  confirmDeleteTakeBody: "Bản ghi này sẽ bị gỡ khỏi trang tưởng niệm. Bạn luôn có thể ghi hoặc tải bản khác bất cứ lúc nào.",
   accepted: "Đã lưu",
   rejected: "Không lưu",
   warned: "Đã lưu — hơi ồn",
@@ -570,6 +605,15 @@ const VI: Messages = {
   errGeneric: "Có lỗi. Hãy thử lại.",
   errOffline: "Bạn đang ngoại tuyến. Kiểm tra mạng rồi thử lại.",
 
+  notFoundTitle: "Không tìm thấy trang này",
+  notFoundBody: "Trang tưởng niệm hoặc đường dẫn bạn mở có thể đã thay đổi, hoặc bạn chưa có quyền truy cập.",
+  notFoundAppAction: "Về trang chủ gia đình",
+  notFoundHomeAction: "Về trang chủ",
+  errorTitle: "Đã xảy ra sự cố ngoài ý muốn",
+  errorBody: "Hãy thử lại. Nếu lỗi vẫn tiếp diễn, hãy quay về trang chủ gia đình rồi mở lại trang.",
+  errorRetry: "Thử lại",
+  loadingLabel: "Đang tải trang tưởng niệm…",
+
   authSkip: "Nhảy tới mẫu",
   authBrandAria: "Posthumous",
   authSignInMeta: "Đăng nhập",
@@ -587,6 +631,9 @@ const VI: Messages = {
   authNameLabel: "Tên của bạn",
   authEmailLabel: "Email",
   authPasswordLabel: "Mật khẩu",
+  authPasswordHint: "Ít nhất 8 ký tự.",
+  authShowPassword: "Hiện mật khẩu",
+  authHidePassword: "Ẩn mật khẩu",
   authPleaseWait: "Vui lòng chờ",
   authSignInAction: "Đăng nhập",
   authSignUpAction: "Tạo tài khoản",
@@ -594,8 +641,13 @@ const VI: Messages = {
   authSignInLink: "Đăng nhập",
   authNewHere: "Mới dùng ở đây?",
   authCreateAccountLink: "Tạo tài khoản",
-  authSignInFailed: "Đăng nhập không thành công.",
-  authSignUpFailed: "Tạo tài khoản không thành công.",
+  authSignInFailed: "Đăng nhập không thành công. Hãy kiểm tra lại email và mật khẩu.",
+  authSignUpFailed: "Tạo tài khoản không thành công. Hãy kiểm tra thông tin và thử lại.",
+  authErrInvalidCredentials: "Email hoặc mật khẩu chưa đúng.",
+  authErrEmailExists: "Email này đã có tài khoản. Hãy thử đăng nhập.",
+  authErrPasswordShort: "Vui lòng chọn mật khẩu có ít nhất 8 ký tự.",
+  authErrTooMany: "Bạn đã thử quá nhiều lần. Hãy đợi một chút rồi thử lại.",
+  authErrOffline: "Bạn đang ngoại tuyến. Hãy kiểm tra kết nối rồi thử lại.",
   authPhotoAlt: "Đèn giấy trên mặt nước tĩnh dưới bầu trời đêm",
 };
 
@@ -642,6 +694,14 @@ const REASONS: Record<AppLocale, Record<string, string>> = {
     playback_mismatch: "Play that line again.",
     claim_not_approved: "This fact is already hidden or not approved yet.",
     claim_not_found: "We could not find that fact.",
+    forbidden: "You do not have permission to do that.",
+    not_found: "We could not find what you were looking for.",
+    unauthenticated: "Please sign in again to continue.",
+    rate_limited: "Please wait a moment before trying again.",
+    invalid_token: "That invitation link is no longer valid.",
+    seat_limit: "This memorial has reached its current family seat limit.",
+    cannot_remove_self: "You cannot remove yourself from this memorial here.",
+    already_member: "This person is already part of this memorial.",
   },
   "vi-VN": {
     too_little_speech: "Không nghe đủ lời.",
@@ -684,6 +744,14 @@ const REASONS: Record<AppLocale, Record<string, string>> = {
     playback_mismatch: "Hãy nghe lại câu đó.",
     claim_not_approved: "Điều này đã được ẩn hoặc chưa được duyệt.",
     claim_not_found: "Không tìm thấy điều này.",
+    forbidden: "Bạn không có quyền thực hiện thao tác này.",
+    not_found: "Không tìm thấy nội dung bạn yêu cầu.",
+    unauthenticated: "Vui lòng đăng nhập lại để tiếp tục.",
+    rate_limited: "Vui lòng đợi một chút rồi thử lại.",
+    invalid_token: "Liên kết mời này không còn hiệu lực.",
+    seat_limit: "Trang tưởng niệm này đã đạt giới hạn số người thân hiện tại.",
+    cannot_remove_self: "Bạn không thể tự gỡ mình khỏi trang tưởng niệm tại đây.",
+    already_member: "Người này đã có mặt trong trang tưởng niệm này.",
   },
 };
 
@@ -712,6 +780,9 @@ export type AuthMessages = Pick<
   | "authNameLabel"
   | "authEmailLabel"
   | "authPasswordLabel"
+  | "authPasswordHint"
+  | "authShowPassword"
+  | "authHidePassword"
   | "authPleaseWait"
   | "authSignInAction"
   | "authSignUpAction"
@@ -721,6 +792,11 @@ export type AuthMessages = Pick<
   | "authCreateAccountLink"
   | "authSignInFailed"
   | "authSignUpFailed"
+  | "authErrInvalidCredentials"
+  | "authErrEmailExists"
+  | "authErrPasswordShort"
+  | "authErrTooMany"
+  | "authErrOffline"
   | "authPhotoAlt"
   | "language"
   | "english"

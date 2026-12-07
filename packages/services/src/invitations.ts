@@ -65,6 +65,7 @@ export async function createFamilyInvitation(
         targetType: "invitation",
         targetId: null,
         traceId: actor.traceId,
+        ...(actor.sessionFingerprint !== undefined ? { sessionFingerprint: actor.sessionFingerprint } : {}),
       });
       if (validated.audienceId) {
         const aud = await tx
@@ -180,6 +181,7 @@ export async function createInvitation(
         targetType: "invitation",
         targetId: null,
         traceId: actor.traceId,
+        ...(actor.sessionFingerprint !== undefined ? { sessionFingerprint: actor.sessionFingerprint } : {}),
       });
     },
     body: async (tx, requestId, validated) => {
@@ -235,19 +237,30 @@ export async function revokeInvitation(
     targetType: "invitation",
     targetId: input.invitationId,
   }, {
-    precheck: async (tx) => {
+    resolveWorkspaceId: async (tx, v) => {
+      const inv = await tx.selectFrom("invitations").select(["workspace_id", "subject_id"]).where("id", "=", v.invitationId).executeTakeFirst();
+      if (inv?.workspace_id) return inv.workspace_id;
+      if (v.subjectId) {
+        const subject = await tx.selectFrom("subjects").select("workspace_id").where("id", "=", v.subjectId).executeTakeFirst();
+        return subject?.workspace_id ?? null;
+      }
+      return null;
+    },
+    precheck: async (tx, audit) => {
       const inv = await tx.selectFrom("invitations").selectAll().where("id", "=", input.invitationId).executeTakeFirst();
       if (!inv || (input.subjectId && inv.subject_id !== input.subjectId)) {
         throw new ServiceError("not_found", "invitation_not_found");
       }
+      audit.setWorkspaceId(inv.workspace_id);
       await requireAbac(tx, actor.accountId, inv.subject_id, "open_dispute", {
         action: "invitation.revoke",
         targetType: "invitation",
         targetId: input.invitationId,
         traceId: actor.traceId,
+        ...(actor.sessionFingerprint !== undefined ? { sessionFingerprint: actor.sessionFingerprint } : {}),
       });
     },
-    body: async (tx, requestId) => {
+    body: async (tx, requestId, _validated, audit) => {
       const updated = await tx
         .updateTable("invitations")
         .set({ revoked_at: new Date() })
@@ -255,6 +268,12 @@ export async function revokeInvitation(
         .returningAll()
         .executeTakeFirst();
       if (!updated) throw new ServiceError("not_found", "invitation_not_found");
+      audit.setWorkspaceId(updated.workspace_id);
+      const bumped = await sql<{ epoch: number | string }>`
+        select app.bump_policy_epoch(${updated.subject_id}::uuid, ${"invitation.revoke"}) as epoch
+      `.execute(tx);
+      const epoch = bumped.rows[0]?.epoch !== undefined ? Number(bumped.rows[0].epoch) : null;
+      audit.setPolicyEpoch(epoch);
       return CreateInvitationResponseSchema.parse({
         id: updated.id,
         subjectId: updated.subject_id,

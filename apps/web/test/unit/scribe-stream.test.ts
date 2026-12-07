@@ -80,6 +80,9 @@ describe("scribe-stream: URL and PCM encoding", () => {
     expect(buildScribeStreamUrl("tok_vi+1", "vi")).toBe(
       "wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v2_realtime&token=tok_vi%2B1&language_code=vi&audio_format=pcm_16000&commit_strategy=manual",
     );
+    expect(buildScribeStreamUrl("tok_auto", "auto")).toBe(
+      "wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v2_realtime&token=tok_auto&audio_format=pcm_16000&commit_strategy=manual",
+    );
   });
 
   it("converts 16 kHz Float32 samples into clamped Int16 little-endian PCM bytes", () => {
@@ -253,6 +256,29 @@ describe("scribe-stream: graceful fallback on timeout, disconnect and errors", (
 
     await expect(commitPromise).resolves.toBeNull();
     expect(stream.isUsable()).toBe(false);
+  });
+
+  it("treats insufficient_audio_activity as a benign empty commit without closing or failing the WebSocket", async () => {
+    const onClose = vi.fn();
+    const stream = createScribeStream({
+      token: "tok_single_use_1234567890",
+      locale: "auto",
+      onClose,
+      WebSocketImpl: MockScribeSocket,
+    });
+    const ws = MockScribeSocket.instances[0]!;
+    expect(ws.url).not.toContain("language_code=");
+    ws.triggerOpen();
+
+    stream.pushAudio(new Float32Array(SCRIBE_CHUNK_SAMPLES));
+    const commitPromise = stream.commit();
+    ws.triggerMessage({ message_type: "insufficient_audio_activity" });
+
+    await expect(commitPromise).resolves.toBe("");
+    expect(stream.isUsable()).toBe(true);
+    expect(ws.closedWith).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    stream.close();
   });
 
   it("never logs audio or transcript text to console (Invariant 7)", async () => {

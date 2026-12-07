@@ -8,8 +8,8 @@ export function isAppLocale(value: string): value is AppLocale {
   return value === "en-AU" || value === "vi-VN";
 }
 
-export function htmlLang(locale: AppLocale): string {
-  return locale;
+export function htmlLang(locale: AppLocale): "en-AU" | "vi" {
+  return locale === "vi-VN" ? "vi" : "en-AU";
 }
 
 export function readLocaleCookie(value: string | undefined): AppLocale {

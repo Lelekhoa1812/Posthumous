@@ -14,7 +14,7 @@ export class RedisStateStore implements RouterStateStore {
     this.namespace = namespace;
     const url = process.env.UPSTASH_REDIS_REST_URL;
     const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-    this.redis = redis ?? new Redis({ url: url!, token: token! });
+    this.redis = redis ?? new Redis({ url: url!, token: token!, signal: () => AbortSignal.timeout(2_000) });
   }
 
   private k(provider: string, ...parts: string[]): string {

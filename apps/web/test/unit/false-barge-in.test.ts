@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isBackchannelOrNonSpeech, isDecisiveInterruption, isNonSpeechTranscript } from "../../src/lib/talk/false-barge-in";
+import {
+  isBackchannelOrNonSpeech,
+  isDecisiveInterruption,
+  isNonSpeechTranscript,
+  isPauseCommand,
+  isResumeCommand,
+} from "../../src/lib/talk/false-barge-in";
 
 const EN_BACKCHANNELS = [
   "yeah",
@@ -254,6 +260,62 @@ describe("isDecisiveInterruption for fast partial barge-in confirmation", () => 
     ];
     for (const sample of viSamples) {
       expect(isDecisiveInterruption(sample, "vi"), `VI multi-word: ${sample}`).toBe(true);
+    }
+  });
+});
+
+describe("isPauseCommand & isResumeCommand for local pause/resume without calling ask()", () => {
+  it("recognises pure EN and VI pause/stop commands", () => {
+    for (const sample of [
+      "wait",
+      "Wait a second",
+      "hold on",
+      "Hold on please",
+      "one second",
+      "stop",
+      "pause",
+      "hey wait",
+      "okay hold on",
+    ]) {
+      expect(isPauseCommand(sample, "en"), `EN pause: ${sample}`).toBe(true);
+    }
+    for (const sample of [
+      "khoan đã",
+      "đợi chút",
+      "đợi một chút nhé",
+      "chờ chút",
+      "dừng lại",
+      "dạ khoan đã",
+      "tạm dừng",
+    ]) {
+      expect(isPauseCommand(sample, "vi"), `VI pause: ${sample}`).toBe(true);
+    }
+  });
+
+  it("never classifies questions or multi-clause interruptions as pure pause commands", () => {
+    for (const sample of [
+      "wait?",
+      "hold on, what year was that?",
+      "stop and tell me about Melbourne",
+      "khoan đã, bà sinh năm nào?",
+      "đợi chút kể về Hà Nội đi",
+      "yeah",
+      "mm-hm",
+      "",
+    ]) {
+      expect(isPauseCommand(sample, "en"), `not pause: ${sample}`).toBe(false);
+    }
+  });
+
+  it("recognises pure EN and VI resume commands and rejects questions", () => {
+    for (const sample of ["okay go ahead", "ok go ahead", "go ahead", "continue", "keep going", "alright continue"]) {
+      expect(isResumeCommand(sample, "en"), `EN resume: ${sample}`).toBe(true);
+    }
+    for (const sample of ["tiếp đi", "nói tiếp đi", "kể tiếp đi", "được rồi tiếp đi", "dạ tiếp đi", "tiếp tục"]) {
+      expect(isResumeCommand(sample, "vi"), `VI resume: ${sample}`).toBe(true);
+    }
+    for (const sample of ["go ahead?", "continue telling me about 1968", "tiếp đi bà ơi năm nào?", "wait", ""]) {
+      expect(isResumeCommand(sample, "en"), `not resume: ${sample}`).toBe(false);
     }
   });
 });

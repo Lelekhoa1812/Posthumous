@@ -23,6 +23,10 @@ export async function recordConsentEvent(
     targetType: "subject",
     targetId: input.subjectId,
   }, {
+    resolveWorkspaceId: async (tx, v) => {
+      const subject = await tx.selectFrom("subjects").select("workspace_id").where("id", "=", v.subjectId).executeTakeFirst();
+      return subject?.workspace_id ?? null;
+    },
     precheck: async (tx) => {
       const action = input.decision === "REVOKED" ? "revoke_consent" : "manage_consent";
       await requireAbac(tx, actor.accountId, input.subjectId, action, {
@@ -30,10 +34,12 @@ export async function recordConsentEvent(
         targetType: "subject",
         targetId: input.subjectId,
         traceId: actor.traceId,
+        ...(actor.sessionFingerprint !== undefined ? { sessionFingerprint: actor.sessionFingerprint } : {}),
       });
     },
-    body: async (tx, requestId, validated) => {
+    body: async (tx, requestId, validated, audit) => {
       const subject = await tx.selectFrom("subjects").select(["workspace_id"]).where("id", "=", validated.subjectId).executeTakeFirstOrThrow();
+      audit.setWorkspaceId(subject.workspace_id);
       const inserted = await tx
         .insertInto("consent_events")
         .values({

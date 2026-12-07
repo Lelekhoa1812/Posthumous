@@ -1,3 +1,5 @@
+import { isBackchannelOrNonSpeech } from "./false-barge-in";
+
 /**
  * End-of-turn for hands-free talk. Pure: no DOM, no audio, no timers.
  *
@@ -31,17 +33,23 @@ export const BARGE_IN_MS = 500;
  */
 export const BARGE_IN_DUCK_MS = 250;
 /**
- * After the memorial's voice starts, interruptions are not counted for this long: echo cancellation needs time to
- * converge and the first syllables otherwise leak back as "user speech". Speech that continues past it still counts,
- * from the end of the window.
+ * After the memorial's voice starts for the first time in a session, interruptions are not counted for this long:
+ * echo cancellation needs time to converge and the first syllables otherwise leak back as "user speech". Speech that
+ * continues past it still counts, from the end of the window.
  */
 export const BARGE_IN_GRACE_MS = 1000;
+/** Shorter grace window on subsequent agent turns once hardware AEC has already converged in this session. */
+export const BARGE_IN_CONVERGED_GRACE_MS = 300;
 /**
  * Frame loudness (RMS of the 16 kHz frame, full scale 1.0) below which a voiced frame cannot interrupt: about -42 dBFS.
  * Residual echo after cancellation and distant room speech sit below it; a speaker at the device sits well above.
  * Applies only while the memorial speaks. Frames without an rms value are not gated.
  */
 export const BARGE_IN_RMS_FLOOR = 0.008;
+/** Bounds and EMA smoothing factor for ambient room noise floor adaptation. */
+export const NOISE_FLOOR_MIN_RMS = 0.003;
+export const NOISE_FLOOR_MAX_RMS = 0.025;
+export const NOISE_FLOOR_EMA_ALPHA = 0.05;
 /** Unvoiced frames an interruption run may contain while the memorial speaks (VAD dips mid-word). */
 export const BARGE_IN_GAP_FRAMES = 1;
 /** A voiced run shorter than this with fewer than BLIP_FRAMES voiced frames is a blip (cough, "mm"). */
@@ -54,16 +62,26 @@ export const BLIP_FRAMES = 2;
 export const SILENCE_END_MS = 1500;
 /** Silence that ends a turn when the utterance is short or the speaker was hesitating ("so... um..."). */
 export const HESITANT_END_MS = 2800;
+/** Fast silence window for pure backchannel acknowledgements ("mm-hm", "yeah", "dạ") so held audio resumes promptly. */
+export const BACKCHANNEL_END_MS = 550;
 /**
  * Trailing silence that asks the end-of-turn model for a verdict. Once per pause. Short enough that the verdict
  * usually arrives before SILENCE_END_MS, long enough that a comma-sized breath does not ask.
  */
 export const CANDIDATE_MS = 400;
 /**
- * Silence that ends a turn after the model says the speaker has not finished. Long, so a reminiscing pause stays
- * inside the turn. Applies to that pause only.
+ * Silence that ends a turn after the model says the speaker has not finished (capped at 3 s for normal speech,
+ * with a 1.2 s re-evaluation unless lexically hesitant).
  */
-export const INCOMPLETE_END_MS = 5000;
+export const INCOMPLETE_END_MS = 3000;
+/** Additional silence after an incomplete verdict before running one re-evaluation (skipped on hesitant tails). */
+export const INCOMPLETE_REEVAL_MS = 1200;
+/** Extended incomplete cap when the speaker left an explicit lexical hesitation tail ("and...", "nhưng mà..."). */
+export const HESITANT_INCOMPLETE_END_MS = 4200;
+/** Smart Turn completion probability thresholds modulated by live partial lexical cues. */
+export const LEXICAL_THRESHOLD_NEUTRAL = 0.5;
+export const LEXICAL_THRESHOLD_HESITANT = 0.78;
+export const LEXICAL_THRESHOLD_COMPLETE = 0.38;
 /** Speech shorter than this is "short": the speaker may only be answering. */
 export const SHORT_UTTERANCE_MS = 1500;
 /** Hesitant frames after the last voiced frame that count as hesitation. One transition frame does not. */
@@ -71,17 +89,191 @@ export const HESITATION_FRAMES = 2;
 /** Longest turn. Matches the server's transcribe limit. */
 export const MAX_UTTERANCE_MS = 60_000;
 
+export type LexicalState = "hesitant_tail" | "complete_punct" | "backchannel_only" | "neutral";
+
+const PURE_FILLER_TOKENS = new Set(["um", "uh", "uhm", "er", "erm", "hmm", "ừm", "ờ"]);
+
+const EN_HESITANT_TAIL_SINGLE = new Set([
+  "and",
+  "or",
+  "but",
+  "so",
+  "because",
+  "cause",
+  "if",
+  "when",
+  "while",
+  "although",
+  "though",
+  "that",
+  "which",
+  "who",
+  "where",
+  "with",
+  "about",
+  "for",
+  "from",
+  "to",
+  "of",
+  "in",
+  "on",
+  "at",
+  "the",
+  "a",
+  "an",
+  "my",
+  "our",
+  "their",
+  "his",
+  "her",
+  "um",
+  "uh",
+  "uhm",
+  "er",
+  "erm",
+  "like",
+  "well",
+  "maybe",
+]);
+
+const EN_HESITANT_TAIL_PAIR = new Set([
+  "you know",
+  "i mean",
+  "sort of",
+  "kind of",
+  "going to",
+  "used to",
+  "want to",
+  "wanted to",
+  "trying to",
+  "about the",
+  "in the",
+  "on the",
+  "at the",
+  "to the",
+  "for the",
+  "and then",
+  "or maybe",
+]);
+
+const VI_HESITANT_TAIL_SINGLE = new Set([
+  "và",
+  "nhưng",
+  "mà",
+  "nên",
+  "vì",
+  "nếu",
+  "khi",
+  "lúc",
+  "với",
+  "về",
+  "cho",
+  "của",
+  "ở",
+  "trong",
+  "trên",
+  "là",
+  "thì",
+  "hay",
+  "hoặc",
+  "như",
+  "để",
+  "tại",
+  "ừm",
+  "ờ",
+  "kiểu",
+  "cái",
+  "một",
+  "những",
+  "các",
+]);
+
+const VI_HESITANT_TAIL_PAIR = new Set([
+  "nhưng mà",
+  "tại vì",
+  "bởi vì",
+  "thế nên",
+  "cho nên",
+  "sau đó",
+  "rồi thì",
+  "kiểu như",
+  "ý là",
+  "nghĩa là",
+  "tức là",
+  "với lại",
+  "còn nữa",
+  "thế còn",
+  "hình như",
+  "chắc là",
+  "có lẽ",
+  "hồi đó",
+]);
+
+/**
+ * Pure lexical end-of-turn signal derived from a live partial transcript (EN + VI).
+ * Raises the Smart Turn threshold & extends silence on hesitation tails, lowers the threshold on
+ * complete sentence-ending punctuation, and identifies pure backchannels for fast 550 ms release.
+ */
+export function lexicalState(partial: string, locale?: "en" | "vi"): LexicalState {
+  const trimmed = partial.normalize("NFC").trim();
+  if (!trimmed) return "neutral";
+  const withoutEvents = trimmed.replace(/\([^)]*\)|\[[^\]]*\]/gu, " ").trim();
+  if (!/\p{L}/u.test(withoutEvents)) return "neutral";
+
+  // Explicit trailing ellipsis ("and...", "hồi đó…") always marks hesitation.
+  if (/(\.{2,}|…)\s*$/u.test(withoutEvents)) return "hesitant_tail";
+
+  const trailingCommaOrDash = /[,—–-]\s*$/u.test(withoutEvents);
+  const tokens = withoutEvents
+    .toLocaleLowerCase(locale === "vi" ? "vi" : "en")
+    .replace(/[^\p{L}\p{N}'-]+/gu, " ")
+    .split(/\s+/u)
+    .map((t) => t.replace(/^['-]+|['-]+$/gu, ""))
+    .filter(Boolean);
+  if (tokens.length === 0) return "neutral";
+
+  // Pure standalone hesitation filler ("um", "uh", "ừm", "ờ") signals speaker is still starting a thought.
+  if (tokens.length === 1 && PURE_FILLER_TOKENS.has(tokens[0]!)) {
+    return "hesitant_tail";
+  }
+
+  // Pure backchannel acknowledgement ("yeah", "mm-hm", "dạ", "ừ", "đúng rồi") without trailing comma/dash.
+  if (!trailingCommaOrDash && isBackchannelOrNonSpeech(withoutEvents, locale)) {
+    return "backchannel_only";
+  }
+
+  const last = tokens[tokens.length - 1]!;
+  const lastTwo = tokens.length >= 2 ? `${tokens[tokens.length - 2]} ${last}` : "";
+
+  if (
+    trailingCommaOrDash ||
+    EN_HESITANT_TAIL_PAIR.has(lastTwo) ||
+    VI_HESITANT_TAIL_PAIR.has(lastTwo) ||
+    EN_HESITANT_TAIL_SINGLE.has(last) ||
+    VI_HESITANT_TAIL_SINGLE.has(last)
+  ) {
+    return "hesitant_tail";
+  }
+
+  if (/[.?!]\s*$/u.test(withoutEvents)) {
+    return "complete_punct";
+  }
+
+  return "neutral";
+}
+
 export type EndpointState = "idle" | "speaking" | "trailing-silence" | "ended";
 
 export type EndpointEvent =
   | { type: "frame"; tMs: number; speechProb: number; rms?: number }
   | { type: "agentSpeakingStart"; tMs: number; positionMs?: number }
   | { type: "agentSpeakingStop"; tMs: number }
+  | { type: "partial"; lexical: LexicalState; tMs?: number }
   /**
    * The end-of-turn model's answer for the pause that the last endCandidate asked about. Ignored unless that pause
-   * is still open. complete ends the turn now; incomplete keeps it open for INCOMPLETE_END_MS of silence.
+   * is still open. When `probability` is supplied, the lexical-modulated threshold applies; otherwise `complete` is used.
    */
-  | { type: "turnVerdict"; tMs: number; complete: boolean };
+  | { type: "turnVerdict"; tMs: number; complete: boolean; probability?: number };
 
 export type EndpointOutput =
   /** A user turn has started. startMs is the first voiced frame, for pre-roll. */
@@ -107,13 +299,15 @@ export type TurnEndReason = "silence" | "max_length" | "model";
 
 type Run = { startMs: number; lastMs: number; frames: number; gaps: number; ducked: boolean };
 
-type Verdict = "complete" | "incomplete" | null;
-
 export class Endpointer {
   private state: EndpointState = "idle";
   private agentSpeaking = false;
   private agentStartMs = 0;
   private agentBaseMs = 0;
+  private activeGraceMs = BARGE_IN_GRACE_MS;
+  private aecConverged = false;
+  /** Ambient room noise floor EMA (clamped to [0.003, 0.025]), updated on idle unvoiced frames. */
+  private noiseFloorRms = ONSET_RMS_FLOOR;
   /** Voiced frames that may still become a turn. */
   private run: Run | null = null;
   private turnStartMs = 0;
@@ -123,11 +317,36 @@ export class Endpointer {
   private hoverFrames = 0;
   /** The current pause has reached CANDIDATE_MS and asked for a verdict. Reset when speech resumes. */
   private candidateSent = false;
-  /** The verdict for the current pause, if one arrived while the pause was open. */
-  private verdict: Verdict = null;
+  /** True while waiting on a verdict for the latest endCandidate. */
+  private awaitingVerdict = false;
+  /** True after an incomplete verdict extended the current pause. */
+  private hadIncompleteVerdict = false;
+  /** Timestamp of the incomplete verdict for scheduling one 1200 ms re-evaluation unless hesitant. */
+  private incompleteAtMs: number | null = null;
+  /** True once the single 1200 ms post-incomplete re-evaluation has been requested for this pause. */
+  private reevalSent = false;
+  /** Latest live partial lexical signal for the current turn. */
+  private lexical: LexicalState = "neutral";
 
   get current(): EndpointState {
     return this.state;
+  }
+
+  /** Smart Turn probability threshold modulated by live lexical state. */
+  get turnCompleteThreshold(): number {
+    if (this.lexical === "hesitant_tail") return LEXICAL_THRESHOLD_HESITANT;
+    if (this.lexical === "complete_punct") return LEXICAL_THRESHOLD_COMPLETE;
+    return LEXICAL_THRESHOLD_NEUTRAL;
+  }
+
+  /** Current adaptive ambient room noise floor RMS estimate. */
+  get currentNoiseFloorRms(): number {
+    return this.noiseFloorRms;
+  }
+
+  /** Adaptive barge-in RMS floor derived from ambient room noise, never below BARGE_IN_RMS_FLOOR. */
+  get currentBargeInFloor(): number {
+    return Math.max(BARGE_IN_RMS_FLOOR, Math.min(NOISE_FLOOR_MAX_RMS * 2, this.noiseFloorRms * 2));
   }
 
   push(event: EndpointEvent): EndpointOutput[] {
@@ -135,9 +354,13 @@ export class Endpointer {
       this.agentSpeaking = true;
       this.agentStartMs = event.tMs;
       this.agentBaseMs = event.positionMs ?? 0;
+      this.activeGraceMs = this.aecConverged ? BARGE_IN_CONVERGED_GRACE_MS : BARGE_IN_GRACE_MS;
       return [];
     }
     if (event.type === "agentSpeakingStop") {
+      if (this.agentSpeaking && event.tMs - this.agentStartMs >= this.activeGraceMs) {
+        this.aecConverged = true;
+      }
       this.agentSpeaking = false;
       if (this.run?.ducked) {
         this.run.ducked = false;
@@ -145,31 +368,49 @@ export class Endpointer {
       }
       return [];
     }
-    if (event.type === "turnVerdict") return this.verdictFor(event.tMs, event.complete);
+    if (event.type === "partial") {
+      this.lexical = event.lexical;
+      return [];
+    }
+    if (event.type === "turnVerdict") return this.verdictFor(event.tMs, event.complete, event.probability);
     return this.frame(event.tMs, event.speechProb, event.rms);
   }
 
   /**
-   * Applies a verdict only to an open pause that asked for one. A verdict that arrives after the turn ended, after the
+   * Applies a verdict only to an open pause awaiting one. A verdict that arrives after the turn ended, after the
    * speaker resumed, or for a pause that never asked is ignored, so the fixed windows stay the fallback.
    */
-  private verdictFor(tMs: number, complete: boolean): EndpointOutput[] {
-    if (this.state !== "trailing-silence" || !this.candidateSent || this.verdict !== null) return [];
-    if (complete) return this.finish(Math.max(tMs, this.lastVoicedMs), "model");
-    this.verdict = "incomplete";
+  private verdictFor(tMs: number, complete: boolean, probability?: number): EndpointOutput[] {
+    if (this.state !== "trailing-silence" || !this.awaitingVerdict) return [];
+    const resolvedComplete =
+      typeof probability === "number" && Number.isFinite(probability)
+        ? probability >= this.turnCompleteThreshold
+        : complete;
+    this.awaitingVerdict = false;
+    if (resolvedComplete) return this.finish(Math.max(tMs, this.lastVoicedMs), "model");
+    this.hadIncompleteVerdict = true;
+    this.incompleteAtMs = tMs;
     return [];
   }
 
   private frame(tMs: number, prob: number, rms: number | undefined): EndpointOutput[] {
     const voiced = prob >= SPEECH_PROB;
     const hover = !voiced && prob >= HOVER_PROB;
+    if (this.agentSpeaking && !this.aecConverged && tMs - this.agentStartMs >= this.activeGraceMs) {
+      this.aecConverged = true;
+    }
     if (this.state === "ended") this.state = "idle";
     return this.state === "idle" ? this.idleFrame(tMs, voiced, rms) : this.turnFrame(tMs, voiced, hover);
   }
 
   private idleFrame(tMs: number, voiced: boolean, rms: number | undefined): EndpointOutput[] {
+    // Track ambient room noise floor on idle unvoiced frames while the memorial is silent.
+    if (!voiced && !this.agentSpeaking && rms !== undefined && Number.isFinite(rms)) {
+      const clamped = Math.max(NOISE_FLOOR_MIN_RMS, Math.min(NOISE_FLOOR_MAX_RMS, rms));
+      this.noiseFloorRms = this.noiseFloorRms * (1 - NOISE_FLOOR_EMA_ALPHA) + clamped * NOISE_FLOOR_EMA_ALPHA;
+    }
     // While idle, quiet ambient hum cannot open a turn; while the memorial speaks, residual echo cannot interrupt.
-    const floor = this.agentSpeaking ? BARGE_IN_RMS_FLOOR : ONSET_RMS_FLOOR;
+    const floor = this.agentSpeaking ? this.currentBargeInFloor : ONSET_RMS_FLOOR;
     const counts = voiced && (rms === undefined || rms >= floor);
     if (!counts) {
       // A short dip inside an interruption run is tolerated; the VAD drops single frames mid-word.
@@ -188,7 +429,7 @@ export class Endpointer {
     this.run.gaps = 0;
     if (this.agentSpeaking) {
       // Time held after the grace window. Speech that began inside the window counts from its end.
-      const heldMs = tMs - Math.max(this.run.startMs, this.agentStartMs + BARGE_IN_GRACE_MS);
+      const heldMs = tMs - Math.max(this.run.startMs, this.agentStartMs + this.activeGraceMs);
       if (heldMs < BARGE_IN_MS) {
         if (!this.run.ducked && heldMs >= BARGE_IN_DUCK_MS) {
           this.run.ducked = true;
@@ -207,6 +448,7 @@ export class Endpointer {
     this.lastVoicedMs = tMs;
     this.voicedFrames = run.frames;
     this.hoverFrames = 0;
+    this.lexical = "neutral";
 
     const out: EndpointOutput[] = [];
     if (this.agentSpeaking) {
@@ -229,7 +471,10 @@ export class Endpointer {
       this.hoverFrames = 0;
       // Speech resumed: the next pause is a new pause and may ask for its own verdict.
       this.candidateSent = false;
-      this.verdict = null;
+      this.awaitingVerdict = false;
+      this.hadIncompleteVerdict = false;
+      this.incompleteAtMs = null;
+      this.reevalSent = false;
     } else {
       this.state = "trailing-silence";
       if (hover) this.hoverFrames += 1;
@@ -243,17 +488,36 @@ export class Endpointer {
     if (silenceMs >= this.endWindowMs()) return this.finish(tMs, "silence");
     if (!this.candidateSent && silenceMs >= CANDIDATE_MS) {
       this.candidateSent = true;
+      this.awaitingVerdict = true;
+      return [{ type: "endCandidate", tMs, startMs: this.turnStartMs, endMs: this.lastVoicedMs }];
+    }
+    if (
+      this.hadIncompleteVerdict &&
+      !this.awaitingVerdict &&
+      !this.reevalSent &&
+      this.lexical !== "hesitant_tail" &&
+      this.incompleteAtMs !== null &&
+      tMs - this.incompleteAtMs >= INCOMPLETE_REEVAL_MS
+    ) {
+      this.reevalSent = true;
+      this.awaitingVerdict = true;
       return [{ type: "endCandidate", tMs, startMs: this.turnStartMs, endMs: this.lastVoicedMs }];
     }
     return [];
   }
 
   /**
-   * Silence that ends the turn now. A model "incomplete" verdict holds the pause open for INCOMPLETE_END_MS. Otherwise
-   * the fixed window applies: stretched for a short answer or when the speaker hesitated.
+   * Silence that ends the turn now.
+   * - Pure backchannels resolve fast at BACKCHANNEL_END_MS (550 ms) so held voice resumes promptly.
+   * - An incomplete verdict caps normal pauses at INCOMPLETE_END_MS (3000 ms), or HESITANT_INCOMPLETE_END_MS on hesitation tails.
+   * - Otherwise stretched for hesitant tails, short utterances, or acoustic hover hesitation.
    */
   private endWindowMs(): number {
-    if (this.verdict === "incomplete") return INCOMPLETE_END_MS;
+    if (this.lexical === "backchannel_only") return BACKCHANNEL_END_MS;
+    if (this.hadIncompleteVerdict) {
+      return this.lexical === "hesitant_tail" ? HESITANT_INCOMPLETE_END_MS : INCOMPLETE_END_MS;
+    }
+    if (this.lexical === "hesitant_tail") return HESITANT_END_MS;
     const short = this.lastVoicedMs - this.turnStartMs < SHORT_UTTERANCE_MS;
     const hesitant = this.hoverFrames >= HESITATION_FRAMES;
     return short || hesitant ? HESITANT_END_MS : SILENCE_END_MS;
@@ -267,7 +531,11 @@ export class Endpointer {
     this.hoverFrames = 0;
     this.voicedFrames = 0;
     this.candidateSent = false;
-    this.verdict = null;
+    this.awaitingVerdict = false;
+    this.hadIncompleteVerdict = false;
+    this.incompleteAtMs = null;
+    this.reevalSent = false;
+    this.lexical = "neutral";
     if (blip) return [{ type: "turnDropped", tMs, startMs, reason: "blip" }];
     return [{ type: "turnEnded", tMs, startMs, endMs: this.lastVoicedMs, speechMs, reason }];
   }

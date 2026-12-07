@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import styles from "./dialog.module.css";
+import { useLocale } from "@/components/locale/locale-provider";
 import { Button } from "./button";
+import styles from "./dialog.module.css";
 
 export function Dialog({
   open,
@@ -17,6 +18,7 @@ export function Dialog({
   onClose: () => void;
   footer?: ReactNode;
 }) {
+  const { messages: t } = useLocale();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -36,23 +38,26 @@ export function Dialog({
       ref={ref}
       className={styles.dialog}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
       onClick={(e) => {
         if (e.target === ref.current) onClose();
       }}
     >
-      <form method="dialog" className={styles.sheet}>
+      <div className={styles.sheet}>
         <header className={styles.head}>
           <h2 id={titleId} className={styles.title}>
             {title}
           </h2>
-          <Button type="button" variant="ghost" onClick={onClose} aria-label="Close dialog">
-            Close
+          <Button type="button" variant="ghost" onClick={onClose} aria-label={t.closeDialog}>
+            {t.close}
           </Button>
         </header>
         <div className={styles.body}>{children}</div>
         {footer ? <footer className={styles.foot}>{footer}</footer> : null}
-      </form>
+      </div>
     </dialog>
   );
 }

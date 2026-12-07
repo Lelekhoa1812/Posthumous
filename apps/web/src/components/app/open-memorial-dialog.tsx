@@ -23,7 +23,7 @@ export function OpenMemorialDialog({
   onOpened: (includeVoice: boolean) => void;
 }) {
   const { messages: t, locale } = useLocale();
-  const [includeVoice, setIncludeVoice] = useState(true);
+  const [includeVoice, setIncludeVoice] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stepUpOpen, setStepUpOpen] = useState(false);

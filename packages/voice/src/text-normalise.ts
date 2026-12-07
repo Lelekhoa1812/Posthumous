@@ -24,6 +24,12 @@ const EN_ABBREVIATIONS: [RegExp, string][] = [
   [/\bMr\./g, "Mister"],
   [/\bMs\./g, "Miz"],
   [/\bProf\./g, "Professor"],
+  [/\bCapt\./g, "Captain"],
+  [/\bCol\./g, "Colonel"],
+  [/\bGen\./g, "General"],
+  [/\bLt\./g, "Lieutenant"],
+  [/\bSgt\./g, "Sergeant"],
+  [/\bRev\./g, "Reverend"],
   [/\bvs\./gi, "versus"],
   [/\be\.g\./gi, "for example"],
   [/\bi\.e\./gi, "that is"],
@@ -110,17 +116,76 @@ function stripGrouping(text: string): number {
   return Number(text.replace(/,/g, ""));
 }
 
+function englishDecade(year: number): string {
+  if (year === 2000) return "two thousands";
+  const hi = Math.floor(year / 100);
+  const lo = year % 100;
+  if (lo === 0) return `${englishCardinal(hi)} hundreds`;
+  if (lo === 10) return `${englishCardinal(hi)} tens`;
+  const tensWord = EN_TENS[Math.floor(lo / 10)] ?? "";
+  const plural = tensWord.endsWith("y") ? `${tensWord.slice(0, -1)}ies` : `${tensWord}s`;
+  return `${englishCardinal(hi)} ${plural}`;
+}
+
+function englishClockTime(hoursStr: string, minutesStr: string, meridiemRaw?: string): string | null {
+  const h = Number(hoursStr);
+  const m = Number(minutesStr);
+  if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+  const meridiem = meridiemRaw
+    ? meridiemRaw.toLowerCase().startsWith("a")
+      ? "AM"
+      : "PM"
+    : "";
+  const hourWords = englishCardinal(h);
+  let body: string;
+  if (m === 0) {
+    body = meridiem ? hourWords : `${hourWords} o'clock`;
+  } else if (m < 10) {
+    body = `${hourWords} oh ${englishCardinal(m)}`;
+  } else {
+    body = `${hourWords} ${englishCardinal(m)}`;
+  }
+  return meridiem ? `${body} ${meridiem}` : body;
+}
+
 function englishSpoken(text: string): string {
   let out = text;
   for (const [pattern, replacement] of EN_ABBREVIATIONS) out = out.replace(pattern, replacement);
 
-  out = out.replace(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(January|February|March|April|May|June|July|August|September|October|November|December)(?:\s+(\d{4}))?\b/g,
+  const monthPattern = EN_MONTHS.join("|");
+  // UK / international date: "12 March 2026" -> "twelfth of March twenty twenty-six"
+  out = out.replace(
+    new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${monthPattern})(?:\\s+(\\d{4}))?\\b`, "g"),
     (_, day: string, month: string, year?: string) => {
       const dayWords = englishOrdinal(Number(day));
       const yearWords = year ? ` ${englishYear(Number(year))}` : "";
       return `${dayWords} of ${month}${yearWords}`;
-    });
+    },
+  );
 
+  // US date: "December 21, 1968" or "December 21" -> "December twenty-first, nineteen sixty-eight"
+  out = out.replace(
+    new RegExp(`\\b(${monthPattern})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:(,\\s*|\\s+)(\\d{4}))?\\b`, "g"),
+    (_, month: string, day: string, sep?: string, year?: string) => {
+      const d = Number(day);
+      if (d < 1 || d > 31) return _;
+      const dayWords = englishOrdinal(d);
+      if (!year) return `${month} ${dayWords}`;
+      const comma = sep?.includes(",") ? "," : "";
+      return `${month} ${dayWords}${comma} ${englishYear(Number(year))}`;
+    },
+  );
+
+  // Clock times: "10:15 AM", "7:05 p.m.", "10:15"
+  out = out.replace(/\b(\d{1,2}):(\d{2})(?:\s*(a\.?m\.?|p\.?m\.?)(?!\p{L}))?/giu, (match, h: string, m: string, mer?: string) => {
+    const spoken = englishClockTime(h, m, mer);
+    return spoken ?? match;
+  });
+
+  // Decades: "1960s" -> "nineteen sixties"
+  out = out.replace(/\b((?:18|19|20)\d0)s\b/g, (_, decade: string) => englishDecade(Number(decade)));
+
+  // Currency runs BEFORE standalone years so "$1950" stays "one thousand nine hundred fifty dollars".
   out = out.replace(/\$(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?/g, (_, whole: string, cents?: string) => {
     const dollars = stripGrouping(whole);
     const dollarWords = `${englishCardinal(dollars)} ${dollars === 1 ? "dollar" : "dollars"}`;
@@ -137,6 +202,14 @@ function englishSpoken(text: string): string {
     const n = Number(year);
     return n >= 1100 && n <= 2099 ? `${word} ${englishYear(n)}` : match;
   });
+
+  // Year ranges: "1975-1980" or "1975–1980"
+  out = out.replace(/(?<![$\d])(?<!\d[.,])(1[89]\d{2}|20\d{2})\s*[–-]\s*(1[89]\d{2}|20\d{2})(?![.,]\d|\d)/g, (_, a: string, b: string) => {
+    return `${englishYear(Number(a))} to ${englishYear(Number(b))}`;
+  });
+
+  // Standalone 4-digit years (1800–2099) not preceded by currency/decimal/comma.
+  out = out.replace(/(?<![$\d])(?<!\d[.,])(1[89]\d{2}|20\d{2})(?![.,]\d|\d)/g, (_, year: string) => englishYear(Number(year)));
 
   out = out.replace(/\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b|\b\d+\.\d+\b|\b\d+\b/g, (token) => {
     if (token.includes(".")) return englishDecimal(token.replace(/,/g, ""));
@@ -216,6 +289,20 @@ function vietnameseSpoken(text: string): string {
   let out = text;
   for (const [pattern, replacement] of VI_ABBREVIATIONS) out = out.replace(pattern, replacement);
 
+  // Vietnamese slash dates: "3/3/1979" or "ngày 3/3/1979" -> "ngày ba tháng ba năm một nghìn chín trăm bảy mươi chín"
+  out = out.replace(/(?:(?<=^|\s)ngày\s+)?\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/giu, (match, dayStr: string, monthStr: string, yearStr: string) => {
+    const day = Number(dayStr);
+    const month = Number(monthStr);
+    const year = Number(yearStr);
+    if (day < 1 || day > 31 || month < 1 || month > 12) return match;
+    return `ngày ${vietnameseCardinal(day)} tháng ${vietnameseCardinal(month)} năm ${vietnameseCardinal(year)}`;
+  });
+
+  // Vietnamese year ranges: "1975-1980" or "1975–1980" -> "một nghìn chín trăm bảy mươi lăm đến một nghìn chín trăm tám mươi"
+  out = out.replace(/\b(1[89]\d{2}|20\d{2})\s*[–-]\s*(1[89]\d{2}|20\d{2})\b/g, (_, a: string, b: string) => {
+    return `${vietnameseCardinal(Number(a))} đến ${vietnameseCardinal(Number(b))}`;
+  });
+
   // Amounts with "." groups of three ("50.000đ") are read before the bare numbers inside them.
   const amount = "(\\d{1,3}(?:\\.\\d{3})+|\\d+)";
   out = out.replace(new RegExp(`${amount}\\s?(?:đ|VND)(?!\\p{L})`, "gu"), (_, value: string) => `${vietnameseCardinal(viNumber(value))} đồng`);
@@ -232,7 +319,8 @@ function vietnameseSpoken(text: string): string {
 
 /** Spoken form of display text for a language. Callers keep the display text for showing. */
 export function spokenText(text: string, language: SpeechLanguage): string {
-  const clean = text.normalize("NFC").replace(/\s+/g, " ").trim();
+  // Strip decorative ASCII quotes so TTS never stutters or inserts unnatural pauses on quotation marks.
+  const clean = text.normalize("NFC").replace(/"/g, "").replace(/\s+/g, " ").trim();
   if (!clean) return "";
   return language === "vi" ? vietnameseSpoken(clean) : englishSpoken(clean);
 }

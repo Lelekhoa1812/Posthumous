@@ -13,7 +13,7 @@ function persistLocale(next: AppLocale) {
   document.cookie = `${LOCALE_COOKIE}=${encodeURIComponent(next)};path=/;max-age=31536000;samesite=lax`;
 }
 
-export function LandingLocale({ locale }: { locale: AppLocale }) {
+export function LandingLocale({ locale, label = "Language" }: { locale: AppLocale; label?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const [pending, start] = useTransition();
@@ -30,7 +30,7 @@ export function LandingLocale({ locale }: { locale: AppLocale }) {
   }
 
   return (
-    <div className="lp-locale" role="group" aria-label="Language" data-pending={pending || undefined}>
+    <div className="lp-locale" role="group" aria-label={label} data-pending={pending || undefined}>
       {OPTIONS.map((o) => (
         <button key={o.value} type="button" aria-pressed={o.value === locale} title={o.name} onClick={() => choose(o.value)}>
           {o.label}

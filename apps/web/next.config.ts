@@ -18,6 +18,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "media-src 'self' blob:",
+  "connect-src 'self' wss://api.elevenlabs.io",
   "font-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",

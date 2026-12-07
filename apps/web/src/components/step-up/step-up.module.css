@@ -1,25 +1,6 @@
-.dialog {
-  position: fixed;
-  inset: 0;
-  margin: auto;
-  z-index: 50;
-  width: min(28rem, calc(100vw - 2rem));
-  height: fit-content;
-  padding: var(--ph-space-5);
-  border: 1px solid var(--ph-line);
-  border-radius: var(--ph-r-xl);
-  background: var(--ph-surface);
-  box-shadow: var(--ph-shadow-pop, var(--ph-shadow-raised));
+.body {
   display: grid;
   gap: var(--ph-space-3);
-}
-
-.title {
-  margin: 0;
-  font-family: var(--ph-font-display);
-  font-size: var(--ph-text-xl);
-  font-weight: 500;
-  color: var(--ph-ink);
 }
 
 .form {

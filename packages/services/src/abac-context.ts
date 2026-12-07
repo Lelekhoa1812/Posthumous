@@ -10,8 +10,15 @@ import type {
 import { loadLimits } from "@posthumous/contracts";
 import type { AbacContext, Actor, LiveGrant, Resource } from "@posthumous/core";
 import { decide } from "@posthumous/core";
-import { hasSubjectConsentStatesFn, sql, type Tx } from "@posthumous/db";
+import { hasStepUpSessionColumns, hasSubjectConsentStatesFn, sql, type Tx } from "@posthumous/db";
 import { ServiceError } from "./errors";
+
+export type AbacActorOptions = {
+  /** Verified MFA/step-up claim from an authenticated session, if already established. */
+  mfaVerified?: boolean;
+  /** Session fingerprint (64-hex SHA-256) used to scope step_up_grants lookup when migration 0042 is present. */
+  sessionFingerprint?: string | null;
+};
 
 export async function loadSubject(tx: Tx, subjectId: string) {
   return tx.selectFrom("subjects").selectAll().where("id", "=", subjectId).executeTakeFirst();
@@ -21,6 +28,7 @@ export async function buildAbacBundle(
   tx: Tx,
   accountId: string,
   subjectId: string,
+  opts?: AbacActorOptions,
 ): Promise<{ actor: Actor; resource: Resource; context: AbacContext } | null> {
   const subject = await loadSubject(tx, subjectId);
   if (!subject) return null;
@@ -92,13 +100,35 @@ export async function buildAbacBundle(
 
   const flags: FeatureFlags = loadLimits().flags;
 
+  let mfa = opts?.mfaVerified === true;
+  if (!mfa && roles.includes("TRUST_OPERATOR")) {
+    // Derive MFA strictly from a fresh, unexpired step_up_grants row (never from role membership alone).
+    const hasSessionCols =
+      typeof hasStepUpSessionColumns === "function" &&
+      typeof (tx as { executeQuery?: unknown }).executeQuery === "function"
+        ? await hasStepUpSessionColumns(tx)
+        : opts?.sessionFingerprint !== undefined;
+    let grantQuery = tx
+      .selectFrom("step_up_grants")
+      .select("expires_at")
+      .where("account_id", "=", accountId)
+      .where("expires_at", ">", sql<Date>`now()`);
+    if (hasSessionCols) {
+      grantQuery = opts?.sessionFingerprint
+        ? grantQuery.where("session_fingerprint", "=", opts.sessionFingerprint)
+        : grantQuery.where("session_fingerprint", "is", null);
+    }
+    const grant = await grantQuery.executeTakeFirst();
+    mfa = grant != null;
+  }
+
   return {
     actor: {
       accountId,
       kind: "human",
       roles,
       adultAttested: account.adult_attested_at != null,
-      mfa: roles.includes("TRUST_OPERATOR"),
+      mfa,
     },
     resource: {
       workspaceId: subject.workspace_id,
@@ -122,10 +152,21 @@ export async function requireAbac(
   accountId: string,
   subjectId: string,
   action: AbacAction,
-  audit: { action: string; targetType: string; targetId: string | null; traceId?: string },
+  audit: {
+    action: string;
+    targetType: string;
+    targetId: string | null;
+    traceId?: string;
+    mfaVerified?: boolean;
+    sessionFingerprint?: string | null;
+  },
   contextPatch?: Partial<AbacContext>,
 ): Promise<{ workspaceId: string; policyEpoch: number }> {
-  const bundle = await buildAbacBundle(tx, accountId, subjectId);
+  const actorOpts: AbacActorOptions | undefined =
+    audit.mfaVerified !== undefined || audit.sessionFingerprint !== undefined
+      ? { mfaVerified: audit.mfaVerified, sessionFingerprint: audit.sessionFingerprint }
+      : undefined;
+  const bundle = await buildAbacBundle(tx, accountId, subjectId, actorOpts);
   if (!bundle) throw new ServiceError("not_found", "subject_not_found");
   const context = { ...bundle.context, ...contextPatch };
   const decision = decide(bundle.actor, action, bundle.resource, context);

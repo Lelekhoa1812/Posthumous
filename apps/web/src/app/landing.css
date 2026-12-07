@@ -42,6 +42,7 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  min-height: 44px;
   color: inherit;
   text-decoration: none;
   font-family: var(--ph-font-display);
@@ -121,6 +122,11 @@
 .lp-menu-panel a:hover {
   background: rgba(246, 239, 226, 0.08);
   color: var(--lp-gold-soft);
+}
+.lp-menu-signin {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(246, 239, 226, 0.14);
 }
 .lp-locale {
   display: inline-flex;
@@ -784,9 +790,12 @@
 .lp-footer nav {
   display: grid;
   align-content: start;
-  gap: 12px;
+  gap: 2px;
 }
 .lp-footer nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--lp-moon-muted);
   text-decoration: none;
 }

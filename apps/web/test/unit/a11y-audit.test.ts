@@ -186,20 +186,20 @@ describe("UX-5 automated accessibility audit", () => {
   });
 
   describe("modal dialog semantics", () => {
-    it("sets role='dialog', aria-modal='true', aria-labelledby and Escape dismissal on custom modal dialogs", () => {
+    it("uses shared native <Dialog> primitive across StepUpDialog, PeopleStudio, VoiceStudio and StoryReview", () => {
       for (const rel of [
         "src/components/step-up/step-up-dialog.tsx",
         "src/components/people/people-studio.tsx",
+        "src/components/voice/voice-studio.tsx",
+        "src/components/stories/story-review.tsx",
       ]) {
         const src = readWebFile(rel);
-        const dialogTags = findJsxOpeningTags(src, "div").filter(({ tag }) => /role\s*=\s*["']dialog["']/.test(tag));
-        expect(dialogTags.length, `${rel} should render a role="dialog"`).toBeGreaterThan(0);
-        for (const { tag } of dialogTags) {
-          expect(tag, `${rel} dialog must set aria-modal="true"`).toContain('aria-modal="true"');
-          expect(tag, `${rel} dialog must set aria-labelledby or aria-label`).toMatch(/aria-labelledby=|aria-label=/);
-        }
-        expect(src, `${rel} dialog must handle Escape key`).toContain('"Escape"');
+        expect(src, `${rel} should use shared Dialog primitive`).toContain('from "@/components/ui/dialog"');
+        expect(src, `${rel} should render <Dialog`).toContain("<Dialog");
       }
+      const dialogPrimitive = readWebFile("src/components/ui/dialog.tsx");
+      expect(dialogPrimitive).toContain("onCancel");
+      expect(dialogPrimitive).toContain("showModal()");
     });
 
     it("wires aria-labelledby on native <dialog> elements in shared Dialog primitive and TalkRoom", () => {
@@ -270,7 +270,7 @@ describe("UX-5 automated accessibility audit", () => {
   describe("document lang attribute and skip-link wiring", () => {
     it("sets <html lang={...}> in RootDocument and every root layout", () => {
       expect(readWebFile("src/components/landing/root-document.tsx")).toContain("<html lang={lang}");
-      expect(readWebFile("src/app/(en)/layout.tsx")).toContain('lang="en-AU"');
+      expect(readWebFile("src/app/(en)/layout.tsx")).toContain("lang={htmlLang(locale)}");
       expect(readWebFile("src/app/vi/layout.tsx")).toContain('lang="vi"');
       expect(readWebFile("src/app/app/layout.tsx")).toContain("lang={htmlLang(locale)}");
     });
@@ -418,6 +418,10 @@ describe("UX-5 automated accessibility audit", () => {
         "interactive-visible-dimensions",
         "interactive-font-floor",
         "MIN_INTERACTIVE_FONT_PX = 12",
+        "MIN_MOBILE_TOUCH_TARGET_PX = 44",
+        "mobile-touch-target",
+        'colorScheme: "dark"',
+        "dark-mode-computed-contrast",
         "page-error",
         "console-error",
         "--start-server",

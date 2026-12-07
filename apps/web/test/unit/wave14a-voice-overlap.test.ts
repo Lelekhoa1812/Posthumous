@@ -145,11 +145,23 @@ class MockHoldWorkletPort {
   pushedSamples = 0;
   flushCount = 0;
   endCount = 0;
+  pauseCount = 0;
+  resumeCount = 0;
   endedReceived = false;
 
   postMessage(message: { type: string; samples?: Float32Array }): void {
     if (message.type === "push" && message.samples) {
       this.pushedSamples += message.samples.length;
+    } else if (message.type === "pause") {
+      this.pauseCount += 1;
+      this.onmessage?.({
+        data: { type: "paused", playedSamples: 0, bufferedSamples: this.pushedSamples, underrunCount: 0 },
+      } as MessageEvent);
+    } else if (message.type === "resume") {
+      this.resumeCount += 1;
+      this.onmessage?.({
+        data: { type: "resumed", playedSamples: 0, bufferedSamples: this.pushedSamples, underrunCount: 0 },
+      } as MessageEvent);
     } else if (message.type === "end") {
       this.endCount += 1;
       this.endedReceived = true;
@@ -316,8 +328,10 @@ describe("Wave 14A — Mid-sentence PCM backchannel hold & resume without re-fet
     expect(holdRes.paused).toBe(true);
     expect(holdRes.playedMs).toBeGreaterThanOrEqual(400);
     expect(player.isPausedForHold).toBe(true);
-    expect(ctx.suspendCalls).toBe(1);
-    expect(ctx.state).toBe("suspended");
+    // Native worklet pause keeps AudioContext running without OS-level ctx.suspend() glitches.
+    expect(worklet.port.pauseCount).toBe(1);
+    expect(ctx.suspendCalls).toBe(0);
+    expect(ctx.state).toBe("running");
     // Ring buffer MUST remain intact (zero new flushes) and active HTTP stream MUST NOT be cancelled.
     expect(worklet.port.flushCount).toBe(flushesBeforeHold);
     expect(controlled.cancelled).toBe(false);
@@ -326,18 +340,18 @@ describe("Wave 14A — Mid-sentence PCM backchannel hold & resume without re-fet
     player.unduck();
     expect(ctx.gainNode.gain.value).toBe(0);
 
-    // Remaining tail of the same sentence arrives while suspended and buffers cleanly in the ring.
+    // Remaining tail of the same sentence arrives while paused and buffers cleanly in the ring.
     controlled.push(new Uint8Array(12_000 * 2));
     controlled.close();
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(worklet.port.pushedSamples).toBe(36_000);
     expect(worklet.port.endCount).toBe(1);
 
-    // Backchannel confirmed -> resumeFromHold() continues from exact paused offset with zero re-fetch!
+    // Backchannel confirmed -> resumeFromHold() continues via native worklet resume with zero re-fetch!
     const resumed = await player.resumeFromHold();
     expect(resumed).toBe(true);
     expect(player.isPausedForHold).toBe(false);
-    expect(ctx.resumeCalls).toBe(1);
+    expect(worklet.port.resumeCount).toBe(1);
     expect(ctx.state).toBe("running");
     expect(ctx.gainNode.gain.value).toBe(1);
     expect(worklet.port.flushCount).toBe(flushesBeforeHold);
@@ -371,7 +385,8 @@ describe("Wave 14A — Mid-sentence PCM backchannel hold & resume without re-fet
     const holdRes = await player.pauseForHold();
     expect(holdRes.paused).toBe(true);
     expect(worklet.port.flushCount).toBe(flushesBeforeHold);
-    expect(ctx.state).toBe("suspended");
+    expect(worklet.port.pauseCount).toBe(1);
+    expect(ctx.state).toBe("running");
 
     // User says a decisive interruption ("wait tell me about Hanoi") -> bargeInStop() flushes immediately.
     expect(isDecisiveInterruption("wait tell me about Hanoi", "en")).toBe(true);

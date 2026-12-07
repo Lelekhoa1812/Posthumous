@@ -84,6 +84,21 @@ export function StoryList({ subjectId, desk }: { subjectId: string; desk: StoryD
             {copy.retry}
           </Button>
         ) : null}
+        {action !== "add" && desk.access.add ? (
+          <ButtonLink href={`${base}/new`} variant="secondary">
+            {copy.add}
+          </ButtonLink>
+        ) : null}
+        {action !== "review" && desk.access.review && desk.counts.ready > 0 ? (
+          <ButtonLink href={`${base}/review`} variant="secondary">
+            {copy.review}
+          </ButtonLink>
+        ) : null}
+        {action !== "publish" && desk.access.publish && desk.counts.kept > 0 && !desk.shared ? (
+          <ButtonLink href={`${base}/publish`} variant="secondary">
+            {copy.share}
+          </ButtonLink>
+        ) : null}
       </div>
       {allStories.length > 0 ? (
         <ul className={styles.list}>

@@ -20,8 +20,33 @@ describe("isContextDependent", () => {
     ["Còn mẹ thì sao?", "vi"],
     ["Rồi sao nữa?", "vi"],
     ["Kể thêm đi", "vi"],
+    ["What happened next?", "en"],
+    ["Go on", "en"],
+    ["Keep going", "en"],
+    ["Continue", "en"],
+    ["Tell me another", "en"],
+    ["Can you elaborate?", "en"],
+    ["More details please", "en"],
+    ["Sao nữa?", "vi"],
+    ["Tiếp đi", "vi"],
+    ["Nói tiếp đi", "vi"],
+    ["Còn nữa không?", "vi"],
+    ["Xong rồi sao?", "vi"],
   ] as const)("%s needs the previous turn", (text, locale) => {
     expect(isContextDependent(text, locale)).toBe(true);
+  });
+
+  it("treats any follow-up right after a cut turn as context-dependent", () => {
+    expect(
+      isContextDependent("Tell me about Houston", "en", [
+        { question: "Tell me about Apollo 8", answer: ["We launched in December."], cut: true },
+      ]),
+    ).toBe(true);
+    expect(
+      isContextDependent("Tell me about Houston", "en", [
+        { question: "Tell me about Apollo 8", answer: ["We launched in December."] },
+      ]),
+    ).toBe(false);
   });
 
   it.each([

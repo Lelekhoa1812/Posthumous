@@ -57,7 +57,10 @@ local pace_key = 'rt:' .. ns .. ':' .. provider .. ':pace:' .. best_fp
 if ARGV[base + n + 1] == '1' then
   pace_key = 'rt:' .. ns .. ':' .. provider .. ':pace:shared'
 end
-redis.call('ZADD', pace_key, now, now .. ':' .. best_fp)
+local seq_key = 'rt:' .. ns .. ':' .. provider .. ':seq'
+local seq = redis.call('INCR', seq_key)
+redis.call('EXPIRE', seq_key, 120)
+redis.call('ZADD', pace_key, now, now .. ':' .. best_fp .. ':' .. seq)
 redis.call('EXPIRE', pace_key, 120)
 local inflight_key = 'rt:' .. ns .. ':' .. provider .. ':inflight:' .. best_fp
 redis.call('INCR', inflight_key)

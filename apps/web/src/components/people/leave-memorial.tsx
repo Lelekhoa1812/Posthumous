@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { PeopleMessages } from "@/lib/i18n/people";
 import { api } from "@/lib/client-api";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import pageStyles from "@/components/app/page.module.css";
 import styles from "./people.module.css";
 
@@ -35,28 +36,35 @@ export function LeaveMemorial({ subjectId, copy }: { subjectId: string; copy: Pe
     }
   }
 
-  if (!confirming) {
-    return (
+  return (
+    <>
       <p className={pageStyles.muted}>
         <Button variant="ghost" onClick={() => setConfirming(true)}>
           {copy.leaveAction}
         </Button>
       </p>
-    );
-  }
-  return (
-    <div role="dialog" aria-modal="true" aria-labelledby="leave-title" className={styles.dialog}>
-      <h3 id="leave-title">{copy.confirmLeaveTitle}</h3>
-      <p className={pageStyles.muted}>{copy.confirmLeaveBody}</p>
-      {failed ? <p role="alert">{copy.leaveFailed}</p> : null}
-      <div className={styles.linkActions}>
-        <Button variant="danger" onClick={() => void leave()} disabled={busy}>
-          {copy.yesContinue}
-        </Button>
-        <Button variant="ghost" onClick={() => setConfirming(false)}>
-          {copy.cancel}
-        </Button>
-      </div>
-    </div>
+      <Dialog
+        open={confirming}
+        title={copy.confirmLeaveTitle}
+        onClose={busy ? () => undefined : () => setConfirming(false)}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setConfirming(false)} disabled={busy}>
+              {copy.cancel}
+            </Button>
+            <Button variant="danger" onClick={() => void leave()} disabled={busy}>
+              {copy.yesContinue}
+            </Button>
+          </>
+        }
+      >
+        <p className={pageStyles.muted}>{copy.confirmLeaveBody}</p>
+        {failed ? (
+          <p className={styles.error} role="alert" style={{ marginTop: "var(--ph-space-3)" }}>
+            {copy.leaveFailed}
+          </p>
+        ) : null}
+      </Dialog>
+    </>
   );
 }

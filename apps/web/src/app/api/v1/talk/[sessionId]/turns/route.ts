@@ -1,14 +1,17 @@
 import { TalkTurnRequestSchema } from "@posthumous/contracts";
 import { ServiceError, admitTalkTurn, encodeHeartbeat, encodeSse, TALK_HEARTBEAT_MS, runTalkTurn, talkErrorCode } from "@posthumous/services";
-import { Unauthenticated, apiActor, problem } from "@/lib/api";
+import { Unauthenticated, apiActor, checkSameOrigin, problem, readCapped } from "@/lib/api";
 
 /**
  * Turn route budget. The measured answer plan p95 is 1.66 to 2.20 s (BUILD_STATE, plan stage).
  * Repair, entailment and one slow provider leg still fit inside 60s, so the commit is not cut off.
  */
 export const maxDuration = 60;
+const MAX_TURN_BODY_BYTES = 32 * 1024;
 
 export async function POST(request: Request, ctx: RouteContext<"/api/v1/talk/[sessionId]/turns">) {
+  const originBlocked = checkSameOrigin(request);
+  if (originBlocked) return originBlocked;
   const { sessionId } = await ctx.params;
   let actor;
   try {
@@ -17,9 +20,11 @@ export async function POST(request: Request, ctx: RouteContext<"/api/v1/talk/[se
     if (err instanceof Unauthenticated) return problem(401, "unauthenticated");
     return problem(500, "internal_error");
   }
+  const rawBody = await readCapped(request, MAX_TURN_BODY_BYTES);
+  if (rawBody === null) return problem(413, "payload_too_large");
   let body: unknown;
   try {
-    body = await request.json();
+    body = JSON.parse(new TextDecoder().decode(rawBody));
   } catch {
     return problem(400, "invalid_request");
   }
@@ -97,7 +102,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/v1/talk/[se
   return new Response(stream, {
     headers: {
       "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-cache, no-transform",
+      "cache-control": "private, no-store, no-transform",
       "x-accel-buffering": "no",
     },
   });

@@ -76,8 +76,14 @@ export type TurnClaim = { turnId: string; fence: number; lease: Lease };
 export async function claimTurn(run: Run, leases: LeaseStore, turnId: string, ttlMs = 60_000): Promise<TurnClaim> {
   const lease = await leases.acquire(`turn:${turnId}`, ttlMs);
   if (!lease) throw new LeaseHeld("turn is being processed by another worker");
-  const row = await run((tx) => tx.updateTable("turns").set({ fence: sql`fence + 1` })
-    .where("id", "=", turnId).where("state", "=", "PROCESSING").returning("fence").executeTakeFirst());
+  let row: { fence: number | string | bigint } | undefined;
+  try {
+    row = await run((tx) => tx.updateTable("turns").set({ fence: sql`fence + 1` })
+      .where("id", "=", turnId).where("state", "=", "PROCESSING").returning("fence").executeTakeFirst());
+  } catch (err) {
+    await leases.release(lease).catch(() => undefined);
+    throw err;
+  }
   if (!row) {
     await leases.release(lease);
     throw new TurnNotProcessing("turn is not processing");

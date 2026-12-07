@@ -24,6 +24,9 @@ const EXPECTED_CHECK_IDS = [
   "mid-sentence-pcm-hold-resume",
   "multi-turn-en-vi-stress-aec",
   "thinking-cue-settle-no-overlap",
+  "worklet-backpressure-zero-drop",
+  "lexical-hesitation-local-pause-resume",
+  "thinking-bargein-audio-suppression",
 ] as const;
 
 describe("Wave 13A/15B talk-e2e.mjs harness: syntax, zero-secret posture, and scenario invariants", () => {
@@ -39,8 +42,8 @@ describe("Wave 13A/15B talk-e2e.mjs harness: syntax, zero-secret posture, and sc
     }).not.toThrow();
   });
 
-  it("defines all 10 live Chromium checks, CLI --json support, strict error gates, and required asset routes", () => {
-    expect(EXPECTED_CHECK_IDS).toHaveLength(10);
+  it("defines all 13 live Chromium checks, CLI --json support, strict error gates, and required asset routes", () => {
+    expect(EXPECTED_CHECK_IDS).toHaveLength(13);
     for (const id of EXPECTED_CHECK_IDS) {
       expect(source).toContain(`"${id}"`);
     }

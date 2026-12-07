@@ -268,6 +268,8 @@ const mockTurnRouteDeps = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
   Unauthenticated: class MockUnauthenticated extends Error {},
   apiActor: mockTurnRouteDeps.apiActor,
+  checkSameOrigin: () => null,
+  readCapped: async (req: Request) => new Uint8Array(await req.arrayBuffer()),
   problem: (status: number, error: string) =>
     new Response(JSON.stringify({ error }), { status, headers: { "content-type": "application/json" } }),
 }));
@@ -283,9 +285,12 @@ vi.mock("@posthumous/services", () => ({
 }));
 
 import {
+  INTER_LINE_GAP_MS,
   MISSED_NOTE_CLEAR_MS,
   nextSegmentTarget,
+  recomputeUnheardIndices,
   resolveBargeInState,
+  shouldSuppressIncomingAudio,
 } from "../../src/components/talk/talk-room";
 import {
   HISTORY_MS,
@@ -293,7 +298,7 @@ import {
   SCRIBE_RECONNECT_DELAY_MS,
   useHandsFree,
 } from "../../src/components/talk/use-hands-free";
-import { THINKING_CUE_AFTER_MS, useThinkingCue } from "../../src/components/talk/use-thinking-cue";
+import { CUE_COUNT, CUE_SETTLE_FADE_MS, THINKING_CUE_AFTER_MS, useThinkingCue } from "../../src/components/talk/use-thinking-cue";
 import { POST as postTalkTurn } from "../../src/app/api/v1/talk/[sessionId]/turns/route";
 
 function makeLine(voice: "SPEAK" | "TEXT_ONLY", text = "sample"): TalkLine {
@@ -461,8 +466,26 @@ describe("Wave 12A — TalkRoom PCM inter-segment prefetch & barge-in gap hold",
     expect(askSlice).toContain("void fetch(`/api/v1/talk/${sessionId}/cancel`");
     // Missed note auto-clears after 3s and on speechStart.
     expect(MISSED_NOTE_CLEAR_MS).toBe(3000);
+    expect(INTER_LINE_GAP_MS).toBe(350);
     expect(source).toContain("onSpeechStart: () => {");
     expect(source).toContain("clearMissedNote()");
+    // Wave 16B: role="log", useId() for story dialog, closing guard, thinking barge-in cancel, local pause/resume.
+    expect(source).toContain('role="log" aria-live="polite" aria-relevant="additions text"');
+    expect(source).not.toContain('id="story-title"');
+    expect(source).toContain("closingRef");
+    expect(source).toContain("disabled={phase === \"thinking\"}");
+    expect(source).toContain("isPauseCommand");
+    expect(source).toContain("isResumeCommand");
+    expect(source).toContain("unlockAudioForGesture()");
+
+    // Pure helpers: unheard recomputation & incoming audio suppression.
+    const threeLines = [makeLine("SPEAK", "L0"), makeLine("TEXT_ONLY", "L1"), makeLine("SPEAK", "L2")];
+    expect(recomputeUnheardIndices(threeLines, 0, null)).toEqual([0, 1, 2]);
+    expect(recomputeUnheardIndices(threeLines, 2, 1)).toEqual([2]);
+    expect(shouldSuppressIncomingAudio({ userHearing: true, hasHeld: false, hasLocalPause: false })).toBe(true);
+    expect(shouldSuppressIncomingAudio({ userHearing: false, hasHeld: true, hasLocalPause: false })).toBe(true);
+    expect(shouldSuppressIncomingAudio({ userHearing: false, hasHeld: false, hasLocalPause: true })).toBe(true);
+    expect(shouldSuppressIncomingAudio({ userHearing: false, hasHeld: false, hasLocalPause: false })).toBe(false);
   });
 });
 
@@ -662,6 +685,60 @@ describe("Wave 12A — useThinkingCue pending-play() abort and AudioContext resu
 
     hook.unmount();
   });
+
+  it("rotates across all 6 cues without back-to-back repeats and fades out quickly on settle()", async () => {
+    expect(CUE_COUNT).toBe(6);
+    const fetchedUrls: string[] = [];
+    Object.defineProperty(globalThis, "fetch", {
+      value: vi.fn(async (url: string) => {
+        fetchedUrls.push(String(url));
+        return {
+          ok: true,
+          blob: async () => new Blob([new Uint8Array([1, 2, 3])], { type: "audio/mpeg" }),
+        };
+      }),
+      configurable: true,
+    });
+
+    const hook = mountHook(useThinkingCue, {
+      sessionId: "sess-bag",
+      locale: "en" as const,
+      wanted: () => true,
+    });
+
+    const seen: number[] = [];
+    for (let i = 0; i < CUE_COUNT; i += 1) {
+      hook.current.begin();
+      await flushMicrotasks(4);
+      const lastUrl = fetchedUrls[fetchedUrls.length - 1] ?? "";
+      const match = lastUrl.match(/cue=(\d+)/);
+      expect(match).not.toBeNull();
+      const idx = Number(match![1]);
+      if (seen.length > 0) expect(idx).not.toBe(seen[seen.length - 1]);
+      seen.push(idx);
+    }
+    expect(new Set(seen).size).toBe(CUE_COUNT);
+
+    // Start playing a cue, then call settle() -> settles within CUE_SETTLE_FADE_MS (+ guard margin), well under 2500 ms.
+    hook.current.begin();
+    await vi.advanceTimersByTimeAsync(THINKING_CUE_AFTER_MS);
+    await flushMicrotasks(12);
+    const audio = mockAudios[0]!;
+    audio.resolvePlay(audio.pendingPlayResolvers.length - 1);
+    await flushMicrotasks(8);
+    expect(hook.current.playing).toBe(true);
+
+    let settled = false;
+    const settlePromise = hook.current.settle().then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(CUE_SETTLE_FADE_MS + 32);
+    await settlePromise;
+    expect(settled).toBe(true);
+    expect(audio.paused).toBe(true);
+
+    hook.unmount();
+  });
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -819,11 +896,13 @@ describe("Wave 12A — useHandsFree Scribe WS isolation, idle reconnect & barge-
     // Turn 1: speak for ~1600 ms (past ONSET_MS and SHORT_UTTERANCE_MS) then silence past SILENCE_END_MS.
     pushFrames(52, 32, SPEECH_PROB, ONSET_RMS_FLOOR * 4); // 1664 ms voiced
     pushFrames(Math.ceil(SILENCE_END_MS / 32) + 2, 32, 0.05, 0.0005); // > 1500 ms silence -> turnEnded
-    await flushMicrotasks(8);
+    await flushMicrotasks(12);
 
     expect(ws1.commitCalls).toBe(1);
     const ws1ChunksAtCommit = ws1.pushedChunks.length;
     expect(ws1ChunksAtCommit).toBeGreaterThan(0);
+    // Wave 16B: next Scribe WS is pre-warmed immediately on turnEnded in parallel with commit()!
+    expect(mockHandsFreeDeps.scribeInstances.length).toBeGreaterThanOrEqual(2);
 
     // Turn 2 starts IMMEDIATELY while ws1.commit() is still pending!
     pushFrames(Math.ceil(ONSET_MS / 32) + 4, 32, SPEECH_PROB, ONSET_RMS_FLOOR * 4);
@@ -832,7 +911,7 @@ describe("Wave 12A — useHandsFree Scribe WS isolation, idle reconnect & barge-
     // Critical invariant: ws1 must receive ZERO chunks from Turn 2.
     expect(ws1.pushedChunks.length).toBe(ws1ChunksAtCommit);
 
-    // Now Turn 1's commit resolves -> delivers transcript, closes ws1, and warms a fresh Scribe WS.
+    // Now Turn 1's commit resolves -> delivers transcript and closes ws1.
     ws1.resolveCommit("first turn question");
     await flushMicrotasks(12);
 
@@ -841,6 +920,61 @@ describe("Wave 12A — useHandsFree Scribe WS isolation, idle reconnect & barge-
     expect(mockHandsFreeDeps.scribeInstances.length).toBeGreaterThanOrEqual(2);
 
     hook.unmount();
+  });
+
+  it("recovers automatically when a microphone/Bluetooth track emits ended and cleans up listeners on unmount", async () => {
+    const trackEndedListeners = new Set<() => void>();
+    const deviceChangeListeners = new Set<() => void>();
+    let gumCalls = 0;
+
+    Object.defineProperty(globalThis, "navigator", {
+      value: {
+        mediaDevices: {
+          addEventListener: (_type: string, cb: () => void) => deviceChangeListeners.add(cb),
+          removeEventListener: (_type: string, cb: () => void) => deviceChangeListeners.delete(cb),
+          getUserMedia: vi.fn(async () => {
+            gumCalls += 1;
+            const track = {
+              stop: vi.fn(),
+              enabled: true,
+              readyState: "live",
+              addEventListener: (_type: string, cb: () => void) => trackEndedListeners.add(cb),
+              removeEventListener: (_type: string, cb: () => void) => trackEndedListeners.delete(cb),
+            };
+            return {
+              getTracks: () => [track],
+              getAudioTracks: () => [track],
+            };
+          }),
+        },
+      },
+      configurable: true,
+    });
+
+    const hook = mountHook(useHandsFree, {
+      enabled: true,
+      sessionId: "sess-bt-recover",
+      locale: "en" as const,
+      agentSpeaking: false,
+      onTranscript: vi.fn(),
+      onBargeIn: vi.fn(),
+      onMissed: vi.fn(),
+      onFailed: vi.fn(),
+    });
+    await flushMicrotasks(12);
+    expect(gumCalls).toBe(1);
+    expect(trackEndedListeners.size).toBe(1);
+    expect(deviceChangeListeners.size).toBe(1);
+
+    // Simulate Bluetooth headset disconnecting -> track emits "ended" -> debounced mic recovery re-acquires stream.
+    for (const cb of [...trackEndedListeners]) cb();
+    await vi.advanceTimersByTimeAsync(300);
+    await flushMicrotasks(12);
+    expect(gumCalls).toBe(2);
+
+    hook.unmount();
+    expect(trackEndedListeners.size).toBe(0);
+    expect(deviceChangeListeners.size).toBe(0);
   });
 
   it("schedules automatic openScribe reconnect on idle onClose when enabled and visible, but not when hidden", async () => {

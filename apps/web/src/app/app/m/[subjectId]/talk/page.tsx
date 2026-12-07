@@ -6,7 +6,9 @@ import styles from "@/components/app/page.module.css";
 import { ensureListenerDisclosure } from "@/components/people/listener-disclosure-gate";
 import { TalkRoom } from "@/components/talk/talk-room";
 import talkStyles from "@/components/talk/talk.module.css";
+import { ButtonLink } from "@/components/ui/button";
 import { requireActor } from "@/lib/auth/server";
+import { storiesCopy } from "@/lib/i18n/stories";
 import { talkCopy } from "@/lib/i18n/talk";
 import { serverCopy } from "@/lib/i18n/server";
 import { loadMemorial } from "@/lib/memorial-data";
@@ -34,6 +36,7 @@ export default async function TalkPage({ params }: PageProps<"/app/m/[subjectId]
 
   if (gate.state === "unpublished") {
     const voiceReady = memorial.voiceState === "ACTIVE";
+    const storyCopy = storiesCopy(locale);
     const state = voiceReady ? t.talkStateNoStories : memorial.deceasedAttested ? t.talkStateNoVoice : t.talkStateNoVoiceSelf;
     return (
       <section className={styles.room} aria-labelledby="room-name">
@@ -48,7 +51,14 @@ export default async function TalkPage({ params }: PageProps<"/app/m/[subjectId]
             <span key={i} style={{ "--h": `${h}px`, "--i": i } as CSSProperties} />
           ))}
         </div>
-        <p className={styles.roomCaption} aria-live="polite" />
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "var(--ph-space-3)" }}>
+          {memorial.canManage ? (
+            <ButtonLink href={`/app/m/${subjectId}/stories`}>{storyCopy.listTitle}</ButtonLink>
+          ) : null}
+          <ButtonLink href={`/app/m/${subjectId}`} variant={memorial.canManage ? "secondary" : "primary"}>
+            {t.overview}
+          </ButtonLink>
+        </div>
         <p className={styles.roomNotice}>{t.roomNotice}</p>
       </section>
     );

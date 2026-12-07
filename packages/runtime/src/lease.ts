@@ -6,18 +6,51 @@ const RELEASE = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call
 
 export type Lease = { key: string; token: string; ttlMs: number };
 
+const REDIS_TIMEOUT_MS = 2_000;
+
+/** Mirrors `@posthumous/store-scope`'s `redisKeyNamespace` without introducing a cross-package cycle. */
+export function leaseRedisNamespace(env: Record<string, string | undefined> = process.env): string {
+  const explicit = env.STORE_SCOPE?.trim();
+  const vercel = env.VERCEL_ENV?.trim();
+  const scope =
+    explicit === "preview" || explicit === "production"
+      ? explicit
+      : vercel === "production"
+        ? "production"
+        : "preview";
+  if (vercel === "preview" && scope !== "preview") {
+    throw new Error("STORE_SCOPE must be preview when VERCEL_ENV is preview");
+  }
+  if (vercel === "production" && scope !== "production") {
+    throw new Error("STORE_SCOPE must be production when VERCEL_ENV is production");
+  }
+  return scope;
+}
+
 /**
  * Redis leases expire on their own, so a dead function needs no sweeper. A lease alone is not a fence:
  * callers pair it with the Postgres `turns.fence` counter so a stale holder's commit matches zero rows.
  */
 export class LeaseStore {
-  constructor(private readonly redis: Redis, private readonly prefix = "rt:lease:") {}
+  private readonly prefix: string;
+
+  constructor(private readonly redis: Redis, prefix?: string) {
+    this.prefix = prefix ?? `rt:${leaseRedisNamespace()}:lease:`;
+  }
 
   static fromEnv(prefix?: string): LeaseStore {
     const url = process.env.UPSTASH_REDIS_REST_URL;
     const token = process.env.UPSTASH_REDIS_REST_TOKEN;
     if (!url || !token) throw new Error("UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN are not set");
-    return new LeaseStore(new Redis({ url, token, automaticDeserialization: false }), prefix);
+    return new LeaseStore(
+      new Redis({
+        url,
+        token,
+        automaticDeserialization: false,
+        signal: () => AbortSignal.timeout(REDIS_TIMEOUT_MS),
+      }),
+      prefix,
+    );
   }
 
   async acquire(name: string, ttlMs: number, token: string = randomUUID()): Promise<Lease | null> {

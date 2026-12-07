@@ -73,11 +73,36 @@ export type RetrieveOptions = {
   history?: readonly PriorTurn[];
   /** Listener locale paired with `history` for context-dependence detection. */
   locale?: Locale;
+  /** Segment IDs already spoken in earlier turns of this session; softly penalised (0.55×) for multi-turn diversity. */
+  priorSegmentIds?: readonly string[];
   /** Filled in place when present. Candidate ids are per path, before fusion. */
   trace?: RetrievalTrace;
   /** Filled in place when present. One entry per SQL statement `retrieve` sends. */
   timings?: RetrievalTimings;
 };
+
+/** Soft diversity multiplier applied to units whose segments were already spoken in earlier turns of the same session. */
+export const PRIOR_SEGMENT_DIVERSITY_PENALTY = 0.55;
+
+/**
+ * Applies a soft 0.55× diversity penalty to units overlapping previously spoken segments in multi-turn sessions.
+ * Single-turn calls pass an empty/absent list and return `units` untouched.
+ */
+export function applyPriorSegmentPenalty<T extends FusionUnit>(units: T[], priorSegmentIds?: readonly string[]): T[] {
+  if (!priorSegmentIds || priorSegmentIds.length === 0) return units;
+  const prior = new Set(priorSegmentIds);
+  let changed = false;
+  const adjusted = units.map((unit) => {
+    if (unit.sourceSegmentIds.some((id) => prior.has(id))) {
+      changed = true;
+      return { ...unit, score: unit.score * PRIOR_SEGMENT_DIVERSITY_PENALTY };
+    }
+    return unit;
+  });
+  if (!changed) return units;
+  adjusted.sort(compareScore);
+  return adjusted;
+}
 
 /** Wall time of one statement inside `retrieve`, including the network round trip. */
 export type StatementSample = { name: string; ms: number };
@@ -886,8 +911,9 @@ export async function retrieve(
   // Explicit English second-person address ("you"/"your"): cap non-subject channel leaders to 1 so interviewer-question
   // segments do not crowd out subject answers (Vietnamese folds "có" to "co", so avoid folding-based checks here).
   const directSecondPerson = /\b(you|your|yours|you're|you’re|yourself)\b/i.test(query.raw);
+  const rescored = applyPriorSegmentPenalty(rescoreUnits(fused.units, query), opts?.priorSegmentIds);
   const collapsed = reserveChannelLeaders(
-    compactPathRanks(collapseClaimsIntoWindows(rescoreUnits(fused.units, query))),
+    compactPathRanks(collapseClaimsIntoWindows(rescored)),
     leaders,
     directSecondPerson ? { maxNonSubjectLeaders: 1 } : undefined,
   );

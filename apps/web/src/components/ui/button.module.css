@@ -4,13 +4,14 @@
   justify-content: center;
   gap: 0.55rem;
   min-height: 44px;
-  padding: 0 1.25rem;
+  padding: 0.5rem 1.25rem;
   border-radius: var(--ph-r-pill);
   font-family: var(--ph-font-sans);
   font-size: 0.9375rem;
   font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
+  line-height: 1.25;
+  white-space: normal;
+  text-align: center;
   cursor: pointer;
   border: 1px solid transparent;
   text-decoration: none;
@@ -59,8 +60,9 @@
 /* A gold pill at half opacity reads as broken; a resting button is a calm paper tone. */
 .primary:disabled {
   opacity: 1;
-  background: #efe4d2;
-  color: #6f6254;
+  background: var(--ph-sunk);
+  color: var(--ph-muted);
+  border-color: var(--ph-line);
   box-shadow: none;
   transform: none;
 }

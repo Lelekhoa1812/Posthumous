@@ -100,8 +100,11 @@ let sharedStore: RedisStateStore | null = null;
 let sharedLeases: LeaseStore | null = null;
 let sharedKeys: RedisKeyStateStore | null = null;
 
-/** Tests inject a named fake router. Production leaves this unset and uses Redis. */
+/** Tests inject a named fake router. Production rejects mock adapters (Invariant 8). */
 export function configureTalkRuntimeForTests(next: TalkRuntime): void {
+  if (!process.env.VITEST || process.env.NODE_ENV === "production") {
+    throw new Error("mock adapters are rejected outside tests");
+  }
   runtime = next;
   sharedRouter = null;
 }
@@ -502,6 +505,7 @@ export type TalkTurnPreflight = {
   subjectLocale: "en" | "vi" | null;
   policyEpoch: number | null;
   personaVersionId: string | null;
+  lastCommittedTurnId: string | null;
   heardChecked: HeardCheck | null;
   heard: HeardSpan | undefined;
   recentTurnCount?: number;
@@ -539,7 +543,7 @@ export async function loadTurnPreflight(
       workspace_id: sessionRow.workspace_id,
     };
 
-    const [subject, memberships, grants, links, sessionSnapshot, rateRow, latestTurn] = await Promise.all([
+    const [subject, memberships, grants, links, sessionSnapshot, rateRow, latestTurn, latestCommittedTurn] = await Promise.all([
       tx
         .selectFrom("subjects")
         .select(["id", "workspace_id", "display_name", "active_snapshot_id", "lifecycle_state", "locale", "policy_epoch"])
@@ -591,6 +595,16 @@ export async function loadTurnPreflight(
             .limit(1)
             .executeTakeFirst()
         : Promise.resolve(undefined),
+      tx
+        .selectFrom("turns")
+        .select("id")
+        .where("session_id", "=", session.id)
+        .where("state", "=", "COMMITTED")
+        .where("policy_epoch", "=", sessionRow.policy_epoch)
+        .orderBy("seq", "desc")
+        .limit(1)
+        .executeTakeFirst()
+        .catch(() => undefined),
     ]);
 
     let gate: TalkGate | null = null;
@@ -653,6 +667,7 @@ export async function loadTurnPreflight(
         ? subjectEpoch
         : null;
     const personaVersionId = sessionSnapshot?.persona_version_id ?? null;
+    const lastCommittedTurnId = typeof latestCommittedTurn?.id === "string" ? latestCommittedTurn.id : null;
 
     // A barge-in report only applies when it names this session's newest other turn and that turn is committed.
     const heard: HeardSpan | undefined =
@@ -681,6 +696,7 @@ export async function loadTurnPreflight(
       subjectLocale,
       policyEpoch,
       personaVersionId,
+      lastCommittedTurnId,
       heardChecked,
       heard,
       ...(opts?.rateWindowSinceMs != null ? { recentTurnCount: Number(rateRow?.n ?? 0) } : {}),
@@ -996,7 +1012,7 @@ export async function runTalkTurn(
         requestId: validated.requestId,
         heard: validated.heard,
       });
-  const { session, gate, viewer, subjectLocale, policyEpoch, personaVersionId, heard } = preflight;
+    const { session, gate, viewer, subjectLocale, policyEpoch, personaVersionId, lastCommittedTurnId, heard } = preflight;
   if (!gate) throw new ServiceError("not_found", "subject_not_found");
   if (gate.state === "unpublished") throw new ServiceError("forbidden", "talk_unpublished");
   if (gate.state !== "open") throw new ServiceError("forbidden", "talk_closed");
@@ -1009,13 +1025,15 @@ export async function runTalkTurn(
   try {
     if (opts?.signal?.aborted) throw new ServiceError("conflict", "turn_cancelled");
     // Opportunistically consume a warm speculative retrieval context (T7) bound to this exact
-    // viewer, session, verified policy_epoch, snapshot and normalised query text.
+    // viewer, session, verified policy_epoch, latest committed turn, snapshot and normalised query text.
+    // Skip when `heard` is present because a barge-in cut alters prior turn context vs speculative prefetch.
     const candidatePrefetch =
-      policyEpoch != null
+      policyEpoch != null && heard == null
         ? consumePrefetchedTalkContext({
             accountId: actor.accountId,
             sessionId: session.id,
             policyEpoch,
+            lastTurnId: lastCommittedTurnId,
             text: validated.text,
           })
         : null;
@@ -1033,12 +1051,12 @@ export async function runTalkTurn(
     let turnLoadStyle = baseLoadStyle;
 
     if (prefetched) {
-      const prefetchedText = normalisePrefetchText(validated.text);
-      const literalQuery = extractQuery(validated.text);
+      const prefetchedLookupText = prefetched.lookupText;
+      const expectedQuery = extractQuery(prefetched.lookupRaw);
       let skippedEmbed = false;
 
       turnEmbedQuery = async (text, embedOpts) => {
-        if (normalisePrefetchText(text) === prefetchedText) {
+        if (normalisePrefetchText(text) === prefetchedLookupText) {
           skippedEmbed = true;
           return null;
         }
@@ -1046,16 +1064,18 @@ export async function runTalkTurn(
       };
 
       turnRetrieve = async (tx, scope, query, queryEmbedding, retrieveOpts) => {
+        const hasHistory = Boolean(retrieveOpts?.history?.length);
+        const historyMatches = prefetched.contextDependent ? hasHistory : !hasHistory;
         const matchesPrefetch =
-          !retrieveOpts?.history?.length &&
+          historyMatches &&
           scope.accountId === actor.accountId &&
           scope.subjectId === session.subject_id &&
           scope.snapshotId === session.snapshot_id &&
           scope.policyEpoch === prefetched.policyEpoch &&
           prefetched.pack.snapshotId === scope.snapshotId &&
-          normalisePrefetchText(query.raw) === prefetchedText &&
-          query.timeFrom === literalQuery.timeFrom &&
-          query.timeTo === literalQuery.timeTo;
+          normalisePrefetchText(query.raw) === prefetchedLookupText &&
+          query.timeFrom === expectedQuery.timeFrom &&
+          query.timeTo === expectedQuery.timeTo;
         if (matchesPrefetch) {
           return prefetched.pack;
         }

@@ -1,10 +1,10 @@
 import { PosthumousMark } from "@/components/brand/posthumous-mark";
-import { LandingLocale } from "@/components/landing/landing-locale";
 import type { AuthMessages } from "@/lib/i18n/messages";
 import { htmlLang, type AppLocale } from "@/lib/i18n/locale";
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { AuthLocaleSwitch } from "./auth-locale-switch";
 import styles from "./auth.module.css";
 
 type AuthFrameProps = {
@@ -35,11 +35,11 @@ export function AuthFrame({ locale, copy, sentence, support, children }: AuthFra
         </div>
         <div className={styles.nightInner}>
           <div className={styles.nightTop}>
-            <Link href="/" className={styles.brand} aria-label={copy.authBrandAria}>
+            <Link href={locale === "vi-VN" ? "/vi" : "/"} className={styles.brand} aria-label={copy.authBrandAria}>
               <PosthumousMark size={32} title="Posthumous" />
               <span>Posthumous</span>
             </Link>
-            <LandingLocale locale={locale} />
+            <AuthLocaleSwitch locale={locale} copy={copy} />
           </div>
           <div className={styles.nightCopy}>
             <p className={styles.sentence}>{sentence}</p>

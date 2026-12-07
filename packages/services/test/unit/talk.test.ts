@@ -1345,4 +1345,63 @@ describe("speculative retrieval prefetch consumption in runTalkTurn (T7)", () =>
     expect(mockLiveEmbed).toHaveBeenCalledTimes(1);
     expect(mockLiveRetrieve).toHaveBeenCalledTimes(1);
   });
+
+  it("hits warm T7 prefetch on multi-turn context-dependent follow-ups when committed turn history matches", async () => {
+    const { runTalkTurn } = await import("../../src/talk");
+    const { prefetchTalkContext } = await import("../../src/talk-prefetch");
+    const PRIOR_TURN = "00000000-0000-4000-8000-000000000999";
+
+    mockDb.rows.turns = [
+      {
+        id: PRIOR_TURN,
+        n: 1,
+        request_id: "00000000-0000-4000-8000-000000000998",
+        state: "COMMITTED",
+        input_text: "Who lived next door?",
+        output_envelope: {
+          outcome: "ANSWER",
+          utterances: [{ kind: "DIRECT", text: "Uncle Hai lived next door.", evidence: [] }],
+        },
+        speech: null,
+      },
+    ];
+
+    const text = "Tell me more about him";
+    await prefetchTalkContext(actor, SESSION, { text, locale: "en" });
+
+    let followUpEmbed: number[] | null | undefined;
+    let followUpPack: EvidencePack | undefined;
+    mockAnswer.onRunTurn = async (deps) => {
+      const expanded = "Who lived next door? Tell me more about him";
+      followUpEmbed = await deps.embedQuery(expanded, { deadlineMs: 400 });
+      followUpPack = await deps.retrieve!(
+        {} as never,
+        scopeFor(3),
+        extractQuery(expanded),
+        followUpEmbed,
+        { history: [{ question: "Who lived next door?", answer: ["Uncle Hai lived next door."] }], locale: "en" },
+      );
+    };
+
+    await runTalkTurn(actor, SESSION, { requestId: REQUEST, text, locale: "en" });
+
+    expect(followUpEmbed).toBeNull();
+    expect(followUpPack).toBe(warmPack);
+    expect(mockLiveEmbed).not.toHaveBeenCalled();
+    expect(mockLiveRetrieve).not.toHaveBeenCalled();
+  });
+
+  it("rejects configureTalkRuntimeForTests outside Vitest or in production (Invariant 8)", async () => {
+    const { configureTalkRuntimeForTests } = await import("../../src/talk");
+    try {
+      vi.stubEnv("VITEST", "");
+      expect(() => configureTalkRuntimeForTests({})).toThrow(/rejected/i);
+
+      vi.stubEnv("VITEST", "true");
+      vi.stubEnv("NODE_ENV", "production");
+      expect(() => configureTalkRuntimeForTests({})).toThrow(/rejected/i);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

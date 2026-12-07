@@ -2,7 +2,7 @@
 
 import { STORY_BATCH, type StoryCard, type StoryDesk } from "@posthumous/contracts/stories";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import forms from "@/components/app/forms.module.css";
 import { Button, ButtonLink } from "@/components/ui/button";
 import type { GuidedPromptId, GuidedPromptItem } from "@/lib/i18n/stories";
@@ -132,8 +132,26 @@ export function StoryComposer({
   const [card, setCard] = useState<StoryCard | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [pollTimedOut, setPollTimedOut] = useState(false);
   const [selectedPromptId, setSelectedPromptId] = useState<GuidedPromptId | null>(null);
   const [confirmPrompt, setConfirmPrompt] = useState<GuidedPromptItem | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  function clearPollTimer() {
+    if (pollTimerRef.current !== null) {
+      window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearPollTimer();
+    };
+  }, []);
 
   const activeEdited = edited?.subjectId === subjectId ? edited.draft : null;
   const draft: Draft = activeEdited ?? parsedSaved.draft ?? { ...EMPTY, language: defaultLanguage };
@@ -165,9 +183,22 @@ export function StoryComposer({
     });
   }
 
+  function schedulePoll(assetId: string, left: number) {
+    clearPollTimer();
+    if (!mountedRef.current) return;
+    pollTimerRef.current = window.setTimeout(() => {
+      pollTimerRef.current = null;
+      void poll(assetId, left);
+    }, 3000);
+  }
+
   async function follow(assetId: string, submitted: Pick<Draft, "title" | "authorship" | "language"> = draft) {
+    clearPollTimer();
+    setPollTimedOut(false);
+    setProblem(null);
     setMode("working");
     const extracted = await postJson(`/api/v1/memorials/${subjectId}/stories/${assetId}/extract`, {});
+    if (!mountedRef.current) return;
     if (!extracted.ok) {
       setCard({
         assetId,
@@ -188,16 +219,28 @@ export function StoryComposer({
     setCard(extracted.data);
     setMode("after");
     if (extracted.data.phase === "reading") {
-      window.setTimeout(() => void poll(assetId, 20), 3000);
+      schedulePoll(assetId, 20);
     }
   }
 
   async function poll(assetId: string, left: number) {
-    if (left <= 0) return;
+    if (!mountedRef.current) return;
+    if (left <= 0) {
+      setPollTimedOut(true);
+      return;
+    }
     const status = await getJson(`/api/v1/memorials/${subjectId}/stories/${assetId}`);
-    if (!status.ok || !isCard(status.data)) return;
+    if (!mountedRef.current) return;
+    if (!status.ok || !isCard(status.data)) {
+      setPollTimedOut(true);
+      return;
+    }
     setCard(status.data);
-    if (status.data.phase === "reading") window.setTimeout(() => void poll(assetId, left - 1), 3000);
+    if (status.data.phase === "reading") {
+      schedulePoll(assetId, left - 1);
+    } else {
+      setPollTimedOut(false);
+    }
   }
 
   async function save() {
@@ -247,6 +290,8 @@ export function StoryComposer({
   }
 
   function another() {
+    clearPollTimer();
+    setPollTimedOut(false);
     setCard(null);
     setProblem(null);
     setConfirmPrompt(null);
@@ -258,11 +303,22 @@ export function StoryComposer({
 
   if (mode !== "edit") {
     const phase = card?.phase ?? "reading";
-    const sentence = problem ?? (phase === "failed" ? copy.failed : phase === "ready" ? copy.ready : phase === "kept" ? copy.kept : copy.reading);
+    const timedOut = pollTimedOut && phase === "reading";
+    const sentence =
+      problem ??
+      (timedOut
+        ? copy.readingTimedOut
+        : phase === "failed"
+          ? copy.failed
+          : phase === "ready"
+            ? copy.ready
+            : phase === "kept"
+              ? copy.kept
+              : copy.reading);
     const stop = sitting >= STORY_BATCH;
     return (
       <div className={styles.stack}>
-        <p className={styles.live} role="status">
+        <p className={styles.live} role="status" aria-live="polite">
           {sentence}
         </p>
         {sitting > 0 ? <p className={styles.status}>{copy.sitting(sitting)}</p> : null}
@@ -272,6 +328,22 @@ export function StoryComposer({
             <Button type="button" onClick={() => card && void follow(card.assetId)} disabled={pending}>
               {copy.retry}
             </Button>
+          ) : timedOut ? (
+            <>
+              <Button
+                type="button"
+                onClick={() => {
+                  if (!card) return;
+                  setPollTimedOut(false);
+                  void poll(card.assetId, 10);
+                }}
+              >
+                {copy.retry}
+              </Button>
+              <ButtonLink href={`/app/m/${subjectId}/stories`} variant="secondary">
+                {copy.backToStories}
+              </ButtonLink>
+            </>
           ) : stop ? (
             <ButtonLink href={`/app/m/${subjectId}/stories`}>{copy.comeBack}</ButtonLink>
           ) : (

@@ -18,23 +18,32 @@ export type PresignedSinglePut = {
   contentLength: number;
 };
 
+const MAX_PUT_EXPIRES_SECONDS = 900;
+
 export async function presignSinglePut(input: {
   key: string;
   contentLength: number;
   checksumSha256Hex: string;
+  contentType?: string;
   expiresInSeconds?: number;
   bucket?: string;
 }): Promise<PresignedSinglePut> {
   if (input.contentLength <= 0) throw new Error("contentLength must be positive");
+  const rawExpires = input.expiresInSeconds ?? MAX_PUT_EXPIRES_SECONDS;
+  if (!Number.isFinite(rawExpires) || rawExpires < 1) {
+    throw new Error("expiresInSeconds must be positive");
+  }
+  const expiresIn = Math.min(Math.floor(rawExpires), MAX_PUT_EXPIRES_SECONDS);
   const bucket = input.bucket ?? bucketName();
   const key = prepareStorageWriteKey(input.key);
   const checksumB64 = sha256HexToBase64(input.checksumSha256Hex.toLowerCase());
-  const expiresIn = input.expiresInSeconds ?? 3600;
+  const contentType = input.contentType?.trim() || undefined;
   const cmd = new PutObjectCommand({
     Bucket: bucket,
     Key: key,
     ContentLength: input.contentLength,
     ChecksumSHA256: checksumB64,
+    ...(contentType ? { ContentType: contentType } : {}),
   });
   const client = getS3Client();
   const url = await getSignedUrl(client, cmd, {
@@ -48,6 +57,7 @@ export async function presignSinglePut(input: {
     headers: {
       "Content-Length": String(input.contentLength),
       [CHECKSUM_HEADER]: checksumB64,
+      ...(contentType ? { "Content-Type": contentType } : {}),
     },
     expiresInSeconds: expiresIn,
     checksumSha256Hex: input.checksumSha256Hex.toLowerCase(),

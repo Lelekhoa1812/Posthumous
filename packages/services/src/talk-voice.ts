@@ -270,24 +270,26 @@ export async function streamTalkLinePcm(
     onCacheMiss: () => reserveSpeechQuota(actor, voice, estimate),
   });
 
-  const done = streamed.done.then(async (result) => {
-    const durationMs = result.durationMs > 0 ? result.durationMs : estimate * 1000;
-    if (!streamed.cached) {
-      const actualSeconds = Math.ceil(durationMs / 1000);
-      if (actualSeconds > estimate) {
-        await withActor(actor, (tx) =>
-          recordSpeechSeconds(tx, {
-            workspaceId: voice.workspaceId,
-            accountId: actor.accountId,
-            provider: voice.ref.provider,
-            keyFp: voice.ref.keyFp,
-            seconds: actualSeconds - estimate,
-          }),
-        ).catch(() => undefined);
+  const done = streamed.done
+    .then(async (result) => {
+      const durationMs = result.durationMs > 0 ? result.durationMs : estimate * 1000;
+      if (!streamed.cached) {
+        const actualSeconds = Math.ceil(durationMs / 1000);
+        if (actualSeconds > estimate) {
+          await withActor(actor, (tx) =>
+            recordSpeechSeconds(tx, {
+              workspaceId: voice.workspaceId,
+              accountId: actor.accountId,
+              provider: voice.ref.provider,
+              keyFp: voice.ref.keyFp,
+              seconds: actualSeconds - estimate,
+            }),
+          ).catch(() => undefined);
+        }
       }
-    }
-    return { durationMs, completed: result.completed };
-  });
+      return { durationMs, completed: result.completed };
+    })
+    .catch(() => ({ durationMs: estimate * 1000, completed: false }));
 
   return {
     stream: streamed.stream,

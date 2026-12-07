@@ -8,7 +8,13 @@ import { exchangesFromRestored, type Exchange } from "@/lib/talk/restored-exchan
 import { talkLatency } from "@/lib/talk/latency";
 import { createConversationMetricsTracker } from "@/lib/talk/conversation-metrics";
 import type { TurnEndReason } from "@/lib/talk/endpoint";
-import { HOLD_MAX_MS, isBackchannelOrNonSpeech, isDecisiveInterruption } from "@/lib/talk/false-barge-in";
+import {
+  HOLD_MAX_MS,
+  isBackchannelOrNonSpeech,
+  isDecisiveInterruption,
+  isPauseCommand,
+  isResumeCommand,
+} from "@/lib/talk/false-barge-in";
 import { heardAtBargeIn, type HeardReport } from "@/lib/talk/heard";
 import { buildTalkMetricsPayload, hasFlushableMetrics } from "@/lib/talk/metrics-payload";
 import {
@@ -45,6 +51,36 @@ const DUCK_VOLUME = 0.25;
 const DUCK_RAMP_MS = 60;
 /** How long the "didn't catch that" status note stays visible before auto-clearing. */
 export const MISSED_NOTE_CLEAR_MS = 3000;
+/** Natural breath pause inserted between consecutive SPEAK lines in one answer (ms). */
+export const INTER_LINE_GAP_MS = 350;
+
+function emptyStarterCopy(locale: TalkLocale): string {
+  return locale === "vi"
+    ? "Hãy hỏi về một câu chuyện của họ bất cứ khi nào bạn sẵn sàng."
+    : "Ask a question about their stories whenever you are ready.";
+}
+
+/** Recomputes unheard line indices when the full `event: answer` arrives while a barge-in hold is active. */
+export function recomputeUnheardIndices(
+  lines: readonly TalkLine[],
+  cutLineIndex: number | null,
+  lastFullLineIndex: number | null,
+): number[] {
+  const from = cutLineIndex ?? (lastFullLineIndex !== null ? lastFullLineIndex + 1 : 0);
+  if (from < 0 || from >= lines.length) return [];
+  const out: number[] = [];
+  for (let i = from; i < lines.length; i += 1) out.push(i);
+  return out;
+}
+
+/** True when incoming answer audio must be suppressed because the listener is speaking, held, or locally paused. */
+export function shouldSuppressIncomingAudio(state: {
+  userHearing: boolean;
+  hasHeld: boolean;
+  hasLocalPause: boolean;
+}): boolean {
+  return state.userHearing || state.hasHeld || state.hasLocalPause;
+}
 
 function isAutoplayBlocked(error: unknown): boolean {
   return typeof error === "object" && error !== null && "name" in error && (error as { name?: unknown }).name === "NotAllowedError";
@@ -387,9 +423,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const autoplayCopy = autoplayRecoveryCopy(locale);
   const askId = useId();
   const titleId = useId();
+  const storyTitleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const backRef = useRef<HTMLAnchorElement>(null);
+  const transcriptEndRef = useRef<HTMLDivElement>(null);
   const turnAbort = useRef<AbortController | null>(null);
+  const closingRef = useRef(false);
+  const userHearingRef = useRef(false);
   const turnSeq = useRef(0);
   const sheetSeq = useRef(0);
   const holding = useRef(false);
@@ -433,8 +473,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const [voiceAvailable, setVoiceAvailable] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
   const [speaking, setSpeaking] = useState<{ requestId: string; index: number; segment: number } | null>(null);
-  /** True while playback is paused waiting on a held barge-in transcript, so hands-free does not treat the room as speaking. */
+  /** True while playback is paused waiting on a held barge-in transcript or local pause command, so hands-free does not treat the room as speaking. */
   const [pausedForHold, setPausedForHold] = useState(false);
+  /** Latched true across thinking-cue -> answer-audio handoff so Endpointer does not re-trigger BARGE_IN_GRACE_MS. */
+  const [cueToAnswerHandoff, setCueToAnswerHandoff] = useState(false);
+  /** Prevents duplicate /goodbye submissions while a goodbye request is already in flight. */
+  const [closing, setClosing] = useState(false);
   /** Set when the browser rejects automatic playback with NotAllowedError, so the listener can tap to play. */
   const [blockedPlayback, setBlockedPlayback] = useState<BlockedPlayback | null>(null);
   const handsFreeOn = useSyncExternalStore(subscribeHandsFree, readHandsFree, () => false);
@@ -454,10 +498,33 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     resumePcm: PcmResume | null;
     onsetMs: number;
   } | null>(null);
+  /** A pure local pause command ("wait", "hold on", "khoan đã") keeping playback paused until "go ahead" / "tiếp đi" or a new question. */
+  const localPauseRef = useRef<{
+    requestId: string;
+    heard: HeardReport;
+    unheard: number[];
+    pausePcmInPlace: boolean;
+    resumePcm: PcmResume | null;
+  } | null>(null);
   /** Gate preventing the active playback loop from advancing segments if a held PCM stream drains during fade-out. */
   const holdPromiseRef = useRef<Promise<void> | null>(null);
   const holdReleaseRef = useRef<(() => void) | null>(null);
   const roomClosed = phase === "goodbye" || phase === "closed";
+
+  function promoteHeldToLocalPause() {
+    const hold = held.current;
+    if (!hold) return;
+    window.clearTimeout(hold.timer);
+    held.current = null;
+    localPauseRef.current = {
+      requestId: hold.requestId,
+      heard: hold.heard,
+      unheard: hold.unheard,
+      pausePcmInPlace: hold.pausePcmInPlace,
+      resumePcm: hold.resumePcm,
+    };
+    setPausedForHold(true);
+  }
 
   function releaseHoldGate() {
     const release = holdReleaseRef.current;
@@ -496,29 +563,70 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     enabled: handsFreeOn && sessionId !== null && !roomClosed,
     sessionId,
     locale,
-    agentSpeaking: (speaking !== null && !pausedForHold) || cue.playing,
+    agentSpeaking: ((speaking !== null || cueToAnswerHandoff) && !pausedForHold) || cue.playing,
     onSpeechStart: () => {
+      userHearingRef.current = true;
       clearMissedNote();
+    },
+    onTurnDropped: () => {
+      userHearingRef.current = false;
     },
     onPartialTranscript: (partial) => {
       // Confirm a held barge-in as soon as a live partial clearly signals a real interruption,
-      // rather than waiting for end-of-turn commit or HOLD_MAX_MS.
-      if (held.current !== null && isDecisiveInterruption(partial, locale)) {
+      // EXCEPT pure pause commands ("wait", "hold on", "khoan đã") which wait for final commit
+      // so playback stays resumable if the listener only asked to pause.
+      if (held.current !== null && !isPauseCommand(partial, locale) && isDecisiveInterruption(partial, locale)) {
         confirmBargeIn();
       }
     },
     onTranscript: (text) => {
-      // A paused voice resumes when the "interruption" held no words or was only a backchannel; a real one stands and is answered.
+      userHearingRef.current = false;
+      // 1. Pure backchannel or non-speech during a held barge-in: resume playback immediately without calling ask().
       if (held.current && isBackchannelOrNonSpeech(text, locale)) {
         pendingSpokenTurnRef.current = null;
         resumeVoice();
         return;
       }
+      // 2. Pure pause/stop command ("wait", "hold on", "one second", "stop", "khoan đã", "đợi chút", "dừng lại"):
+      //    pause locally without calling ask(), preserving resumePcm so "okay go ahead" / "tiếp đi" resumes cleanly.
+      if (isPauseCommand(text, locale)) {
+        pendingSpokenTurnRef.current = null;
+        if (held.current) {
+          promoteHeldToLocalPause();
+          return;
+        }
+        if (localPauseRef.current) return;
+        if (playback.current) {
+          bargeIn();
+          promoteHeldToLocalPause();
+          return;
+        }
+        return;
+      }
+      // 3. Resume command ("okay go ahead", "continue", "tiếp đi") while locally paused: resume preserved playback without ask().
+      if (localPauseRef.current && isResumeCommand(text, locale)) {
+        pendingSpokenTurnRef.current = null;
+        resumeLocalPause();
+        return;
+      }
+      // 4. Real question/interruption: finalise any held or locally paused turn and submit to ask().
       const sttCommitMs = monotonicMs();
       if (pendingSpokenTurnRef.current) {
         pendingSpokenTurnRef.current.sttCommitMs = sttCommitMs;
       } else {
         pendingSpokenTurnRef.current = { speechEndMs: sttCommitMs, sttCommitMs };
+      }
+      if (localPauseRef.current) {
+        const paused = localPauseRef.current;
+        localPauseRef.current = null;
+        setPausedForHold(false);
+        pendingHeard.current = { turnRequestId: paused.requestId, ...paused.heard };
+        setInterrupted((prev) => {
+          const next = { ...prev };
+          for (const index of paused.unheard) next[`${paused.requestId}:${index}`] = true;
+          return next;
+        });
+        stopVoice();
       }
       confirmBargeIn();
       void ask(text, newId());
@@ -547,6 +655,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       setDucked(false);
     },
     onMissed: () => {
+      userHearingRef.current = false;
       pendingSpokenTurnRef.current = null;
       if (held.current) {
         resumeVoice();
@@ -655,6 +764,23 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }, [voiceOn, voiceAvailable]);
 
   useEffect(() => {
+    if (!handsFreeOn || roomClosed) {
+      userHearingRef.current = false;
+    }
+  }, [handsFreeOn, roomClosed]);
+
+  useEffect(() => {
+    if (exchanges.length === 0) return;
+    const node = transcriptEndRef.current;
+    if (!node || typeof node.scrollIntoView !== "function") return;
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    node.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "end" });
+  }, [exchanges]);
+
+  useEffect(() => {
     if (phase === "goodbye") backRef.current?.focus();
   }, [phase]);
 
@@ -668,18 +794,46 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     );
   }
 
+  /** Synchronously unlocks Web Audio inside a user gesture (tap/click/submit) so Safari/iOS/Chrome allow streaming PCM. */
+  function unlockAudioForGesture() {
+    if (!canUsePcmStream()) return;
+    let ctx = pcmAudioContext.current;
+    if (!ctx) {
+      try {
+        try {
+          ctx = new AudioContext({ sampleRate: PCM_DEFAULT_SAMPLE_RATE });
+        } catch {
+          ctx = new AudioContext();
+        }
+        pcmAudioContext.current = ctx;
+      } catch {
+        return;
+      }
+    }
+    const state = ctx.state as string;
+    if (state !== "running" && state !== "closed") {
+      void ctx.resume().catch(() => undefined);
+    }
+    void ensurePcmPlayer();
+  }
+
   /** Lazily creates and caches a single AudioWorklet PCM stream player for the room. */
   async function ensurePcmPlayer(): Promise<PcmStreamPlayer | null> {
     if (!canUsePcmStream()) return null;
     if (pcmPlayer.current) return pcmPlayer.current;
     if (pcmPlayerInit.current) return pcmPlayerInit.current;
     const pending = (async (): Promise<PcmStreamPlayer | null> => {
-      let ctx: AudioContext | null = null;
+      let ctx = pcmAudioContext.current;
+      let createdLocally = false;
       try {
-        try {
-          ctx = new AudioContext({ sampleRate: PCM_DEFAULT_SAMPLE_RATE });
-        } catch {
-          ctx = new AudioContext();
+        if (!ctx || ctx.state === "closed") {
+          try {
+            ctx = new AudioContext({ sampleRate: PCM_DEFAULT_SAMPLE_RATE });
+          } catch {
+            ctx = new AudioContext();
+          }
+          pcmAudioContext.current = ctx;
+          createdLocally = true;
         }
         const created = await createPcmStreamPlayer({
           audioContext: ctx,
@@ -688,13 +842,17 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         if (discardAudio.current) {
           await created.dispose().catch(() => undefined);
           if (ctx.state !== "closed") await ctx.close().catch(() => undefined);
+          if (pcmAudioContext.current === ctx) pcmAudioContext.current = null;
           return null;
         }
         pcmAudioContext.current = ctx;
         pcmPlayer.current = created;
         return created;
       } catch {
-        if (ctx && ctx.state !== "closed") await ctx.close().catch(() => undefined);
+        if (createdLocally && ctx && ctx.state !== "closed") {
+          await ctx.close().catch(() => undefined);
+          if (pcmAudioContext.current === ctx) pcmAudioContext.current = null;
+        }
         pcmDisabled.current = true;
         return null;
       }
@@ -770,10 +928,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   /** Stops playback and cancels the run that drives it. Used for barge-in, goodbye, leaving the page and turning voice off. */
   function stopVoice() {
     cue.stop();
+    setCueToAnswerHandoff(false);
     if (held.current) {
       window.clearTimeout(held.current.timer);
       held.current = null;
     }
+    localPauseRef.current = null;
     releaseHoldGate();
     setPausedForHold(false);
     setBlockedPlayback(null);
@@ -840,21 +1000,35 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   function toggleHandsFree() {
+    if (!handsFreeOn) unlockAudioForGesture();
     setHandsFreePref(!handsFreeOn, true);
     setNote("");
   }
 
   /**
    * The user spoke over the memorial's voice. Playback pauses (or fades and flushes for PCM streaming) where it is;
-   * what was heard is worked out now from exact `playedMs`. The interruption stands as soon as a live partial or final
-   * transcript signals a real interruption (confirmBargeIn) or after HOLD_MAX_MS, and the voice resumes when the
-   * transcript held no words or only a backchannel (resumeVoice), so a cough does not end an answer (mission T3).
+   * what was heard is worked out now from exact `playedMs`. If the user barges in while thinking (`playback === null`
+   * and an in-flight turn exists), abort the turn immediately and fire `/cancel` so stale audio cannot arrive later.
    */
   function bargeIn() {
     const onsetMs = monotonicMs();
     cue.stop();
+    setCueToAnswerHandoff(false);
     const run = playback.current;
     if (!run) {
+      if (turnAbort.current !== null) {
+        const controller = turnAbort.current;
+        turnAbort.current = null;
+        turnSeq.current += 1;
+        controller.abort();
+        setExchanges((prev) =>
+          prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)),
+        );
+        if (sessionId) {
+          void fetch(`/api/v1/talk/${sessionId}/cancel`, { method: "POST" }).catch(() => undefined);
+        }
+        setPhase("ready");
+      }
       stopVoice();
       return;
     }
@@ -982,6 +1156,54 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           lastFinished: hold.resumePcm.lastFinished,
         },
         hold.resumePcm.pendingAnswer,
+      );
+      return;
+    }
+    void audioPlayer.current?.play().catch(() => stopVoice());
+  }
+
+  /** Resumes playback preserved by a local pause command ("wait" / "hold on" -> "okay go ahead" / "tiếp đi"). */
+  function resumeLocalPause() {
+    const paused = localPauseRef.current;
+    if (!paused) return;
+    localPauseRef.current = null;
+    setPausedForHold(false);
+    releaseHoldGate();
+    if (paused.pausePcmInPlace && pcmPlayer.current) {
+      const pcm = pcmPlayer.current;
+      cue.duck(false);
+      if (pcm.isPausedForHold) {
+        void pcm.resumeFromHold().then((resumed) => {
+          if (resumed) return;
+          if (playback.current === null && paused.resumePcm) {
+            void playAnswer(
+              paused.requestId,
+              paused.resumePcm.view,
+              {
+                position: paused.resumePcm.position,
+                segment: paused.resumePcm.segment,
+                lastFinished: paused.resumePcm.lastFinished,
+              },
+              paused.resumePcm.pendingAnswer,
+            );
+          }
+        });
+        return;
+      }
+      setDucked(false);
+      return;
+    }
+    setDucked(false);
+    if (paused.resumePcm) {
+      void playAnswer(
+        paused.requestId,
+        paused.resumePcm.view,
+        {
+          position: paused.resumePcm.position,
+          segment: paused.resumePcm.segment,
+          lastFinished: paused.resumePcm.lastFinished,
+        },
+        paused.resumePcm.pendingAnswer,
       );
       return;
     }
@@ -1142,6 +1364,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           input.state.mode = "pcm";
           input.state.playing = { index: input.index, segment: input.segment, position: input.position, segmentCount };
           input.state.next = null;
+          setCueToAnswerHandoff(false);
           setSpeaking({ requestId: input.requestId, index: input.index, segment: input.segment });
           prefetchNext();
           talkLatency().mark(input.requestId, "firstAudio");
@@ -1185,13 +1408,32 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     resume?: { position: number; segment: number; clip?: ClipReady; lastFinished?: number | null },
     pendingAnswer?: Promise<TalkAnswerView | null>,
   ) {
-    if (!sessionId || !voiceWanted.current || view.safety === "CRISIS") return;
+    if (!sessionId || !voiceWanted.current || view.safety === "CRISIS") {
+      setCueToAnswerHandoff(false);
+      return;
+    }
+    // Never start fresh answer audio while the user is actively speaking, held, or locally paused.
+    if (
+      !resume &&
+      shouldSuppressIncomingAudio({
+        userHearing: userHearingRef.current,
+        hasHeld: held.current !== null,
+        hasLocalPause: localPauseRef.current !== null,
+      })
+    ) {
+      setCueToAnswerHandoff(false);
+      cancelPrefetchedPcm();
+      return;
+    }
     let activeView = view;
     const speakable: number[] = [];
     activeView.lines.forEach((line, index) => {
       if (line.voice === "SPEAK") speakable.push(index);
     });
-    if (speakable.length === 0) return;
+    if (speakable.length === 0) {
+      setCueToAnswerHandoff(false);
+      return;
+    }
     setBlockedPlayback(null);
     const run = ++voiceRun.current;
     const state: Playback = {
@@ -1319,6 +1561,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           player.addEventListener("error", done);
           stopWait.current = done;
         });
+        setCueToAnswerHandoff(false);
         setSpeaking({ requestId, index, segment });
         state.playing = { index, segment, position, segmentCount: count };
         state.next = null;
@@ -1377,14 +1620,22 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         if (run !== voiceRun.current) return;
       }
 
-      // If line 0 finished before `event: answer` arrived, wait for the complete answer so remaining
-      // SPEAK lines continue seamlessly without ever replaying line 0.
+      // If an earlier line finished before `event: answer` arrived, wait for the complete answer so remaining
+      // SPEAK lines continue seamlessly without ever replaying an already-spoken line.
       if (!mergedFullAnswer && pendingAnswer && position + 1 >= speakable.length) {
         const full = await pendingAnswer;
         if (run !== voiceRun.current) return;
         mergeFullAnswer(full);
       }
+
+      // Leave a natural breath gap between consecutive SPEAK lines in the same answer.
+      if (position + 1 < speakable.length) {
+        state.next = { index: speakable[position + 1]!, segment: 0, position: position + 1 };
+        await pause(INTER_LINE_GAP_MS);
+        if (run !== voiceRun.current) return;
+      }
     }
+    setCueToAnswerHandoff(false);
     if (playback.current === state) playback.current = null;
     setSpeaking(null);
   }
@@ -1395,9 +1646,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (!blocked) return;
     setBlockedPlayback(null);
     setNote("");
-    // Unlock the Web Audio context inside the tap gesture so subsequent segments can stream PCM.
-    if (pcmAudioContext.current?.state === "suspended") {
-      void pcmAudioContext.current.resume().catch(() => undefined);
+    // Unlock the Web Audio context inside the tap gesture (handles both "suspended" and iOS "interrupted").
+    const ctx = pcmAudioContext.current;
+    if (ctx) {
+      const state = ctx.state as string;
+      if (state !== "running" && state !== "closed") {
+        void ctx.resume().catch(() => undefined);
+      }
     }
     void playAnswer(blocked.requestId, blocked.view, {
       position: blocked.startPosition,
@@ -1553,36 +1808,69 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                     : exchange,
                 ),
               );
-              // Start prefetching and streaming line 0 segment 0 immediately once verified and persisted,
+              // Start prefetching and streaming the first speakable line immediately once verified and persisted,
               // overlapping `cue.settle()` and remaining SSE events without double-playing on `event: answer`.
               if (
                 !earlyVoiceStarted &&
-                streamed.index === 0 &&
                 streamed.line.voice === "SPEAK" &&
                 sessionId &&
                 voiceWanted.current
               ) {
                 earlyVoiceStarted = true;
-                if (canUsePcmStream()) {
-                  void ensurePcmPlayer();
-                  prefetchPcmSegment(streamed.turnId, 0, 0);
+                if (
+                  shouldSuppressIncomingAudio({
+                    userHearing: userHearingRef.current,
+                    hasHeld: held.current !== null,
+                    hasLocalPause: localPauseRef.current !== null,
+                  })
+                ) {
+                  cancelPrefetchedPcm();
                 } else {
-                  void clipFor(streamed.turnId, 0, 0);
-                }
-                const initialView: TalkAnswerView = {
-                  turnId: streamed.turnId,
-                  outcome: "ANSWER",
-                  disclosure: "AI_REPRESENTATION",
-                  safety: "NONE",
-                  lines: [streamed.line],
-                  suggestions: [],
-                };
-                const earlyRun = voiceRun.current;
-                void cue.settle().then(() => {
-                  if (earlyRun === voiceRun.current && seq === turnSeq.current) {
-                    void playAnswer(requestId, initialView, undefined, fullAnswerPromise);
+                  if (canUsePcmStream()) {
+                    void ensurePcmPlayer();
+                    prefetchPcmSegment(streamed.turnId, streamed.index, 0);
+                  } else {
+                    void clipFor(streamed.turnId, streamed.index, 0);
                   }
-                });
+                  const initialLines: TalkLine[] = [];
+                  for (let i = 0; i <= streamed.index; i += 1) {
+                    initialLines.push(
+                      streamedLines.get(i) ?? {
+                        kind: "SYSTEM",
+                        language: locale,
+                        voice: "TEXT_ONLY",
+                        text: "",
+                        sources: [],
+                      },
+                    );
+                  }
+                  const initialView: TalkAnswerView = {
+                    turnId: streamed.turnId,
+                    outcome: "ANSWER",
+                    disclosure: "AI_REPRESENTATION",
+                    safety: "NONE",
+                    lines: initialLines,
+                    suggestions: [],
+                  };
+                  const earlyRun = voiceRun.current;
+                  setCueToAnswerHandoff(true);
+                  void cue.settle().then(() => {
+                    if (
+                      earlyRun !== voiceRun.current ||
+                      seq !== turnSeq.current ||
+                      shouldSuppressIncomingAudio({
+                        userHearing: userHearingRef.current,
+                        hasHeld: held.current !== null,
+                        hasLocalPause: localPauseRef.current !== null,
+                      })
+                    ) {
+                      setCueToAnswerHandoff(false);
+                      cancelPrefetchedPcm();
+                      return;
+                    }
+                    void playAnswer(requestId, initialView, undefined, fullAnswerPromise);
+                  });
+                }
               }
             } else if (item.event === "answer") {
               talkLatency().mark(requestId, "answer");
@@ -1622,14 +1910,42 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         ),
       );
       setPhase("ready");
-      // Keep any in-flight autoplay recovery or held barge-in resume pointed at the complete turn view.
+      // Keep any in-flight autoplay recovery or held/paused resume pointed at the complete turn view,
+      // and recompute unheard line indices across the full line list.
       setBlockedPlayback((prev) => (prev && prev.requestId === requestId ? { ...prev, view: answered } : prev));
-      if (held.current?.requestId === requestId && held.current.resumePcm) {
-        held.current.resumePcm.view = answered;
+      if (held.current?.requestId === requestId) {
+        held.current.unheard = recomputeUnheardIndices(
+          answered.lines,
+          held.current.heard.cutLineIndex,
+          held.current.heard.lastFullLineIndex,
+        );
+        if (held.current.resumePcm) {
+          held.current.resumePcm.view = answered;
+        }
+      }
+      if (localPauseRef.current?.requestId === requestId) {
+        localPauseRef.current.unheard = recomputeUnheardIndices(
+          answered.lines,
+          localPauseRef.current.heard.cutLineIndex,
+          localPauseRef.current.heard.lastFullLineIndex,
+        );
+        if (localPauseRef.current.resumePcm) {
+          localPauseRef.current.resumePcm.view = answered;
+        }
       }
       if (earlyVoiceStarted) {
-        // Line 0 playback (and cue settlement) was already initiated on `event: line`; `fullAnswerPromise`
-        // has merged the complete answer so remaining lines play seamlessly without replaying line 0.
+        // Early speakable line playback (and cue settlement) was already initiated on `event: line`; `fullAnswerPromise`
+        // has merged the complete answer so remaining lines play seamlessly without replaying earlier lines.
+        return;
+      }
+      if (
+        shouldSuppressIncomingAudio({
+          userHearing: userHearingRef.current,
+          hasHeld: held.current !== null,
+          hasLocalPause: localPauseRef.current !== null,
+        })
+      ) {
+        cancelPrefetchedPcm();
         return;
       }
       // Warm up the AudioWorklet player (or prefetch blob segment 0 when falling back) while a playing cue finishes.
@@ -1644,11 +1960,24 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           }
         }
       }
-      // A cue already speaking finishes first; one not yet started is dropped. If the listener spoke over it, the run number
-      // has moved on and the answer stays as text.
+      // A cue already speaking settles smoothly first; one not yet started is dropped. If the listener spoke over it,
+      // the run number moved on or userHearing/held is active, so the answer stays as text.
       const run = voiceRun.current;
+      setCueToAnswerHandoff(true);
       void cue.settle().then(() => {
-        if (run === voiceRun.current) void playAnswer(requestId, answered);
+        if (
+          run !== voiceRun.current ||
+          shouldSuppressIncomingAudio({
+            userHearing: userHearingRef.current,
+            hasHeld: held.current !== null,
+            hasLocalPause: localPauseRef.current !== null,
+          })
+        ) {
+          setCueToAnswerHandoff(false);
+          cancelPrefetchedPcm();
+          return;
+        }
+        void playAnswer(requestId, answered);
       });
       return;
     }
@@ -1676,6 +2005,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     event.preventDefault();
     const text = draft.trim();
     if (!text) return;
+    unlockAudioForGesture();
     const requestId = unsent.current?.text === text ? unsent.current.requestId : newId();
     unsent.current = { text, requestId };
     void ask(text, requestId);
@@ -1733,6 +2063,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   async function startListen() {
     if (!sessionId || phase === "thinking" || phase === "listening" || phase === "goodbye" || phase === "closed") return;
+    unlockAudioForGesture();
     stopVoice();
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setNote(copy.micBlocked);
@@ -1793,7 +2124,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   async function goodbye() {
-    if (!sessionId || phase === "goodbye" || phase === "closed") return;
+    if (!sessionId || closingRef.current || phase === "goodbye" || phase === "closed") return;
+    closingRef.current = true;
+    setClosing(true);
     cancelPrefetch();
     stopVoice();
     await stopTurn();
@@ -1808,6 +2141,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       setPhase("goodbye");
       setNote(copy.goodbyeDone);
     } catch {
+      closingRef.current = false;
+      setClosing(false);
       setNote(copy.goodbyeNotConfirmed);
     }
   }
@@ -1853,7 +2188,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         {displayName}
       </h1>
       <span className={styles.ai}>{copy.aiTextLabel}</span>
-      <div className={styles.live} role="region" aria-label={copy.transcript}>
+      <div className={styles.live} role="log" aria-live="polite" aria-relevant="additions text" aria-label={copy.transcript}>
+        {exchanges.length === 0 && phase === "ready" ? (
+          <p className={styles.empty}>{emptyStarterCopy(locale)}</p>
+        ) : null}
         {exchanges.map((item) => (
           <div className={styles.exchange} key={item.requestId}>
             <p className={styles.asked}>{item.asked}</p>
@@ -1895,6 +2233,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             ) : null}
           </div>
         ))}
+        <div ref={transcriptEndRef} />
       </div>
       <p className={styles.status} role="status" aria-live="polite">
         {display}
@@ -1994,6 +2333,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           <button
             type="button"
             className={`${styles.hold} ${styles.control}`}
+            disabled={phase === "thinking"}
             aria-pressed={phase === "listening"}
             onPointerDown={(event) => {
               holding.current = true;
@@ -2035,7 +2375,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         </form>
       ) : null}
       {!ended && sessionId ? (
-        <button type="button" className={`${styles.goodbye} ${styles.control}`} onClick={() => void goodbye()}>
+        <button type="button" className={`${styles.goodbye} ${styles.control}`} disabled={closing} onClick={() => void goodbye()}>
           {copy.goodbye}
         </button>
       ) : null}
@@ -2044,8 +2384,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           {copy.back}
         </a>
       ) : null}
-      <dialog ref={dialogRef} className={styles.sheet} aria-labelledby="story-title" onClose={() => setSheet(null)}>
-        <h2 id="story-title">{sheet?.label ?? copy.fromStories}</h2>
+      <dialog ref={dialogRef} className={styles.sheet} aria-labelledby={storyTitleId} onClose={() => setSheet(null)}>
+        <h2 id={storyTitleId}>{sheet?.label ?? copy.fromStories}</h2>
         {sheet?.date ? <p className={styles.date}>{sheet.date}</p> : null}
         <p className={styles.excerpt}>{sheet?.excerpt ?? sheetNote}</p>
         <button type="button" className={`${styles.close} ${styles.control}`} onClick={() => dialogRef.current?.close()}>

@@ -131,6 +131,10 @@ export async function transitionSubject(
     privilegedStepUp: true,
   }, {
     requireStepUp: assertStepUpFresh,
+    resolveWorkspaceId: async (tx, v) => {
+      const row = await tx.selectFrom("subjects").select("workspace_id").where("id", "=", v.subjectId).executeTakeFirst();
+      return row?.workspace_id ?? null;
+    },
     precheck: async (tx) => {
       const action = SUBJECT_EVENT_ACTIONS[input.event];
       if (!action) throw new ServiceError("forbidden", "job_only_event");
@@ -139,6 +143,7 @@ export async function transitionSubject(
         targetType: "subject",
         targetId: input.subjectId,
         traceId: actor.traceId,
+        ...(actor.sessionFingerprint !== undefined ? { sessionFingerprint: actor.sessionFingerprint } : {}),
       });
     },
     body: async (tx, requestId, validated) => {

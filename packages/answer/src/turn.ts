@@ -36,7 +36,18 @@ import { listenerMiss, stoppedLine } from "./templates";
 import type { AnswerPlan, EvidencePack, Locale, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope, VerifiedProposition, WarmReason } from "./types";
 import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type VerifyResult } from "./verify";
 import { withDeadline } from "./deadline";
-import { HISTORY_TURNS, historyBlock, isContextDependent, priorTurnsFrom, retrievalText, type HeardSpan, type PriorTurn } from "./context";
+import {
+  HISTORY_TURNS,
+  historyBlock,
+  isContextDependent,
+  priorSegmentIdsFrom,
+  priorSpokenQuotes,
+  priorTurnsFrom,
+  retrievalText,
+  type HeardSpan,
+  type PriorTurn,
+  type PriorTurnRow,
+} from "./context";
 
 /** Owner decision 2026-12-04. From a US region the planner takes 2 to 5 s on a full pack; 2.2 s timed out a third of Borman turns (docs/quality/mission-v5.md). */
 const PLAN_MS = 5_000;
@@ -323,7 +334,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     if (!session?.snapshot_id) throw new SessionUnavailable("session has no snapshot");
     pinnedSnapshot = session.snapshot_id;
     // Earlier turns of this session under the same policy epoch: context for follow-ups, never evidence.
-    const historyPromise: Promise<PriorTurn[]> = deps
+    const historyRowsPromise: Promise<PriorTurnRow[]> = deps
       .run((tx) =>
         tx
           .selectFrom("turns")
@@ -336,8 +347,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
           .limit(HISTORY_TURNS)
           .execute(),
       )
-      .then((rows) => priorTurnsFrom([...rows].reverse(), input.heard))
+      .then((rows) => [...rows].reverse())
       .catch(() => []);
+    const historyPromise: Promise<PriorTurn[]> = historyRowsPromise.then((rows) => priorTurnsFrom(rows, input.heard));
     const { snapshot, subjectName } = await deps.run(async (tx) => {
       const [snap, subject] = await Promise.all([
         tx.selectFrom("snapshots").select(["id", "status", "embedding_model_id", "persona_version_id"]).where("id", "=", session.snapshot_id).executeTakeFirst(),
@@ -407,7 +419,16 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         }
       });
       if (stop.signal.aborted) return await finish(stopped());
-      const picked = warmPack ? pickWarmQuote(warmPack.units, { reason, locale, viewerRelation: input.viewerRelation ?? null }) : null;
+      const warmHistory = await historyPromise;
+      const priorQuotes = warmHistory.length > 0 ? priorSpokenQuotes(warmHistory) : undefined;
+      const picked = warmPack
+        ? pickWarmQuote(warmPack.units, {
+            reason,
+            locale,
+            viewerRelation: input.viewerRelation ?? null,
+            ...(priorQuotes && priorQuotes.length > 0 ? { priorQuotes } : {}),
+          })
+        : null;
       if (!warmPack || !picked) return await fallback();
       seenPack = warmPack;
       const envelope = answerEnvelope({
@@ -442,10 +463,11 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       });
     }
 
-    const history = await historyPromise;
+    const [historyRows, history] = await Promise.all([historyRowsPromise, historyPromise]);
+    const contextDep = isContextDependent(input.text, locale, history);
     const lookup = retrievalText(input.text, history, locale);
     // History reaches the planner only for a question that needs it, so an independent question is read on its own.
-    const context = isContextDependent(input.text, locale) ? historyBlock(history) : "";
+    const context = contextDep ? historyBlock(history) : "";
     const needsAnchor = relativeRequest(input.text);
     const queryPromise = needsAnchor
       ? timed("query", 1, "query", true, async () => {
@@ -489,8 +511,14 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         return null;
       }
     })();
+    const priorSegmentIds = history.length > 0 ? priorSegmentIdsFrom(historyRows, input.heard) : [];
     const retrieveOptions: retrieval.RetrieveOptions | undefined =
-      history.length > 0 && isContextDependent(input.text, locale) ? { history, locale } : undefined;
+      history.length > 0 && (contextDep || priorSegmentIds.length > 0)
+        ? {
+            ...(contextDep ? { history, locale } : {}),
+            ...(priorSegmentIds.length > 0 ? { priorSegmentIds } : {}),
+          }
+        : undefined;
     const retrieved = await timed<EvidencePack | null>("retrieve", 3, "retrieve", true, async () => {
       try {
         return plain(await withDeadline(limits.retrieve, stop.signal, () =>
@@ -630,6 +658,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       signatureHistory: deps.signatureHistory,
       question: input.text,
       conflictUnitIds: conflictUnitIds(pack),
+      ...(history.length > 0 ? { history } : {}),
     };
     const runStyle = (props: VerifiedProposition[], stepIdx: number) => {
       // Single-line answers and NONE-fidelity profiles always render via local templates with zero model calls.

@@ -13,13 +13,16 @@ export type PeopleMessages = {
   inviteCreate: string;
   inviteCopy: string;
   inviteCopied: string;
+  inviteCopyFailed: string;
   inviteShare: string;
   invitePending: string;
   inviteExpires: string;
+  peopleEmpty: string;
   colName: string;
   colAudience: string;
   colTalk: string;
   colRole: string;
+  colActions: string;
   talkOn: string;
   talkOff: string;
   stopTalk: string;
@@ -72,13 +75,16 @@ const EN: PeopleMessages = {
   inviteCreate: "Create invite link",
   inviteCopy: "Copy link",
   inviteCopied: "Copied",
+  inviteCopyFailed: "Could not copy automatically. Select the link above to copy it.",
   inviteShare: "Share link",
   invitePending: "Waiting to join",
   inviteExpires: "Link expires",
+  peopleEmpty: "No family members or pending invitations yet.",
   colName: "Person",
   colAudience: "Stories",
   colTalk: "Talk",
   colRole: "Role",
+  colActions: "Actions",
   talkOn: "On",
   talkOff: "Off",
   stopTalk: "Stop talk",
@@ -133,13 +139,16 @@ const VI: PeopleMessages = {
   inviteCreate: "Tạo liên kết mời",
   inviteCopy: "Sao chép liên kết",
   inviteCopied: "Đã sao chép",
+  inviteCopyFailed: "Không sao chép tự động được. Hãy chọn liên kết ở trên để sao chép.",
   inviteShare: "Chia sẻ liên kết",
   invitePending: "Đang chờ tham gia",
   inviteExpires: "Liên kết hết hạn",
+  peopleEmpty: "Chưa có người thân hay lời mời nào đang chờ.",
   colName: "Người",
   colAudience: "Kỷ niệm",
   colTalk: "Nói chuyện",
   colRole: "Vai trò",
+  colActions: "Thao tác",
   talkOn: "Bật",
   talkOff: "Tắt",
   stopTalk: "Dừng nói chuyện",

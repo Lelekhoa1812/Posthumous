@@ -96,12 +96,23 @@ function sentences(text: string): Array<{ start: number; end: number }> {
  */
 export function pickWarmQuote(
   units: readonly EvidenceUnit[],
-  input: { reason: WarmReason; locale: Locale; viewerRelation: string | null | undefined },
+  input: {
+    reason: WarmReason;
+    locale: Locale;
+    viewerRelation: string | null | undefined;
+    /** Quotes already spoken in earlier turns of this session; skipped when another qualifying warm quote exists. */
+    priorQuotes?: readonly string[];
+  },
 ): WarmQuote | null {
   const key = relationKey(input.viewerRelation);
   const relationWords = key ? RELATION_WORDS[key] : undefined;
   const affect = AFFECT[input.reason];
-  let best: WarmQuote | null = null;
+  const priorFolded =
+    input.priorQuotes && input.priorQuotes.length > 0
+      ? new Set(input.priorQuotes.map((q) => fold(q)).filter((q) => q.length > 0))
+      : null;
+  let bestFresh: WarmQuote | null = null;
+  let bestFallback: WarmQuote | null = null;
   const seen = new Set<string>();
   for (const unit of units) {
     if (!unit.authoredBySubject || unit.assertionKind === "THIRD_PARTY") continue;
@@ -119,10 +130,17 @@ export function pickWarmQuote(
       const sameLanguage = language === null || language === input.locale ? 0.5 : 0;
       // Small rank bonus keeps retrieval order meaningful between equally warm sentences.
       const score = feel + 1.5 * toListener + sameLanguage + 0.1 * unit.score;
-      if (!best || score > best.score) best = { unit, charStart: span.start, charEnd: span.end, quote, score };
+      const candidate: WarmQuote = { unit, charStart: span.start, charEnd: span.end, quote, score };
+      if (!bestFallback || score > bestFallback.score) bestFallback = candidate;
+      const alreadySpoken =
+        priorFolded !== null &&
+        (priorFolded.has(folded) || [...priorFolded].some((prev) => prev.includes(folded) || folded.includes(prev)));
+      if (!alreadySpoken && (!bestFresh || score > bestFresh.score)) {
+        bestFresh = candidate;
+      }
     }
   }
-  return best;
+  return bestFresh ?? bestFallback;
 }
 
 /** The quote as a verified DIRECT line for the normal envelope path. */

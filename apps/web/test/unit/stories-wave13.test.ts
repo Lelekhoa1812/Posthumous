@@ -196,7 +196,7 @@ describe("Wave 13B story pagination helpers & routes", () => {
     );
   });
 
-  it("drains pending extractions in outbox-drain cron without breaking outbox results on extraction error", async () => {
+  it("drains pending extractions with a deadline budget and returns 500 when extraction fails or throws", async () => {
     const priorSecret = process.env.CRON_SECRET;
     process.env.CRON_SECRET = "cron-secret-value-0123456789abcdef";
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
@@ -218,22 +218,42 @@ describe("Wave 13B story pagination helpers & routes", () => {
         extractionProcessed: 2,
         extractionFailed: 0,
       });
-      expect(mockDrainPendingExtractions).toHaveBeenCalledWith({ limit: 3 });
+      expect(mockDrainPendingExtractions).toHaveBeenCalledWith({
+        limit: 3,
+        deadlineMs: expect.any(Number),
+      });
 
-      mockDrainPendingExtractions.mockRejectedValueOnce(new Error("transient_router_failure"));
-      const guardedRes = await outboxRoute.POST(
+      mockDrainPendingExtractions.mockResolvedValueOnce({ scanned: 2, processed: 1, failed: 1 });
+      const partialFailRes = await outboxRoute.POST(
         new Request("https://example.test/api/internal/outbox-drain", {
           method: "POST",
           headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
         }),
       );
-      expect(guardedRes.status).toBe(200);
-      await expect(guardedRes.json()).resolves.toEqual({
+      expect(partialFailRes.status).toBe(500);
+      await expect(partialFailRes.json()).resolves.toEqual({
+        published: 4,
+        held: 1,
+        extractionScanned: 2,
+        extractionProcessed: 1,
+        extractionFailed: 1,
+      });
+
+      mockDrainPendingExtractions.mockRejectedValueOnce(new Error("transient_router_failure"));
+      const threwRes = await outboxRoute.POST(
+        new Request("https://example.test/api/internal/outbox-drain", {
+          method: "POST",
+          headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
+        }),
+      );
+      expect(threwRes.status).toBe(500);
+      await expect(threwRes.json()).resolves.toEqual({
         published: 4,
         held: 1,
         extractionScanned: 0,
         extractionProcessed: 0,
         extractionFailed: 0,
+        extractionError: true,
       });
     } finally {
       infoSpy.mockRestore();

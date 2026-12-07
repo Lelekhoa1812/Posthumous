@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  BACKCHANNEL_END_MS,
+  BARGE_IN_CONVERGED_GRACE_MS,
   BARGE_IN_DUCK_MS,
   BARGE_IN_GRACE_MS,
   BARGE_IN_MS,
@@ -7,10 +9,17 @@ import {
   CANDIDATE_MS,
   HESITANT_END_MS,
   INCOMPLETE_END_MS,
+  INCOMPLETE_REEVAL_MS,
+  LEXICAL_THRESHOLD_COMPLETE,
+  LEXICAL_THRESHOLD_HESITANT,
+  LEXICAL_THRESHOLD_NEUTRAL,
   MAX_UTTERANCE_MS,
+  NOISE_FLOOR_MAX_RMS,
+  NOISE_FLOOR_MIN_RMS,
   ONSET_RMS_FLOOR,
   SILENCE_END_MS,
   createEndpointer,
+  lexicalState,
   type EndpointOutput,
   type Endpointer,
 } from "../../src/lib/talk/endpoint";
@@ -401,8 +410,8 @@ describe("endpoint: learned end-of-turn verdict", () => {
     const quiet = feed(ep, speech.next, [[600, SILENT]]);
     expect(ep.push({ type: "turnVerdict", tMs: quiet.next - STEP, complete: false })).toEqual([]);
 
-    // Three seconds of silence: past SILENCE_END_MS and HESITANT_END_MS, but inside INCOMPLETE_END_MS.
-    const pause = feed(ep, quiet.next, [[3000, SILENT]]);
+    // Two seconds of additional silence (2.6 s total): past SILENCE_END_MS, inside INCOMPLETE_END_MS (3 s).
+    const pause = feed(ep, quiet.next, [[2000, SILENT]]);
     expect(pause.out.filter((o) => o.type === "turnEnded")).toEqual([]);
     expect(ep.current).toBe("trailing-silence");
 
@@ -502,5 +511,127 @@ describe("endpoint: learned end-of-turn verdict", () => {
     ep.push({ type: "agentSpeakingStart", tMs: 0 });
     const { out } = feed(ep, 0, [[200, VOICED], [800, SILENT]]);
     expect(out.filter((o) => o.type === "endCandidate")).toEqual([]);
+  });
+});
+
+describe("endpoint: lexical state, adaptive noise floor, fast backchannel release and post-convergence grace (Wave 16B)", () => {
+  it("classifies EN & VI hesitant tails, complete punctuation, pure backchannels, and neutral partials", () => {
+    expect(lexicalState("I remember going to the river and", "en")).toBe("hesitant_tail");
+    expect(lexicalState("Tell me about the, um", "en")).toBe("hesitant_tail");
+    expect(lexicalState("We used to walk...", "en")).toBe("hesitant_tail");
+    expect(lexicalState("Con nhớ hồi đó nhưng mà", "vi")).toBe("hesitant_tail");
+    expect(lexicalState("Bà kể về", "vi")).toBe("hesitant_tail");
+
+    expect(lexicalState("When did grandfather move to Sydney?", "en")).toBe("complete_punct");
+    expect(lexicalState("Tell me about the Sunday market.", "en")).toBe("complete_punct");
+    expect(lexicalState("Ông ngoại sinh năm nào?", "vi")).toBe("complete_punct");
+
+    expect(lexicalState("mm-hm", "en")).toBe("backchannel_only");
+    expect(lexicalState("yeah", "en")).toBe("backchannel_only");
+    expect(lexicalState("dạ", "vi")).toBe("backchannel_only");
+    expect(lexicalState("đúng rồi", "vi")).toBe("backchannel_only");
+
+    expect(lexicalState("Tell me about the Sunday market", "en")).toBe("neutral");
+    expect(lexicalState("", "en")).toBe("neutral");
+  });
+
+  it("modulates Smart Turn probability threshold (0.78 hesitant / 0.38 complete / 0.50 neutral) and extends silence on hesitant tails", () => {
+    // Hesitant tail rejects a 0.65 probability (needs >= 0.78) and stays open past SILENCE_END_MS.
+    const epHesitant = createEndpointer();
+    const s1 = feed(epHesitant, 0, [[2000, VOICED]]);
+    epHesitant.push({ type: "partial", lexical: "hesitant_tail" });
+    expect(epHesitant.turnCompleteThreshold).toBe(LEXICAL_THRESHOLD_HESITANT);
+    const q1 = feed(epHesitant, s1.next, [[500, SILENT]]);
+    expect(epHesitant.push({ type: "turnVerdict", tMs: q1.next - STEP, complete: true, probability: 0.65 })).toEqual([]);
+    expect(epHesitant.current).toBe("trailing-silence");
+
+    // Complete punctuation accepts a 0.42 probability (>= 0.38) immediately.
+    const epComplete = createEndpointer();
+    const s2 = feed(epComplete, 0, [[2000, VOICED]]);
+    epComplete.push({ type: "partial", lexical: "complete_punct" });
+    expect(epComplete.turnCompleteThreshold).toBe(LEXICAL_THRESHOLD_COMPLETE);
+    const q2 = feed(epComplete, s2.next, [[500, SILENT]]);
+    const verdict = epComplete.push({ type: "turnVerdict", tMs: q2.next - STEP, complete: false, probability: 0.42 });
+    expect(verdict).toHaveLength(1);
+    expect(verdict[0]).toMatchObject({ type: "turnEnded", reason: "model" });
+
+    // Neutral uses 0.50.
+    const epNeutral = createEndpointer();
+    expect(epNeutral.turnCompleteThreshold).toBe(LEXICAL_THRESHOLD_NEUTRAL);
+  });
+
+  it("caps INCOMPLETE_END_MS at 3000 ms with a single 1200 ms re-eval (skipped on hesitant tails)", () => {
+    expect(INCOMPLETE_END_MS).toBe(3000);
+    const ep = createEndpointer();
+    const speech = feed(ep, 0, [[2000, VOICED]]);
+    const q1 = feed(ep, speech.next, [[450, SILENT]]);
+    const incompleteAt = q1.next - STEP;
+    expect(ep.push({ type: "turnVerdict", tMs: incompleteAt, complete: false })).toEqual([]);
+
+    // After INCOMPLETE_REEVAL_MS (1200 ms), emits one re-eval endCandidate that accepts a complete verdict.
+    const reevalWindow = feed(ep, q1.next, [[INCOMPLETE_REEVAL_MS + 64, SILENT]]);
+    expect(reevalWindow.out.filter((o) => o.type === "endCandidate")).toHaveLength(1);
+    const resolved = ep.push({ type: "turnVerdict", tMs: reevalWindow.next - STEP, complete: true });
+    expect(resolved).toHaveLength(1);
+    expect(resolved[0]).toMatchObject({ type: "turnEnded", reason: "model" });
+
+    // Hesitant tail skips the 1200 ms re-eval to let the speaker think calmly.
+    const epHes = createEndpointer();
+    const sHes = feed(epHes, 0, [[2000, VOICED]]);
+    epHes.push({ type: "partial", lexical: "hesitant_tail" });
+    const qHes = feed(epHes, sHes.next, [[450, SILENT]]);
+    epHes.push({ type: "turnVerdict", tMs: qHes.next - STEP, complete: false });
+    const waitHes = feed(epHes, qHes.next, [[INCOMPLETE_REEVAL_MS + 200, SILENT]]);
+    expect(waitHes.out.filter((o) => o.type === "endCandidate")).toEqual([]);
+  });
+
+  it("resolves pure backchannels at BACKCHANNEL_END_MS (550 ms) instead of 2.8-5.0 s", () => {
+    expect(BACKCHANNEL_END_MS).toBe(550);
+    const ep = createEndpointer();
+    const speech = feed(ep, 0, [[320, VOICED]]);
+    const lastVoiced = speech.next - STEP;
+    ep.push({ type: "partial", lexical: "backchannel_only" });
+    const quiet = feed(ep, speech.next, [[640, SILENT]]);
+    const ended = quiet.out.find((o) => o.type === "turnEnded");
+    expect(ended).toBeDefined();
+    if (!ended || ended.type !== "turnEnded") throw new Error("expected turnEnded");
+    expect(ended.tMs - lastVoiced).toBeGreaterThanOrEqual(BACKCHANNEL_END_MS);
+    expect(ended.tMs - lastVoiced).toBeLessThan(BACKCHANNEL_END_MS + STEP);
+  });
+
+  it("adapts noiseFloorRms EMA clamped to [0.003, 0.025] for bargeInFloor and shortens post-convergence grace", () => {
+    const ep = createEndpointer();
+    // Feed noisy idle unvoiced frames (rms = 0.04 -> clamped to 0.025) so noiseFloorRms rises cleanly.
+    let t = 0;
+    for (let i = 0; i < 120; i += 1) {
+      ep.push({ type: "frame", tMs: t, speechProb: SILENT, rms: 0.04 });
+      t += STEP;
+    }
+    expect(ep.currentNoiseFloorRms).toBeGreaterThan(0.02);
+    expect(ep.currentNoiseFloorRms).toBeLessThanOrEqual(NOISE_FLOOR_MAX_RMS);
+    expect(ep.currentBargeInFloor).toBeGreaterThan(BARGE_IN_RMS_FLOOR * 3);
+
+    // Feed very quiet idle frames (rms = 0.0001 -> clamped to 0.003).
+    for (let i = 0; i < 200; i += 1) {
+      ep.push({ type: "frame", tMs: t, speechProb: SILENT, rms: 0.0001 });
+      t += STEP;
+    }
+    expect(ep.currentNoiseFloorRms).toBeGreaterThanOrEqual(NOISE_FLOOR_MIN_RMS);
+    expect(ep.currentBargeInFloor).toBe(BARGE_IN_RMS_FLOOR);
+
+    // First agent turn converges AEC after BARGE_IN_GRACE_MS.
+    const epGrace = createEndpointer();
+    epGrace.push({ type: "agentSpeakingStart", tMs: 0 });
+    feed(epGrace, 0, [[BARGE_IN_GRACE_MS + 100, SILENT]]);
+    epGrace.push({ type: "agentSpeakingStop", tMs: BARGE_IN_GRACE_MS + 100 });
+
+    // Second agent turn uses shorter BARGE_IN_CONVERGED_GRACE_MS (300 ms).
+    const turn2Start = BARGE_IN_GRACE_MS + 200;
+    epGrace.push({ type: "agentSpeakingStart", tMs: turn2Start });
+    const barge2 = feed(epGrace, turn2Start, [[BARGE_IN_CONVERGED_GRACE_MS + BARGE_IN_MS + 64, VOICED]]);
+    const bargeEvent = barge2.out.find((o) => o.type === "bargeIn");
+    expect(bargeEvent).toBeDefined();
+    if (!bargeEvent || bargeEvent.type !== "bargeIn") throw new Error("expected bargeIn");
+    expect(bargeEvent.tMs - turn2Start).toBeLessThan(BARGE_IN_GRACE_MS);
   });
 });

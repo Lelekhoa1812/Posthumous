@@ -10,14 +10,13 @@ import type { LandingCopy } from "@/lib/i18n/landing";
 import type { AppLocale } from "@/lib/i18n/locale";
 import { LanternBackdrop } from "./lantern-hero";
 import { LandingLocale } from "./landing-locale";
-import { ReviewMarquee } from "./review-marquee";
 
-const PHOTOS = {
-  album: { src: "/landing/album.jpg", alt: "Hands turning the pages of an old family photo album" },
-  tea: { src: "/landing/tea.jpg", alt: "An elderly pair of hands holding a small cup of tea" },
-  hands: { src: "/landing/hands.jpg", alt: "An elderly hand holding a small child's hand" },
-  close: { src: "/landing/hero-poster.jpg", alt: "Paper lanterns on dark water at dusk" },
-};
+const PHOTO_SRCS = {
+  album: "/landing/album.jpg",
+  tea: "/landing/tea.jpg",
+  hands: "/landing/hands.jpg",
+  close: "/landing/hero-poster.jpg",
+} as const;
 
 function SectionMenu({ t }: { t: LandingCopy }) {
   const [open, setOpen] = useState(false);
@@ -89,6 +88,9 @@ function SectionMenu({ t }: { t: LandingCopy }) {
         <a href="#privacy" onClick={() => setOpen(false)}>
           {t.navPrivacy}
         </a>
+        <Link href="/auth/sign-in" className="lp-menu-signin" onClick={() => setOpen(false)}>
+          {t.signIn}
+        </Link>
       </div>
     </div>
   );
@@ -184,13 +186,13 @@ export function LandingPage({ t, locale }: { t: LandingCopy; locale: AppLocale }
             <PosthumousMark size={30} title="Posthumous" />
             <span>Posthumous</span>
           </Link>
-          <nav aria-label="Sections" className="lp-links">
+          <nav aria-label={t.navMenu} className="lp-links">
             <a href="#how">{t.navHow}</a>
             <a href="#listen">{t.navTalk}</a>
             <a href="#privacy">{t.navPrivacy}</a>
           </nav>
           <div className="lp-nav-actions">
-            <LandingLocale locale={locale} />
+            <LandingLocale locale={locale} label={t.languageLabel} />
             <SectionMenu t={t} />
             <Link href="/auth/sign-in" className="lp-link-quiet">
               {t.signIn}
@@ -265,7 +267,7 @@ export function LandingPage({ t, locale }: { t: LandingCopy; locale: AppLocale }
               </ol>
             </div>
             <figure className="lp-photo lp-photo-tall">
-              <Image src={PHOTOS.album.src} alt={PHOTOS.album.alt} fill sizes="(max-width: 900px) 100vw, 46vw" />
+              <Image src={PHOTO_SRCS.album} alt={t.photoAlbumAlt} fill sizes="(max-width: 900px) 100vw, 46vw" />
             </figure>
           </div>
         </section>
@@ -273,7 +275,7 @@ export function LandingPage({ t, locale }: { t: LandingCopy; locale: AppLocale }
         <section className="lp-section lp-story" aria-labelledby="story-title">
           <div className="lp-wrap lp-split lp-split-flip">
             <figure className="lp-photo lp-photo-tall">
-              <Image src={PHOTOS.tea.src} alt={PHOTOS.tea.alt} fill sizes="(max-width: 900px) 100vw, 46vw" />
+              <Image src={PHOTO_SRCS.tea} alt={t.photoTeaAlt} fill sizes="(max-width: 900px) 100vw, 46vw" />
             </figure>
             <div className="lp-split-copy">
               <h2 id="story-title" className="lp-h2">
@@ -300,7 +302,7 @@ export function LandingPage({ t, locale }: { t: LandingCopy; locale: AppLocale }
         <section id="privacy" className="lp-section lp-privacy" aria-labelledby="privacy-title">
           <div className="lp-wrap lp-split lp-split-flip">
             <figure className="lp-photo lp-photo-wide">
-              <Image src={PHOTOS.hands.src} alt={PHOTOS.hands.alt} fill sizes="(max-width: 900px) 100vw, 52vw" />
+              <Image src={PHOTO_SRCS.hands} alt={t.photoHandsAlt} fill sizes="(max-width: 900px) 100vw, 52vw" />
             </figure>
             <div className="lp-split-copy">
               <h2 id="privacy-title" className="lp-h2">
@@ -331,11 +333,10 @@ export function LandingPage({ t, locale }: { t: LandingCopy; locale: AppLocale }
             </h2>
             <p className="lp-lead">{t.langBody}</p>
           </div>
-          <ReviewMarquee locale={locale} />
         </section>
 
         <section className="lp-section lp-close" aria-labelledby="close-title">
-          <Image src={PHOTOS.close.src} alt={PHOTOS.close.alt} fill sizes="100vw" className="lp-close-bg" />
+          <Image src={PHOTO_SRCS.close} alt={t.photoCloseAlt} fill sizes="100vw" className="lp-close-bg" />
           <div className="lp-wrap lp-close-inner">
             <h2 id="close-title" className="lp-h2">
               {t.closeTitle}

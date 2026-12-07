@@ -76,6 +76,9 @@ export type StoriesCopy = {
   keepAll: string;
   saveStory: string;
   leaveStory: string;
+  confirmLeaveStoryTitle: string;
+  confirmLeaveStoryBody: string;
+  readingTimedOut: string;
   nextFact: string;
   previousFact: string;
   nextStory: string;
@@ -180,6 +183,9 @@ const EN: StoriesCopy = {
   keepAll: "Keep all of these",
   saveStory: "Save this story",
   leaveStory: "Leave this whole story out",
+  confirmLeaveStoryTitle: "Leave this whole story out?",
+  confirmLeaveStoryBody: "Family will not hear this story or any of its facts. You can add it again later if you change your mind.",
+  readingTimedOut: "This story is taking longer than usual to read. Check again in a moment, or come back to it from the stories list.",
   nextFact: "Next fact",
   previousFact: "Previous fact",
   nextStory: "Next story",
@@ -345,6 +351,9 @@ const VI: StoriesCopy = {
   keepAll: "Giữ tất cả",
   saveStory: "Lưu câu chuyện này",
   leaveStory: "Bỏ cả câu chuyện này",
+  confirmLeaveStoryTitle: "Bỏ cả câu chuyện này?",
+  confirmLeaveStoryBody: "Gia đình sẽ không nghe câu chuyện này hay bất kỳ điều nào từ đó. Bạn có thể thêm lại sau nếu đổi ý.",
+  readingTimedOut: "Câu chuyện này đang mất nhiều thời gian để đọc hơn thường lệ. Hãy kiểm tra lại sau một chút, hoặc quay lại từ danh sách câu chuyện.",
   nextFact: "Điều sau",
   previousFact: "Điều trước",
   nextStory: "Câu chuyện sau",
