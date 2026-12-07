@@ -5,7 +5,7 @@
  * Nothing here logs audio.
  */
 
-import type { InferenceSession, Tensor } from "onnxruntime-web";
+import type { InferenceSession, Tensor } from "onnxruntime-web/wasm";
 import {
   SMART_TURN_FRAMES,
   SMART_TURN_MELS,
@@ -23,7 +23,7 @@ type WorkerScope = {
   postMessage: (message: SmartTurnWorkerResponse, transfer?: Transferable[]) => void;
 };
 
-type Loaded = { ort: typeof import("onnxruntime-web"); session: InferenceSession };
+type Loaded = { ort: typeof import("onnxruntime-web/wasm"); session: InferenceSession };
 
 let loading: Promise<Loaded> | null = null;
 let queue: Promise<unknown> = Promise.resolve();
@@ -31,7 +31,7 @@ let queue: Promise<unknown> = Promise.resolve();
 function loadSession(modelUrl: string, wasmPath: string): Promise<Loaded> {
   if (!loading) {
     loading = (async () => {
-      const ort = await import("onnxruntime-web");
+      const ort = await import("onnxruntime-web/wasm");
       ort.env.wasm.wasmPaths = wasmPath || SMART_TURN_WASM_PATH;
       ort.env.wasm.numThreads = 1;
       const session = await ort.InferenceSession.create(modelUrl || SMART_TURN_MODEL_URL, {

@@ -28,7 +28,7 @@
  * Nothing here logs audio.
  */
 
-import type { InferenceSession, Tensor } from "onnxruntime-web";
+import type { InferenceSession, Tensor } from "onnxruntime-web/wasm";
 import {
   SMART_TURN_FRAMES,
   SMART_TURN_MELS,
@@ -74,7 +74,7 @@ type PendingRequest = {
   reject: (error: Error) => void;
 };
 
-type Loaded = { ort: typeof import("onnxruntime-web"); session: InferenceSession };
+type Loaded = { ort: typeof import("onnxruntime-web/wasm"); session: InferenceSession };
 
 let worker: Worker | null = null;
 let workerFailed = false;
@@ -169,7 +169,7 @@ function loadDirect(): Promise<Loaded> {
   if (typeof window === "undefined") return Promise.reject(new Error("Smart Turn runs in the browser only"));
   if (!directLoading) {
     directLoading = (async () => {
-      const ort = await import("onnxruntime-web");
+      const ort = await import("onnxruntime-web/wasm");
       ort.env.wasm.wasmPaths = SMART_TURN_WASM_PATH;
       ort.env.wasm.numThreads = 1;
       const session = await ort.InferenceSession.create(SMART_TURN_MODEL_URL, { executionProviders: ["wasm"] });

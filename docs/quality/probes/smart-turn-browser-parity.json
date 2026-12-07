@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-07",
+  "model": "smart-turn-v3.2-cpu.onnx (Pipecat Smart Turn v3.2, CPU)",
+  "source": "AMI ES2002a.Headset-0 (local, git-ignored); 8 s windows at the offsets listed",
+  "tolerance": 0.01,
+  "windows": [
+    {
+      "name": "w0",
+      "offsetS": 20,
+      "probability": 0.968528
+    },
+    {
+      "name": "w1",
+      "offsetS": 60,
+      "probability": 0.917027
+    },
+    {
+      "name": "w2",
+      "offsetS": 100,
+      "probability": 0.785797
+    },
+    {
+      "name": "w3",
+      "offsetS": 140,
+      "probability": 0.509845
+    },
+    {
+      "name": "w4",
+      "offsetS": 180,
+      "probability": 0.519683
+    },
+    {
+      "name": "w5",
+      "offsetS": 220,
+      "probability": 0.96047
+    }
+  ]
+}

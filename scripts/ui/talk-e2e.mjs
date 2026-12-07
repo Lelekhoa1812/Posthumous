@@ -30,8 +30,12 @@ export const WEB_ROOT = resolve(REPO_ROOT, "apps/web");
 export const PUBLIC_DIR = resolve(WEB_ROOT, "public");
 export const WORKLET_FILE = resolve(PUBLIC_DIR, "audio/pcm-stream-worklet.js");
 export const SMART_TURN_MODEL_FILE = resolve(PUBLIC_DIR, "smart-turn/smart-turn-v3.2-cpu.onnx");
+/** Real-audio parity windows and Node reference (C-G3). Local and git-ignored audio; the check is skipped without them. */
+const PARITY_DIR = resolve(REPO_ROOT, "scripts/voice-bench/.data/echo/parity");
+const PARITY_REFERENCE = resolve(REPO_ROOT, "docs/quality/probes/smart-turn-browser-parity.json");
 
 export const CHECK_SPECS = [
+  { id: "smart-turn-browser-parity", title: "Smart Turn browser worker matches the Node reference on real audio (C-G3)", optional: true },
   { id: "audioworklet-pcm-playback", title: "AudioWorklet load & PCM playback (24 kHz + ADR 0007 provenance)" },
   { id: "worklet-microfade-ringcap", title: "Click-free linear micro-fades, ring cap & bargeInStop()" },
   { id: "rational-resampler-24k-to-44k1", title: "Exact rational 24 kHz -> 44.1 kHz resampler" },
@@ -186,6 +190,25 @@ function loadEsbuild() {
 }
 
 /**
+ * Bundles the Smart Turn Web Worker. smart-turn.ts creates it from `new URL("./smart-turn.worker.ts", import.meta.url)`,
+ * and the harness serves the bundle at /harness/, so the worker is served at /harness/smart-turn.worker.ts.
+ */
+async function buildSmartTurnWorkerBundle() {
+  const esbuild = loadEsbuild();
+  const result = await esbuild.build({
+    entryPoints: [resolve(WEB_ROOT, "src/lib/talk/smart-turn.worker.ts")],
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    target: ["es2022"],
+    write: false,
+    nodePaths: [resolve(WEB_ROOT, "node_modules"), resolve(REPO_ROOT, "node_modules")],
+    define: { "process.env.NODE_ENV": '"test"' },
+  });
+  return result.outputFiles[0].text;
+}
+
+/**
  * Bundles the real client talk modules from `apps/web/src` into an in-memory browser ESM bundle
  * so Chromium executes the exact production TypeScript implementation.
  */
@@ -199,6 +222,7 @@ async function buildTalkClientBundle() {
     'export * from "./apps/web/src/lib/talk/conversation-metrics.ts";',
     'export * from "./apps/web/src/lib/talk/metrics-payload.ts";',
     'export { INTER_LINE_GAP_MS, nextSegmentTarget, recomputeUnheardIndices, resolveBargeInState, shouldSuppressIncomingAudio } from "./apps/web/src/components/talk/talk-room.tsx";',
+    'export { predictTurn } from "./apps/web/src/lib/talk/smart-turn.ts";',
   ].join("\n");
 
   const result = await esbuild.build({
@@ -271,7 +295,7 @@ function sleep(ms) {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 }
 
-function startHarnessServer(bundleJs) {
+function startHarnessServer(bundleJs, workerJs) {
   /** @type {Map<string, Array<{ line: number; segment: number; arrivedAtMs: number; finishedAtMs: number | null }>>} */
   const prefetchLogs = new Map();
 
@@ -283,6 +307,25 @@ function startHarnessServer(bundleJs) {
       if (pathname === "/" || pathname === "/index.html") {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         res.end(HARNESS_HTML);
+        return;
+      }
+
+      if (pathname === "/harness/smart-turn.worker.ts") {
+        res.writeHead(200, { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" });
+        res.end(workerJs);
+        return;
+      }
+
+      if (pathname.startsWith("/parity/")) {
+        const file = resolve(PARITY_DIR, path.basename(decodeURIComponent(pathname)));
+        if (file.startsWith(`${PARITY_DIR}${path.sep}`) && existsSync(file) && statSync(file).isFile()) {
+          const data = readFileSync(file);
+          res.writeHead(200, { "content-type": "audio/wav", "content-length": String(data.byteLength), "cache-control": "no-store" });
+          res.end(req.method === "HEAD" ? undefined : data);
+          return;
+        }
+        res.writeHead(404);
+        res.end();
         return;
       }
 
@@ -748,6 +791,69 @@ async function runCheckRationalResampler(page) {
 }
 
 /** Check 4: Barge-in & backchannel discrimination (EN + VI) + exact heard position reporting. */
+/**
+ * Check: the browser Smart Turn worker (predictTurn) scores real AMI windows within the tolerance of the Node reference
+ * (docs/quality/probes/smart-turn-browser-parity.json). Counts Worker constructions, so a fallback that skips the
+ * worker cannot pass.
+ */
+async function runCheckSmartTurnBrowserParity(page) {
+  const reference = JSON.parse(readFileSync(PARITY_REFERENCE, "utf8"));
+  const windows = reference.windows.map((w) => ({ name: w.name, file: `${w.name}.wav`, probability: w.probability }));
+  const res = await page.evaluate(
+    async ({ windows: list }) => {
+      const { predictTurn } = window.__TALK_E2E__;
+      const NativeWorker = window.Worker;
+      let workers = 0;
+      window.Worker = class extends NativeWorker {
+        constructor(url, options) {
+          workers += 1;
+          super(url, options);
+        }
+      };
+      const decodeWav = (buf) => {
+        const view = new DataView(buf);
+        let off = 12;
+        while (off + 8 <= view.byteLength) {
+          const id = String.fromCharCode(...new Uint8Array(buf, off, 4));
+          const size = view.getUint32(off + 4, true);
+          if (id === "data") {
+            const n = Math.floor(size / 2);
+            const out = new Float32Array(n);
+            for (let i = 0; i < n; i += 1) out[i] = view.getInt16(off + 8 + 2 * i, true) / 32768;
+            return out;
+          }
+          off += 8 + size + (size & 1);
+        }
+        throw new Error("no data chunk");
+      };
+      const rows = [];
+      try {
+        for (const w of list) {
+          const response = await fetch(`/parity/${w.file}`);
+          if (!response.ok) throw new Error(`parity fetch ${w.file} failed: ${response.status}`);
+          const samples = decodeWav(await response.arrayBuffer());
+          const prediction = await predictTurn(samples);
+          rows.push({ name: w.name, reference: w.probability, browser: prediction.probability, inferenceMs: prediction.inferenceMs });
+        }
+      } finally {
+        window.Worker = NativeWorker;
+      }
+      return { workers, rows };
+    },
+    { windows },
+  );
+  assert(res.workers >= 1, `expected the Smart Turn worker to be constructed, saw ${res.workers} construction(s)`);
+  assert(res.rows.length === reference.windows.length, `expected ${reference.windows.length} predictions, got ${res.rows.length}`);
+  const worst = Math.max(...res.rows.map((r) => Math.abs(r.browser - r.reference)));
+  for (const row of res.rows) {
+    assert(
+      Math.abs(row.browser - row.reference) <= reference.tolerance,
+      `${row.name}: browser ${row.browser} vs reference ${row.reference} exceeds ${reference.tolerance}`,
+    );
+  }
+  return { workers: res.workers, windows: res.rows.length, worstAbsDiff: Number(worst.toExponential(3)), tolerance: reference.tolerance, rows: res.rows };
+}
+
 async function runCheckBargeInAndBackchannel(page) {
   const res = await page.evaluate(async () => {
     const {
@@ -2501,7 +2607,8 @@ export async function runTalkE2eSuite(options = {}) {
   const only = options.only instanceof Set && options.only.size > 0 ? options.only : null;
   const startedAt = Date.now();
   const bundleJs = await buildTalkClientBundle();
-  const server = await startHarnessServer(bundleJs);
+  const workerJs = await buildSmartTurnWorkerBundle();
+  const server = await startHarnessServer(bundleJs, workerJs);
 
   const browser = await chromium.launch({
     args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"],
@@ -2521,9 +2628,13 @@ export async function runTalkE2eSuite(options = {}) {
     "worklet-backpressure-zero-drop": async (page) => runCheckWorkletBackpressureZeroDrop(page),
     "lexical-hesitation-local-pause-resume": async (page) => runCheckLexicalHesitationLocalPauseResume(page),
     "thinking-bargein-audio-suppression": async (page) => runCheckThinkingBargeInAudioSuppression(page),
+    "smart-turn-browser-parity": async (page) => runCheckSmartTurnBrowserParity(page),
   };
 
-  const selected = CHECK_SPECS.filter((spec) => !only || only.has(spec.id));
+  // Optional checks need local data that is not in the repository. Without it they are skipped, not failed.
+  const parityReady = existsSync(PARITY_REFERENCE) && existsSync(resolve(PARITY_DIR, "w0.wav"));
+  const selected = CHECK_SPECS.filter((spec) => (!only || only.has(spec.id)) && (!spec.optional || parityReady));
+  if (!parityReady) console.log("Skipped optional check smart-turn-browser-parity: no local parity data (run scripts/probes/smart-turn-browser-parity.ts).");
   const results = [];
 
   try {
