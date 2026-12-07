@@ -21,6 +21,7 @@ import {
   isBackchannelOrNonSpeech,
   isDecisiveInterruption,
   isPauseCommand,
+  isRepeatRequest,
   isResumeCommand,
 } from "@/lib/talk/false-barge-in";
 import { heardAtBargeIn, type HeardReport } from "@/lib/talk/heard";
@@ -633,6 +634,28 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         pendingSpokenTurnRef.current = null;
         resumeLocalPause();
         return;
+      }
+      // 3b. Repair request ("sorry, what?", "nói lại đi") with nothing held or playing: replay the last spoken answer.
+      //     No question is asked, so no retrieval or model call runs; the lines' audio is reused from the clip cache.
+      //     While the memorial is speaking, a bare "what?" is ignored rather than started as a second voice.
+      if (isRepeatRequest(text, locale) && !held.current && !localPauseRef.current) {
+        pendingSpokenTurnRef.current = null;
+        if (speaking !== null || cueToAnswerHandoff) return;
+        const last = [...exchanges]
+          .reverse()
+          .find((item) => item.status === "answered" && item.turnId !== null && item.lines.some((line) => line.voice === "SPEAK"));
+        if (last && last.turnId) {
+          void playAnswer(last.requestId, {
+            turnId: last.turnId,
+            outcome: "ANSWER",
+            disclosure: "AI_REPRESENTATION",
+            safety: last.safety,
+            lines: last.lines,
+            suggestions: last.suggestions,
+            ...(last.originalClip ? { originalClip: last.originalClip } : {}),
+          });
+          return;
+        }
       }
       // 4. Real question/interruption: finalise any held or locally paused turn and submit to ask().
       const sttCommitMs = monotonicMs();

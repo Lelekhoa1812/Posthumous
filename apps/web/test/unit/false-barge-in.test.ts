@@ -4,6 +4,7 @@ import {
   isDecisiveInterruption,
   isNonSpeechTranscript,
   isPauseCommand,
+  isRepeatRequest,
   isResumeCommand,
 } from "../../src/lib/talk/false-barge-in";
 
@@ -317,5 +318,37 @@ describe("isPauseCommand & isResumeCommand for local pause/resume without callin
     for (const sample of ["go ahead?", "continue telling me about 1968", "tiếp đi bà ơi năm nào?", "wait", ""]) {
       expect(isResumeCommand(sample, "en"), `not resume: ${sample}`).toBe(false);
     }
+  });
+});
+
+describe("isRepeatRequest: repair requests replay the last answer instead of asking a new question", () => {
+  it("matches short English repair requests, with or without a politeness word", () => {
+    for (const text of ["What?", "sorry, what?", "Pardon", "say that again", "Could you repeat that?", "repeat please", "huh?"]) {
+      expect(isRepeatRequest(text, "en"), text).toBe(true);
+    }
+  });
+
+  it("matches Vietnamese repair requests", () => {
+    for (const text of ["Nói lại đi", "dạ sao?", "gì cơ?", "nói lại đi ạ", "lặp lại", "cái gì cơ"]) {
+      expect(isRepeatRequest(text, "vi"), text).toBe(true);
+    }
+  });
+
+  it("does not match a real question that contains a repair word", () => {
+    for (const text of [
+      "what did she cook for dinner?",
+      "what was the name of your first dog?",
+      "tell me about the summer you repeated the story",
+      "sao mẹ lại nấu món đó?",
+      "",
+      "mm",
+    ]) {
+      expect(isRepeatRequest(text, "en"), text).toBe(false);
+    }
+  });
+
+  it("does not match a backchannel or a pause command", () => {
+    expect(isRepeatRequest("yeah", "en")).toBe(false);
+    expect(isRepeatRequest("wait", "en")).toBe(false);
   });
 });

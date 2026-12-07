@@ -342,3 +342,74 @@ export function isResumeCommand(text: string, locale?: "en" | "vi"): boolean {
   const core = tokens.slice(start, end).join(" ");
   return EN_RESUME_COMMANDS.has(core) || VI_RESUME_COMMANDS.has(core);
 }
+
+/**
+ * Repair requests: the listener did not catch the last line ("sorry, what?", "say that again", "nói lại đi").
+ * They must replay the last spoken answer, not become a new question, so the grounded answer path never runs for them.
+ * Matches a whole short utterance only, so a real question that contains the same word ("what did she cook?") does not.
+ */
+const EN_REPEAT_REQUESTS = new Set([
+  "what",
+  "huh",
+  "pardon",
+  "sorry",
+  "come again",
+  "say again",
+  "say that again",
+  "say it again",
+  "repeat that",
+  "repeat it",
+  "repeat",
+  "what was that",
+  "sorry what",
+  "pardon me",
+  "could you repeat",
+  "could you repeat that",
+  "can you repeat that",
+  "can you say that again",
+  "i didn't catch that",
+  "i did not catch that",
+  "i missed that",
+]);
+
+const VI_REPEAT_REQUESTS = new Set([
+  "hả",
+  "gì cơ",
+  "sao cơ",
+  "cái gì cơ",
+  "dạ sao",
+  "nói lại",
+  "nói lại đi",
+  "nói lại được không",
+  "lặp lại",
+  "lặp lại đi",
+  "nhắc lại",
+  "nhắc lại đi",
+  "con nói lại",
+  "bác nói lại",
+  "ông nói lại",
+  "bà nói lại",
+  "cô nói lại",
+  "chú nói lại",
+]);
+
+const REPEAT_FILLERS = new Set(["please", "sorry", "ạ", "nhé", "nha", "đi", "lại"]);
+
+export function isRepeatRequest(text: string, locale?: "en" | "vi"): boolean {
+  void locale;
+  const withoutEvents = stripNonSpeechEvents(text);
+  if (!/\p{L}/u.test(withoutEvents)) return false;
+
+  const tokens = tokeniseTranscript(withoutEvents);
+  if (tokens.length === 0 || tokens.length > 6) return false;
+
+  const full = tokens.join(" ");
+  if (EN_REPEAT_REQUESTS.has(full) || VI_REPEAT_REQUESTS.has(full)) return true;
+
+  // Allow one politeness word at either end ("sorry, what?", "what, please", "nói lại đi ạ"), not both.
+  const trimmed = tokens.slice();
+  if (trimmed.length > 1 && REPEAT_FILLERS.has(trimmed[0]!)) trimmed.shift();
+  else if (trimmed.length > 1 && REPEAT_FILLERS.has(trimmed[trimmed.length - 1]!)) trimmed.pop();
+  const core = trimmed.join(" ");
+  return EN_REPEAT_REQUESTS.has(core) || VI_REPEAT_REQUESTS.has(core);
+}
