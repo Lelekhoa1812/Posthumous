@@ -447,3 +447,47 @@ export function repairRoute(input: {
   if (!input.hasAnswer) return "not_repair";
   return input.speaking ? "replay_speaking" : "replay_idle";
 }
+
+/**
+ * What a possible or confirmed interruption does to a hold on the memorial's voice (owner decision 2026-12-07: duck and
+ * keep speaking). "none" means no hold; "soft" means the voice is ducked and still playing; "hard" means it is paused.
+ */
+export type HoldState = "none" | "soft" | "hard";
+export type HoldEvent =
+  | "possible_interruption"
+  | "backchannel"
+  | "pause_command"
+  | "decisive_partial"
+  | "real_transcript"
+  | "turn_dropped"
+  | "hold_timeout";
+export type HoldAction =
+  | "start_soft_hold"
+  | "start_hard_hold"
+  | "resume_unducked"
+  | "resume_paused"
+  | "harden_then_pause"
+  | "confirm_stop"
+  | "ignore";
+
+export function holdAction(input: { hold: HoldState; playing: boolean; event: HoldEvent }): HoldAction {
+  const { hold, playing, event } = input;
+  switch (event) {
+    case "possible_interruption":
+      if (hold !== "none") return "ignore";
+      return playing ? "start_soft_hold" : "start_hard_hold";
+    case "backchannel":
+      if (hold === "soft") return "resume_unducked";
+      if (hold === "hard") return "resume_paused";
+      return "ignore";
+    case "pause_command":
+      if (hold === "soft") return "harden_then_pause";
+      return "ignore";
+    case "turn_dropped":
+      return hold === "soft" ? "resume_unducked" : "ignore";
+    case "decisive_partial":
+    case "real_transcript":
+    case "hold_timeout":
+      return hold === "none" ? "ignore" : "confirm_stop";
+  }
+}

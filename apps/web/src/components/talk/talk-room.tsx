@@ -20,8 +20,10 @@ import {
   HOLD_MAX_MS,
   isBackchannelOrNonSpeech,
   isDecisiveInterruption,
+  holdAction,
   isPauseCommand,
   repairRoute,
+  type HoldState,
   isResumeCommand,
 } from "@/lib/talk/false-barge-in";
 import { heardAtBargeIn, type HeardReport } from "@/lib/talk/heard";
@@ -599,7 +601,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     onTurnDropped: () => {
       userHearingRef.current = false;
       // A blip cannot carry a transcript, so a soft hold it started resumes at once.
-      if (held.current?.soft) resumeVoice();
+      if (holdAction({ hold: heldState(), playing: playback.current !== null, event: "turn_dropped" }) === "resume_unducked") {
+        resumeVoice();
+      }
     },
     onPartialTranscript: (partial) => {
       // Confirm a held barge-in as soon as a live partial clearly signals a real interruption,
@@ -622,7 +626,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       if (isPauseCommand(text, locale)) {
         pendingSpokenTurnRef.current = null;
         if (held.current) {
-          hardenSoftHold();
+          if (holdAction({ hold: heldState(), playing: playback.current !== null, event: "pause_command" }) === "harden_then_pause") {
+            hardenSoftHold();
+          }
           promoteHeldToLocalPause();
           return;
         }
@@ -705,7 +711,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     onPrefetchAborted: () => {
       metricsRef.current.recordPrefetchAbort();
     },
-    onBargeIn: () => softBargeIn(),
+    onBargeIn: () => {
+      // The hold policy lives in holdAction (false-barge-in.ts): a soft hold while the answer plays, else the hard path.
+      const action = holdAction({ hold: heldState(), playing: playback.current !== null, event: "possible_interruption" });
+      if (action === "start_soft_hold") softBargeIn();
+      else if (action === "start_hard_hold") bargeIn();
+    },
     // A possible interruption lowers the voice at once, as a person yields; a backchannel brings it back.
     onBargeInDuck: () => {
       metricsRef.current.recordBackchannelHold();
@@ -1142,6 +1153,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (!handsFreeOn) unlockAudioForGesture();
     setHandsFreePref(!handsFreeOn, true);
     setNote("");
+  }
+
+  /** The hold state as the hold policy sees it. */
+  function heldState(): HoldState {
+    const hold = held.current;
+    if (!hold) return "none";
+    return hold.soft ? "soft" : "hard";
   }
 
   /** Where the playing answer stands now: what was heard and which lines are unheard. */

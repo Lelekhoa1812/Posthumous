@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { repairRoute } from "../../src/lib/talk/false-barge-in";
+import { holdAction, repairRoute } from "../../src/lib/talk/false-barge-in";
 import {
   isBackchannelOrNonSpeech,
   isDecisiveInterruption,
@@ -380,5 +380,41 @@ describe("repairRoute (where a repeat request goes)", () => {
   it("leaves ordinary questions and pause or resume commands alone", () => {
     expect(repairRoute({ ...base, text: "when did grandfather move to Sydney?", held: true })).toBe("not_repair");
     expect(repairRoute({ ...base, text: "hold on", held: true })).toBe("not_repair");
+  });
+});
+
+describe("holdAction (soft hold policy: duck and keep speaking)", () => {
+  it("starts a soft hold on a possible interruption while the answer plays, and a hard hold when it does not", () => {
+    expect(holdAction({ hold: "none", playing: true, event: "possible_interruption" })).toBe("start_soft_hold");
+    expect(holdAction({ hold: "none", playing: false, event: "possible_interruption" })).toBe("start_hard_hold");
+  });
+
+  it("ignores a second possible interruption while any hold is active", () => {
+    expect(holdAction({ hold: "soft", playing: true, event: "possible_interruption" })).toBe("ignore");
+    expect(holdAction({ hold: "hard", playing: false, event: "possible_interruption" })).toBe("ignore");
+  });
+
+  it("keeps a soft hold playing on a backchannel by resuming unducked, and resumes a paused hold", () => {
+    expect(holdAction({ hold: "soft", playing: true, event: "backchannel" })).toBe("resume_unducked");
+    expect(holdAction({ hold: "hard", playing: false, event: "backchannel" })).toBe("resume_paused");
+    expect(holdAction({ hold: "none", playing: true, event: "backchannel" })).toBe("ignore");
+  });
+
+  it("hardens a soft hold into a pause on a pause command, and does nothing else with a pause command", () => {
+    expect(holdAction({ hold: "soft", playing: true, event: "pause_command" })).toBe("harden_then_pause");
+    expect(holdAction({ hold: "hard", playing: false, event: "pause_command" })).toBe("ignore");
+  });
+
+  it("resumes a soft hold whose turn was a blip, since a blip carries no transcript", () => {
+    expect(holdAction({ hold: "soft", playing: true, event: "turn_dropped" })).toBe("resume_unducked");
+    expect(holdAction({ hold: "none", playing: true, event: "turn_dropped" })).toBe("ignore");
+  });
+
+  it("stops the voice on a decisive partial, a real transcript or a hold timeout, and only when a hold exists", () => {
+    for (const event of ["decisive_partial", "real_transcript", "hold_timeout"] as const) {
+      expect(holdAction({ hold: "soft", playing: true, event })).toBe("confirm_stop");
+      expect(holdAction({ hold: "hard", playing: false, event })).toBe("confirm_stop");
+      expect(holdAction({ hold: "none", playing: true, event })).toBe("ignore");
+    }
   });
 });
