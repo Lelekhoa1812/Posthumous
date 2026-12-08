@@ -103,6 +103,7 @@ export {
   openTalk,
   readTalkSource,
   runTalkTurn,
+  speculateTalkTurn,
   talkErrorCode,
   transcribeTalk,
 } from "./talk";
@@ -140,7 +141,22 @@ export {
   type TalkPrefetchRequest,
   type TalkPrefetchResponse,
   type TalkPrefetchTestRuntime,
+  type WarmTalkContext,
 } from "./talk-prefetch";
+export {
+  SPECULATION_MAX_ENTRIES,
+  SPECULATION_TTL_MS,
+  awaitSpeculation,
+  cancelSpeculativePlan,
+  normaliseQuestion,
+  resetSpeculationForTests,
+  speculationKey,
+  speculationStats,
+  startSpeculativePlan,
+  takeSpeculativePlan,
+  type SpeculationInput,
+  type SpeculationStats,
+} from "./talk-speculate";
 export { encodeHeartbeat, encodeSse, TALK_HEARTBEAT_MS, TALK_MAX_DURATION_S } from "./talk-sse";
 export type { TalkGate } from "@posthumous/contracts";
 export {

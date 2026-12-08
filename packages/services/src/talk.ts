@@ -2,8 +2,11 @@ import {
   ConversationUnavailable,
   classify,
   extractQuery,
+  historyBlock,
   loadApprovedStyle,
+  planAnswer,
   readCommitted,
+  relativeRequest,
   retrieve,
   runTurn,
   startConversation,
@@ -61,7 +64,8 @@ import {
 } from "@posthumous/voice";
 import { inspectTalkAudio } from "./talk-audio";
 import { talkAccess } from "./talk-access";
-import { consumePrefetchedTalkContext, normalisePrefetchText } from "./talk-prefetch";
+import { consumePrefetchedTalkContext, normalisePrefetchText, prefetchTalkContext, type TalkPrefetchResponse, type WarmTalkContext } from "./talk-prefetch";
+import { awaitSpeculation, cancelSpeculativePlan, startSpeculativePlan, takeSpeculativePlan } from "./talk-speculate";
 import {
   buildOriginalClipView,
   buildTalkLine,
@@ -1174,9 +1178,21 @@ export async function runTalkTurn(
       };
     }
 
+    const router = talkRouter();
+    const speculationScope = { accountId: actor.accountId, sessionId: session.id };
+    // A barge-in turn rewrites the prior turn's context, so no speculation made before it can match.
+    if (heard != null) cancelSpeculativePlan(speculationScope);
     const result = await runTurn(
       {
-        router: talkRouter(),
+        router,
+        plan: async (planInput, planOpts) => {
+          const speculated = heard == null ? takeSpeculativePlan(speculationScope, planInput) : null;
+          if (speculated) {
+            const attempt = await awaitSpeculation(speculated, planOpts.signal);
+            if (attempt.plan || planOpts.signal.aborted) return attempt;
+          }
+          return planAnswer(router, planInput, planOpts);
+        },
         embedQuery: turnEmbedQuery,
         retrieve: turnRetrieve,
         run: actorRun(actor),
@@ -1469,4 +1485,35 @@ export async function transcribeTalk(
   const parsed = TalkTranscriptSchema.safeParse({ text: text.slice(0, 500) });
   if (!parsed.success) throw new ServiceError("invalid", "empty_transcript");
   return parsed.data;
+}
+
+
+/** Planner budget for a speculation. Matches the turn's planner cap. */
+const SPECULATIVE_PLAN_MS = 5_000;
+
+/**
+ * Speculative retrieval (`T7`) plus speculative planning (owner decision 2026-12-09). After the warm pack is
+ * stored, the planner starts on it so the real turn can reuse the plan when the final question, pack and
+ * context match. `keepAlive` lets the route hold the function open until the speculation settles.
+ * Skipped for relative-date questions, whose pack the turn re-ranks by an anchor date first.
+ */
+export async function speculateTalkTurn(
+  actor: ServiceActor,
+  sessionId: string,
+  input: unknown,
+  opts?: { signal?: AbortSignal; keepAlive?: (pending: Promise<unknown>) => void },
+): Promise<TalkPrefetchResponse> {
+  return prefetchTalkContext(actor, sessionId, input, {
+    ...(opts?.signal ? { signal: opts.signal } : {}),
+    onWarm: (warm: WarmTalkContext) => {
+      if (warm.pack.units.length === 0 || relativeRequest(warm.text)) return;
+      const context = warm.contextDependent ? historyBlock(warm.history) : "";
+      const planInput = { question: warm.text, pack: warm.pack, context };
+      const router = talkRouter();
+      const pending = startSpeculativePlan({ accountId: warm.accountId, sessionId: warm.sessionId }, planInput, (signal) =>
+        planAnswer(router, planInput, { signal, deadlineMs: SPECULATIVE_PLAN_MS }),
+      );
+      opts?.keepAlive?.(pending);
+    },
+  });
 }

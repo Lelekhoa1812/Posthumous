@@ -3,7 +3,8 @@ export * from "./retrieve/index";
 export { classify, isHighRiskTopic } from "./safety";
 export { extractQuery } from "./query";
 export { PLANNER_PROMPT, ENTAILMENT_PROMPT, STYLE_PROMPT, fenceData } from "./prompts";
-export { planAnswer, coercePlan } from "./plan";
+export { planAnswer, coercePlan, type PlanAttempt } from "./plan";
+export { relativeRequest } from "./anchors";
 export { checkProposition, verifyPlan, applyEntailment, entailParaphrases, failureCodes } from "./verify";
 export { composeStyle, templateLine, driftReasons, addressAllowed, signatureAllowed, presentLines } from "./style";
 export { unknownLine, abstainLine, refusalText, catalogTexts, catalogPairs, stoppedLine, listenerMiss, bridgeLine, deixisFrame, languageNote, translationCaption, shownAsWritten, disagreementLine, conflictBridge, conflictAttributedSpeak, thinkingCue, thinkingCueCount } from "./templates";
@@ -15,6 +16,7 @@ export { runTurn, startConversation, loadApprovedStyle, ConversationUnavailable,
 export type { TurnDeps, TurnInput, TurnListener, RetrieveFn, TurnDeadlines } from "./turn";
 export {
   HISTORY_TURNS,
+  historyBlock,
   isContextDependent,
   priorSegmentIdsFrom,
   priorTurnsFrom,

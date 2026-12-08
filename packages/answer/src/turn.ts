@@ -26,7 +26,7 @@ import { answerEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
 import { groundFacts } from "./ground";
 import { applyRelevance, isTagQuestion, checkRelevance } from "./relevance";
 import { chooseAnswerLanguage, evidenceLanguages, languageCaption } from "./language";
-import { planAnswer } from "./plan";
+import { planAnswer, type PlanAttempt } from "./plan";
 import { extractQuery } from "./query";
 import * as retrieval from "./retrieve/index";
 import { classify } from "./safety";
@@ -109,6 +109,11 @@ export type TurnDeps = {
   hiddenPhrases?: readonly string[];
   /** Stage budgets. Defaults stay the turn caps. A bench may lower them. */
   deadlines?: TurnDeadlines;
+  /**
+   * First planning call. Defaults to `planAnswer`. The talk service passes a speculative plan here when one was
+   * started for exactly this question, pack and context. Repair calls always go to the planner.
+   */
+  plan?: (input: { question: string; pack: EvidencePack; context: string }, options: { signal: AbortSignal; deadlineMs: number }) => Promise<PlanAttempt>;
 };
 
 export type TurnInput = {
@@ -555,7 +560,11 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     if (stop.signal.aborted) return await finish(stopped());
     const profile = await timedLocal("authorize", () => profilePromise);
     if (stop.signal.aborted) return await finish(stopped());
-    const first = await timed("plan", 5, "answer_planning", false, () => planAnswer(deps.router, { question: input.text, pack, context }, { signal: stop.signal, deadlineMs: limits.plan }));
+    const first = await timed("plan", 5, "answer_planning", false, () =>
+      deps.plan
+        ? deps.plan({ question: input.text, pack, context }, { signal: stop.signal, deadlineMs: limits.plan })
+        : planAnswer(deps.router, { question: input.text, pack, context }, { signal: stop.signal, deadlineMs: limits.plan }),
+    );
     note("answer_planning", first.provider, first.model);
     let plan: AnswerPlan | null = first.plan;
     let planProvider: string | null = first.provider;

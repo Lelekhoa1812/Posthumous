@@ -220,6 +220,37 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     ]);
   });
 
+  it("routes the first plan through an injected planner and still verifies its result (speculative planning)", async () => {
+    const line = "Our first cat was a grey kitten we called Mướp.";
+    const evidence = pack([unit({ unitId: "cat", text: line })]);
+    // The router only answers relevance: the plan itself comes from the injected planner.
+    const { router, requests } = makeSpyRouter([
+      { payload: { results: [{ id: "p1", verdict: "answers", reason: "names the cat" }], combinedVerdict: "answers" } },
+    ]);
+    const seen: Array<{ question: string; units: number; context: string }> = [];
+    const deps: TurnDeps = {
+      ...makeDeps({ router, evidence }),
+      plan: async (input) => {
+        seen.push({ question: input.question, units: input.pack.units.length, context: input.context });
+        return {
+          plan: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: line, support: [{ unitId: "cat", quote: line }] })] },
+          provider: "speculative",
+          model: "speculative-model",
+        };
+      },
+    };
+    const result = await runTurn(deps, {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-speculative",
+      text: "What was your first cat called?",
+      locale: "en",
+    });
+    expect(seen).toEqual([{ question: "What was your first cat called?", units: 1, context: "" }]);
+    expect(result.envelope.outcome).toBe("ANSWER");
+    expect(requests.some((request) => request.schemaName === "answer_plan")).toBe(false);
+  });
+
   it("does not trigger stance repair on a non-tag question when relevance drops all lines", async () => {
     const line = "Our first cat was a grey kitten we called Mướp.";
     const evidence = pack([unit({ unitId: "cat", text: line })]);

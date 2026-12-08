@@ -35,6 +35,8 @@ const mockAnswer = vi.hoisted(() => ({
   onRunTurn: null as ((deps: TurnDeps, input: Record<string, unknown>) => Promise<void>) | null,
   nextResult: null as Record<string, unknown> | null,
   nextError: null as Error | null,
+  /** Mock planner for the speculative planning tests only. */
+  plan: null as ((...args: unknown[]) => Promise<unknown>) | null,
 }));
 
 vi.mock("@posthumous/db", async (importOriginal) => {
@@ -121,6 +123,8 @@ vi.mock("@posthumous/answer", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@posthumous/answer")>();
   return {
     ...actual,
+    planAnswer: (...args: Parameters<typeof actual.planAnswer>) =>
+      mockAnswer.plan ? (mockAnswer.plan(...args) as ReturnType<typeof actual.planAnswer>) : actual.planAnswer(...args),
     runTurn: async (deps: TurnDeps, input: Record<string, unknown>) => {
       mockAnswer.calls.push(input);
       mockAnswer.deps.push(deps);
@@ -1389,6 +1393,56 @@ describe("speculative retrieval prefetch consumption in runTalkTurn (T7)", () =>
     expect(followUpPack).toBe(warmPack);
     expect(mockLiveEmbed).not.toHaveBeenCalled();
     expect(mockLiveRetrieve).not.toHaveBeenCalled();
+  });
+
+  it("reuses a speculative plan for the same question, pack and context, and plans afresh otherwise", async () => {
+    const { runTalkTurn, speculateTalkTurn } = await import("../../src/talk");
+    const { resetSpeculationForTests, speculationStats } = await import("../../src/talk-speculate");
+    resetSpeculationForTests();
+    const speculative = { plan: { outcome: "ANSWER", clipUnitId: null, propositions: [] }, provider: "spec", model: "spec-model" };
+    const fresh = { plan: { outcome: "ANSWER", clipUnitId: null, propositions: [] }, provider: "fresh", model: "fresh-model" };
+    const planCalls: string[] = [];
+    mockAnswer.plan = async (_router, input) => {
+      const question = (input as { question: string }).question;
+      planCalls.push(question);
+      return planCalls.length === 1 ? speculative : fresh;
+    };
+    const pending: Promise<unknown>[] = [];
+    try {
+      await speculateTalkTurn(actor, SESSION, { text: "tell me about the sunday market", locale: "en" }, { keepAlive: (p) => pending.push(p) });
+      expect(pending).toHaveLength(1);
+      await Promise.all(pending);
+
+      let reused: unknown;
+      mockAnswer.onRunTurn = async (deps) => {
+        reused = await deps.plan!({ question: "Tell me about the Sunday market?", pack: JSON.parse(JSON.stringify(warmPack)), context: "" }, { signal: new AbortController().signal, deadlineMs: 5_000 });
+      };
+      await runTalkTurn(actor, SESSION, { requestId: REQUEST, text: "Tell me about the Sunday market?", locale: "en" });
+      expect(reused).toBe(speculative);
+      expect(planCalls).toEqual(["tell me about the sunday market"]);
+
+      // A changed question misses and goes to the planner.
+      mockDb.postTurnPhase = false;
+      await speculateTalkTurn(actor, SESSION, { text: "tell me about the sunday market", locale: "en" }, { keepAlive: (p) => pending.push(p) });
+      let planned: unknown;
+      mockAnswer.onRunTurn = async (deps) => {
+        planned = await deps.plan!({ question: "Tell me about the mango trees", pack: warmPack, context: "" }, { signal: new AbortController().signal, deadlineMs: 5_000 });
+      };
+      await runTalkTurn(actor, SESSION, { requestId: REQUEST, text: "Tell me about the mango trees", locale: "en" });
+      expect(planned).toBe(fresh);
+      expect(speculationStats()).toMatchObject({ started: 2, hits: 1, misses: 1 });
+
+      // A relative-date question is re-ranked by the turn first, so it is never planned ahead.
+      const { relativeRequest } = await import("@posthumous/answer");
+      expect(relativeRequest("what happened the year after that")).toBeTruthy();
+      expect(relativeRequest("tell me about the sunday market")).toBeNull();
+      pending.length = 0;
+      await speculateTalkTurn(actor, SESSION, { text: "what happened the year after that", locale: "en" }, { keepAlive: (p) => pending.push(p) });
+      expect(pending).toHaveLength(0);
+    } finally {
+      mockAnswer.plan = null;
+      resetSpeculationForTests();
+    }
   });
 
   it("rejects configureTalkRuntimeForTests outside Vitest or in production (Invariant 8)", async () => {

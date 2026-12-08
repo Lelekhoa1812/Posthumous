@@ -9,6 +9,7 @@ import {
   retrievalText,
   retrieve,
   type EvidencePack,
+  type PriorTurn,
   type PriorTurnRow,
   type RetrieveFn,
   type RetrieveOptions,
@@ -64,6 +65,17 @@ export type PrefetchedTalkContext = {
   /** Normalised lookup text matching `normalisePrefetchText(lookupRaw)`. */
   lookupText: string;
   /** True when the prefetched retrieval expanded a context-dependent follow-up with prior turn history. */
+  contextDependent: boolean;
+};
+
+/** What a warm prefetch hands the talk service so it can plan ahead. Never leaves the server. */
+export type WarmTalkContext = {
+  accountId: string;
+  sessionId: string;
+  text: string;
+  locale: "en" | "vi";
+  pack: EvidencePack;
+  history: PriorTurn[];
   contextDependent: boolean;
 };
 
@@ -222,7 +234,7 @@ export async function prefetchTalkContext(
   actor: ServiceActor,
   sessionId: string,
   input: { text: string; locale: "en" | "vi" } | unknown,
-  opts?: { signal?: AbortSignal },
+  opts?: { signal?: AbortSignal; onWarm?: (warm: WarmTalkContext) => void },
 ): Promise<TalkPrefetchResponse> {
   rejectMock();
   const id = UuidSchema.parse(sessionId);
@@ -408,6 +420,16 @@ export async function prefetchTalkContext(
     },
     storedAt,
   );
+
+  opts?.onWarm?.({
+    accountId: actor.accountId,
+    sessionId: authContext.sessionId,
+    text: validated.text,
+    locale: validated.locale,
+    pack,
+    history,
+    contextDependent,
+  });
 
   return {
     prefetched: true,
