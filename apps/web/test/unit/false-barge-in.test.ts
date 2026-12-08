@@ -42,6 +42,27 @@ const EN_BACKCHANNELS = [
   "Oh, okay…",
   "Uh huh.",
   "(chuckles) mm-hm",
+  // Acknowledgements a listener says over a memory (Vapi's default acknowledgementPhrases plus sympathetic replies).
+  "yeah okay right",
+  "I understand.",
+  "I hear you.",
+  "I’m listening.",
+  "I'm with you",
+  "I got it",
+  "alright",
+  "understood",
+  "gotcha",
+  "mhmm",
+  "Oh no.",
+  "Oh no…",
+  "Oh, my god.",
+  "Oh dear.",
+  "How sad.",
+  "That's lovely.",
+  "Bless her.",
+  "of course",
+  "Yeah, I hear you.",
+  "aww",
 ];
 
 const VI_BACKCHANNELS = [
@@ -73,6 +94,13 @@ const VI_BACKCHANNELS = [
   "(cười) dạ",
   "ừm".normalize("NFD"),
   "dạ đúng rồi".normalize("NFD"),
+  "dạ đúng rồi ạ",
+  "Con hiểu rồi.",
+  "Dạ, cháu hiểu rồi ạ.",
+  "Thương quá.",
+  "Tội nghiệp.",
+  "Phải rồi.",
+  "Vậy hả.",
 ];
 
 const EN_INTERRUPTIONS = [
@@ -90,8 +118,13 @@ const EN_INTERRUPTIONS = [
   "yeah?",
   "okay, wait",
   "what's that",
-  "yeah okay right",
   "yeah I wanted to ask",
+  "oh no, stop",
+  "yeah but",
+  "actually",
+  "nope",
+  "I hear you but why",
+  "I understand, what happened next",
   "tell me about Melbourne",
 ];
 
@@ -108,8 +141,9 @@ const VI_INTERRUPTIONS = [
   "thế à?",
   "dạ không",
   "ừ, khoan",
-  "dạ đúng rồi ạ",
   "kể về Hà Nội đi",
+  "nhưng mà",
+  "con hiểu rồi nhưng sao",
   "ừ nhưng mà",
   "trời",
 ];
@@ -416,5 +450,35 @@ describe("holdAction (soft hold policy: duck and keep speaking)", () => {
       expect(holdAction({ hold: "hard", playing: false, event })).toBe("confirm_stop");
       expect(holdAction({ hold: "none", playing: true, event })).toBe("ignore");
     }
+  });
+});
+
+describe("acknowledgement phrases over the memorial's voice (2026-12-09)", () => {
+  it("does not confirm an interruption on a live partial that is only the start of an acknowledgement", () => {
+    for (const partial of ["I", "I hear", "I hear you", "I'm", "I’m with", "oh", "oh no", "con", "con hiểu", "cháu hiểu"]) {
+      expect(isDecisiveInterruption(partial, "en"), `partial: ${partial}`).toBe(false);
+    }
+  });
+
+  it("confirms once the partial grows past the acknowledgement", () => {
+    for (const partial of ["I heard that she", "oh no, stop", "I hear you but", "how old was he", "con hiểu nhưng sao"]) {
+      expect(isDecisiveInterruption(partial, "en"), `partial: ${partial}`).toBe(true);
+    }
+  });
+
+  it("confirms at once on correction words (Vapi interruptionPhrases)", () => {
+    for (const partial of ["actually", "nope", "nah", "but", "nhưng"]) {
+      expect(isDecisiveInterruption(partial, "en"), `partial: ${partial}`).toBe(true);
+    }
+  });
+
+  it("treats 'enough', 'be quiet' and Vietnamese 'thôi', 'đủ rồi' as pause commands, not questions", () => {
+    for (const sample of ["enough", "That's enough.", "that’s enough", "be quiet", "shh", "okay, stop it", "silence please"]) {
+      expect(isPauseCommand(sample, "en"), `EN pause: ${sample}`).toBe(true);
+    }
+    for (const sample of ["thôi", "Thôi đi.", "đủ rồi", "thôi đủ rồi", "dạ, đủ rồi ạ"]) {
+      expect(isPauseCommand(sample, "vi"), `VI pause: ${sample}`).toBe(true);
+    }
+    expect(isPauseCommand("enough about the farm, tell me about school", "en")).toBe(false);
   });
 });

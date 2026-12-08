@@ -18,6 +18,10 @@ const STOP_OR_QUESTION_TOKENS = new Set([
   "wait",
   "hold",
   "no",
+  "nope",
+  "nah",
+  "but",
+  "actually",
   "what",
   "why",
   "who",
@@ -28,6 +32,7 @@ const STOP_OR_QUESTION_TOKENS = new Set([
   "khoan",
   "đợi",
   "không",
+  "nhưng",
   "sao",
   "gì",
   "ai",
@@ -62,16 +67,107 @@ const EN_SINGLE = new Set([
   "true",
   "nice",
   "cool",
+  "alright",
+  "understood",
+  "gotcha",
+  "mhmm",
+  "mmhmm",
+  "mmhm",
+  "aha",
+  "ahh",
+  "aw",
+  "aww",
+  "exactly",
+  "absolutely",
+  "indeed",
+  "definitely",
+  "totally",
+  "lovely",
+  "ha",
+  "haha",
 ]);
 
-/** Two-word English backchannel phrases (including space-separated hyphen forms). */
-const EN_PHRASES = new Set(["i see", "got it", "uh huh", "mm hm", "mm hmm"]);
+/**
+ * English backchannel phrases of two or three words (including space-separated hyphen forms). They are matched before
+ * the stop and question tokens, so a listener's "oh no" or "how sad" over a sad story is an acknowledgement, not a stop.
+ * Sources: Vapi's default `acknowledgementPhrases` and the sympathetic replies a memorial conversation draws.
+ */
+const EN_PHRASES = new Set([
+  "i see",
+  "got it",
+  "uh huh",
+  "mm hm",
+  "mm hmm",
+  "i understand",
+  "i hear you",
+  "i'm listening",
+  "im listening",
+  "i'm with you",
+  "im with you",
+  "i got it",
+  "i know",
+  "all right",
+  "that's right",
+  "thats right",
+  "that's true",
+  "thats true",
+  "of course",
+  "fair enough",
+  "makes sense",
+  "oh wow",
+  "oh my",
+  "oh my god",
+  "oh my gosh",
+  "oh no",
+  "oh dear",
+  "oh okay",
+  "oh ok",
+  "bless her",
+  "bless him",
+  "how lovely",
+  "how sad",
+  "that's lovely",
+  "thats lovely",
+  "that's sad",
+  "thats sad",
+  "so sad",
+]);
 
 /** Single-syllable Vietnamese backchannels (up to 3 syllables total when combined). */
-const VI_SINGLE = new Set(["ừ", "ừm", "ừh", "ờ", "dạ", "vâng", "ạ", "à", "ồ", "ôi"]);
+const VI_SINGLE = new Set(["ừ", "ừm", "ừh", "ừa", "ờ", "dạ", "vâng", "ạ", "à", "ồ", "ôi"]);
 
-/** Two-syllable Vietnamese backchannel phrases. */
-const VI_PHRASES = new Set(["đúng rồi", "vậy à", "thế à", "hay quá", "trời ơi"]);
+/** Vietnamese backchannel phrases of two or three syllables, matched before the stop and question tokens. */
+const VI_PHRASES = new Set([
+  "đúng rồi",
+  "vậy à",
+  "thế à",
+  "hay quá",
+  "trời ơi",
+  "dạ vâng",
+  "vâng ạ",
+  "đúng vậy",
+  "đúng thế",
+  "phải rồi",
+  "hiểu rồi",
+  "con hiểu",
+  "con hiểu rồi",
+  "cháu hiểu rồi",
+  "em hiểu rồi",
+  "biết rồi",
+  "con biết rồi",
+  "thương quá",
+  "tội quá",
+  "tội nghiệp",
+  "hay ghê",
+  "thật à",
+  "vậy hả",
+  "thế hả",
+]);
+
+/** Longest backchannel phrase, in tokens. */
+const MAX_PHRASE_TOKENS = 3;
+/** Longest utterance that can still be only acknowledgements ("yeah, I hear you"; "dạ, cháu hiểu rồi ạ" is five syllables). */
+const MAX_BACKCHANNEL_TOKENS = 5;
 
 function stripNonSpeechEvents(text: string): string {
   return text.normalize("NFC").replace(/\([^)]*\)|\[[^\]]*\]/gu, " ");
@@ -79,6 +175,7 @@ function stripNonSpeechEvents(text: string): string {
 
 function tokeniseTranscript(withoutEvents: string): string[] {
   return withoutEvents
+    .replace(/[\u2018\u2019\u02bc]/gu, "'")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}'-]+/gu, " ")
     .split(/\s+/u)
@@ -96,32 +193,70 @@ function hasStopOrQuestionToken(tokens: readonly string[]): boolean {
   return false;
 }
 
-/**
- * Counts words that are not part of known English or Vietnamese backchannel phrases/tokens.
- * Used for live partial transcripts so repeated backchannels or partial multi-word phrases
- * (such as the first syllable of "trời ơi") do not prematurely confirm an interruption.
- */
-function countNonBackchannelWords(tokens: readonly string[], locale?: "en" | "vi"): number {
-  const isPhrase = (pair: string): boolean =>
-    locale === "vi" ? VI_PHRASES.has(pair) || EN_PHRASES.has(pair) : EN_PHRASES.has(pair) || VI_PHRASES.has(pair);
-  const isSingle = (token: string): boolean =>
-    locale === "vi" ? VI_SINGLE.has(token) || EN_SINGLE.has(token) : EN_SINGLE.has(token) || VI_SINGLE.has(token);
+/** Both languages' lists apply in either room: bilingual families mix them ("dạ, okay"). */
+function isPhrase(phrase: string): boolean {
+  return EN_PHRASES.has(phrase) || VI_PHRASES.has(phrase);
+}
 
+function isSingle(token: string): boolean {
+  return EN_SINGLE.has(token) || VI_SINGLE.has(token);
+}
+
+/** True when tokens from `index` on start a known phrase but end before it does ("i hear" of "i hear you"). */
+function isPhrasePrefixTail(tokens: readonly string[], index: number): boolean {
+  const tail = tokens.slice(index).join(" ");
+  if (!tail) return false;
+  for (const phrase of [...EN_PHRASES, ...VI_PHRASES]) {
+    if (phrase.length > tail.length && phrase.startsWith(`${tail} `)) return true;
+  }
+  return false;
+}
+
+/**
+ * Splits tokens into backchannel phrases and single backchannel tokens. Returns the number of tokens left over (content
+ * words). With allowPrefixTail, a tail that only starts a known phrase is not counted yet, for live partials.
+ */
+function contentWordCount(tokens: readonly string[], allowPrefixTail = false): number {
   let contentWords = 0;
   let i = 0;
   while (i < tokens.length) {
-    if (i + 1 < tokens.length && isPhrase(`${tokens[i]} ${tokens[i + 1]}`)) {
-      i += 2;
+    let matched = 0;
+    for (let size = Math.min(MAX_PHRASE_TOKENS, tokens.length - i); size >= 2; size -= 1) {
+      if (isPhrase(tokens.slice(i, i + size).join(" "))) {
+        matched = size;
+        break;
+      }
+    }
+    if (matched > 0) {
+      i += matched;
       continue;
     }
     if (isSingle(tokens[i]!)) {
       i += 1;
       continue;
     }
+    if (allowPrefixTail && isPhrasePrefixTail(tokens, i)) break;
     contentWords += 1;
     i += 1;
   }
   return contentWords;
+}
+
+/**
+ * Counts words that are not part of known English or Vietnamese backchannel phrases/tokens.
+ * Used for live partial transcripts so repeated backchannels or partial multi-word phrases
+ * (such as the first syllable of "trời ơi", or "i hear" of "i hear you") do not prematurely confirm an interruption.
+ */
+function countNonBackchannelWords(tokens: readonly string[], locale?: "en" | "vi"): number {
+  void locale;
+  return contentWordCount(tokens, true);
+}
+
+/** True when the whole utterance is acknowledgements only: known phrases and single tokens, at most five tokens. */
+function isPureBackchannelTokens(tokens: readonly string[], locale?: "en" | "vi"): boolean {
+  if (tokens.length === 0 || tokens.length > MAX_BACKCHANNEL_TOKENS) return false;
+  void locale;
+  return contentWordCount(tokens) === 0;
 }
 
 /**
@@ -131,27 +266,6 @@ function countNonBackchannelWords(tokens: readonly string[], locale?: "en" | "vi
 export function isNonSpeechTranscript(text: string): boolean {
   const withoutEvents = stripNonSpeechEvents(text);
   return !/\p{L}/u.test(withoutEvents);
-}
-
-function matchesEnBackchannel(tokens: string[]): boolean {
-  if (tokens.length === 0 || tokens.length > 2) return false;
-  if (tokens.length === 2 && EN_PHRASES.has(`${tokens[0]} ${tokens[1]}`)) return true;
-  return tokens.every((token) => EN_SINGLE.has(token));
-}
-
-function matchesViBackchannel(tokens: string[]): boolean {
-  if (tokens.length === 0 || tokens.length > 3) return false;
-  function walk(index: number): boolean {
-    if (index === tokens.length) return true;
-    if (index + 2 <= tokens.length && VI_PHRASES.has(`${tokens[index]} ${tokens[index + 1]}`) && walk(index + 2)) {
-      return true;
-    }
-    if (VI_SINGLE.has(tokens[index]!) && walk(index + 1)) {
-      return true;
-    }
-    return false;
-  }
-  return walk(0);
 }
 
 /**
@@ -166,11 +280,8 @@ export function isBackchannelOrNonSpeech(text: string, locale?: "en" | "vi"): bo
 
   const tokens = tokeniseTranscript(withoutEvents);
   if (tokens.length === 0) return true;
-  if (hasStopOrQuestionToken(tokens)) return false;
-
-  return locale === "vi"
-    ? matchesViBackchannel(tokens) || matchesEnBackchannel(tokens)
-    : matchesEnBackchannel(tokens) || matchesViBackchannel(tokens);
+  // A whole acknowledgement phrase wins over a stop or question word inside it ("oh no", "how sad").
+  return isPureBackchannelTokens(tokens, locale);
 }
 
 /**
@@ -187,13 +298,8 @@ export function isDecisiveInterruption(text: string, locale?: "en" | "vi"): bool
   if (tokens.length === 0) return false;
 
   if (withoutEvents.includes("?")) return true;
+  if (isPureBackchannelTokens(tokens, locale)) return false;
   if (hasStopOrQuestionToken(tokens)) return true;
-
-  const isPureBackchannel =
-    locale === "vi"
-      ? matchesViBackchannel(tokens) || matchesEnBackchannel(tokens)
-      : matchesEnBackchannel(tokens) || matchesViBackchannel(tokens);
-  if (isPureBackchannel) return false;
 
   return countNonBackchannelWords(tokens, locale) >= 2;
 }
@@ -223,6 +329,17 @@ const EN_PAUSE_COMMANDS = new Set([
   "pause",
   "give me a second",
   "give me a moment",
+  "enough",
+  "that's enough",
+  "thats enough",
+  "that is enough",
+  "quiet",
+  "be quiet",
+  "silence",
+  "shh",
+  "shush",
+  "hush",
+  "stop it",
 ]);
 
 const VI_PAUSE_COMMANDS = new Set([
@@ -241,6 +358,11 @@ const VI_PAUSE_COMMANDS = new Set([
   "dừng lại",
   "tạm dừng",
   "ngừng lại",
+  "thôi",
+  "thôi đi",
+  "đủ rồi",
+  "thôi đủ rồi",
+  "im lặng",
 ]);
 
 const RESUME_PREFIX_FILLERS = new Set([
