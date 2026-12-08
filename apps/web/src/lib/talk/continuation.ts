@@ -63,3 +63,38 @@ export function joinContinuation(first: string, second: string, maxChars = CONTI
   if (space >= 0 && space < head.length - 1 && head.length < a.length) head = head.slice(space + 1);
   return `${head} ${b}`.slice(0, maxChars);
 }
+
+/** Onset delay before the endpointer reports speech (endpoint.ts ONSET_MS); the resumed pause began this much earlier. */
+const ONSET_LAG_MS = 120;
+/** Silence the endpointer waits before asking for a verdict (endpoint.ts CANDIDATE_MS). */
+const CANDIDATE_WAIT_MS = 400;
+/** Margin over the listener's measured pause, so the same pause is not cut again. */
+export const PATIENCE_MARGIN_MS = 150;
+/** Mirrors endpoint.ts MAX_COMMIT_PATIENCE_MS. */
+export const PATIENCE_MAX_MS = 1000;
+/** Each new spoken question that was not a continuation keeps this share of the patience. */
+export const PATIENCE_DECAY = 0.85;
+/** Patience under this is dropped to 0. */
+const PATIENCE_FLOOR_MS = 50;
+
+export type PatienceEvent =
+  /** The listener resumed after a turn was ended: resumeGapMs runs from the committed speech end to the resume. */
+  | { kind: "early_cut"; resumeGapMs: number }
+  /** A spoken question that did not continue the last one: the last end of turn was right. */
+  | { kind: "clean_turn" };
+
+/**
+ * Adaptive end-of-turn patience. An early cut raises it to cover the pause the listener actually took (never lowers
+ * it); a clean turn decays it. Pure and bounded, so one session's speaker cannot push the wait past the cap.
+ */
+export function nextPatience(currentMs: number, event: PatienceEvent): number {
+  const current = Number.isFinite(currentMs) ? Math.max(0, Math.min(PATIENCE_MAX_MS, currentMs)) : 0;
+  if (event.kind === "clean_turn") {
+    const next = Math.round(current * PATIENCE_DECAY);
+    return next < PATIENCE_FLOOR_MS ? 0 : next;
+  }
+  if (!Number.isFinite(event.resumeGapMs) || event.resumeGapMs < 0) return current;
+  const pauseMs = event.resumeGapMs - ONSET_LAG_MS;
+  const needed = Math.max(0, Math.min(PATIENCE_MAX_MS, pauseMs - CANDIDATE_WAIT_MS + PATIENCE_MARGIN_MS));
+  return Math.max(current, Math.round(needed));
+}

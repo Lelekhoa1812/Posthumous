@@ -89,6 +89,12 @@ export const LEXICAL_THRESHOLD_HESITANT = 0.78;
 // Raised from 0.38 (owner trial, 2026-12-07): on AMI pauses after sentence-final punctuation the 0.38 threshold
 // cut 59 to 67% of holds short; 0.78 cuts 42 to 44% at 46 to 51% recall (docs/quality/probes/smart-turn-real-audio.md).
 export const LEXICAL_THRESHOLD_COMPLETE = 0.78;
+/**
+ * Most extra silence a complete verdict may wait before it ends the turn (adaptive patience). Learned per session from
+ * this listener's resumed pauses (continuation.ts `nextPatience`), as LiveKit's dynamic endpointing learns its minimum
+ * delay. CANDIDATE_MS plus this stays under SILENCE_END_MS, so the silence fallback is never slower than before.
+ */
+export const MAX_COMMIT_PATIENCE_MS = 1000;
 /** Speech shorter than this is "short": the speaker may only be answering. */
 export const SHORT_UTTERANCE_MS = 1500;
 /** Hesitant frames after the last voiced frame that count as hesitation. One transition frame does not. */
@@ -342,6 +348,19 @@ export class Endpointer {
   private reevalSent = false;
   /** Latest live partial lexical signal for the current turn. */
   private lexical: LexicalState = "neutral";
+  /** Extra silence a complete verdict waits for before ending the turn. 0 ends it at once. */
+  private commitPatienceMs = 0;
+  /** A complete verdict is waiting for the patience window. Cleared when speech resumes. */
+  private pendingComplete = false;
+
+  /** Sets the adaptive patience, clamped to [0, MAX_COMMIT_PATIENCE_MS]. Applies from the next verdict. */
+  setCommitPatience(ms: number): void {
+    this.commitPatienceMs = Number.isFinite(ms) ? Math.max(0, Math.min(MAX_COMMIT_PATIENCE_MS, Math.round(ms))) : 0;
+  }
+
+  get commitPatience(): number {
+    return this.commitPatienceMs;
+  }
 
   get current(): EndpointState {
     return this.state;
@@ -402,7 +421,14 @@ export class Endpointer {
         ? probability >= this.turnCompleteThreshold
         : complete;
     this.awaitingVerdict = false;
-    if (resolvedComplete) return this.finish(Math.max(tMs, this.lastVoicedMs), "model");
+    if (resolvedComplete) {
+      // With patience learned from this listener's resumed pauses, wait for the extra silence before ending the turn.
+      if (this.commitPatienceMs > 0 && tMs - this.lastVoicedMs < CANDIDATE_MS + this.commitPatienceMs) {
+        this.pendingComplete = true;
+        return [];
+      }
+      return this.finish(Math.max(tMs, this.lastVoicedMs), "model");
+    }
     this.hadIncompleteVerdict = true;
     this.incompleteAtMs = tMs;
     return [];
@@ -488,6 +514,7 @@ export class Endpointer {
       this.hoverFrames = 0;
       // Speech resumed: the next pause is a new pause and may ask for its own verdict.
       this.candidateSent = false;
+      this.pendingComplete = false;
       this.awaitingVerdict = false;
       this.hadIncompleteVerdict = false;
       this.incompleteAtMs = null;
@@ -502,6 +529,7 @@ export class Endpointer {
     if (this.state !== "trailing-silence") return [];
 
     const silenceMs = tMs - this.lastVoicedMs;
+    if (this.pendingComplete && silenceMs >= CANDIDATE_MS + this.commitPatienceMs) return this.finish(tMs, "model");
     if (silenceMs >= this.endWindowMs()) return this.finish(tMs, this.silenceEndReason());
     if (!this.candidateSent && silenceMs >= CANDIDATE_MS) {
       this.candidateSent = true;
@@ -558,6 +586,7 @@ export class Endpointer {
     this.hadIncompleteVerdict = false;
     this.incompleteAtMs = null;
     this.reevalSent = false;
+    this.pendingComplete = false;
     this.lexical = "neutral";
     if (blip) return [{ type: "turnDropped", tMs, startMs, reason: "blip" }];
     return [{ type: "turnEnded", tMs, startMs, endMs: this.lastVoicedMs, speechMs, reason }];

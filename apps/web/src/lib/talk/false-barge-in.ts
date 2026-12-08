@@ -22,6 +22,7 @@ const STOP_OR_QUESTION_TOKENS = new Set([
   "nah",
   "but",
   "actually",
+  "nevermind",
   "what",
   "why",
   "who",

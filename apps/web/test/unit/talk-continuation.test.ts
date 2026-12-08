@@ -4,9 +4,18 @@ import {
   CONTINUATION_WINDOW_MS,
   continuationDecision,
   joinContinuation,
+  nextPatience,
+  PATIENCE_MAX_MS,
   type OpenSpokenTurn,
 } from "@/lib/talk/continuation";
-import { CANDIDATE_MS, createEndpointer, type EndpointOutput, type Endpointer } from "@/lib/talk/endpoint";
+import {
+  CANDIDATE_MS,
+  MAX_COMMIT_PATIENCE_MS,
+  SILENCE_END_MS,
+  createEndpointer,
+  type EndpointOutput,
+  type Endpointer,
+} from "@/lib/talk/endpoint";
 
 const open: OpenSpokenTurn = { requestId: "11111111-1111-4111-8111-111111111111", text: "Tell me about your father.", speechEndMs: 10_000 };
 
@@ -103,5 +112,92 @@ describe("continuation on the real endpointer's timing", () => {
 
   it("treats speech resumed after a long silence as a new question", () => {
     expect(scenario(3000).merge).toBe(false);
+  });
+});
+
+describe("adaptive end-of-turn patience", () => {
+  it("learns enough patience to cover the pause the listener took, plus a margin", () => {
+    // Resume reported 1,100 ms after the speech end: the pause was about 980 ms; 980 - 400 + 150 = 730.
+    expect(nextPatience(0, { kind: "early_cut", resumeGapMs: 1100 })).toBe(730);
+  });
+
+  it("never lowers patience on an early cut and never passes the cap", () => {
+    expect(nextPatience(900, { kind: "early_cut", resumeGapMs: 600 })).toBe(900);
+    expect(nextPatience(0, { kind: "early_cut", resumeGapMs: 2900 })).toBe(PATIENCE_MAX_MS);
+    expect(PATIENCE_MAX_MS).toBe(MAX_COMMIT_PATIENCE_MS);
+    expect(CANDIDATE_MS + MAX_COMMIT_PATIENCE_MS).toBeLessThan(SILENCE_END_MS);
+  });
+
+  it("decays on clean turns and drops to zero", () => {
+    let patience = 730;
+    const seen: number[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      patience = nextPatience(patience, { kind: "clean_turn" });
+      seen.push(patience);
+    }
+    expect(seen[0]).toBe(621);
+    expect(seen.at(-1)).toBe(0);
+    expect(seen.every((value, index) => index === 0 || value <= seen[index - 1]!)).toBe(true);
+  });
+
+  it("ignores bad gaps", () => {
+    expect(nextPatience(300, { kind: "early_cut", resumeGapMs: Number.NaN })).toBe(300);
+    expect(nextPatience(300, { kind: "early_cut", resumeGapMs: -5 })).toBe(300);
+    expect(nextPatience(Number.NaN, { kind: "clean_turn" })).toBe(0);
+  });
+});
+
+describe("endpointer with commit patience", () => {
+  const STEP = 32;
+  function feed(ep: Endpointer, from: number, segments: [number, number][]) {
+    const out: EndpointOutput[] = [];
+    let t = from;
+    for (const [ms, prob] of segments) {
+      const end = t + ms;
+      while (t < end) {
+        out.push(...ep.push({ type: "frame", tMs: t, speechProb: prob, rms: prob > 0.5 ? 0.05 : 0.001 }));
+        t += STEP;
+      }
+    }
+    return { out, next: t };
+  }
+
+  function speakThenVerdict(patienceMs: number) {
+    const ep = createEndpointer();
+    ep.setCommitPatience(patienceMs);
+    const first = feed(ep, 0, [[1500, 0.95], [CANDIDATE_MS + STEP, 0.05]]);
+    const lastVoiced = first.out.find((o) => o.type === "endCandidate") as { endMs: number };
+    const verdict = ep.push({ type: "turnVerdict", tMs: first.next, complete: true });
+    return { ep, first, lastVoiced: lastVoiced.endMs, verdict };
+  }
+
+  it("ends at once on a complete verdict with no patience (unchanged behaviour)", () => {
+    const { verdict } = speakThenVerdict(0);
+    expect(verdict.map((o) => o.type)).toEqual(["turnEnded"]);
+  });
+
+  it("waits for the extra silence after a complete verdict, then ends with reason model", () => {
+    const { ep, first, lastVoiced, verdict } = speakThenVerdict(600);
+    expect(verdict).toEqual([]);
+    const rest = feed(ep, first.next, [[800, 0.05]]);
+    const ended = rest.out.find((o) => o.type === "turnEnded") as { tMs: number; reason: string } | undefined;
+    expect(ended?.reason).toBe("model");
+    expect(ended!.tMs - lastVoiced).toBeGreaterThanOrEqual(CANDIDATE_MS + 600);
+    expect(ended!.tMs - lastVoiced).toBeLessThan(CANDIDATE_MS + 600 + 2 * STEP);
+  });
+
+  it("keeps the turn open when the listener resumes inside the patience window", () => {
+    const { ep, first } = speakThenVerdict(600);
+    const resumed = feed(ep, first.next, [[300, 0.05], [800, 0.95], [200, 0.05]]);
+    expect(resumed.out.filter((o) => o.type === "turnEnded")).toEqual([]);
+    expect(resumed.out.filter((o) => o.type === "speechStart")).toEqual([]);
+  });
+
+  it("clamps patience to the cap", () => {
+    const ep = createEndpointer();
+    ep.setCommitPatience(50_000);
+    expect(ep.commitPatience).toBe(MAX_COMMIT_PATIENCE_MS);
+    ep.setCommitPatience(-3);
+    expect(ep.commitPatience).toBe(0);
   });
 });

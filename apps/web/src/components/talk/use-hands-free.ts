@@ -99,6 +99,11 @@ export type HandsFree = {
   setMuted: (muted: boolean) => void;
   /** Aborts any in-flight speculative retrieval prefetch and resets per-utterance deduplication. Stable across renders. */
   cancelPrefetch: () => void;
+  /**
+   * Extra silence a complete end-of-turn verdict waits for, learned from this listener's resumed pauses
+   * (continuation.ts nextPatience). Kept across endpointer resets for the session. Stable across renders.
+   */
+  setPatience: (ms: number) => void;
 };
 
 const IDLE: HandsFreeStatus = { active: false, hearing: false, transcribing: false, partialTranscript: "" };
@@ -159,6 +164,19 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
   const sampleCount = useRef(0);
   const lastT = useRef(0);
   const agentSpeaking = useRef(false);
+  /** Learned commit patience, re-applied to every new endpointer. */
+  const patienceMs = useRef(0);
+  /** A fresh endpointer that keeps the learned patience and knows whether the memorial is audible. */
+  const freshEndpointer = useCallback((): Endpointer => {
+    const next = createEndpointer();
+    next.setCommitPatience(patienceMs.current);
+    if (agentSpeaking.current) next.push({ type: "agentSpeakingStart", tMs: lastT.current });
+    return next;
+  }, []);
+  const setPatience = useCallback((ms: number) => {
+    patienceMs.current = ms;
+    endpointer.current?.setCommitPatience(ms);
+  }, []);
   const muted = useRef(false);
   /** True while the browser tab is hidden; pauses VAD capture and aborts speculative prefetch. */
   const hiddenRef = useRef(typeof document !== "undefined" && document.visibilityState === "hidden");
@@ -612,10 +630,8 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     recording.current = null;
     setHearing(false);
     discardStreamedTurn();
-    const next = createEndpointer();
-    if (agentSpeaking.current) next.push({ type: "agentSpeakingStart", tMs: lastT.current });
-    endpointer.current = next;
-  }, [discardStreamedTurn, resetPrefetch, setHearing]);
+    endpointer.current = freshEndpointer();
+  }, [discardStreamedTurn, freshEndpointer, resetPrefetch, setHearing]);
 
   const handleFrame = useCallback(
     (frame: VoiceFrame) => {
@@ -812,9 +828,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
       setPartial("");
       closeScribe();
       if (endpointer.current) {
-        const fresh = createEndpointer();
-        if (agentSpeaking.current) fresh.push({ type: "agentSpeakingStart", tMs: lastT.current });
-        endpointer.current = fresh;
+        endpointer.current = freshEndpointer();
       }
     };
 
@@ -834,9 +848,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
       }
       history.current = [];
       if (endpointer.current) {
-        const fresh = createEndpointer();
-        if (agentSpeaking.current) fresh.push({ type: "agentSpeakingStart", tMs: lastT.current });
-        endpointer.current = fresh;
+        endpointer.current = freshEndpointer();
       }
       if (realtimeWanted(latest.current) && !scribeRef.current) {
         scribeCooldownUntilRef.current = 0;
@@ -855,7 +867,7 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     return () => {
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [options.enabled, options.sessionId, closeScribe, openScribe, resetPrefetch, setHearing, setPartial]);
+  }, [options.enabled, options.sessionId, closeScribe, freshEndpointer, openScribe, resetPrefetch, setHearing, setPartial]);
 
   // Keep a warm Scribe v2 Realtime WebSocket open while hands-free is active, and close it on stop/unmount/pagehide.
   useEffect(() => {
@@ -896,5 +908,5 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
     }
   }, [options.agentSpeaking, handleOutput]);
 
-  return { status, setMuted, cancelPrefetch };
+  return { status, setMuted, cancelPrefetch, setPatience };
 }

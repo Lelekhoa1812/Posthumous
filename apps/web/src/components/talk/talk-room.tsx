@@ -38,7 +38,7 @@ import {
 import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
 import { useThinkingCue } from "./use-thinking-cue";
-import { continuationDecision, type OpenSpokenTurn } from "@/lib/talk/continuation";
+import { continuationDecision, nextPatience, type OpenSpokenTurn } from "@/lib/talk/continuation";
 
 type Phase = "opening" | "open-failed" | "ready" | "listening" | "thinking" | "closed" | "goodbye";
 
@@ -527,6 +527,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   >(null);
   /** Monotonic time the listener's latest speech started, for the continuation window. */
   const lastSpeechStartRef = useRef<number | null>(null);
+  /** Learned end-of-turn patience for this listener (continuation.ts nextPatience), applied by the endpointer. */
+  const patienceRef = useRef(0);
   /** A barge-in waiting for its transcript, with the voice paused. */
   const held = useRef<{
     requestId: string;
@@ -658,7 +660,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     routeRepair(text);
   }
 
-  const { status: hands, setMuted, cancelPrefetch } = useHandsFree({
+  const { status: hands, setMuted, cancelPrefetch, setPatience } = useHandsFree({
     enabled: handsFreeOn && sessionId !== null && !roomClosed,
     sessionId,
     locale,
@@ -744,11 +746,19 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       if (decision.merge && open) {
         if (open.heard && !pendingHeard.current) pendingHeard.current = open.heard;
         metricsRef.current.recordContinuationMerge();
+        // The last end of turn was early for this listener: wait longer after a complete verdict from now on.
+        patienceRef.current = nextPatience(patienceRef.current, {
+          kind: "early_cut",
+          resumeGapMs: (lastSpeechStartRef.current ?? open.speechEndMs) - open.speechEndMs,
+        });
+        setPatience(patienceRef.current);
         openSpokenTurnRef.current = { requestId, text: decision.text, speechEndMs, heard: open.heard, stopped: false };
         void ask(decision.text, requestId, 0, { supersedes: decision.supersedes });
         return;
       }
       openSpokenTurnRef.current = { requestId, text, speechEndMs, heard: pendingHeard.current, stopped: false };
+      patienceRef.current = nextPatience(patienceRef.current, { kind: "clean_turn" });
+      setPatience(patienceRef.current);
       void ask(text, requestId);
     },
     onTurnEnded: ({ decisionLagMs, reason }) => {
