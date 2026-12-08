@@ -1,0 +1,82 @@
+{
+  "date": "2026-12-08",
+  "model": "smart-turn-v3.2-cpu.onnx",
+  "data": "Oral-history candidate clips ending a sentence (Borman, Schirra; English, older speakers), voice-bench",
+  "probabilities": {
+    "complete": {
+      "p10": 0.0241,
+      "median": 0.7122,
+      "p90": 0.9708
+    },
+    "incomplete": {
+      "p10": 0.0078,
+      "median": 0.1605,
+      "p90": 0.9446
+    }
+  },
+  "decisionPointS": 0.4,
+  "sentences": 66,
+  "sentencesWithoutInternalPause": 3,
+  "completeCases": 66,
+  "incompleteCases": 63,
+  "auc": 0.6231,
+  "pooled": [
+    {
+      "threshold": 0.5,
+      "earlyCutRate": 0.4444,
+      "missedEndRate": 0.4697,
+      "accuracy": 0.5426
+    },
+    {
+      "threshold": 0.78,
+      "earlyCutRate": 0.3333,
+      "missedEndRate": 0.5758,
+      "accuracy": 0.5426
+    }
+  ],
+  "perSpeaker": [
+    {
+      "speaker": "borman",
+      "cases": 96,
+      "auc": 0.6162,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.4043,
+          "missedEndRate": 0.5714,
+          "accuracy": 0.5104
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.2766,
+          "missedEndRate": 0.6735,
+          "accuracy": 0.5208
+        }
+      ]
+    },
+    {
+      "speaker": "schirra",
+      "cases": 33,
+      "auc": 0.6636,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.5625,
+          "missedEndRate": 0.1765,
+          "accuracy": 0.6364
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.5,
+          "missedEndRate": 0.2941,
+          "accuracy": 0.6061
+        }
+      ]
+    }
+  ],
+  "inferenceMs": {
+    "p50": 207.288,
+    "p95": 224.3747
+  },
+  "publishedReference": "Smart Turn v3.2 CPU, Vietnamese: accuracy 79.38%, premature cut-offs 8.86%, missed ends 11.75%"
+}

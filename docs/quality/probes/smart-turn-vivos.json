@@ -1,0 +1,405 @@
+{
+  "date": "2026-12-08",
+  "model": "smart-turn-v3.2-cpu.onnx",
+  "data": "VIVOS test split (read Vietnamese, 19 speakers), CC BY-NC-SA 4.0, private benchmark only",
+  "probabilities": {
+    "complete": {
+      "p10": 0.3386,
+      "median": 0.9308,
+      "p90": 0.9777
+    },
+    "incomplete": {
+      "p10": 0.2419,
+      "median": 0.9283,
+      "p90": 0.9768
+    }
+  },
+  "decisionPointS": 0.4,
+  "sentences": 757,
+  "sentencesWithoutInternalPause": 138,
+  "completeCases": 757,
+  "incompleteCases": 619,
+  "auc": 0.5119,
+  "pooled": [
+    {
+      "threshold": 0.5,
+      "earlyCutRate": 0.8384,
+      "missedEndRate": 0.1321,
+      "accuracy": 0.5501
+    },
+    {
+      "threshold": 0.78,
+      "earlyCutRate": 0.7318,
+      "missedEndRate": 0.2431,
+      "accuracy": 0.5371
+    }
+  ],
+  "perSpeaker": [
+    {
+      "speaker": "VIVOSDEV01",
+      "cases": 73,
+      "auc": 0.4545,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.8485,
+          "missedEndRate": 0.2,
+          "accuracy": 0.5068
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.8182,
+          "missedEndRate": 0.325,
+          "accuracy": 0.4521
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV02",
+      "cases": 77,
+      "auc": 0.6503,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.8378,
+          "missedEndRate": 0.075,
+          "accuracy": 0.5584
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.7027,
+          "missedEndRate": 0.075,
+          "accuracy": 0.6234
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV03",
+      "cases": 59,
+      "auc": 0.5219,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.9524,
+          "missedEndRate": 0.0263,
+          "accuracy": 0.6441
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.9048,
+          "missedEndRate": 0.1316,
+          "accuracy": 0.5932
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV04",
+      "cases": 76,
+      "auc": 0.6843,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.8919,
+          "missedEndRate": 0,
+          "accuracy": 0.5658
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.7838,
+          "missedEndRate": 0.0256,
+          "accuracy": 0.6053
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV05",
+      "cases": 75,
+      "auc": 0.3907,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.9143,
+          "missedEndRate": 0.025,
+          "accuracy": 0.56
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.9143,
+          "missedEndRate": 0.075,
+          "accuracy": 0.5333
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV06",
+      "cases": 74,
+      "auc": 0.3426,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.8235,
+          "missedEndRate": 0.25,
+          "accuracy": 0.4865
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.7647,
+          "missedEndRate": 0.425,
+          "accuracy": 0.4189
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV07",
+      "cases": 77,
+      "auc": 0.4385,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.9189,
+          "missedEndRate": 0.225,
+          "accuracy": 0.4416
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.7838,
+          "missedEndRate": 0.3,
+          "accuracy": 0.4675
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV08",
+      "cases": 76,
+      "auc": 0.2542,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.9444,
+          "missedEndRate": 0.25,
+          "accuracy": 0.4211
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.8333,
+          "missedEndRate": 0.425,
+          "accuracy": 0.3816
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV09",
+      "cases": 63,
+      "auc": 0.4174,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.913,
+          "missedEndRate": 0.1,
+          "accuracy": 0.6032
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.8696,
+          "missedEndRate": 0.2,
+          "accuracy": 0.5556
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV10",
+      "cases": 77,
+      "auc": 0.5764,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.7568,
+          "missedEndRate": 0.075,
+          "accuracy": 0.5974
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.6757,
+          "missedEndRate": 0.25,
+          "accuracy": 0.5455
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV11",
+      "cases": 76,
+      "auc": 0.4174,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.8889,
+          "missedEndRate": 0.15,
+          "accuracy": 0.5
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.75,
+          "missedEndRate": 0.275,
+          "accuracy": 0.5
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV12",
+      "cases": 75,
+      "auc": 0.5282,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.8286,
+          "missedEndRate": 0.1,
+          "accuracy": 0.56
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.7143,
+          "missedEndRate": 0.2,
+          "accuracy": 0.56
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV13",
+      "cases": 75,
+      "auc": 0.5668,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.5429,
+          "missedEndRate": 0.325,
+          "accuracy": 0.5733
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.3714,
+          "missedEndRate": 0.55,
+          "accuracy": 0.5333
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV14",
+      "cases": 73,
+      "auc": 0.5341,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.8182,
+          "missedEndRate": 0.15,
+          "accuracy": 0.5479
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.697,
+          "missedEndRate": 0.275,
+          "accuracy": 0.5342
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV15",
+      "cases": 71,
+      "auc": 0.6048,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.8387,
+          "missedEndRate": 0.125,
+          "accuracy": 0.5634
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.6452,
+          "missedEndRate": 0.225,
+          "accuracy": 0.5915
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV16",
+      "cases": 80,
+      "auc": 0.5784,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.825,
+          "missedEndRate": 0.15,
+          "accuracy": 0.5125
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.775,
+          "missedEndRate": 0.175,
+          "accuracy": 0.525
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV17",
+      "cases": 80,
+      "auc": 0.5838,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.825,
+          "missedEndRate": 0.15,
+          "accuracy": 0.5125
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.6,
+          "missedEndRate": 0.325,
+          "accuracy": 0.5375
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV18",
+      "cases": 77,
+      "auc": 0.6554,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.8108,
+          "missedEndRate": 0.05,
+          "accuracy": 0.5844
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.7027,
+          "missedEndRate": 0.1,
+          "accuracy": 0.6104
+        }
+      ]
+    },
+    {
+      "speaker": "VIVOSDEV19",
+      "cases": 42,
+      "auc": 0.5,
+      "at": [
+        {
+          "threshold": 0.5,
+          "earlyCutRate": 0.5,
+          "missedEndRate": 0.075,
+          "accuracy": 0.9048
+        },
+        {
+          "threshold": 0.78,
+          "earlyCutRate": 0.5,
+          "missedEndRate": 0.25,
+          "accuracy": 0.7381
+        }
+      ]
+    }
+  ],
+  "inferenceMs": {
+    "p50": 192.9325,
+    "p95": 215.96
+  },
+  "publishedReference": "Smart Turn v3.2 CPU, Vietnamese: accuracy 79.38%, premature cut-offs 8.86%, missed ends 11.75%"
+}
