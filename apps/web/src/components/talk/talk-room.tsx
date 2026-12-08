@@ -38,6 +38,7 @@ import {
 import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
 import { useThinkingCue } from "./use-thinking-cue";
+import { continuationDecision, type OpenSpokenTurn } from "@/lib/talk/continuation";
 
 type Phase = "opening" | "open-failed" | "ready" | "listening" | "thinking" | "closed" | "goodbye";
 
@@ -516,6 +517,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const playback = useRef<Playback | null>(null);
   /** What was heard of the last barge-in answer. Sent once, with the next turn, then cleared. */
   const pendingHeard = useRef<(HeardReport & { turnRequestId: string }) | null>(null);
+  /**
+   * The last spoken question whose answer has not been heard yet, kept so that speech resumed soon after it joins it
+   * (continuation.ts). heard is the barge-in report it carried, re-sent with the joined question. stopped is set by
+   * the stop button: a question the listener stopped is never continued.
+   */
+  const openSpokenTurnRef = useRef<
+    (OpenSpokenTurn & { heard: (HeardReport & { turnRequestId: string }) | null; stopped: boolean }) | null
+  >(null);
+  /** Monotonic time the listener's latest speech started, for the continuation window. */
+  const lastSpeechStartRef = useRef<number | null>(null);
   /** A barge-in waiting for its transcript, with the voice paused. */
   const held = useRef<{
     requestId: string;
@@ -586,7 +597,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const cue = useThinkingCue({
     sessionId,
     locale,
-    wanted: () => voiceWanted.current,
+    // Never over the listener: a cue waits for silence, as a person does not fill a pause the other is still using.
+    wanted: () => voiceWanted.current && !userHearingRef.current,
     audioContext: () => pcmAudioContext.current,
   });
   /**
@@ -653,6 +665,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     agentSpeaking: ((speaking !== null || cueToAnswerHandoff) && !pausedForHold) || cue.playing || playingOriginal !== null,
     onSpeechStart: () => {
       userHearingRef.current = true;
+      lastSpeechStartRef.current = monotonicMs();
+      // The listener resumed while the answer was being prepared: a pending thinking cue must not start over them.
+      if (playback.current === null && !cue.playing) cue.stop();
       clearMissedNote();
     },
     onTurnDropped: () => {
@@ -715,7 +730,26 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       }
       settleLocalPause();
       confirmBargeIn();
-      void ask(text, newId());
+      // 5. Continuation: speech resumed soon after a question whose answer has not been heard joins that question.
+      const open = openSpokenTurnRef.current;
+      const decision = continuationDecision({
+        open,
+        inFlight: open !== null && !open.stopped,
+        answerHeard: open !== null && (turnMetricsRef.current.get(open.requestId)?.firstAudioMarked ?? false),
+        resumedAtMs: lastSpeechStartRef.current,
+        text,
+      });
+      const speechEndMs = pendingSpokenTurnRef.current?.speechEndMs ?? sttCommitMs;
+      const requestId = newId();
+      if (decision.merge && open) {
+        if (open.heard && !pendingHeard.current) pendingHeard.current = open.heard;
+        metricsRef.current.recordContinuationMerge();
+        openSpokenTurnRef.current = { requestId, text: decision.text, speechEndMs, heard: open.heard, stopped: false };
+        void ask(decision.text, requestId, 0, { supersedes: decision.supersedes });
+        return;
+      }
+      openSpokenTurnRef.current = { requestId, text, speechEndMs, heard: pendingHeard.current, stopped: false };
+      void ask(text, requestId);
     },
     onTurnEnded: ({ decisionLagMs, reason }) => {
       pendingSpokenTurnRef.current = {
@@ -1946,6 +1980,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   async function stopTurn() {
     cancelPrefetch();
+    if (openSpokenTurnRef.current) openSpokenTurnRef.current.stopped = true;
     const controller = turnAbort.current;
     turnAbort.current = null;
     turnSeq.current += 1;
@@ -1958,8 +1993,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   /** Send one question. The request id is reused for a retry of the same question, so the server replays a committed turn. */
-  async function ask(question: string, requestId: string, retries = 0): Promise<void> {
+  async function ask(question: string, requestId: string, retries = 0, options: { supersedes?: string } = {}): Promise<void> {
     if (!sessionId || phase === "listening" || phase === "goodbye" || phase === "closed") return;
+    // A typed question, a retry or a suggestion is not a continuation of the last spoken one.
+    if (openSpokenTurnRef.current?.requestId !== requestId) openSpokenTurnRef.current = null;
     cancelPrefetch();
     // Claim turnAbort before cancelling any previous in-flight turn and fire /cancel without blocking
     // the new turn on its network RTT.
@@ -1989,7 +2026,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     setNote("");
     setPhase("thinking");
     cue.begin();
-    setExchanges((prev) => {
+    setExchanges((rows) => {
+      // The joined question replaces the half it continues, so the room shows one question, not a cancelled one.
+      const prev = options.supersedes ? rows.filter((item) => item.requestId !== options.supersedes) : rows;
       const next: Exchange = { requestId, asked: question, status: "waiting", code: null, lines: [], safety: "NONE", suggestions: [], turnId: null };
       return prev.some((item) => item.requestId === requestId)
         ? prev.map((item) => (item.requestId === requestId ? { ...item, status: "waiting", code: null, lines: [], turnId: null } : item))
@@ -2185,6 +2224,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
     const answered: TalkAnswerView | null = view;
     if (answered) {
+      // With the voice off the answer is read on screen as soon as it lands, so later speech is a new question.
+      if (!voiceWanted.current && openSpokenTurnRef.current?.requestId === requestId) openSpokenTurnRef.current = null;
       setExchanges((prev) =>
         prev.map((item) =>
           item.requestId === requestId
@@ -2310,6 +2351,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   function restart() {
     pendingHeard.current = null;
+    openSpokenTurnRef.current = null;
     pendingSpokenTurnRef.current = null;
     turnMetricsRef.current.clear();
     metricsRef.current.reset();

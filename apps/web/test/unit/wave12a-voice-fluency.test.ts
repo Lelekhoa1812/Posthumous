@@ -460,7 +460,7 @@ describe("Wave 12A — TalkRoom PCM inter-segment prefetch & barge-in gap hold",
     expect(source).toContain("audioContext: () => pcmAudioContext.current");
     // ask() updates turnAbort.current before aborting/cancelling previous turn and fires /cancel non-blocking.
     const askIdx = source.indexOf("async function ask(");
-    const askSlice = source.slice(askIdx, askIdx + 900);
+    const askSlice = source.slice(askIdx, askIdx + 1300);
     expect(askSlice).not.toContain("await stopTurn()");
     expect(askSlice).toContain("turnAbort.current = controller;");
     expect(askSlice).toContain("void fetch(`/api/v1/talk/${sessionId}/cancel`");

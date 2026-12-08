@@ -371,6 +371,11 @@ export interface ConversationTelemetrySnapshot {
     verifiedCount: number;
     rejectedCount: number;
   };
+  /** Client-side only for now: not in the metrics payload, because the Mongo validator rejects unknown fields. */
+  turnTaking: {
+    /** Resumed speech joined to a question whose answer had not been heard (continuation.ts). */
+    continuationMergeCount: number;
+  };
 }
 
 interface InternalTurnEntry {
@@ -502,6 +507,7 @@ export class ConversationMetricsTracker {
   private backchannelHoldCount = 0;
   private backchannelResumeCount = 0;
   private falseBargeInSuppressedCount = 0;
+  private continuationMergeCount = 0;
   private echoGraceSuppressedCount = 0;
   private ambientNoiseSuppressedCount = 0;
 
@@ -624,6 +630,11 @@ export class ConversationMetricsTracker {
     }
   }
 
+  /** Records resumed speech joined to the open question instead of replacing it. */
+  recordContinuationMerge(): void {
+    this.continuationMergeCount += 1;
+  }
+
   /** Records a false barge-in suppressed by acoustic gating or non-speech/backchannel checks. */
   recordFalseBargeInSuppressed(): void {
     this.falseBargeInSuppressedCount += 1;
@@ -698,6 +709,9 @@ export class ConversationMetricsTracker {
         verifiedCount: this.provenanceVerifiedCount,
         rejectedCount: this.provenanceRejectedCount,
       },
+      turnTaking: {
+        continuationMergeCount: this.continuationMergeCount,
+      },
     };
   }
 
@@ -719,6 +733,7 @@ export class ConversationMetricsTracker {
     this.backchannelHoldCount = 0;
     this.backchannelResumeCount = 0;
     this.falseBargeInSuppressedCount = 0;
+    this.continuationMergeCount = 0;
     this.echoGraceSuppressedCount = 0;
     this.ambientNoiseSuppressedCount = 0;
     this.provenanceVerifiedCount = 0;
