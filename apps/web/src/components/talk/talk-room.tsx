@@ -38,7 +38,8 @@ import {
 import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
 import { useThinkingCue } from "./use-thinking-cue";
-import { continuationDecision, nextPatience, type OpenSpokenTurn } from "@/lib/talk/continuation";
+import { useSilenceNudge } from "./use-silence-nudge";
+import { BASE_PATIENCE_MS, continuationDecision, nextPatience, type OpenSpokenTurn } from "@/lib/talk/continuation";
 
 type Phase = "opening" | "open-failed" | "ready" | "listening" | "thinking" | "closed" | "goodbye";
 
@@ -528,7 +529,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   /** Monotonic time the listener's latest speech started, for the continuation window. */
   const lastSpeechStartRef = useRef<number | null>(null);
   /** Learned end-of-turn patience for this listener (continuation.ts nextPatience), applied by the endpointer. */
-  const patienceRef = useRef(0);
+  const patienceRef = useRef(BASE_PATIENCE_MS[locale]);
   /** A barge-in waiting for its transcript, with the voice paused. */
   const held = useRef<{
     requestId: string;
@@ -747,17 +748,18 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         if (open.heard && !pendingHeard.current) pendingHeard.current = open.heard;
         metricsRef.current.recordContinuationMerge();
         // The last end of turn was early for this listener: wait longer after a complete verdict from now on.
-        patienceRef.current = nextPatience(patienceRef.current, {
-          kind: "early_cut",
-          resumeGapMs: (lastSpeechStartRef.current ?? open.speechEndMs) - open.speechEndMs,
-        });
+        patienceRef.current = nextPatience(
+          patienceRef.current,
+          { kind: "early_cut", resumeGapMs: (lastSpeechStartRef.current ?? open.speechEndMs) - open.speechEndMs },
+          BASE_PATIENCE_MS[locale],
+        );
         setPatience(patienceRef.current);
         openSpokenTurnRef.current = { requestId, text: decision.text, speechEndMs, heard: open.heard, stopped: false };
         void ask(decision.text, requestId, 0, { supersedes: decision.supersedes });
         return;
       }
       openSpokenTurnRef.current = { requestId, text, speechEndMs, heard: pendingHeard.current, stopped: false };
-      patienceRef.current = nextPatience(patienceRef.current, { kind: "clean_turn" });
+      patienceRef.current = nextPatience(patienceRef.current, { kind: "clean_turn" }, BASE_PATIENCE_MS[locale]);
       setPatience(patienceRef.current);
       void ask(text, requestId);
     },
@@ -804,6 +806,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       setNote(reason === "mic" ? copy.handsFreeMicBlocked : copy.handsFreeFailed);
     },
   });
+
+  // The room language's starting patience (Vietnamese waits longer: BASE_PATIENCE_MS), applied to the endpointer.
+  useEffect(() => {
+    patienceRef.current = Math.max(patienceRef.current, BASE_PATIENCE_MS[locale]);
+    setPatience(patienceRef.current);
+  }, [locale, setPatience]);
 
   // Open the room. The effect is guarded by an AbortController, and the server reuses the open session,
   // so React Strict Mode's second run does not leave an orphan session behind.
@@ -2525,6 +2533,19 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 : note;
 
   const ended = phase === "goodbye" || phase === "closed";
+  // A long shared silence after an answer: a quiet on-screen nudge, never a voice (owner decision 2026-12-09).
+  const silenceIdle =
+    !ended &&
+    sessionId !== null &&
+    lastAnswered !== undefined &&
+    phase === "ready" &&
+    speaking === null &&
+    !cue.playing &&
+    playingOriginal === null &&
+    !hands.hearing &&
+    !hands.transcribing &&
+    draft.trim() === "";
+  const silenceNudge = useSilenceNudge(silenceIdle);
 
   return (
     <section className={styles.room} aria-labelledby={titleId}>
@@ -2646,8 +2667,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           {hands.partialTranscript}
         </p>
       ) : null}
+      {silenceNudge && lastAnswered ? (
+        <p className={styles.nudge} role="status" aria-live="polite">
+          {lastAnswered.suggestions.length > 0 ? copy.silenceNudge : copy.silenceNudgeOpen}
+        </p>
+      ) : null}
       {lastAnswered && lastAnswered.suggestions.length > 0 && !ended ? (
-        <ul className={styles.chips} aria-label={copy.suggestions}>
+        <ul className={styles.chips} aria-label={copy.suggestions} data-nudge={silenceNudge ? "on" : undefined}>
           {lastAnswered.suggestions.map((item) => (
             <li key={item.unitId + item.text}>
               <button type="button" className={`${styles.chip} ${styles.control}`} onClick={() => void ask(item.text, newId())}>

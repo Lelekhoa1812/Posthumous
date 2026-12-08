@@ -4,6 +4,7 @@ import {
   CONTINUATION_WINDOW_MS,
   continuationDecision,
   joinContinuation,
+  BASE_PATIENCE_MS,
   nextPatience,
   PATIENCE_MAX_MS,
   type OpenSpokenTurn,
@@ -199,5 +200,25 @@ describe("endpointer with commit patience", () => {
     expect(ep.commitPatience).toBe(MAX_COMMIT_PATIENCE_MS);
     ep.setCommitPatience(-3);
     expect(ep.commitPatience).toBe(0);
+  });
+});
+
+describe("Vietnamese base patience (owner decision 2026-12-09)", () => {
+  it("starts Vietnamese at 600 ms and English at 0", () => {
+    expect(BASE_PATIENCE_MS.vi).toBe(600);
+    expect(BASE_PATIENCE_MS.en).toBe(0);
+  });
+
+  it("never decays below the base, and an early cut still raises it", () => {
+    let patience = BASE_PATIENCE_MS.vi;
+    for (let i = 0; i < 10; i += 1) patience = nextPatience(patience, { kind: "clean_turn" }, BASE_PATIENCE_MS.vi);
+    expect(patience).toBe(600);
+    patience = nextPatience(patience, { kind: "early_cut", resumeGapMs: 1500 }, BASE_PATIENCE_MS.vi);
+    expect(patience).toBe(1000); // 1500 - 120 - 400 + 150 = 1130, capped at 1000
+    expect(nextPatience(800, { kind: "clean_turn" }, BASE_PATIENCE_MS.vi)).toBe(680);
+  });
+
+  it("lifts a stale value below the base", () => {
+    expect(nextPatience(0, { kind: "early_cut", resumeGapMs: 500 }, 600)).toBe(600);
   });
 });

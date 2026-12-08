@@ -76,6 +76,12 @@ export const PATIENCE_MAX_MS = 1000;
 export const PATIENCE_DECAY = 0.85;
 /** Patience under this is dropped to 0. */
 const PATIENCE_FLOOR_MS = 50;
+/**
+ * Starting patience per room language. Vietnamese starts at 600 ms (owner decision 2026-12-09): on 757 VIVOS sentences
+ * Smart Turn v3.2 could not tell a finished Vietnamese sentence from one cut at a pause (AUC 0.51, 73% early cuts at
+ * 0.78; docs/quality/probes/smart-turn-vivos.json), so a complete verdict waits for about 1.0 s of silence there.
+ */
+export const BASE_PATIENCE_MS: Record<"en" | "vi", number> = { en: 0, vi: 600 };
 
 export type PatienceEvent =
   /** The listener resumed after a turn was ended: resumeGapMs runs from the committed speech end to the resume. */
@@ -85,13 +91,15 @@ export type PatienceEvent =
 
 /**
  * Adaptive end-of-turn patience. An early cut raises it to cover the pause the listener actually took (never lowers
- * it); a clean turn decays it. Pure and bounded, so one session's speaker cannot push the wait past the cap.
+ * it); a clean turn decays it, never below the room language's base. Pure and bounded, so one session's speaker cannot
+ * push the wait past the cap.
  */
-export function nextPatience(currentMs: number, event: PatienceEvent): number {
-  const current = Number.isFinite(currentMs) ? Math.max(0, Math.min(PATIENCE_MAX_MS, currentMs)) : 0;
+export function nextPatience(currentMs: number, event: PatienceEvent, baseMs = 0): number {
+  const base = Number.isFinite(baseMs) ? Math.max(0, Math.min(PATIENCE_MAX_MS, baseMs)) : 0;
+  const current = Number.isFinite(currentMs) ? Math.max(base, Math.min(PATIENCE_MAX_MS, currentMs)) : base;
   if (event.kind === "clean_turn") {
     const next = Math.round(current * PATIENCE_DECAY);
-    return next < PATIENCE_FLOOR_MS ? 0 : next;
+    return Math.max(base, next < PATIENCE_FLOOR_MS ? 0 : next);
   }
   if (!Number.isFinite(event.resumeGapMs) || event.resumeGapMs < 0) return current;
   const pauseMs = event.resumeGapMs - ONSET_LAG_MS;

@@ -44,6 +44,10 @@ export type TalkCopy = {
   micBlocked: string;
   paused: string;
   suggestions: string;
+  /** Shown after a long shared silence, above the suggested questions. No voice: owner decision 2026-12-09. */
+  silenceNudge: string;
+  /** The same, when the last answer offered no suggested questions. */
+  silenceNudgeOpen: string;
   askLabel: string;
   placeholder: string;
   opening: string;
@@ -97,6 +101,8 @@ const EN: TalkCopy = {
   micBlocked: "The microphone is not available. You can type instead.",
   paused: "That question did not finish. Your words are still here.",
   suggestions: "You could ask",
+  silenceNudge: "Take your time. When you are ready, you could ask one of these, or anything else.",
+  silenceNudgeOpen: "Take your time. Ask whenever you are ready.",
   askLabel: "Your question",
   placeholder: "Ask about a story",
   opening: "Opening the room…",
@@ -166,6 +172,8 @@ const VI: TalkCopy = {
   micBlocked: "Micro không dùng được. Bạn vẫn có thể gõ.",
   paused: "Câu hỏi này chưa hoàn tất. Lời của bạn vẫn còn đó.",
   suggestions: "Bạn có thể hỏi",
+  silenceNudge: "Cứ thong thả. Khi sẵn sàng, bạn có thể hỏi một trong những câu này, hoặc bất cứ điều gì khác.",
+  silenceNudgeOpen: "Cứ thong thả. Hãy hỏi bất cứ khi nào bạn sẵn sàng.",
   askLabel: "Câu hỏi của bạn",
   placeholder: "Hỏi về một câu chuyện",
   opening: "Đang mở phòng…",
