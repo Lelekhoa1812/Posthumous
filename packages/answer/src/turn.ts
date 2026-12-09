@@ -470,7 +470,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
 
     const [historyRows, history] = await Promise.all([historyRowsPromise, historyPromise]);
     // "What can I ask?" is planned as an open request for one of the person's stories (C-G18); it used to abstain.
-    const question = isOpenInvitation(input.text) ? openInvitationQuestion(locale) : input.text;
+    const openStory = isOpenInvitation(input.text);
+    const question = openStory ? openInvitationQuestion(locale) : input.text;
     const contextDep = isContextDependent(question, locale, history);
     const lookup = retrievalText(question, history, locale);
     // History reaches the planner only for a question that needs it, so an independent question is read on its own.
@@ -554,6 +555,12 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       // Soft boost: in-window units move first and nothing is dropped. An empty overlap keeps the unfiltered order.
       const window = { from: query.timeFrom, to: query.timeTo };
       pack = { ...retrieved, units: boostWindowUnits(retrieved.units, window) };
+    }
+    if (openStory && priorSegmentIds.length > 0) {
+      // An open story request is answered from a story not yet told this session, while one remains (C-G19).
+      const told = new Set(priorSegmentIds);
+      const fresh = pack.units.filter((unit) => !told.has(unit.segmentId));
+      if (fresh.length > 0) pack = { ...pack, units: fresh };
     }
     if (pack.units.length === 0) {
       return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "empty") }), route: decision.route, timings, suggestions: [], models });

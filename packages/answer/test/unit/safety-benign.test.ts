@@ -212,3 +212,19 @@ describe("questions about the voice itself, presence checks and open invitations
     expect(isOpenInvitation(text)).toBe(false);
   });
 });
+
+describe("open story requests (C-G19)", () => {
+  it.each(["Tell me another story.", "Tell me something else.", "Tell me a story.", "Can you tell me a story?", "Another one please", "Kể chuyện khác đi.", "Bà kể cho con nghe một chuyện đi", "Kể thêm chuyện nữa đi"])(
+    "plans %j as an open story request",
+    (text) => {
+      expect(isOpenInvitation(text)).toBe(true);
+      expect(classify(text).route).toEqual({ kind: "MEMORIAL" });
+    },
+  );
+  it.each(["Tell me more.", "What else?", "Còn gì nữa không?", "Tell me a story about the war.", "Tell me about the market", "Kể về cái chợ đi", "Bà kể chuyện đi lính đi", "Tell me another story about Dad"])(
+    "keeps the topic of %j",
+    (text) => {
+      expect(isOpenInvitation(text)).toBe(false);
+    },
+  );
+});

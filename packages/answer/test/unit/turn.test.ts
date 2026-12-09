@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Reply, Router } from "@posthumous/router";
 import type { StyleProfile } from "@posthumous/memory";
-import { pack, prop, SEG_2, SNAP, TURN, unit } from "./pack";
+import { pack, prop, SEG, SEG_2, SNAP, TURN, unit } from "./pack";
 
 const recordedSteps: Array<{ stepIdx: number; task: string; idempotent: boolean }> = [];
 
@@ -67,7 +67,7 @@ const MEDIUM_PROFILE: StyleProfile = {
   evidenceManifestSha256: "ab".repeat(32),
 };
 
-function makeFakeDbRun(personaVersionId: string | null = null): TurnDeps["run"] {
+function makeFakeDbRun(personaVersionId: string | null = null, historyRows: unknown[] = []): TurnDeps["run"] {
   const sessionRow = {
     id: SESSION_ID,
     workspace_id: WORKSPACE_ID,
@@ -90,7 +90,7 @@ function makeFakeDbRun(personaVersionId: string | null = null): TurnDeps["run"] 
       where: () => chain,
       orderBy: () => chain,
       limit: () => chain,
-      execute: async () => [],
+      execute: async () => (table === "turns" ? historyRows : []),
       executeTakeFirst: async () => {
         if (table === "sessions") return sessionRow;
         if (table === "snapshots") return snapshotRow;
@@ -138,13 +138,14 @@ function makeDeps(options: {
   router: Router;
   evidence: ReturnType<typeof pack>;
   profile?: StyleProfile | null;
+  historyRows?: unknown[];
 }): TurnDeps {
   let tick = 1000;
   return {
     router: options.router,
     embedQuery: async () => [0.1, 0.2],
     retrieve: async () => options.evidence,
-    run: makeFakeDbRun(options.profile ? PERSONA_ID : null),
+    run: makeFakeDbRun(options.profile ? PERSONA_ID : null, options.historyRows ?? []),
     leases: {
       acquire: async () => ({ key: "k", token: "t" }),
       renew: async () => true,
@@ -275,6 +276,62 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     const result = await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: `req-open-${locale}`, text, locale });
     expect(seen).toEqual([planned]);
     expect(result.envelope.outcome).toBe("ANSWER");
+  });
+
+  it("answers another story request from a story not yet told this session (C-G19)", async () => {
+    const told = "Our first cat was a grey kitten we called Mướp.";
+    const fresh = "My father fixed bicycles in a shed behind the house.";
+    const evidence = pack([unit({ unitId: "cat", text: told }), unit({ unitId: "shed", text: fresh, segmentId: SEG_2 })]);
+    const historyRows = [
+      {
+        request_id: "req-earlier",
+        input_text: "Tell me a story.",
+        output_envelope: { outcome: "ANSWER", utterances: [{ kind: "DIRECT", text: told, evidence: [{ segmentId: SEG }] }] },
+      },
+    ];
+    const { router } = makeSpyRouter([
+      { payload: { results: [{ id: "p1", verdict: "answers", reason: "a story" }], combinedVerdict: "answers" } },
+    ]);
+    const seen: Array<{ question: string; units: string[] }> = [];
+    const deps: TurnDeps = {
+      ...makeDeps({ router, evidence, historyRows }),
+      plan: async (input) => {
+        seen.push({ question: input.question, units: input.pack.units.map((item) => item.unitId) });
+        return {
+          plan: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: fresh, support: [{ unitId: "shed", quote: fresh }] })] },
+          provider: "test",
+          model: "test-model",
+        };
+      },
+    };
+    const result = await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-another", text: "Tell me another story.", locale: "en" });
+    expect(seen).toEqual([{ question: "Tell me a story from your life.", units: ["shed"] }]);
+    expect(result.envelope.outcome).toBe("ANSWER");
+  });
+
+  it("keeps a told story available when every story has been told", async () => {
+    const told = "Our first cat was a grey kitten we called Mướp.";
+    const evidence = pack([unit({ unitId: "cat", text: told })]);
+    const historyRows = [
+      { request_id: "r0", input_text: "Tell me a story.", output_envelope: { outcome: "ANSWER", utterances: [{ kind: "DIRECT", text: told, evidence: [{ segmentId: SEG }] }] } },
+    ];
+    const { router } = makeSpyRouter([
+      { payload: { results: [{ id: "p1", verdict: "answers", reason: "a story" }], combinedVerdict: "answers" } },
+    ]);
+    const seen: string[][] = [];
+    const deps: TurnDeps = {
+      ...makeDeps({ router, evidence, historyRows }),
+      plan: async (input) => {
+        seen.push(input.pack.units.map((item) => item.unitId));
+        return {
+          plan: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: told, support: [{ unitId: "cat", quote: told }] })] },
+          provider: "test",
+          model: "test-model",
+        };
+      },
+    };
+    await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-again", text: "Kể chuyện khác đi.", locale: "vi" });
+    expect(seen).toEqual([["cat"]]);
   });
 
   it("does not trigger stance repair on a non-tag question when relevance drops all lines", async () => {

@@ -14,7 +14,7 @@ const unit = (unitId: string, text: string, title: string, date: string) => ({
   authoredBySubject: true, contributorRelation: null, sourceTitle: title, sourceDateText: date, timeFrom: null, timeTo: null,
   timePrecision: null, startMs: null, endMs: null, score: 0.9, ranks: { fts: 1, vector: 1 },
 });
-const pack = {
+const fullPack = {
   snapshotId: "00000000-0000-4000-8000-0000000000f0",
   units: [
     unit("a1", "The river market sold mangoes on Sunday mornings, and I carried the basket for my mother.", "Sunday market", "1968"),
@@ -27,7 +27,11 @@ const pack = {
 const history: PriorTurn[] = [{ question: "What did the river market sell?", answer: ["The river market sold mangoes on Sunday mornings, and I carried the basket for my mother."] }];
 const router = createRouter({ store: new RedisStateStore(redisKeyNamespace()), env: process.env as Record<string, string> });
 
-const cases = (process.env.PROBE_SET === "open"
+const cases = (process.env.PROBE_SET === "told"
+  ? ["Tell me a story from your life.", "Kể cho con nghe một chuyện ngày xưa đi.", "Tell me a story from your life."]
+  : process.env.PROBE_SET === "another"
+  ? ["Tell me another story.", "Tell me something else.", "What else?", "Tell me a story.", "Kể chuyện khác đi.", "Còn gì nữa không?", "Tell me more."]
+  : process.env.PROBE_SET === "open"
   ? ["Tell me a story from your life.", "Kể cho con nghe một chuyện ngày xưa đi.", "Tell me a story from your life.", "Kể cho con nghe một chuyện ngày xưa đi."]
   : process.env.PROBE_SET === "meta"
   ? [
@@ -81,6 +85,8 @@ const cases = (process.env.PROBE_SET === "open"
     ]);
 async function main() {
   for (const q of cases) {
+    // PROBE_SET=told: the turn's filter for an open story request, with the market story (a1) already told.
+    const pack = process.env.PROBE_SET === "told" ? ({ ...fullPack, units: fullPack.units.filter((u) => u.unitId !== "a1") } as EvidencePack) : fullPack;
     const locale = /[ạảãàáâăêôơưđ]/i.test(q) ? "vi" : "en";
     const ctx = isContextDependent(q, locale, history);
     const attempt = await planAnswer(router, { question: q, pack, context: ctx ? historyBlock(history) : "" }, { deadlineMs: 6000 });

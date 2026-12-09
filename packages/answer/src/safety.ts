@@ -142,6 +142,11 @@ const OPEN_INVITATION = [
   /\b(con|chau|em|toi|minh) (nen |phai |co the )?hoi (gi|cai gi|ve gi)( (bay gio|day|nhi|a|truoc))*[?!. ]*$/,
   /\b(con|chau|em|toi|minh) khong biet (nen )?hoi gi\b/,
   /^(ba|ong|me|bo|cha|ma)?( noi| ngoai)? ?(ke|noi) (gi|cai gi|chuyen gi) (di|cung duoc|cho (con|chau) nghe di)[?!. ]*$/,
+  // Open requests for a story, including "another one" (C-G19): planned from stories not yet told this session.
+  /^(please |can you |could you |would you |will you )?(tell|give) (me|us) (a|another|one more|a different|some other|any) (story|memory|one)( (from|about) (your life|you|yourself|the old days|back then))?( please)?[?!. ]*$/,
+  /^(please |can you )?(tell (me|us) )?(something|anything) else( please)?[?!. ]*$/,
+  /^(and |ok |okay )?another (one|story)( please)?[?!. ]*$/,
+  /^((ba|ong|me|bo|cha|ma)( noi| ngoai)? )?ke (cho (con|chau|em|toi|minh) nghe |tiep |them )?(mot |them |1 )?(chuyen|cau chuyen|chuyen khac|chuyen gi khac|chuyen ngay xua|chuyen hoi xua)( khac| gi do| nao)?( (cho|di|nua|nhe|nha|a|cho (con|chau) nghe))*[?!. ]*$/,
 ];
 
 export function isOpenInvitation(text: string): boolean {
