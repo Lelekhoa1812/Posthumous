@@ -35,6 +35,13 @@ const cases = [
   "Sorry, I was asking about your father.",
   "Không phải, ý tôi là cha bạn làm nghề gì.",
   "Ý con không phải vậy.",
+  "Thank you.",
+  "That's lovely.",
+  "Okay.",
+  "I see.",
+  "Wow, that's beautiful.",
+  "Cảm ơn bà.",
+  "Dạ con hiểu rồi.",
 ];
 async function main() {
   for (const q of cases) {

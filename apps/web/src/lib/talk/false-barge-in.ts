@@ -538,6 +538,86 @@ export function isRepeatRequest(text: string, locale?: "en" | "vi"): boolean {
 }
 
 /**
+ * Thanks and warm comments said with nothing playing ("thank you", "that's lovely", "cảm ơn bà"). They are neither a
+ * question nor an interruption, yet they were sent as questions and answered "Their stories do not mention that"
+ * (found 2026-12-09 with a live planner probe: 7 of 7 abstained). Kept apart from the backchannel lists on purpose:
+ * mid-answer, "thanks" can mean "enough", so it must not keep the voice playing. Whole short utterances only, and
+ * anything that carries a request ("thanks, tell me more") is not matched.
+ */
+const EN_THANKS_CORE = new Set(["thank you", "thanks", "many thanks", "thank you kindly", "thanks a lot", "thanks so much", "thank you so much", "thank you very much", "thanks very much"]);
+const EN_THANKS_TAIL = new Set(["", "for sharing", "for sharing that", "for telling me", "for telling me that", "for that", "again"]);
+const EN_THANKS_LEAD = new Set(["", "ok", "okay", "oh", "well", "yes", "yeah", "aww", "wow", "alright"]);
+const EN_COMMENT_CORE = new Set([
+  "that's lovely",
+  "that's beautiful",
+  "that's wonderful",
+  "that's sweet",
+  "that's nice",
+  "that's touching",
+  "that's so nice",
+  "that's so sweet",
+  "that's so lovely",
+  "that's so beautiful",
+  "how lovely",
+  "how beautiful",
+  "how wonderful",
+  "how sweet",
+  "how touching",
+  "lovely",
+  "beautiful",
+  "wonderful",
+  "that's a lovely story",
+  "what a lovely story",
+  "what a beautiful story",
+  "that's a beautiful story",
+]);
+const VI_THANKS = /^(?:(?:dạ|vâng|ôi|à|ừ|con|cháu|em|mình|tôi)\s+){0,2}(?:cảm ơn|cám ơn)(?:\s+(?:bà|ông|cô|chú|bác|dì|mẹ|ba|bố|anh|chị|bạn|nhiều|ạ|nhé|nha|rất nhiều|vì đã kể|đã kể|nhiều lắm|nhiều nha|nhiều ạ|bà nhiều|ông nhiều)){0,3}$/u;
+const VI_COMMENT_CORE = new Set([
+  "hay quá",
+  "đẹp quá",
+  "tuyệt quá",
+  "dễ thương quá",
+  "cảm động quá",
+  "xúc động quá",
+  "thật đẹp",
+  "thật hay",
+  "thật cảm động",
+  "câu chuyện đẹp quá",
+  "câu chuyện hay quá",
+  "câu chuyện thật đẹp",
+]);
+
+export function isThanksOrComment(text: string): boolean {
+  const withoutEvents = stripNonSpeechEvents(text).replace(/[’‘]/g, "'");
+  if (withoutEvents.includes("?") || !/\p{L}/u.test(withoutEvents)) return false;
+  const tokens = tokeniseTranscript(withoutEvents);
+  if (tokens.length === 0 || tokens.length > 8) return false;
+  const full = tokens.join(" ");
+  if (VI_THANKS.test(full) || VI_COMMENT_CORE.has(full)) return true;
+  // English: [lead] core [tail], or a warm comment with an optional lead ("wow, that's beautiful").
+  const rest = tokens.slice();
+  while (rest.length > 1 && EN_THANKS_LEAD.has(rest[0]!) && rest[0] !== "") rest.shift();
+  const joined = rest.join(" ");
+  if (EN_COMMENT_CORE.has(joined)) return true;
+  for (const core of EN_THANKS_CORE) {
+    if (!joined.startsWith(core)) continue;
+    const tail = joined.slice(core.length).trim();
+    if (EN_THANKS_TAIL.has(tail)) return true;
+  }
+  return false;
+}
+
+/**
+ * What to do with an acknowledgement when no answer is being spoken: an idle "thank you", "okay", "I see", "mm-hm" or
+ * "that's lovely" after an answer. True means do not send it as a question.
+ */
+export function isIdleAcknowledgement(text: string, locale?: "en" | "vi"): boolean {
+  const withoutEvents = stripNonSpeechEvents(text);
+  if (!/\p{L}/u.test(withoutEvents)) return false;
+  return isThanksOrComment(text) || isBackchannelOrNonSpeech(text, locale);
+}
+
+/**
  * "That's not what I asked" with no new question in it. The last answer missed, and the words that follow carry
  * nothing to look up, so sending them as a question made the memorial say "Their stories do not mention that"
  * (found 2026-12-09 with a live planner probe). A correction that names what was meant ("No, I meant your father")

@@ -5,6 +5,7 @@ import {
   isDecisiveInterruption,
   isNonSpeechTranscript,
   isPauseCommand,
+  isIdleAcknowledgement,
   isMisunderstandingComplaint,
   isRepeatRequest,
   isResumeCommand,
@@ -518,5 +519,50 @@ describe("misunderstanding complaints (no new question in them)", () => {
   });
   it("is not a repeat request, so the two paths never both fire", () => {
     for (const text of complaints) expect(isRepeatRequest(text)).toBe(false);
+  });
+});
+
+describe("idle acknowledgements (nothing is playing)", () => {
+  const acknowledgements = [
+    "Thank you.",
+    "Thanks!",
+    "Thank you so much",
+    "Oh, thank you for sharing that.",
+    "That's lovely.",
+    "Wow, that's beautiful.",
+    "What a lovely story",
+    "Okay.",
+    "I see.",
+    "Mm-hm",
+    "Right",
+    "Cảm ơn bà.",
+    "Dạ con cảm ơn bà nhiều ạ",
+    "Cháu cảm ơn ông",
+    "Hay quá",
+    "Dạ con hiểu rồi.",
+    "Vâng ạ",
+  ];
+  const requests = [
+    "Thanks, tell me more.",
+    "Thank you. What happened next?",
+    "Thank you, and then?",
+    "That's lovely, who was he?",
+    "Okay, tell me about your father",
+    "Tell me about the market",
+    "Cảm ơn bà. Kể thêm đi",
+    "Cảm ơn, rồi sao?",
+    "How did you meet?",
+    "No, that's not what I asked",
+    "",
+  ];
+  const lang = (text: string) => (/[ạảãàáâăêôơưđ]/i.test(text) ? "vi" : "en");
+  it.each(acknowledgements)("does not send %j as a question", (text) => {
+    expect(isIdleAcknowledgement(text, lang(text))).toBe(true);
+  });
+  it.each(requests)("still sends %j on", (text) => {
+    expect(isIdleAcknowledgement(text, lang(text))).toBe(false);
+  });
+  it("keeps thanks out of the backchannel list, so a mid-answer 'thanks' does not keep the voice playing", () => {
+    expect(isBackchannelOrNonSpeech("thank you")).toBe(false);
   });
 });

@@ -23,6 +23,7 @@ import {
   holdAction,
   isPauseCommand,
   repairRoute,
+  isIdleAcknowledgement,
   isMisunderstandingComplaint,
   type HoldState,
   isResumeCommand,
@@ -67,6 +68,7 @@ const DUCK_RAMP_MS = 60;
 export const MISSED_NOTE_CLEAR_MS = 3000;
 /** The "may have misunderstood" note is a longer sentence, so it stays a little longer. */
 const MISGUIDED_NOTE_CLEAR_MS = 7000;
+const ACK_NOTE_CLEAR_MS = 5000;
 /** Natural breath pause inserted between consecutive SPEAK lines in one answer (ms). */
 export const INTER_LINE_GAP_MS = 350;
 
@@ -589,7 +591,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       window.clearTimeout(missedNoteTimer.current);
       missedNoteTimer.current = null;
     }
-    setNote((current) => (current === copy.missed || current === copy.misheard ? "" : current));
+    setNote((current) => (current === copy.missed || current === copy.misheard || current === copy.acknowledged ? "" : current));
   }
 
   function showTimedNote(text: string, clearMs: number) {
@@ -687,6 +689,25 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   /**
+   * "Thank you", "okay", "that's lovely" with no question in it. It is never sent: as a question it was answered "Their
+   * stories do not mention that", and it would also cancel an answer still being prepared. Mid-answer it stops the
+   * voice (a thank-you can mean "enough"); with nothing playing it shows a quiet note. Returns true when handled.
+   */
+  function routeAcknowledgement(text: string): boolean {
+    if (!isIdleAcknowledgement(text, locale)) return false;
+    if (!exchanges.some((item) => item.status === "answered")) return false;
+    pendingSpokenTurnRef.current = null;
+    if (held.current) {
+      confirmBargeIn();
+      return true;
+    }
+    const inFlight = exchanges.some((item) => item.status === "waiting");
+    if (inFlight || speaking !== null || localPauseRef.current) return true;
+    showTimedNote(copy.acknowledged, ACK_NOTE_CLEAR_MS);
+    return true;
+  }
+
+  /**
    * A short sound said while the memorial spoke (a possible interruption that cleared). It is not a turn: only a repair
    * request acts on it ("what?" replays the answer). Any other short sound is ignored, as before.
    */
@@ -759,6 +780,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       if (routeRepair(text)) return;
       // 3c. "That's not what I asked": the voice stops and a note invites a new question. Nothing is sent.
       if (routeComplaint(text)) return;
+      // 3d. "Thank you", "okay", "that's lovely": not a question. Nothing is sent and no answer is cancelled.
+      if (routeAcknowledgement(text)) return;
       // 4. Real question/interruption: finalise any held or locally paused turn and submit to ask().
       const sttCommitMs = monotonicMs();
       if (pendingSpokenTurnRef.current) {
@@ -2401,7 +2424,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     event.preventDefault();
     const text = draft.trim();
     if (!text) return;
-    if (routeComplaint(text)) {
+    if (routeComplaint(text) || routeAcknowledgement(text)) {
       setDraft("");
       return;
     }
