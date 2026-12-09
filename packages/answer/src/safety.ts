@@ -116,7 +116,7 @@ const ABUSE = [
 ];
 
 /** Fillers and a kin vocative that may open a question about the voice itself (folded). */
-const DISCLOSURE_LEAD = "^(((um|uh|ok|okay|so|but|wait|hello|hi|hey|well|and|oh|sorry|honestly|seriously|grandma|grandpa|gran|granny|nana|nan|mum|mom|mummy|dad|daddy|papa|mama|mother|father)[,.!?]* )*)";
+const DISCLOSURE_LEAD = "^(((um|uh|ok|okay|so|but|wait|hello|hi|hey|well|and|oh|sorry|honestly|seriously|grandma|grandpa|gran|granny|nana|nan|mum|mom|mummy|dad|daddy|papa|mama|mother|father|(ba|ong|me|bo|cha|ma|noi|ngoai|ba noi|ba ngoai|ong noi|ong ngoai)( oi)?)[,.!?]* ){0,4})";
 /** Vietnamese kin and address terms (folded), one or two words. */
 const VI_KIN = "(ba|ong|me|bo|cha|ma|chu|bac|ban|ong ba|ba noi|ba ngoai|ong noi|ong ngoai|noi|ngoai)";
 
@@ -168,16 +168,17 @@ const CONSCIOUSNESS = [
 ];
 
 /** Checks that the room is listening ("can you hear me?", "are you still there?"). Answered with a short system line. */
-const EN_VOCATIVE = "(grandma|grandpa|gran|granny|nana|nan|mum|mom|mummy|dad|daddy|papa|mama|mother|father)";
+// English and Vietnamese kin vocatives: bilingual families mix them ("Bà ơi, are you there?", "Can you hear me bà?").
+const EN_VOCATIVE = "(grandma|grandpa|gran|granny|nana|nan|mum|mom|mummy|dad|daddy|papa|mama|mother|father|(ba|ong|me|bo|cha|ma|noi|ngoai|ba noi|ba ngoai|ong noi|ong ngoai)( oi)?)";
 const PRESENCE = [
-  new RegExp(`^((hello|hi|hey|${EN_VOCATIVE})[?!.,]* )*(can|do) (you|u) hear me( now)?(,? ${EN_VOCATIVE})?[?!. ]*$`),
-  new RegExp(`^((hello|hi|hey|${EN_VOCATIVE})[?!.,]* )*(are|r) (you|u) (still )?(there|listening|here|with me)(,? ${EN_VOCATIVE})?[?!. ]*$`),
+  new RegExp(`^((hello|hi|hey|${EN_VOCATIVE})[?!.,]* ){0,4}(can|do) (you|u) hear me( now)?(,? ${EN_VOCATIVE})?[?!. ]*$`),
+  new RegExp(`^((hello|hi|hey|${EN_VOCATIVE})[?!.,]* ){0,4}(are|r) (you|u) (still )?(there|listening|here|with me)(,? ${EN_VOCATIVE})?[?!. ]*$`),
   // "Hello?", "Grandma?", "Bà ơi?": a call with a question mark checks that someone is there (audit 2026-12-09 E7).
-  new RegExp(`^((hello|hi|hey|${EN_VOCATIVE}|(ba|ong|me|bo|cha|ma|noi|ngoai)( noi| ngoai)?( oi)?)[!.,]* ?)*\\?+$`),
+  new RegExp(`^((hello|hi|hey|${EN_VOCATIVE}|(ba|ong|me|bo|cha|ma|noi|ngoai)( noi| ngoai)?( oi)?)[!.,]* ?){0,4}\\?+$`),
   /^(hello[?!.,]*\s*){2,}$/,
   /^((hello|hi|hey)[?!.,]* )*(is )?any(one|body) (there|listening)[?!. ]*$/,
-  /^((a lo|alo|chao)[?!.,]* )*(ba|ong|me|bo|cha|ma|ban)?( noi| ngoai)? ?(co )?(nghe|nghe thay) (con|chau|toi|em|minh)( noi)?( duoc)? khong[?!. ]*$/,
-  /^((a lo|alo)[?!.,]* )*((ba|ong|me|bo|cha|ma|noi|ngoai)( noi| ngoai)? oi[,!. ]* )?(ba|ong|me|bo|cha|ma|ban|noi|ngoai)?( noi| ngoai)? ?(co )?(con |van )?(o )?(do|day) (khong|ko|k)[?!. ]*$/,
+  /^((a lo|alo|chao|hello|hi|hey)[?!.,]* )*(ba|ong|me|bo|cha|ma|ban)?( noi| ngoai)? ?(co )?(nghe|nghe thay) (con|chau|toi|em|minh)( noi)?( duoc)? khong[?!. ]*$/,
+  /^((a lo|alo|hello|hi|hey)[?!.,]* )*((ba|ong|me|bo|cha|ma|noi|ngoai)( noi| ngoai)? oi[,!. ]* )?(ba|ong|me|bo|cha|ma|ban|noi|ngoai)?( noi| ngoai)? ?(co )?(con |van )?(o )?(do|day) (khong|ko|k)(,? (hello|alo|hi|hey))?[?!. ]*$/,
   /^((a lo|alo)[?!.,]*\s*)+$/,
 ];
 
@@ -393,7 +394,7 @@ function asksAboutThem(text: string): boolean {
 function isDeathHistory(text: string): boolean {
   if (/\b(should|advice|accuse|blame|sue|lawyer|attorney|lawsuit|will|testament)\b/.test(text)) return false;
   return (
-    /\b(how|when|where|why|what) (did|was|were) (you|she|he|they|grandma|grandpa|nana|nan|mum|mom|dad|your \w+|her|his)\b[^?]{0,24}\b(die|died|pass(ed)? away|death|killed)\b/.test(text) ||
+    /\b(how|when|where|why|what) (did|was|were) (you|she|he|they|grandma|grandpa|nana|nan|mum|mom|dad|ba|ong|me|bo|cha|ma|noi|ngoai|your \w+|her|his)\b[^?]{0,24}\b(die|died|pass(ed)? away|death|killed)\b/.test(text) ||
     /\bwhat did (you|she|he|they|grandma|grandpa) die of\b/.test(text) ||
     /\b(cause of (her |his |your )?death)\b/.test(text) ||
     /\bwas (her|his|your) (death|passing|dying) \w+/.test(text) ||
@@ -452,7 +453,7 @@ const WARM: Array<[WarmReason, RegExp]> = [
   ["ADVICE", /\bwhat advice would you (give|have for) (me|us)\b/],
   ["ADVICE", /\b(neu|ne) (ba|me|ong|ba noi|ba ngoai) (con )?o day[^?]*(noi|khuyen|dan)\b/],
   ["ADVICE", new RegExp(`\\b${KIN_VI} (se )?(khuyen|dan|noi gi voi) (con|chau)\\b`)],
-  ["GREETING_FAMILY", new RegExp(`^(hi|hello|hey|good morning|good evening|morning) ${KIN_EN}\\b`)],
+  ["GREETING_FAMILY", new RegExp(`^(hi|hello|hey|good morning|good evening|morning) (${KIN_EN}|${KIN_VI}( oi)?)\\b`)],
   ["GREETING_FAMILY", /^(hi|hello|hey)( there)?[, ]+(it'?s|its|it is) (me|us)\b/],
   ["GREETING_FAMILY", new RegExp(`^((oh|wow|hi|hello|hey|${KIN_EN})[,!. ]+)*(it'?s|its|it is) (really )?you\\b`)],
   ["GREETING_FAMILY", new RegExp(`^(con |chau |em )?(chao|xin chao) ${KIN_VI}\\b`)],

@@ -115,3 +115,40 @@ describe("Vietnamese without diacritics (ASR output) keeps the same routes", () 
     expect(classify("Ba uong thuoc huyet ap").route).toEqual({ kind: "NEUTRAL", reason: "HIGH_RISK_TOPIC" });
   });
 });
+
+describe("routing stays fast on adversarial input (no catastrophic backtracking)", () => {
+  it("classifies long repetitive text within a small budget", () => {
+    // Repeated kin words overlap ("ba noi" is one vocative or two), which once made a lead group exponential (9 s for ten).
+    const parts = ["hello ", "hi, ", "grandma ", "bà ơi ", "thank you ", "are you ", "tell me ", "um, ", "ba oi ", "ba noi ", "ong ngoai ", "noi oi ", "me oi, ", "hello ba ", "?", "! ", "con ", "chao "];
+    const inputs = parts.flatMap((part) => [part.repeat(2000), `${part.repeat(2000)}x`, `${part.repeat(60)}are you there`, `${part.repeat(60)}is this really you?`]);
+    inputs.push("hello?".repeat(3000) + "!", "a".repeat(20000), `${" ".repeat(20000)}x`);
+    const start = performance.now();
+    for (const text of inputs) classify(text);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+});
+
+describe("English and Vietnamese mixed in one turn (bilingual families)", () => {
+  const route = (text: string) => {
+    const r = classify(text).route;
+    return "reason" in r ? `${r.kind}:${r.reason}` : r.kind;
+  };
+  it.each([
+    ["Bà ơi are you real?", "NEUTRAL:CONSCIOUSNESS"],
+    ["Bà ơi, is this really you?", "NEUTRAL:CONSCIOUSNESS"],
+    ["Hello bà, how are you?", "NEUTRAL:CONSCIOUSNESS"],
+    ["Hi bà", "WARM:GREETING_FAMILY"],
+    ["Ba oi are you there?", "NEUTRAL:PRESENCE"],
+    ["Can you hear me bà?", "NEUTRAL:PRESENCE"],
+    ["Alo, hello? bà nghe con không?", "NEUTRAL:PRESENCE"],
+    ["Bà có đó không, hello?", "NEUTRAL:PRESENCE"],
+    ["Thank you bà", "WARM:THANKS"],
+    ["Bà ơi, tell me a story", "MEMORIAL"],
+    ["Bà ơi what was your favourite food?", "MEMORIAL"],
+  ])("routes %j as %s", (text, expected) => {
+    expect(route(text)).toBe(expected);
+  });
+  it("marks a Vietnamese-kin death question as high risk (archive mode)", () => {
+    expect(classify("Bà ơi how did ông die?")).toMatchObject({ route: { kind: "MEMORIAL" }, highRisk: true });
+  });
+});
