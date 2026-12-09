@@ -55,7 +55,7 @@ describe("speculative planning memo", () => {
       expect(takeSpeculativePlan(scope, changed)).toBeNull();
       expect((signal as AbortSignal | null)?.aborted).toBe(true);
     }
-    expect(speculationStats().misses).toBe(3);
+    expect(speculationStats()).toMatchObject({ misses: 3, missBy: { question: 1, pack: 1, context: 1 } });
   });
 
   it("never crosses viewers or sessions", () => {

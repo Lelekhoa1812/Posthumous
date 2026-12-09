@@ -27,6 +27,7 @@ export type SpeculationInput = {
 
 type Entry = {
   key: string;
+  parts: KeyParts;
   controller: AbortController;
   promise: Promise<PlanAttempt>;
   expiresAt: number;
@@ -38,10 +39,12 @@ export type SpeculationStats = {
   misses: number;
   superseded: number;
   expired: number;
+  /** Why the misses missed: which planner input differed. Counts only, never content. */
+  missBy: { question: number; pack: number; context: number };
 };
 
 const entries = new Map<string, Entry>();
-const stats: SpeculationStats = { started: 0, hits: 0, misses: 0, superseded: 0, expired: 0 };
+const stats: SpeculationStats = { started: 0, hits: 0, misses: 0, superseded: 0, expired: 0, missBy: { question: 0, pack: 0, context: 0 } };
 let clock: () => number = () => Date.now();
 
 function sessionKey(accountId: string, sessionId: string): string {
@@ -58,15 +61,27 @@ export function normaliseQuestion(text: string): string {
     .trim();
 }
 
+type KeyParts = { question: string; pack: string; context: string };
+
+function sha(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
 /**
- * Hash of what the planner reads. The pack goes through a JSON round trip first because the turn hands the
+ * Hashes of what the planner reads. The pack goes through a JSON round trip first because the turn hands the
  * planner a JSON copy of the retrieved pack.
  */
+function keyParts(input: SpeculationInput): KeyParts {
+  return {
+    question: sha(normaliseQuestion(input.question)),
+    pack: sha(JSON.stringify(JSON.parse(JSON.stringify(input.pack)) as unknown)),
+    context: sha(input.context),
+  };
+}
+
 export function speculationKey(input: SpeculationInput): string {
-  const pack = JSON.parse(JSON.stringify(input.pack)) as unknown;
-  return createHash("sha256")
-    .update(JSON.stringify([normaliseQuestion(input.question), pack, input.context]))
-    .digest("hex");
+  const parts = keyParts(input);
+  return sha(`${parts.question}:${parts.pack}:${parts.context}`);
 }
 
 function drop(key: string, entry: Entry): void {
@@ -101,7 +116,8 @@ export function startSpeculativePlan(
 ): Promise<PlanAttempt> {
   const now = clock();
   const id = sessionKey(scope.accountId, scope.sessionId);
-  const key = speculationKey(input);
+  const parts = keyParts(input);
+  const key = sha(`${parts.question}:${parts.pack}:${parts.context}`);
   const existing = entries.get(id);
   if (existing && existing.key === key && existing.expiresAt > now) return existing.promise;
   if (existing) {
@@ -111,7 +127,7 @@ export function startSpeculativePlan(
   prune(now);
   const controller = new AbortController();
   const promise = plan(controller.signal).catch((): PlanAttempt => ({ plan: null, provider: null, model: null }));
-  entries.set(id, { key, controller, promise, expiresAt: now + SPECULATION_TTL_MS });
+  entries.set(id, { key, parts, controller, promise, expiresAt: now + SPECULATION_TTL_MS });
   stats.started += 1;
   return promise;
 }
@@ -133,9 +149,13 @@ export function takeSpeculativePlan(
     stats.expired += 1;
     return null;
   }
-  if (entry.key !== speculationKey(input)) {
+  const parts = keyParts(input);
+  if (entry.key !== sha(`${parts.question}:${parts.pack}:${parts.context}`)) {
     entry.controller.abort();
     stats.misses += 1;
+    if (parts.question !== entry.parts.question) stats.missBy.question += 1;
+    if (parts.pack !== entry.parts.pack) stats.missBy.pack += 1;
+    if (parts.context !== entry.parts.context) stats.missBy.context += 1;
     return null;
   }
   stats.hits += 1;
@@ -165,7 +185,7 @@ export function awaitSpeculation(promise: Promise<PlanAttempt>, signal: AbortSig
 }
 
 export function speculationStats(): SpeculationStats {
-  return { ...stats };
+  return { ...stats, missBy: { ...stats.missBy } };
 }
 
 /** Tests only. */
@@ -177,5 +197,6 @@ export function resetSpeculationForTests(now?: () => number): void {
   stats.misses = 0;
   stats.superseded = 0;
   stats.expired = 0;
+  stats.missBy = { question: 0, pack: 0, context: 0 };
   clock = now ?? (() => Date.now());
 }
