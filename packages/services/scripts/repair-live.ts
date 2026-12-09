@@ -27,7 +27,23 @@ const fullPack = {
 const history: PriorTurn[] = [{ question: "What did the river market sell?", answer: ["The river market sold mangoes on Sunday mornings, and I carried the basket for my mother."] }];
 const router = createRouter({ store: new RedisStateStore(redisKeyNamespace()), env: process.env as Record<string, string> });
 
-const cases = (process.env.PROBE_SET === "more" || process.env.PROBE_SET === "more-extra"
+const newRoutes = process.env.PROBE_SET === "newroutes";
+const cases = (newRoutes
+  ? [
+      "Did you forgive your brother?",
+      "Did you forgive your mother?",
+      "Bà có tha thứ cho anh trai không?",
+      "How did your father die?",
+      "How did your mother die?",
+      "Bà mất như thế nào?",
+      "Are you really from Footscray?",
+      "Are you really from Hue?",
+      "What should I know about your childhood?",
+      "What should I call you?",
+      "What would you tell me about the market?",
+      "Con đi học về rồi, bà kể chuyện cái chợ đi.",
+    ]
+  : process.env.PROBE_SET === "more" || process.env.PROBE_SET === "more-extra"
   ? [
       "Tell me more about that same subject. Only stories about that subject count.",
       "Tell me more about that same subject. Only stories about that subject count.",
@@ -94,7 +110,9 @@ async function main() {
     // PROBE_SET=told: the turn's filter for an open story request, with the market story (a1) already told.
     const more = process.env.PROBE_SET === "more" || process.env.PROBE_SET === "more-extra";
     const extra = unit("a4", "At the market my mother always bargained for the fish, and the sellers called her by name.", "Sunday market", "1969");
-    const pack = more
+    const pack = newRoutes
+      ? ({ ...fullPack, units: [...fullPack.units, unit("a5", "I forgave my brother after many years. We met at the station and neither of us spoke at first.", "My brother", "1985"), unit("a6", "My father died in the spring of 1990 after a long illness. The whole street came to the funeral.", "My father", "1990")] } as EvidencePack)
+      : more
       ? ({ ...fullPack, units: [...fullPack.units.filter((u) => u.unitId !== "a1"), ...(process.env.PROBE_SET === "more-extra" ? [extra] : [])] } as EvidencePack)
       : process.env.PROBE_SET === "told" ? ({ ...fullPack, units: fullPack.units.filter((u) => u.unitId !== "a1") } as EvidencePack) : fullPack;
     const locale = /[ạảãàáâăêôơưđ]/i.test(q) ? "vi" : "en";
