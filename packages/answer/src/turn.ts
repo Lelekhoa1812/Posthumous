@@ -40,7 +40,11 @@ import {
   HISTORY_TURNS,
   historyBlock,
   isContextDependent,
+  mergeToldSpans,
   priorSegmentIdsFrom,
+  toldSegmentIds,
+  toldSpansFrom,
+  type ToldSpans,
   isMoreRequest,
   anchorTopic,
   priorSpokenQuotes,
@@ -492,7 +496,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     // The template follows the language spoken, not the room's locale (audit B9).
     const askLocale = spokenLocale(input.text, locale);
     const question = openStory ? openInvitationQuestion(askLocale) : moreOnSubject ? moreQuestion(askLocale) : input.text;
-    const sessionToldPromise: Promise<string[]> = rewritten
+    const sessionToldPromise: Promise<ToldSpans> = rewritten
       ? deps
           .run((tx) =>
             tx
@@ -506,9 +510,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
               .limit(TOLD_TURNS)
               .execute(),
           )
-          .then((rows) => priorSegmentIdsFrom(rows as PriorTurnRow[], input.heard))
-          .catch(() => [])
-      : Promise.resolve([]);
+          .then((rows) => toldSpansFrom(rows as PriorTurnRow[], input.heard))
+          .catch((): ToldSpans => new Map())
+      : Promise.resolve<ToldSpans>(new Map());
     // An open story request stands alone: it never leans back to the last (or a cut) story (audit B8).
     const contextDep = openStory ? false : isContextDependent(question, locale, history);
     const lookup = openStory ? question : retrievalText(question, history, locale);
@@ -560,7 +564,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       }
     })();
     const priorSegmentIds = history.length > 0 ? priorSegmentIdsFrom(historyRows, input.heard) : [];
-    const told = new Set([...priorSegmentIds, ...(await sessionToldPromise)]);
+    // A segment is told when most of it was heard, not when one sentence of it was (audit B10).
+    const toldSpans = mergeToldSpans(history.length > 0 ? toldSpansFrom(historyRows, input.heard) : new Map(), await sessionToldPromise);
+    let told = new Set<string>(priorSegmentIds);
     /** Suggestions never offer a story already told this session (audit B7). */
     const untold = (units: EvidencePack["units"]) => units.filter((unit) => !told.has(unit.segmentId));
     const retrieveOptions: retrieval.RetrieveOptions | undefined =
@@ -599,6 +605,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       const window = { from: query.timeFrom, to: query.timeTo };
       pack = { ...retrieved, units: boostWindowUnits(retrieved.units, window) };
     }
+    told = toldSegmentIds(toldSpans, pack.units);
     if (rewritten && told.size > 0) {
       // An open story request is answered from a story not yet told this session, while one remains (C-G19).
       // "Tell me more" is answered only from what has not been told; with nothing left it says so (C-G20).

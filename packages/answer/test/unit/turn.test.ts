@@ -309,6 +309,37 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(result.envelope.outcome).toBe("ANSWER");
   });
 
+  it("keeps a long story in the pack when only one sentence of it was told (B10)", async () => {
+    const long = "We sold fish at the river market every morning. " + "The boats came in at dawn and the whole street woke up. ".repeat(8);
+    const other = "My father fixed bicycles in a shed behind the house.";
+    const evidence = pack([unit({ unitId: "market", text: long }), unit({ unitId: "shed", text: other, segmentId: SEG_2 })]);
+    const historyRows = [
+      {
+        request_id: "req-earlier",
+        input_text: "Tell me a story.",
+        output_envelope: {
+          outcome: "ANSWER",
+          utterances: [{ kind: "DIRECT", text: "We sold fish.", evidence: [{ segmentId: SEG, charStart: 0, charEnd: 48 }] }],
+        },
+      },
+    ];
+    const { router } = makeSpyRouter([{ payload: { results: [{ id: "p1", verdict: "answers", reason: "a story" }], combinedVerdict: "answers" } }]);
+    const seen: string[][] = [];
+    const deps: TurnDeps = {
+      ...makeDeps({ router, evidence, historyRows }),
+      plan: async (input) => {
+        seen.push(input.pack.units.map((item) => item.unitId).sort());
+        return {
+          plan: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: other, support: [{ unitId: "shed", quote: other }] })] },
+          provider: "test",
+          model: "test-model",
+        };
+      },
+    };
+    await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-partial", text: "Tell me another story.", locale: "en" });
+    expect(seen).toEqual([["market", "shed"]]);
+  });
+
   it("keeps a told story available when every story has been told", async () => {
     const told = "Our first cat was a grey kitten we called Mướp.";
     const evidence = pack([unit({ unitId: "cat", text: told })]);

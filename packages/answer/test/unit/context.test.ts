@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { historyBlock, isContextDependent, isMoreRequest, priorTurnsFrom, retrievalText } from "../../src/context";
+import { historyBlock, isContextDependent, isMoreRequest, mergeToldSpans, priorTurnsFrom, retrievalText, toldSegmentIds, toldSpansFrom } from "../../src/context";
 import { plannerUserText } from "../../src/prompts";
 import { pack, unit } from "./pack";
 
@@ -222,5 +222,45 @@ describe("retrieval anchor after an open story request (audit B4)", () => {
     const history = [{ question: "What can I ask?", answer: ["The river market sold mangoes on Sunday mornings."] }];
     expect(retrievalText("Tell me more about that same subject. Only stories about that subject count.", history, "en")).toContain("river market");
     expect(retrievalText("Tell me more about that same subject. Only stories about that subject count.", history, "en")).not.toContain("What can I ask");
+  });
+});
+
+describe("span-level told tracking (audit B10)", () => {
+  const SEG = "11111111-1111-4111-8111-111111111111";
+  const row = (charStart: number | null, charEnd: number | null) => ({
+    request_id: "r1",
+    input_text: "Tell me about the market",
+    output_envelope: {
+      outcome: "ANSWER",
+      disclosure: "AI_REPRESENTATION",
+      safety: { route: "MEMORIAL" },
+      utterances: [
+        {
+          kind: "DIRECT",
+          text: "We sold fish.",
+          claimIds: [],
+          evidence: [{ assetId: SEG, segmentId: SEG, version: 1, ...(charStart == null ? {} : { charStart, charEnd }) }],
+        },
+      ],
+    },
+  });
+  const units = [{ segmentId: SEG, text: "x".repeat(1000) }];
+
+  it("keeps a long story available when only a sentence of it was told", () => {
+    expect(toldSegmentIds(toldSpansFrom([row(0, 120)] as never), units).has(SEG)).toBe(false);
+  });
+  it("counts a story as told once most of it was heard, across several turns", () => {
+    const spans = mergeToldSpans(toldSpansFrom([row(0, 300)] as never), toldSpansFrom([row(250, 600)] as never));
+    expect(toldSegmentIds(spans, units).has(SEG)).toBe(true);
+  });
+  it("does not count overlapping ranges twice", () => {
+    const spans = mergeToldSpans(toldSpansFrom([row(0, 300)] as never), toldSpansFrom([row(0, 300)] as never));
+    expect(toldSegmentIds(spans, units).has(SEG)).toBe(false);
+  });
+  it("treats a reference without a span as the whole segment", () => {
+    expect(toldSegmentIds(toldSpansFrom([row(null, null)] as never), units).has(SEG)).toBe(true);
+  });
+  it("keeps a told segment that is not in the pack, so it can never be offered", () => {
+    expect(toldSegmentIds(toldSpansFrom([row(0, 5)] as never), []).has(SEG)).toBe(true);
   });
 });

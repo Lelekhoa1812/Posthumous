@@ -249,6 +249,81 @@ export function priorSegmentIdsFrom(rows: readonly PriorTurnRow[], heard?: Heard
   return [...seen];
 }
 
+/** What was heard of one segment: `whole` when a reference has no character span, else the heard character ranges. */
+export type ToldSpans = Map<string, { whole: boolean; ranges: Array<[number, number]> }>;
+
+/**
+ * Like priorSegmentIdsFrom, but keeps the heard character ranges of each segment, so one told sentence of a long story
+ * does not mark the whole story as told (audit B10). A reference without a span counts as the whole segment.
+ */
+export function toldSpansFrom(rows: readonly PriorTurnRow[], heard?: HeardSpan | null): ToldSpans {
+  const spans: ToldSpans = new Map();
+  for (const row of rows) {
+    const envelope = answerEnvelope(row.output_envelope);
+    if (!envelope) continue;
+    const isCutRow = Boolean(heard && row.request_id != null && row.request_id === heard.turnRequestId);
+    const maxIndex = isCutRow ? Math.min(heard!.lastFullLineIndex ?? -1, envelope.utterances.length - 1) : envelope.utterances.length - 1;
+    for (let i = 0; i <= maxIndex; i += 1) {
+      const record = envelope.utterances[i] as Record<string, unknown> | undefined;
+      if (!record || typeof record !== "object" || typeof record.kind !== "string" || !isGrounded(record.kind)) continue;
+      if (!Array.isArray(record.evidence)) continue;
+      for (const ref of record.evidence) {
+        if (!ref || typeof ref !== "object") continue;
+        const { segmentId, charStart, charEnd } = ref as Record<string, unknown>;
+        if (typeof segmentId !== "string" || segmentId.length === 0) continue;
+        const entry = spans.get(segmentId) ?? { whole: false, ranges: [] };
+        if (typeof charStart === "number" && typeof charEnd === "number" && charEnd > charStart) entry.ranges.push([charStart, charEnd]);
+        else entry.whole = true;
+        spans.set(segmentId, entry);
+      }
+    }
+  }
+  return spans;
+}
+
+/** Merges what was heard in several sets of turns, keeping every range. */
+export function mergeToldSpans(...parts: ToldSpans[]): ToldSpans {
+  const out: ToldSpans = new Map();
+  for (const part of parts) {
+    for (const [segmentId, entry] of part) {
+      const have = out.get(segmentId) ?? { whole: false, ranges: [] };
+      have.whole = have.whole || entry.whole;
+      have.ranges.push(...entry.ranges);
+      out.set(segmentId, have);
+    }
+  }
+  return out;
+}
+
+/** A segment counts as told when a reference had no span, or the heard ranges cover at least this share of its text. */
+export const TOLD_COVERAGE = 0.5;
+
+/** Segment ids that are substantially told: every one of them is dropped from "another story" and "tell me more". */
+export function toldSegmentIds(spans: ToldSpans, units: ReadonlyArray<{ segmentId: string; text: string }>): Set<string> {
+  const told = new Set<string>();
+  for (const [segmentId, entry] of spans) {
+    if (entry.whole) {
+      told.add(segmentId);
+      continue;
+    }
+    const length = Math.max(0, ...units.filter((unit) => unit.segmentId === segmentId).map((unit) => unit.text.length));
+    // A segment that is not in this pack cannot be offered anyway, so it is kept in the set.
+    if (length === 0) {
+      told.add(segmentId);
+      continue;
+    }
+    const merged = [...entry.ranges].sort((x, y) => x[0] - y[0]).reduce<Array<[number, number]>>((out, [from, to]) => {
+      const last = out[out.length - 1];
+      if (last && from <= last[1]) last[1] = Math.max(last[1], to);
+      else out.push([from, to]);
+      return out;
+    }, []);
+    const covered = merged.reduce((sum, [from, to]) => sum + Math.min(to, length) - Math.min(from, length), 0);
+    if (covered / length >= TOLD_COVERAGE) told.add(segmentId);
+  }
+  return told;
+}
+
 /** Each utterance as a screen line, in envelope order. Positions match the line indexes the room reports. */
 function screenLines(raw: unknown): { kind: string; text: string }[] | null {
   const envelope = answerEnvelope(raw);
