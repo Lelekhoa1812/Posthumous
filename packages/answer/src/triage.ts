@@ -107,10 +107,6 @@ export async function triageTurn(router: Router, input: { text: string; locale: 
   }
 }
 
-/**
- * Refusal reasons a model may clear when it reads the message as a question about the person's past. Safety routes
- * (crisis, persona, identity, presence, hidden records) never are: a regex hit there stands whatever the model says.
- */
 /** The reply a concern escalates an ordinary turn to. Distress outranks every neutral reply. */
 export function escalationRoute(concern: TriageConcern): Route {
   switch (concern) {
@@ -129,4 +125,9 @@ export function escalationRoute(concern: TriageConcern): Route {
   }
 }
 
+/**
+ * Refusal reasons a model may clear when it reads the message as a question about the person's past. Safety routes
+ * (crisis, persona, identity, presence, hidden records) never are: a regex hit there stands whatever the model says.
+ * Only these turns, and ordinary ones, wait for the model: fixed replies (greeting, presence, identity) return at once.
+ */
 export const SOFT_NEUTRAL_REASONS: ReadonlySet<string> = new Set(["CURRENT_BELIEF", "HYPOTHETICAL_ADVICE", "HIGH_RISK_TOPIC"]);

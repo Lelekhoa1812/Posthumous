@@ -184,8 +184,9 @@ function tokeniseTranscript(withoutEvents: string): string[] {
     .filter((token) => token.length > 0);
 }
 
+// Unmarked "me" is an English word ("stop me"), so only the marked or unambiguous forms are kin here.
 const ADDRESS_KIN = new Set([
-  "ba", "bà", "ông", "ong", "mẹ", "me", "bố", "bo", "cô", "chú", "bác", "dì", "cha", "má",
+  "ba", "bà", "ông", "ong", "mẹ", "bố", "cô", "chú", "bác", "dì", "cha", "má",
   "grandma", "grandpa", "gran", "granny", "nana", "mum", "mom", "mummy", "dad", "daddy", "papa", "mama",
 ]);
 

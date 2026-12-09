@@ -387,7 +387,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     let decision = await timedLocal("safety", () => classify(input.text));
     // A model's second look at an ordinary question, started now so it is ready long before the answer is (escalate-only).
     const triagePromise: Promise<TriageAttempt | null> | null =
-      deps.triage && (decision.route.kind === "MEMORIAL" || decision.route.kind === "NEUTRAL") && !isOpenInvitation(input.text) && !isMoreRequest(input.text)
+      deps.triage &&
+      (decision.route.kind === "MEMORIAL" || (decision.route.kind === "NEUTRAL" && SOFT_NEUTRAL_REASONS.has(decision.route.reason))) &&
+      !isOpenInvitation(input.text) && !isMoreRequest(input.text)
         ? deps
             .triage({ text: input.text, locale }, { signal: stop.signal, deadlineMs: TRIAGE_DEADLINE_MS })
             .then((attempt) => {
