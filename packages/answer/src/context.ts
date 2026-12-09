@@ -46,7 +46,7 @@ const MORE_CORE = new RegExp(
   "^(" +
     [
       "what else", "anything else", "is there anything else", "is there more", "anything more", "more", "more please",
-      "(can|could|would|will) you tell me more", "tell me more( about (that|it|this|him|her|them|those|these))?",
+      "(can|could|would|will) you tell me more", "tell me more( about (that|it|this|those|these))?",
       "go on", "keep going", "and then", "then what( happened)?", "what happened next", "what happened after that",
       "continue", "more about that",
       "con gi nua( khong)?", "con gi khac( khong)?", "con nua khong", "ke them( di| nua| nua di)?", "ke tiep( di)?",

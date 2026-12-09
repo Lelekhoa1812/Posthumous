@@ -152,3 +152,15 @@ describe("client talk speculative prefetch helper (T7)", () => {
     ).toThrow(/rejected/i);
   });
 });
+
+describe("prefetch gate (audit 2026-12-09 C4)", () => {
+  it.each(["Tell me about the Sunday market", "What did your father do?"])("prefetches a question: %j", (text) => {
+    expect(isPrefetchEligible(text)).toBe(true);
+  });
+  it.each(["Thank you so much", "That's not what I asked", "Are you still there?", "Hold on a second", "Okay, go ahead please", "Sorry, say that again"])(
+    "does not prefetch what the room keeps: %j",
+    (text) => {
+      expect(isPrefetchEligible(text)).toBe(false);
+    },
+  );
+});

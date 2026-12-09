@@ -1191,9 +1191,10 @@ export async function runTalkTurn(
         plan: async (planInput, planOpts) => {
           const speculated = heard == null ? takeSpeculativePlan(speculationScope, planInput) : null;
           if (speculated) {
-            const attempt = await awaitSpeculation(speculated, planOpts.signal);
+            const attempt = await awaitSpeculation(speculated, planOpts.signal, planOpts.deadlineMs);
             if (attempt.plan) warm = "plan";
-            if (attempt.plan || planOpts.signal.aborted) return attempt;
+            // A timed-out wait used the turn's planning budget: it ends like a planner timeout, without a second plan.
+            if (attempt.plan || planOpts.signal.aborted || attempt.timedOut) return { plan: attempt.plan, provider: attempt.provider, model: attempt.model };
           }
           return planAnswer(router, planInput, planOpts);
         },

@@ -1419,7 +1419,7 @@ describe("speculative retrieval prefetch consumption in runTalkTurn (T7)", () =>
         reused = await deps.plan!({ question: "Tell me about the Sunday market?", pack: JSON.parse(JSON.stringify(warmPack)), context: "" }, { signal: new AbortController().signal, deadlineMs: 5_000 });
       };
       const warmView = await runTalkTurn(actor, SESSION, { requestId: REQUEST, text: "Tell me about the Sunday market?", locale: "en" });
-      expect(reused).toBe(speculative);
+      expect(reused).toEqual(speculative);
       expect(warmView.warm).toBe("plan");
       expect(planCalls).toEqual(["tell me about the sunday market"]);
 

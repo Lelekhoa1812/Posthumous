@@ -173,16 +173,30 @@ export function cancelSpeculativePlan(scope: { accountId: string; sessionId: str
   stats.misses += 1;
 }
 
-/** Waits for a speculation, giving up when the turn is stopped. */
-export function awaitSpeculation(promise: Promise<PlanAttempt>, signal: AbortSignal): Promise<PlanAttempt> {
+/**
+ * Waits for a speculation, giving up when the turn is stopped or when the turn's own planning budget runs out
+ * (audit 2026-12-09 C3: the wait had no deadline, so a slow speculation could add its whole budget to the turn).
+ * `timedOut` tells the caller the budget is spent, so it does not start a second full plan.
+ */
+export function awaitSpeculation(
+  promise: Promise<PlanAttempt>,
+  signal: AbortSignal,
+  deadlineMs?: number,
+): Promise<PlanAttempt & { timedOut?: true }> {
   if (signal.aborted) return Promise.resolve({ plan: null, provider: null, model: null });
   return new Promise((resolve) => {
-    const onAbort = () => resolve({ plan: null, provider: null, model: null });
-    signal.addEventListener("abort", onAbort, { once: true });
-    void promise.then((attempt) => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finish = (attempt: PlanAttempt & { timedOut?: true }) => {
       signal.removeEventListener("abort", onAbort);
+      if (timer) clearTimeout(timer);
       resolve(attempt);
-    });
+    };
+    const onAbort = () => finish({ plan: null, provider: null, model: null });
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (deadlineMs != null && deadlineMs > 0) {
+      timer = setTimeout(() => finish({ plan: null, provider: null, model: null, timedOut: true }), deadlineMs);
+    }
+    void promise.then(finish);
   });
 }
 

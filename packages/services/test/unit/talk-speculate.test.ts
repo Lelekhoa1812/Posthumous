@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EvidencePack, PlanAttempt } from "@posthumous/answer";
 import {
   SPECULATION_MAX_ENTRIES,
@@ -11,6 +11,7 @@ import {
   startSpeculativePlan,
   takeSpeculativePlan,
 } from "../../src/talk-speculate";
+import { prefetchWorthwhile } from "../../src/talk-prefetch";
 
 const scope = { accountId: "acc-1", sessionId: "ses-1" };
 const pack = { snapshotId: "snap-1", units: [{ unitId: "u1", text: "The river market." }], claims: [], conflicts: [], tokenEstimate: 10 } as unknown as EvidencePack;
@@ -139,5 +140,31 @@ describe("speculative planning memo", () => {
     const b = speculationKey({ question: "tell me!", pack: JSON.parse(JSON.stringify(pack)), context: "" });
     expect(a).toBe(b);
     expect(a).not.toContain("river");
+  });
+});
+
+describe("speculation wait and prefetch gate (audit 2026-12-09 C1 to C3)", () => {
+  it("stops waiting for a speculation when the turn's planning budget runs out", async () => {
+    vi.useFakeTimers();
+    try {
+      const never = new Promise<PlanAttempt>(() => undefined);
+      const waiting = awaitSpeculation(never, new AbortController().signal, 1000);
+      vi.advanceTimersByTime(1001);
+      await expect(waiting).resolves.toEqual({ plan: null, provider: null, model: null, timedOut: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["Tell me about the Sunday market", true],
+    ["Thank you so much grandma", false],
+    ["Are you real, grandma?", false],
+    ["Can you hear me?", false],
+    ["I want to end it all", false],
+    ["Tell me another story please", false],
+    ["Can you tell me more?", false],
+  ])("warms %j only when the turn would plan it unchanged: %s", (text, expected) => {
+    expect(prefetchWorthwhile(text)).toBe(expected);
   });
 });

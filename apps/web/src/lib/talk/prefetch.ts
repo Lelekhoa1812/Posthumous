@@ -11,6 +11,15 @@
  */
 
 import type { TalkLocale } from "@/lib/i18n/talk";
+import {
+  isIdleAcknowledgement,
+  isMisunderstandingComplaint,
+  isPauseCommand,
+  isPresenceCheck,
+  isRepeatRequest,
+  isResumeCommand,
+  isThanks,
+} from "@/lib/talk/false-barge-in";
 
 /** Minimum word count before firing speculative retrieval (mirrors `TALK_PREFETCH_MIN_WORDS`). */
 export const PREFETCH_MIN_WORDS = 3;
@@ -70,11 +79,24 @@ export function countPrefetchWords(text: string): number {
   return normalised.split(" ").filter(Boolean).length;
 }
 
-/** Returns true when a partial transcript meets the minimum word requirement for speculative prefetch. */
+/**
+ * Returns true when a partial transcript is long enough and could be a question. Things the room keeps and never
+ * sends (pause and resume commands, repeat requests, complaints, acknowledgements, thanks, presence checks) are not
+ * prefetched: each prefetch can spend an embed and a free-tier plan call (audit 2026-12-09 C4).
+ */
 export function isPrefetchEligible(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
-  return countPrefetchWords(trimmed.slice(0, PREFETCH_MAX_CHARS)) >= PREFETCH_MIN_WORDS;
+  if (countPrefetchWords(trimmed.slice(0, PREFETCH_MAX_CHARS)) < PREFETCH_MIN_WORDS) return false;
+  return !(
+    isPauseCommand(trimmed) ||
+    isResumeCommand(trimmed) ||
+    isRepeatRequest(trimmed) ||
+    isMisunderstandingComplaint(trimmed) ||
+    isIdleAcknowledgement(trimmed) ||
+    isThanks(trimmed) ||
+    isPresenceCheck(trimmed)
+  );
 }
 
 function resolveFetch(injected?: PrefetchFetchLike): PrefetchFetchLike | null {
@@ -113,7 +135,7 @@ export function createTalkPrefetcher(options?: TalkPrefetcherOptions): TalkPrefe
     const trimmed = input.text.trim().slice(0, PREFETCH_MAX_CHARS);
     if (!trimmed) return false;
     const normalised = normalisePrefetchQuery(trimmed);
-    if (!normalised || normalised.split(" ").filter(Boolean).length < PREFETCH_MIN_WORDS) {
+    if (!normalised || !isPrefetchEligible(trimmed)) {
       return false;
     }
     if (lastNormalised === normalised) {

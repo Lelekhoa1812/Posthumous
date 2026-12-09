@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import {
   HISTORY_TURNS,
+  classify,
   extractQuery,
+  isMoreRequest,
+  isOpenInvitation,
   isContextDependent,
   loadApprovedStyle,
   priorSegmentIdsFrom,
@@ -230,6 +233,12 @@ async function embedPrefetchQuery(
  * Stores the resolved pack strictly in an ephemeral bounded in-process `Map` (max 32 entries,
  * 8 s TTL) and returns metadata only — never subject content or evidence text.
  */
+/** True when the real turn would plan this text unchanged (MEMORIAL route, no rewrite). */
+export function prefetchWorthwhile(text: string): boolean {
+  if (classify(text).route.kind !== "MEMORIAL") return false;
+  return !isOpenInvitation(text) && !isMoreRequest(text);
+}
+
 export async function prefetchTalkContext(
   actor: ServiceActor,
   sessionId: string,
@@ -241,6 +250,12 @@ export async function prefetchTalkContext(
   const validated = TalkPrefetchRequestSchema.parse(input);
   if (countWords(validated.text) < TALK_PREFETCH_MIN_WORDS) {
     throw new ServiceError("invalid", "prefetch_too_short");
+  }
+  // Only a question the turn will plan as said is worth warming. Warm, neutral, block and crisis routes never plan,
+  // and open story and "tell me more" requests are planned from a rewritten question, so a speculative plan could
+  // never match: each spent an embed and one or two free-tier plan calls for nothing (audit 2026-12-09 C1, C2).
+  if (!prefetchWorthwhile(validated.text)) {
+    throw new ServiceError("invalid", "prefetch_not_needed");
   }
   if (opts?.signal?.aborted) {
     throw new ServiceError("conflict", "turn_cancelled");
