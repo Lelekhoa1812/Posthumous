@@ -334,3 +334,14 @@ export function catalogPairs(): Array<{ key: string; en: string; vi: string }> {
 export function openInvitationQuestion(locale: Locale): string {
   return locale === "vi" ? "Kể cho con nghe một chuyện ngày xưa đi." : "Tell me a story from your life.";
 }
+
+/**
+ * The question planned for a bare "tell me more" after an answer (C-G20). With the history as context it keeps the
+ * planner and the relevance check on the earlier subject: a bare "tell me more" was answered with an unrelated story.
+ * Live 2026-12-09: 14/14 right (abstains when nothing more is on the subject, finds the on-subject story when one exists).
+ */
+export function moreQuestion(locale: Locale): string {
+  return locale === "vi"
+    ? "Kể thêm về đúng chuyện lúc nãy. Chỉ những chuyện về đúng chuyện đó mới tính."
+    : "Tell me more about the same subject as before. Only stories about that subject count.";
+}

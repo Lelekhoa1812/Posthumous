@@ -32,7 +32,7 @@ import * as retrieval from "./retrieve/index";
 import { classify, isOpenInvitation } from "./safety";
 import { suggestQuestions } from "./suggest";
 import { composeStyle, presentLines, type LineSource, type StyleContext } from "./style";
-import { listenerMiss, openInvitationQuestion, stoppedLine, unknownLine } from "./templates";
+import { listenerMiss, moreQuestion, openInvitationQuestion, stoppedLine, unknownLine } from "./templates";
 import type { AnswerPlan, EvidencePack, Locale, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope, VerifiedProposition, WarmReason } from "./types";
 import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type VerifyResult } from "./verify";
 import { withDeadline } from "./deadline";
@@ -474,7 +474,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const asksForMore = history.length > 0 && isMoreRequest(input.text);
     const miss = (why: "empty" | "insufficient") => (asksForMore ? unknownLine(locale) : listenerMiss(locale, why));
     const openStory = isOpenInvitation(input.text);
-    const question = openStory ? openInvitationQuestion(locale) : input.text;
+    // After a cut answer, "go on" keeps its own path: the history says what was not heard and the planner resumes there.
+    const moreOnSubject = asksForMore && history.at(-1)?.cut !== true;
+    const question = openStory ? openInvitationQuestion(locale) : moreOnSubject ? moreQuestion(locale) : input.text;
     const contextDep = isContextDependent(question, locale, history);
     const lookup = retrievalText(question, history, locale);
     // History reaches the planner only for a question that needs it, so an independent question is read on its own.
@@ -559,11 +561,12 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       const window = { from: query.timeFrom, to: query.timeTo };
       pack = { ...retrieved, units: boostWindowUnits(retrieved.units, window) };
     }
-    if (openStory && priorSegmentIds.length > 0) {
+    if ((openStory || moreOnSubject) && priorSegmentIds.length > 0) {
       // An open story request is answered from a story not yet told this session, while one remains (C-G19).
+      // "Tell me more" is answered only from what has not been told; with nothing left it says so (C-G20).
       const told = new Set(priorSegmentIds);
       const fresh = pack.units.filter((unit) => !told.has(unit.segmentId));
-      if (fresh.length > 0) pack = { ...pack, units: fresh };
+      if (fresh.length > 0 || moreOnSubject) pack = { ...pack, units: fresh };
     }
     if (pack.units.length === 0) {
       return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("empty") }), route: decision.route, timings, suggestions: [], models });

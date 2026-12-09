@@ -354,6 +354,52 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(result.envelope.utterances.map((u) => u.text)).toEqual([expected]);
   });
 
+  it("plans a bare 'tell me more' against the earlier subject, from what was not told (C-G20)", async () => {
+    const told = "Our first cat was a grey kitten we called Mướp.";
+    const more = "Mướp slept on the rice sack every afternoon.";
+    const evidence = pack([unit({ unitId: "cat", text: told }), unit({ unitId: "cat2", text: more, segmentId: SEG_2 })]);
+    const historyRows = [
+      { request_id: "r0", input_text: "What was your first cat called?", output_envelope: { outcome: "ANSWER", utterances: [{ kind: "DIRECT", text: told, evidence: [{ segmentId: SEG }] }] } },
+    ];
+    const { router } = makeSpyRouter([
+      { payload: { results: [{ id: "p1", verdict: "answers", reason: "more about the cat" }], combinedVerdict: "answers" } },
+    ]);
+    const seen: Array<{ question: string; units: string[]; context: boolean }> = [];
+    const deps: TurnDeps = {
+      ...makeDeps({ router, evidence, historyRows }),
+      plan: async (input) => {
+        seen.push({ question: input.question, units: input.pack.units.map((item) => item.unitId), context: input.context.includes("first cat") });
+        return {
+          plan: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: more, support: [{ unitId: "cat2", quote: more }] })] },
+          provider: "test",
+          model: "test-model",
+        };
+      },
+    };
+    const result = await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-more-subject", text: "Tell me more.", locale: "en" });
+    expect(seen).toEqual([{ question: "Tell me more about the same subject as before. Only stories about that subject count.", units: ["cat2"], context: true }]);
+    expect(result.envelope.outcome).toBe("ANSWER");
+  });
+
+  it("says the stories say no more when everything on the subject was told (C-G20)", async () => {
+    const told = "Our first cat was a grey kitten we called Mướp.";
+    const evidence = pack([unit({ unitId: "cat", text: told })]);
+    const historyRows = [
+      { request_id: "r0", input_text: "What was your first cat called?", output_envelope: { outcome: "ANSWER", utterances: [{ kind: "DIRECT", text: told, evidence: [{ segmentId: SEG }] }] } },
+    ];
+    let planned = 0;
+    const deps: TurnDeps = {
+      ...makeDeps({ router: makeSpyRouter([]).router, evidence, historyRows }),
+      plan: async () => {
+        planned += 1;
+        return { plan: { outcome: "ABSTAIN", clipUnitId: null, propositions: [] }, provider: "test", model: "test-model" };
+      },
+    };
+    const result = await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-more-none", text: "Kể thêm đi", locale: "vi" });
+    expect(planned).toBe(0);
+    expect(result.envelope.utterances.map((u) => u.text)).toEqual(["Các câu chuyện không nói thêm về điều này."]);
+  });
+
   it("does not trigger stance repair on a non-tag question when relevance drops all lines", async () => {
     const line = "Our first cat was a grey kitten we called Mướp.";
     const evidence = pack([unit({ unitId: "cat", text: line })]);

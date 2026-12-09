@@ -27,7 +27,13 @@ const fullPack = {
 const history: PriorTurn[] = [{ question: "What did the river market sell?", answer: ["The river market sold mangoes on Sunday mornings, and I carried the basket for my mother."] }];
 const router = createRouter({ store: new RedisStateStore(redisKeyNamespace()), env: process.env as Record<string, string> });
 
-const cases = (process.env.PROBE_SET === "told"
+const cases = (process.env.PROBE_SET === "more" || process.env.PROBE_SET === "more-extra"
+  ? [
+      "Kể thêm về đúng chuyện lúc nãy. Chỉ những chuyện về đúng chuyện đó mới tính.",
+      "Kể thêm về đúng chuyện lúc nãy. Chỉ những chuyện về đúng chuyện đó mới tính.",
+      "Kể thêm về đúng chuyện lúc nãy. Chỉ những chuyện về đúng chuyện đó mới tính.",
+    ]
+  : process.env.PROBE_SET === "told"
   ? ["Tell me a story from your life.", "Kể cho con nghe một chuyện ngày xưa đi.", "Tell me a story from your life."]
   : process.env.PROBE_SET === "another"
   ? ["Tell me another story.", "Tell me something else.", "What else?", "Tell me a story.", "Kể chuyện khác đi.", "Còn gì nữa không?", "Tell me more."]
@@ -86,7 +92,11 @@ const cases = (process.env.PROBE_SET === "told"
 async function main() {
   for (const q of cases) {
     // PROBE_SET=told: the turn's filter for an open story request, with the market story (a1) already told.
-    const pack = process.env.PROBE_SET === "told" ? ({ ...fullPack, units: fullPack.units.filter((u) => u.unitId !== "a1") } as EvidencePack) : fullPack;
+    const more = process.env.PROBE_SET === "more" || process.env.PROBE_SET === "more-extra";
+    const extra = unit("a4", "At the market my mother always bargained for the fish, and the sellers called her by name.", "Sunday market", "1969");
+    const pack = more
+      ? ({ ...fullPack, units: [...fullPack.units.filter((u) => u.unitId !== "a1"), ...(process.env.PROBE_SET === "more-extra" ? [extra] : [])] } as EvidencePack)
+      : process.env.PROBE_SET === "told" ? ({ ...fullPack, units: fullPack.units.filter((u) => u.unitId !== "a1") } as EvidencePack) : fullPack;
     const locale = /[ạảãàáâăêôơưđ]/i.test(q) ? "vi" : "en";
     const ctx = isContextDependent(q, locale, history);
     const attempt = await planAnswer(router, { question: q, pack, context: ctx ? historyBlock(history) : "" }, { deadlineMs: 6000 });
