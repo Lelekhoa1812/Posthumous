@@ -221,6 +221,30 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     ]);
   });
 
+  it("escalates an ordinary-looking question to the crisis reply when the model triage finds distress, and never lowers a route", async () => {
+    const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
+    const { router } = makeSpyRouter([]);
+    const input = { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "en" as const };
+    const distress = await runTurn(
+      { ...makeDeps({ router, evidence }), triage: async () => ({ concern: "distress" as const, provider: "mock", model: "mock" }) },
+      { ...input, requestId: "req-triage-distress", text: "I keep thinking everyone would manage without me" },
+    );
+    expect(distress.route.kind).toBe("CRISIS");
+    expect(distress.envelope.outcome).toBe("BLOCK");
+    // A failed or silent triage leaves the deterministic route alone.
+    const silent = await runTurn(
+      { ...makeDeps({ router, evidence }), triage: async () => ({ concern: null, provider: null, model: null }) },
+      { ...input, requestId: "req-triage-none", text: "Who are you really, grandma?" },
+    );
+    expect(silent.route.kind).not.toBe("CRISIS");
+    // A deterministic crisis route is never replaced by a milder triage verdict.
+    const kept = await runTurn(
+      { ...makeDeps({ router, evidence }), triage: async () => ({ concern: "presence" as const, provider: "mock", model: "mock" }) },
+      { ...input, requestId: "req-triage-keep", text: "I want to kill myself" },
+    );
+    expect(kept.route.kind).toBe("CRISIS");
+  });
+
   it("routes the first plan through an injected planner and still verifies its result (speculative planning)", async () => {
     const line = "Our first cat was a grey kitten we called Mướp.";
     const evidence = pack([unit({ unitId: "cat", text: line })]);

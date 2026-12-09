@@ -29,3 +29,4 @@ export {
 export { chooseAnswerLanguage, textLanguage, isTranslatedProposition, quoteCaption } from "./language";
 export { planVoice, highRiskSpeech, questionReachesSpeak, exceedsSpokenCap, splitBreathGroups } from "./voice";
 export { renderQuote, hasDeixis, kinLabel, formatSourceDate, termConflicts } from "./frames";
+export { TRIAGE_DEADLINE_MS, TRIAGE_PROMPT, triageTurn, triageUserText, type TriageAttempt, type TriageConcern, type TriageFn } from "./triage";

@@ -26,6 +26,7 @@ import { answerEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
 import { groundFacts } from "./ground";
 import { applyRelevance, isTagQuestion, checkRelevance } from "./relevance";
 import { chooseAnswerLanguage, evidenceLanguages, languageCaption } from "./language";
+import { TRIAGE_DEADLINE_MS, type TriageConcern, type TriageFn } from "./triage";
 import { planAnswer, type PlanAttempt } from "./plan";
 import { extractQuery } from "./query";
 import * as retrieval from "./retrieve/index";
@@ -120,6 +121,11 @@ export type TurnDeps = {
    * started for exactly this question, pack and context. Repair calls always go to the planner.
    */
   plan?: (input: { question: string; pack: EvidencePack; context: string }, options: { signal: AbortSignal; deadlineMs: number }) => Promise<PlanAttempt>;
+  /**
+   * A model's second look at an ordinary question: distress, "what are you?" and "are you there?" phrased in ways the
+   * deterministic routes do not list. Escalate-only; absent means the deterministic routes alone decide.
+   */
+  triage?: TriageFn;
 };
 
 export type TurnInput = {
@@ -379,7 +385,27 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       return { snapshot: snap, subjectName: subject?.display_name ?? null };
     });
     const decision = await timedLocal("safety", () => classify(input.text));
-    const finish = async (result: TurnResult): Promise<TurnResult> => {
+    // A model's second look at an ordinary question, started now so it is ready long before the answer is (escalate-only).
+    const triagePromise: Promise<TriageConcern | null> | null =
+      deps.triage && (decision.route.kind === "MEMORIAL" || decision.route.kind === "NEUTRAL") && !isOpenInvitation(input.text) && !isMoreRequest(input.text)
+        ? deps
+            .triage({ text: input.text, locale }, { signal: stop.signal, deadlineMs: TRIAGE_DEADLINE_MS })
+            .then((attempt) => {
+              note("turn_triage", attempt.provider, attempt.model);
+              return attempt.concern;
+            })
+            .catch(() => null)
+        : null;
+    const finish = async (initial: TurnResult): Promise<TurnResult> => {
+      let result = initial;
+      if (triagePromise && (result.route.kind === "MEMORIAL" || result.route.kind === "NEUTRAL") && !stop.signal.aborted) {
+        const concern = await triagePromise;
+        // A neutral reply already answers "what are you?"; only distress outranks it.
+        if (concern && (result.route.kind === "MEMORIAL" || concern === "distress")) {
+          const route: Route = concern === "distress" ? { kind: "CRISIS" } : { kind: "NEUTRAL", reason: concern === "presence" ? "PRESENCE" : "CONSCIOUSNESS" };
+          result = { envelope: refusalEnvelope({ ...base, route, locale }), route, timings, suggestions: [], models };
+        }
+      }
       if (stop.signal.aborted) {
         await commitTurn(deps.run, claim, {
           envelope: packCommitted(result.envelope, result.suggestions),

@@ -97,7 +97,7 @@ All model calls pass through `@posthumous/router` with zero tools and strict out
 | Role | Pipeline Tasks | Thinking | Hedge | Ordered Provider Legs |
 |---|---|---|---|---|
 | `answer_plan` | `answer_planning` | `false` | `1000 ms` | 1. `gemini` (`gemini-3.5-flash-lite`, `reasoningEffort: "minimal"`) → 2. `nim` (`nemotron-3.5-lightning-30b-a3b`, `nemotron-3.5-bolt-e4b`, `nemotron-3.5-super-vl-120b-a12b`) → 3. `openrouter` free (unhedged fallback) |
-| `answer_verify` | `claim_verification`, `answer_relevance` | `false` | `700 ms` | 1. `gemini` (`gemini-3.5-flash-lite`, `reasoningEffort: "minimal"`) → 2. `nim` (`nemotron-3.5-super-vl-120b-a12b`, `nemotron-3.5-lightning-30b-a3b`, `poolside/laguna-xs-2.1`) |
+| `answer_verify` | `claim_verification`, `answer_relevance`, `turn_triage` | `false` | `700 ms` | 1. `gemini` (`gemini-3.5-flash-lite`, `reasoningEffort: "minimal"`) → 2. `nim` (`nemotron-3.5-super-vl-120b-a12b`, `nemotron-3.5-lightning-30b-a3b`, `poolside/laguna-xs-2.1`) |
 | `answer_style` | `style_composition` | `false` | None | 1. `gemini` (`gemini-3.5-flash`, `gemini-3.5-flash-lite`, `reasoningEffort: "minimal"`) → 2. `nim` (`nemotron-3.5-super-vl-120b-a12b`) |
 | `slm` | `claim_extraction`, `title` | `false` | None | 1. `nim` → 2. `openrouter` free → 3. `gemini` (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`) |
 | `llm` | Long reasoning | `true` | None | 1. `nim` → 2. `openrouter` free → 3. `gemini` (`gemini-3.5-flash`, `gemini-3.5-flash-lite`) |
