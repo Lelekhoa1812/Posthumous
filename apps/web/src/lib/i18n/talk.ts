@@ -41,6 +41,7 @@ export type TalkCopy = {
   close: string;
   checkWords: string;
   missed: string;
+  misheard: string;
   micBlocked: string;
   paused: string;
   suggestions: string;
@@ -98,6 +99,7 @@ const EN: TalkCopy = {
   close: "Close",
   checkWords: "Check the words, then send.",
   missed: "I didn't catch that. You can try again, or type.",
+  misheard: "Sorry, I may have misunderstood. Ask again in your own words, or pick one of these.",
   micBlocked: "The microphone is not available. You can type instead.",
   paused: "That question did not finish. Your words are still here.",
   suggestions: "You could ask",
@@ -169,6 +171,7 @@ const VI: TalkCopy = {
   close: "Đóng",
   checkWords: "Xem lại lời, rồi gửi.",
   missed: "Mình chưa nghe rõ. Bạn có thể nói lại, hoặc gõ.",
+  misheard: "Xin lỗi, có thể mình đã hiểu nhầm. Bạn hỏi lại bằng lời của bạn, hoặc chọn một câu bên dưới.",
   micBlocked: "Micro không dùng được. Bạn vẫn có thể gõ.",
   paused: "Câu hỏi này chưa hoàn tất. Lời của bạn vẫn còn đó.",
   suggestions: "Bạn có thể hỏi",

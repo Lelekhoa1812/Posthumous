@@ -538,6 +538,83 @@ export function isRepeatRequest(text: string, locale?: "en" | "vi"): boolean {
 }
 
 /**
+ * "That's not what I asked" with no new question in it. The last answer missed, and the words that follow carry
+ * nothing to look up, so sending them as a question made the memorial say "Their stories do not mention that"
+ * (found 2026-12-09 with a live planner probe). A correction that names what was meant ("No, I meant your father")
+ * is not matched: it goes through as a question. Whole short utterances only.
+ */
+const EN_COMPLAINTS = new Set([
+  "that's not what i asked",
+  "that is not what i asked",
+  "that's not what i meant",
+  "that is not what i meant",
+  "that's not what i was asking",
+  "that's not what i was asking about",
+  "that's not my question",
+  "that's not the question",
+  "that isn't what i asked",
+  "that isn't what i meant",
+  "not what i asked",
+  "not what i meant",
+  "i didn't ask that",
+  "i didn't ask about that",
+  "i did not ask that",
+  "wrong question",
+  "you misunderstood",
+  "you misunderstood me",
+  "you misheard",
+  "you misheard me",
+  "you didn't understand",
+  "you didn't understand me",
+  "you got me wrong",
+  "that's not it",
+  "that's not right",
+  "no that's not it",
+]);
+const VI_COMPLAINTS = new Set([
+  "không phải vậy",
+  "không phải thế",
+  "không phải ý tôi",
+  "không phải ý con",
+  "không phải ý mình",
+  "không phải ý em",
+  "không phải ý cháu",
+  "ý tôi không phải vậy",
+  "ý con không phải vậy",
+  "ý mình không phải vậy",
+  "ý em không phải vậy",
+  "ý cháu không phải vậy",
+  "tôi không hỏi vậy",
+  "con không hỏi vậy",
+  "mình không hỏi vậy",
+  "tôi không hỏi thế",
+  "con không hỏi thế",
+  "không phải câu tôi hỏi",
+  "không phải câu con hỏi",
+  "bạn hiểu sai rồi",
+  "bạn hiểu lầm rồi",
+  "hiểu sai rồi",
+  "hiểu lầm rồi",
+  "nghe nhầm rồi",
+  "bạn nghe nhầm rồi",
+]);
+const COMPLAINT_LEADS = new Set(["no", "nope", "sorry", "actually", "hmm", "oh", "uh", "um", "ơ", "à", "dạ", "không"]);
+
+export function isMisunderstandingComplaint(text: string): boolean {
+  const withoutEvents = stripNonSpeechEvents(text).replace(/[’‘]/g, "'");
+  if (!/\p{L}/u.test(withoutEvents)) return false;
+  const tokens = tokeniseTranscript(withoutEvents);
+  if (tokens.length === 0 || tokens.length > 9) return false;
+  const full = tokens.join(" ");
+  if (EN_COMPLAINTS.has(full) || VI_COMPLAINTS.has(full)) return true;
+  // One lead-in word ("no, that's not what I asked"; "dạ, không phải ý con").
+  const rest = tokens.slice();
+  if (rest.length > 1 && COMPLAINT_LEADS.has(rest[0]!)) rest.shift();
+  const core = rest.join(" ");
+  return core !== full && (EN_COMPLAINTS.has(core) || VI_COMPLAINTS.has(core));
+}
+
+/**
  * Where a repeat request ("sorry, what?", "nói lại đi") goes. Pure, so the Talk room's routing is unit-tested.
  * - replay_held / replay_local_pause: the request interrupted a held barge-in or a local pause; the interruption
  *   stands and the last answer replays from its start.

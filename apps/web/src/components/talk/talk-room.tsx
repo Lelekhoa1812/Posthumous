@@ -23,6 +23,7 @@ import {
   holdAction,
   isPauseCommand,
   repairRoute,
+  isMisunderstandingComplaint,
   type HoldState,
   isResumeCommand,
 } from "@/lib/talk/false-barge-in";
@@ -64,6 +65,8 @@ const DUCK_VOLUME = 0.25;
 const DUCK_RAMP_MS = 60;
 /** How long the "didn't catch that" status note stays visible before auto-clearing. */
 export const MISSED_NOTE_CLEAR_MS = 3000;
+/** The "may have misunderstood" note is a longer sentence, so it stays a little longer. */
+const MISGUIDED_NOTE_CLEAR_MS = 7000;
 /** Natural breath pause inserted between consecutive SPEAK lines in one answer (ms). */
 export const INTER_LINE_GAP_MS = 350;
 
@@ -586,18 +589,22 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       window.clearTimeout(missedNoteTimer.current);
       missedNoteTimer.current = null;
     }
-    setNote((current) => (current === copy.missed ? "" : current));
+    setNote((current) => (current === copy.missed || current === copy.misheard ? "" : current));
   }
 
-  function showMissedNote() {
+  function showTimedNote(text: string, clearMs: number) {
     if (missedNoteTimer.current !== null) {
       window.clearTimeout(missedNoteTimer.current);
     }
-    setNote(copy.missed);
+    setNote(text);
     missedNoteTimer.current = window.setTimeout(() => {
       missedNoteTimer.current = null;
-      setNote((current) => (current === copy.missed ? "" : current));
-    }, MISSED_NOTE_CLEAR_MS);
+      setNote((current) => (current === text ? "" : current));
+    }, clearMs);
+  }
+
+  function showMissedNote() {
+    showTimedNote(copy.missed, MISSED_NOTE_CLEAR_MS);
   }
 
   /** Short spoken cue when no answer audio has started after a wait. Catalogue words only, AI-labelled (mission C8). */
@@ -655,6 +662,28 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       return true;
     }
     return false;
+  }
+
+  /**
+   * "That's not what I asked" with nothing new to look up. The voice stops, as for any interruption (the heard position
+   * is kept for the next question), and a quiet on-screen note invites the listener to ask again. No question is sent, so
+   * the memorial never answers "their stories do not mention that" to a complaint. Returns true when handled.
+   */
+  function routeComplaint(text: string): boolean {
+    if (!isMisunderstandingComplaint(text)) return false;
+    const hasAnswer = exchanges.some((item) => item.status === "answered");
+    if (!hasAnswer) return false;
+    pendingSpokenTurnRef.current = null;
+    if (held.current) {
+      confirmBargeIn();
+    } else if (localPauseRef.current) {
+      settleLocalPause();
+    } else if (speaking !== null) {
+      bargeIn();
+      confirmBargeIn();
+    }
+    showTimedNote(copy.misheard, MISGUIDED_NOTE_CLEAR_MS);
+    return true;
   }
 
   /**
@@ -728,6 +757,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       }
       // 3b. Repair request ("sorry, what?", "nói lại đi"): replayed by routeRepair, no question is asked.
       if (routeRepair(text)) return;
+      // 3c. "That's not what I asked": the voice stops and a note invites a new question. Nothing is sent.
+      if (routeComplaint(text)) return;
       // 4. Real question/interruption: finalise any held or locally paused turn and submit to ask().
       const sttCommitMs = monotonicMs();
       if (pendingSpokenTurnRef.current) {
@@ -2370,6 +2401,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     event.preventDefault();
     const text = draft.trim();
     if (!text) return;
+    if (routeComplaint(text)) {
+      setDraft("");
+      return;
+    }
     unlockAudioForGesture();
     const requestId = unsent.current?.text === text ? unsent.current.requestId : newId();
     unsent.current = { text, requestId };

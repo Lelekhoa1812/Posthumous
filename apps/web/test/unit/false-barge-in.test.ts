@@ -5,6 +5,7 @@ import {
   isDecisiveInterruption,
   isNonSpeechTranscript,
   isPauseCommand,
+  isMisunderstandingComplaint,
   isRepeatRequest,
   isResumeCommand,
 } from "../../src/lib/talk/false-barge-in";
@@ -480,5 +481,42 @@ describe("acknowledgement phrases over the memorial's voice (2026-12-09)", () =>
       expect(isPauseCommand(sample, "vi"), `VI pause: ${sample}`).toBe(true);
     }
     expect(isPauseCommand("enough about the farm, tell me about school", "en")).toBe(false);
+  });
+});
+
+describe("misunderstanding complaints (no new question in them)", () => {
+  const complaints = [
+    "No, that's not what I asked.",
+    "That’s not what I meant.",
+    "You misunderstood me",
+    "Sorry, you misheard me.",
+    "Wrong question.",
+    "I didn't ask that",
+    "Actually, that's not what I was asking",
+    "Không phải vậy",
+    "Dạ, không phải ý con",
+    "Ý con không phải vậy.",
+    "Bạn hiểu sai rồi",
+    "Con không hỏi vậy",
+  ];
+  const questions = [
+    "No, I meant your father.",
+    "Sorry, I was asking about your father.",
+    "That's not what I asked about the war in 1975, though",
+    "What did you mean by that?",
+    "Không phải, ý tôi là cha bạn làm nghề gì",
+    "Tell me about the market",
+    "no",
+    "that's right",
+    "",
+  ];
+  it.each(complaints)("treats %j as a complaint", (text) => {
+    expect(isMisunderstandingComplaint(text)).toBe(true);
+  });
+  it.each(questions)("sends %j on as a question", (text) => {
+    expect(isMisunderstandingComplaint(text)).toBe(false);
+  });
+  it("is not a repeat request, so the two paths never both fire", () => {
+    for (const text of complaints) expect(isRepeatRequest(text)).toBe(false);
   });
 });
