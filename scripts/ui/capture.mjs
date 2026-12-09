@@ -58,6 +58,19 @@ const pages = [
   { key: "overview", path: `/app/m/${subjectId}`, state: full },
   { key: "voice", path: `/app/m/${subjectId}/voice`, state: full },
   { key: "talk", path: `/app/m/${subjectId}/talk`, state: full },
+  { key: "stories", path: `/app/m/${subjectId}/stories`, state: full },
+  { key: "stories-new", path: `/app/m/${subjectId}/stories/new`, state: full },
+  { key: "stories-review", path: `/app/m/${subjectId}/stories/review`, state: full },
+  { key: "stories-publish", path: `/app/m/${subjectId}/stories/publish`, state: full },
+  { key: "people", path: `/app/m/${subjectId}/people`, state: full },
+  { key: "disclosure", path: `/app/m/${subjectId}/people/disclosure`, state: full },
+  { key: "exports", path: `/app/m/${subjectId}/exports`, state: full },
+  { key: "security", path: "/app/security", state: full },
+  { key: "privacy", path: "/privacy", state: null },
+  { key: "terms", path: "/terms", state: null },
+  { key: "invite", path: "/invite/not-a-real-token", state: null },
+  { key: "vi-landing", path: "/vi", state: null },
+  { key: "vi-privacy", path: "/vi/privacy", state: null },
 ].filter((p) => !only || only.has(p.key));
 
 const states = new Map();
