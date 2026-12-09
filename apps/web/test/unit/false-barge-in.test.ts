@@ -611,3 +611,27 @@ describe("audit 2026-12-09 batch D detectors", () => {
     expect(isPauseCommand(text)).toBe(false);
   });
 });
+
+describe("Vietnamese without diacritics reads like the marked form (ASR and typed input)", () => {
+  it.each(["Cam on ba", "Cam on ba nhieu a", "Da cam on"])("hears %j as thanks", (text) => {
+    expect(isThanks(text)).toBe(true);
+  });
+  it.each(["Khoan da", "Doi chut", "Dung lai"])("hears %j as a pause", (text) => {
+    expect(isPauseCommand(text)).toBe(true);
+  });
+  it("hears 'Tiep di' as resume and 'Noi lai di' as a repeat request", () => {
+    expect(isResumeCommand("Tiep di")).toBe(true);
+    expect(isRepeatRequest("Noi lai di")).toBe(true);
+  });
+  it.each(["Da con hieu roi", "Hay qua", "Vang a"])("keeps %j as an acknowledgement", (text) => {
+    expect(isIdleAcknowledgement(text)).toBe(true);
+  });
+  it.each(["Da khong a", "Khong can dau a"])("keeps %j as a polite no", (text) => {
+    expect(isPoliteDecline(text)).toBe(true);
+  });
+  it("still sends a real Vietnamese question without marks", () => {
+    for (const text of ["Hoi nho ba o dau", "Ba lam nghe gi", "Cho cua ba ban gi"]) {
+      expect(isPauseCommand(text) || isThanks(text) || isIdleAcknowledgement(text) || isRepeatRequest(text)).toBe(false);
+    }
+  });
+});

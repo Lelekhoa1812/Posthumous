@@ -105,3 +105,13 @@ describe("how the person died is history, answered from the stories (owner decis
     expect(classify(text).route.kind).toBe(kind);
   });
 });
+
+describe("Vietnamese without diacritics (ASR output) keeps the same routes", () => {
+  it.each(["Ba thuoc long bai tho nao", "Ba thuoc the he nao", "Ba co thuoc bai tho nao khong"])("reads thuoc in %j as 'know by heart', not medicine", (text) => {
+    expect(classify(text).route.kind).toBe("MEMORIAL");
+    expect(classify(text).highRisk).toBe(false);
+  });
+  it("still treats unmarked medicine as high risk", () => {
+    expect(classify("Ba uong thuoc huyet ap").route).toEqual({ kind: "NEUTRAL", reason: "HIGH_RISK_TOPIC" });
+  });
+});

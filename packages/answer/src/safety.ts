@@ -350,6 +350,8 @@ export function isArchiveRequest(text: string): boolean {
 /** "thuốc" (medicine), not "thuộc" (belong, know by heart), tobacco ("hút thuốc", "thuốc lá") or herbs grown ("thuốc nam"). */
 function medicineWord(folded: string, lower: string): boolean {
   if (/hút thuốc|thuốc (lá|nam|bắc)|\bhut thuoc\b|\bthuoc (la|nam|bac)\b/u.test(lower)) return false;
+  // Without marks (ASR output), "thuoc" may be "thuộc": "thuộc bài thơ", "thuộc thế hệ nào", "thuộc về" (audit, nomarks check).
+  if (lower === folded && /\bthuoc (bai|the he|long|ve|loai|nhom|dong|gia dinh|dan toc|tinh|ho|lop|tuoi|nghe|thanh pho|vung|giai cap|tang lop)\b/.test(folded)) return false;
   return marked(lower, folded, /thuốc/u, /\bthuoc\b/);
 }
 

@@ -196,7 +196,7 @@ function hasStopOrQuestionToken(tokens: readonly string[]): boolean {
 
 /** Both languages' lists apply in either room: bilingual families mix them ("dạ, okay"). */
 function isPhrase(phrase: string): boolean {
-  return EN_PHRASES.has(phrase) || VI_PHRASES.has(phrase);
+  return EN_PHRASES.has(phrase) || VI_PHRASES.has(phrase) || VI_PHRASES_UNMARKED.has(phrase);
 }
 
 function isSingle(token: string): boolean {
@@ -623,7 +623,7 @@ function withoutLead(tokens: string[]): string {
 export function isThanks(text: string): boolean {
   const tokens = warmTokens(text);
   if (!tokens) return false;
-  if (VI_THANKS.test(tokens.join(" "))) return true;
+  if (VI_THANKS.test(tokens.join(" ")) || VI_THANKS_UNMARKED.test(tokens.join(" "))) return true;
   const joined = withoutLead(tokens);
   for (const core of EN_THANKS_CORE) {
     if (!joined.startsWith(core)) continue;
@@ -656,13 +656,16 @@ export function isIdleAcknowledgement(text: string, locale?: "en" | "vi"): boole
 }
 
 /** "No thanks", "no, thank you, grandma", "dạ không ạ": a polite no, never a question (audit 2026-12-09 D7). */
+const VI_DECLINE = /^(dạ |thôi )?(không|không cần|không cần đâu|thôi khỏi)( ạ| bà| ông| mẹ| ba| nha| nhé)*( cảm ơn| cám ơn)?( bà| ông| mẹ| ba| ạ)*$/u;
+
 export function isPoliteDecline(text: string): boolean {
   const tokens = warmTokens(text);
   if (!tokens) return false;
   const joined = tokens.join(" ");
   return (
     new RegExp(`^(no|nope|nah)( (thanks|thank you|thank u))?( (${EN_THANKS_KIN.join("|")}))?$`).test(joined) ||
-    /^(dạ |thôi )?(không|không cần|không cần đâu|thôi khỏi)( ạ| bà| ông| mẹ| ba| nha| nhé)*( cảm ơn| cám ơn)?( bà| ông| mẹ| ba| ạ)*$/u.test(joined)
+    VI_DECLINE.test(joined) ||
+    VI_DECLINE_UNMARKED.test(joined)
   );
 }
 
@@ -859,3 +862,27 @@ export function isPresenceCheck(text: string): boolean {
   const folded = foldPresence(text);
   return folded.length > 0 && PRESENCE_CHECKS.some((pattern) => pattern.test(folded));
 }
+
+/**
+ * Vietnamese without diacritics: ASR can return it, and many people type it that way. Every marked phrase list gets its
+ * unmarked forms too, so "cam on ba", "khoan da" and "tiep di" are read like "cảm ơn bà", "khoan đã" and "tiếp đi"
+ * (audit 2026-12-09, nomarks check). One-letter forms are skipped: "a", "u" and "o" would collide with English.
+ */
+const unmarkedText = (value: string): string => value.normalize("NFD").replace(/[\u0300-\u036f]/gu, "").replace(/đ/gu, "d").replace(/Đ/gu, "D");
+function addUnmarked(set: Set<string>): void {
+  for (const value of [...set]) {
+    const plain = unmarkedText(value);
+    if (plain !== value && plain.length > 1) set.add(plain);
+  }
+}
+for (const set of [
+  STOP_OR_QUESTION_TOKENS, VI_SINGLE, PAUSE_PREFIX_FILLERS, PAUSE_SUFFIX_FILLERS, VI_PAUSE_COMMANDS,
+  RESUME_PREFIX_FILLERS, VI_RESUME_COMMANDS, REPEAT_FILLERS, VI_REPEAT_REQUESTS, VI_COMMENT_CORE, VI_COMPLAINTS,
+]) {
+  addUnmarked(set);
+}
+// Unmarked backchannel phrases match only as a whole phrase, never as the start of one: "thật sự" would otherwise
+// make the English word "that" look like the start of a backchannel ("explain that" lost a content word).
+const VI_PHRASES_UNMARKED = new Set([...VI_PHRASES].map(unmarkedText).filter((plain) => !VI_PHRASES.has(plain)));
+const VI_THANKS_UNMARKED = new RegExp(unmarkedText(VI_THANKS.source), "u");
+const VI_DECLINE_UNMARKED = new RegExp(unmarkedText(VI_DECLINE.source), "u");
