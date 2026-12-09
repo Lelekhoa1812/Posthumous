@@ -93,7 +93,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T22 | Death-history questions answered from stories (C-G26, owner decision) | T21 | VERIFIED (CI green) | `packages/answer/src/safety.ts` | answer 830/830, services 322/322, evaluation 123/123, web 454/454 |
 | T23 | Span-level told tracking (C-G27, audit B10) | T22 | VERIFIED (CI green) | `packages/answer/src/context.ts`, `turn.ts` | answer 836/836, services 322/322, evaluation 123/123, web 454/454 |
 | T24 | Live probe of the newly planned routes (free tier, `PROBE_SET=newroutes`) | T23 | VERIFIED live 12/12: past forgiveness, death history, "are you really from…", "what should I know about…" answer from a matching unit and abstain when none matches | `packages/services/scripts/repair-live.ts` | no subject content printed |
-| T25 | Unmarked Vietnamese in routes and room detectors (C-G28) | T24 | VERIFIED (local; CI pending on push) | `packages/answer/src/safety.ts`, `apps/web/src/lib/talk/false-barge-in.ts` | answer 840/840, services 322/322, evaluation 123/123, web 467/467 |
+| T25 | Unmarked Vietnamese in routes and room detectors (C-G28) | T24 | VERIFIED (CI green) | `packages/answer/src/safety.ts`, `apps/web/src/lib/talk/false-barge-in.ts` | answer 840/840, services 322/322, evaluation 123/123, web 467/467 |
 
 ## Blockers (external)
 
