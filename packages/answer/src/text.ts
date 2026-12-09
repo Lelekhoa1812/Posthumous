@@ -7,6 +7,7 @@ export function fold(input: string): string {
     .normalize("NFD")
     .replace(FOLD_SKIP, "")
     .replace(/[đĐ]/g, "d")
+    .replace(/[’‘]/g, "'")
     .toLowerCase()
     .replace(/\s+/g, " ")
     .trim();

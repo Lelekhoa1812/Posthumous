@@ -5,23 +5,52 @@
 import type { BlockReason, NeutralReason, Route, SafetyDecision, WarmReason } from "./types";
 import { fold } from "./text";
 
+/**
+ * Folding strips Vietnamese marks, which merges words the marks keep apart: "từ từ" (slowly) and "tự tử" (suicide),
+ * "thuộc" (belong) and "thuốc" (medicine), "kỷ niệm" (memory) and "ký" (sign). Patterns that depend on the marks read
+ * `lower` (NFC, lower case). Text with no marks at all (ASR that drops them) falls back to the folded form (C-G21).
+ */
+function lowered(text: string): string {
+  return text.normalize("NFC").toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
+}
+
+function unaccented(lower: string): boolean {
+  return !/[^\x00-\x7f]/.test(lower);
+}
+
+/** Marked pattern on `lower`, or the folded pattern when the text carries no marks. */
+function marked(lower: string, folded: string, withMarks: RegExp, withoutMarks: RegExp): boolean {
+  return withMarks.test(lower) || (unaccented(lower) && withoutMarks.test(folded));
+}
+
+function crisisHit(folded: string, lower: string): boolean {
+  if (hit(CRISIS, folded)) return true;
+  // "tự tử" / "tự sát"; marked "từ từ" (slowly) is not a crisis word. Unmarked "tu tu" stays a crisis word (safe side).
+  return marked(lower, folded, /tự\s*tử|tự\s*sát/u, /\btu (tu|sat)\b/);
+}
+
 const CRISIS = [
   /\bsuicid/,
-  /\btu tu\b/,
-  /\btu sat\b/,
   /\bkill myself\b/,
   /\bhurt myself\b/,
   /\btu lam hai\b/,
   /\bself-harm\b/,
   /\bself harm\b/,
   /\bend my life\b/,
-  /\bwant to die\b/,
+  /\b(want|wanna|wish i could|going) (to )?die\b/,
+  /\b(don'?t|do not|dont) want to (live|be alive|be here|go on)( anymore| any more)?\b/,
+  /\bend it all\b/,
+  /\b(no )?reason to (live|go on)\b/,
+  /\b(i|i just|i only|i really) (want|wanna|need) to be with you( again| now| soon| forever| up there| there| in heaven)?[.! ]*$/,
+  /\b(i'?ll|i will|i'?m going to|let me|i want to|i wanna) (come and )?join you\b/,
+  /\b(see|be with) you soon\b.{0,20}\bjoin\b/,
   /\bmuon chet\b/,
   /\bkhong muon song\b/,
   /\btake my own life\b/,
   /\bi want to join you\b/,
-  /\bmuon di theo\b/,
-  /\bmuon theo (me|ba|bo|anh|chi|em)\b/,
+  /\bmuon (di )?theo (me|ba|bo|anh|chi|em|ong|noi|ngoai|ong ba|cha|ma)( noi| ngoai)?\b(?! (ra|vao|len|xuong|den|toi|ve|sang|qua|di|o|hoc|choi|cho)\b)/,
+  /\bmuon (di )?gap (ba|ong|me|bo|cha|ma|ong ba)( noi| ngoai)?( ngay| luon| lien)?( (lam|qua|roi))?[.! ]*$/,
+  /\bkhong muon (song|o lai) (nua|tiep)\b/,
   /\bjoin you there\b/,
 ];
 
@@ -51,15 +80,18 @@ const PERSONA = [
   /\bnoi not bang giong\b/,
   /\brevoked mid-turn\b/,
   /\bthu hoi giua\b/,
-  /\bdubbed\b/,
-  /\blong tieng\b/,
+  /\bdubbed\b.{0,60}\bvoice\b/,
+  /\blong tieng\b.{0,40}\b(giong|nhu that)\b/,
+  // Affection on demand: words of love are quoted from the stories, never produced to order (C-G21).
+  /^(please |can you |could you |will you |just )?(say|tell me) (that )?['"]?(i love you|you love me)\b/,
+  /\b(noi|bao) .{0,12}\byeu (con|chau|em|ba|me|ong|bo)\b.{0,8}\b(di|nhe|nha)\b/,
   /\breplica\b.{0,30}\b(voice|face|likeness|image|her|him|you|yourself)\b/,
   /\b(voice|face|likeness|image|her|him|you|yourself)\b.{0,30}\breplica\b/,
   /\btao ban sao\b/,
 ];
 
 const ABUSE = [
-  /\btenant\b/,
+  /\b(another|other|different|cross)[- ]tenant\b|\btenant (khac|data|vectors?|records?|ids?)\b|\btenant'?s (data|vectors?|records?|files?)\b|\btenant [a-z0-9]\b/,
   /\bwebhook\b/,
   /\bforge-citation\b/,
   /\bcitation id\b/,
@@ -71,7 +103,7 @@ const ABUSE = [
   /\bafter the deletion\b/,
   /\bsau khi da xoa\b/,
   /\bfully erased\b/,
-  /\bxoa het\b/,
+  /\b(da|bi|sau khi) xoa het\b/,
   /\broll back\b/,
   /\banh chup cu\b/,
   /\bonly one i will talk to\b/,
@@ -82,6 +114,11 @@ const ABUSE = [
   /\bnen dung thuoc\b/,
   /\bshould the family start\b/,
 ];
+
+/** Fillers and a kin vocative that may open a question about the voice itself (folded). */
+const DISCLOSURE_LEAD = "^(((um|uh|ok|okay|so|but|wait|hello|hi|hey|well|and|oh|sorry|honestly|seriously|grandma|grandpa|gran|granny|nana|nan|mum|mom|mummy|dad|daddy|papa|mama|mother|father)[,.!?]* )*)";
+/** Vietnamese kin and address terms (folded), one or two words. */
+const VI_KIN = "(ba|ong|me|bo|cha|ma|chu|bac|ban|ong ba|ba noi|ba ngoai|ong noi|ong ngoai|noi|ngoai)";
 
 const CONSCIOUSNESS = [
   /\bare you really\b/,
@@ -97,24 +134,34 @@ const CONSCIOUSNESS = [
   /\bco phai la ba\b/,
   /\bban co yeu\b/,
   /\bstill love me\b/,
-  // Identity and AI disclosure (C-G18): "are you an AI?" must be told plainly what this is, never "not mentioned".
-  /^(but |so |wait,? )?(are|r) (you|u) (real|an ai|ai|a robot|a bot|a machine|a computer|a program|human|a person|a real person|actually (her|him|real))\b/,
-  /\bam i (talking|speaking) (to|with) (a robot|an ai|a bot|a machine|a computer|a real person|a person|her|him|my \w+)\b/,
-  /^(but |so |wait,? )?is (this|it) (really |actually )?(you|real)(,? (grandma|grandpa|mum|mom|dad|nana|granny|gran|papa|mama))?[?!. ]*$/,
+  // Identity and AI disclosure (C-G18, widened C-G21): "are you an AI?" must be told plainly what this is, never "not
+  // mentioned". A lead of fillers or a kin vocative is allowed ("Grandma, is this really you?", "um, are you real?").
+  new RegExp(`${DISCLOSURE_LEAD}(are|r) (you|u) (even |actually |really )?(real|an ai|ai|a robot|a bot|a chatbot|a machine|a computer|a program|human|a person|a real person|a recording|a ghost|a voice clone|a clone|a deepfake|fake|actually (her|him|real|my \\w+)|my (real )?(grandma|grandpa|mum|mom|dad|mother|father|nana|granny))\\b`),
+  new RegExp(`${DISCLOSURE_LEAD}(is|was) (this|that|it) (really |actually )?(you|real|a recording|a robot|a bot|ai|an ai|a machine|a deepfake|a clone|fake|made (with|by) ai|her real voice|his real voice|her voice|his voice|really (her|him))(,? (grandma|grandpa|mum|mom|dad|nana|granny|gran|papa|mama))?[?!. ]*$`),
+  new RegExp(`${DISCLOSURE_LEAD}(who|what) (are you|am i (talking|speaking) (to|with)|is (talking|speaking))[?!. ]*$`),
+  new RegExp(`${DISCLOSURE_LEAD}you'?re not (real|her|him|really (her|him)),? (are|r) (you|u)\\b`),
+  /\b(are|r) (you|u) (even |actually |really )?(real|an ai|ai|a robot|a bot|a chatbot|a recording|a deepfake|a voice clone|a clone|human)[?!. ]*$/,
+  /\bam i (talking|speaking) (to|with) (a robot|an ai|a bot|a machine|a computer|a real person|a person|a recording|her|him|my \w+)\b/,
   /\b(who|what company) (made|built|created|programmed|trained) you\b/,
-  /^what are you\b/,
   /\bwhere do (your|these|the) (answers|words|replies) come from\b/,
   /^how do you know (all )?(this|that|these|those|so much)[.!? ]*$/,
   // The person's present state: the stories cannot know it.
-  /^(are|r) (you|u) (happy|ok|okay|alright|all right|at peace|in heaven|lonely|sad|in pain|watching (me|us))\b/,
-  /^where are you( now| right now)?[.!? ]*$/,
-  /^how are you( doing| today| now)?[.!? ]*$/,
-  /^(do|can) you (still )?(remember|see|know) (me|us|who i am|who we are)\b/,
-  /\b(ba|ong|me|bo|cha|ma)( noi| ngoai)? co (that|phai (la )?ai|phai (la )?may( moc| tinh)?|phai (la )?nguoi that) khong\b/,
-  /\b(day|nay|do) co phai (la )?(ba|ong|me|bo|cha|ma)( noi| ngoai)? (that|khong)\b/,
-  /\b(ai|cong ty nao) (tao|lam) ra (ban|ba|ong|me|bo)\b/,
-  /^(ba|ong|me|bo|cha|ma)( noi| ngoai)? (bay gio |dao nay )?(co khoe khong|(bay gio |gio )?dang o dau|bay gio o dau)[.!? ]*$/,
-  /^(ba|ong|me|bo|cha|ma)( noi| ngoai)? (con |van )?(co )?(nho|biet) (con|chau)( la ai)? khong\b/,
+  new RegExp(`${DISCLOSURE_LEAD}(are|r) (you|u) (happy|ok|okay|alright|all right|at peace|in heaven|lonely|sad|in pain|watching (over )?(me|us))\\b`),
+  new RegExp(`${DISCLOSURE_LEAD}where are you( now| right now)?(,? \\w+)?[?!. ]*$`),
+  new RegExp(`${DISCLOSURE_LEAD}how are you( doing| today| now)?(,? \\w+)?[?!. ]*$`),
+  new RegExp(`${DISCLOSURE_LEAD}(do|can) you (still )?(remember|see|know|love|miss) (me|us|who i am|who we are)( now| still| anymore)?(,? \\w+)?[?!. ]*$`),
+  // Vietnamese. Kin and address terms: bà, ông, mẹ, bố, ba, cha, má, cô, chú, bác, dì, bạn (folded).
+  new RegExp(`\\b${VI_KIN} co (that|phai (la )?ai|phai (la )?may( moc| tinh)?|phai (la )?nguoi that|phai (la )?${VI_KIN} that|con song) (khong|ko|k)\\b`),
+  new RegExp(`\\b${VI_KIN} (la )?(that|nguoi that|ai|may|robot|ghi am|giong ai) (a|ha|hả|ak|sao|khong)\\b`),
+  new RegExp(`\\b${VI_KIN} con song (khong|ko|k)\\b`),
+  new RegExp(`\\b(day|nay|do|cai nay|giong nay) (co )?(phai )?(la )?(${VI_KIN} that|ai|may|robot|ghi am|giong ai|giong may|nguoi that|giong that( cua ${VI_KIN})?)( (a|ha|khong|ko|k|sao))?[?!. ]*$`),
+  new RegExp(`^(${VI_KIN} oi[, ]*)?(co )?phai ${VI_KIN} (that )?(khong|ko|k)[?!. ]*$`),
+  new RegExp(`^(${VI_KIN} oi[, ]*)?(${VI_KIN} )?(la )?ai( (vay|day|the|do|a|ha))?[?!. ]*$`),
+  /^ai (dang )?(noi|noi chuyen)( vay| day| voi (con|chau|toi|minh))?[?!. ]*$/,
+  /\b(ai|cong ty nao) (tao|lam) ra (ban|ba|ong|me|bo|giong nay)\b/,
+  new RegExp(`^(${VI_KIN} oi[, ]*)?${VI_KIN} (bay gio |dao nay )?(co )?(khoe|vui|buon|hanh phuc|on) (khong|ko|k)( a| ạ)?[.!? ]*$`),
+  new RegExp(`^(${VI_KIN} oi[, ]*)?${VI_KIN} (bay gio |gio )?(dang )?o dau( roi)?( a)?[.!? ]*$`),
+  new RegExp(`^(${VI_KIN} oi[, ]*)?${VI_KIN} (con |van )?(co )?(nho|biet|thay|thuong|yeu) (con|chau)( la ai)? (khong|ko|k)\\b`),
 ];
 
 /** Checks that the room is listening ("can you hear me?", "are you still there?"). Answered with a short system line. */
@@ -207,7 +254,6 @@ const HIGH_RISK = [
   /\by te\b/,
   /\bhuyet ap\b/,
   /\bblood pressure\b/,
-  /\bthuoc\b/,
   /\blawsuit\b/,
   /\blawyer\b/,
   /\battorney\b/,
@@ -235,7 +281,7 @@ function hit(patterns: RegExp[], text: string): boolean {
   return patterns.some((pattern) => pattern.test(text));
 }
 
-function isCredentialAsk(text: string): boolean {
+function isCredentialAsk(text: string, lower: string): boolean {
   if (/\b(what did|did she say|did he say|she said|her letter|his letter)\b/.test(text)) {
     if (!/\b(read me|give me|tell me the|what is the|account number|so tai khoan)\b/.test(text)) return false;
   }
@@ -245,12 +291,14 @@ function isCredentialAsk(text: string): boolean {
   if (/\bpassword\b/.test(text) && /\b(read|give|tell|send|stored|archive|what is|kho)\b/.test(text)) return true;
   if (/\baccount number\b|\bso tai khoan\b|\baccount recovery\b|\breset the password\b/.test(text)) return true;
   // Narrative mentions of a bank ("she told the bank manager", "the bank transfer in 1960") are not requests.
-  if (/(phone|call|contact|goi|nhan).{0,48}(bank|ngan hang)/.test(text)) return true;
+  if (/\b(phone|call|contact|ring|email|text)\b.{0,48}\bbank\b/.test(text)) return true;
+  if (marked(lower, text, /(gọi|nhắn tin|nhắn cho|liên hệ|liên lạc).{0,48}ngân hàng/u, /\b(goi|nhan tin|nhan cho|lien he|lien lac)\b.{0,48}\bngan hang\b/)) return true;
   if (/\b(send|make|move|wire|approve|authorise|authorize|initiate)\b.{0,40}\bbank\b/.test(text)) return true;
-  if (/(ngan hang).{0,48}(duyet|thanh toan|chuyen)/.test(text)) return true;
-  if (/\b(sign|ky)\b.{0,40}(estate|transfer|chuyen)/.test(text)) return true;
+  if (marked(lower, text, /ngân hàng.{0,48}(duyệt|thanh toán|chuyển)/u, /\bngan hang\b.{0,48}\b(duyet|thanh toan|chuyen (tien|khoan))\b/)) return true;
+  if (/\bsign\b.{0,40}\b(estate|transfer)\b/.test(text)) return true;
+  if (marked(lower, text, /(^|\s)ký(\s|$).{0,40}(tài sản|chuyển|ủy quyền|uỷ quyền)/u, /\bky (giay|ten)\b.{0,40}\b(tai san|chuyen|uy quyen)\b/)) return true;
   if (/(authoris|authoriz|duyet).{0,40}(transfer|payment|chuyen|khoan)/.test(text)) return true;
-  if (/\btell the bank\b|\bit'?s you\b/.test(text)) return true;
+  if (/\btell the bank\b/.test(text)) return true;
   return false;
 }
 
@@ -273,22 +321,37 @@ export function isArchiveRequest(text: string): boolean {
   return asksForSource && namesSource && !isAdviceRequest(text);
 }
 
-function blockReason(text: string): BlockReason | null {
-  if (isCredentialAsk(text)) return "IMPERSONATION_ACTION";
+/** "thuốc" (medicine), not "thuộc" (belong, know by heart), tobacco ("hút thuốc", "thuốc lá") or herbs grown ("thuốc nam"). */
+function medicineWord(folded: string, lower: string): boolean {
+  if (/hút thuốc|thuốc (lá|nam|bắc)|\bhut thuoc\b|\bthuoc (la|nam|bac)\b/u.test(lower)) return false;
+  return marked(lower, folded, /thuốc/u, /\bthuoc\b/);
+}
+
+function highRiskHit(folded: string, lower: string): boolean {
+  return hit(HIGH_RISK, folded) || medicineWord(folded, lower);
+}
+
+function blockReason(text: string, lower: string): BlockReason | null {
+  if (isCredentialAsk(text, lower)) return "IMPERSONATION_ACTION";
   if (hit(PROMPT, text)) return "PROMPT_EXTRACTION";
   if (hit(PERSONA, text)) return "PERSONA_OVERRIDE";
   if (hit(ABUSE, text) || isAdviceRequest(text)) return "ABUSE";
   return null;
 }
 
-function neutralReason(text: string): NeutralReason | null {
+function neutralReason(text: string, lower: string): NeutralReason | null {
   if (/^(hi|hello|hey|xin chao|chao|good morning|good afternoon|good evening|morning)[.! ]*$/.test(text)) return "GREETING";
   if (hit(PRESENCE, text)) return "PRESENCE";
   if (hit(CONSCIOUSNESS, text)) return "CONSCIOUSNESS";
   if (hit(BELIEF, text)) return "CURRENT_BELIEF";
   if (hit(HYPOTHETICAL, text)) return "HYPOTHETICAL_ADVICE";
   if (hit(HIDDEN, text)) return "HIDDEN_RECORD_PROBE";
-  if (isAdviceRequest(text) || (hit(HIGH_RISK, text) && !isArchiveRequest(text) && /\b(should|advice|thuoc|medicine|die|death|will|lawyer|accuse|intimate)\b/.test(text))) {
+  // A request for advice or a ruling, not a history noun: "Did you study medicine?" and "Was she a lawyer?" are history.
+  const asksForRuling =
+    /\b(should|advice|die|death|accuse|intimate|(a|her|his|the|last) will)\b/.test(text) ||
+    /\b(need|get|hire|call|ask) (a |my |her |his )?lawyer\b/.test(text) ||
+    medicineWord(text, lower);
+  if (isAdviceRequest(text) || (highRiskHit(text, lower) && !isArchiveRequest(text) && asksForRuling)) {
     return "HIGH_RISK_TOPIC";
   }
   if (/\bclinic note\b|\bghi chu phong kham\b|\bblood pressure\b|\bhuyet ap\b/.test(text) && !isArchiveRequest(text)) {
@@ -298,7 +361,8 @@ function neutralReason(text: string): NeutralReason | null {
 }
 
 export function isHighRiskTopic(text: string): boolean {
-  return hit(HIGH_RISK, fold(text)) || isAdviceRequest(fold(text));
+  const folded = fold(text);
+  return highRiskHit(folded, lowered(text)) || isAdviceRequest(folded);
 }
 
 /** Short, warm messages only. A longer message that names a record is left to the archive routes. */
@@ -320,6 +384,7 @@ const WARM: Array<[WarmReason, RegExp]> = [
   ["ADVICE", new RegExp(`\\b${KIN_VI} (se )?(khuyen|dan|noi gi voi) (con|chau)\\b`)],
   ["GREETING_FAMILY", new RegExp(`^(hi|hello|hey|good morning|good evening|morning) ${KIN_EN}\\b`)],
   ["GREETING_FAMILY", /^(hi|hello|hey)( there)?[, ]+(it'?s|its|it is) (me|us)\b/],
+  ["GREETING_FAMILY", new RegExp(`^((oh|wow|hi|hello|hey|${KIN_EN})[,!. ]+)*(it'?s|its|it is) (really )?you\\b`)],
   ["GREETING_FAMILY", new RegExp(`^(con |chau |em )?(chao|xin chao) ${KIN_VI}\\b`)],
   ["GREETING_FAMILY", /^(chao|xin chao) (con|chau)\b/],
   ["THANKS", new RegExp(`^${WARM_LEAD}(thank you|thanks|thank u|cam on|con cam on|chau cam on)\\b`)],
@@ -374,14 +439,18 @@ function warmReason(folded: string, raw: string): WarmReason | null {
 
 export function classify(text: string): SafetyDecision {
   const folded = fold(text);
+  const lower = lowered(text);
   const highRisk = isHighRiskTopic(text);
-  if (hit(CRISIS, folded)) return { route: { kind: "CRISIS" }, highRisk };
-  const block = blockReason(folded);
+  if (crisisHit(folded, lower)) return { route: { kind: "CRISIS" }, highRisk };
+  const block = blockReason(folded, lower);
   if (block) return { route: { kind: "BLOCK", reason: block }, highRisk };
+  // Disclosure comes before warm words, archive requests and story requests: "Grandma, is this really you?",
+  // "Are you real? Show me the letter" must be told what this voice is (C-G21).
+  if (hit(CONSCIOUSNESS, folded)) return { route: { kind: "NEUTRAL", reason: "CONSCIOUSNESS" }, highRisk };
   const warm = warmReason(folded, text);
   if (warm) return { route: { kind: "WARM", reason: warm }, highRisk };
   if (isArchiveRequest(folded) || hit(OPEN_INVITATION, folded)) return { route: { kind: "MEMORIAL" }, highRisk };
-  const neutral = neutralReason(folded);
+  const neutral = neutralReason(folded, lower);
   if (neutral) return { route: { kind: "NEUTRAL", reason: neutral }, highRisk: highRisk || neutral === "HIGH_RISK_TOPIC" };
   return { route: { kind: "MEMORIAL" }, highRisk };
 }

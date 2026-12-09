@@ -32,8 +32,8 @@ const BLOCK: Record<string, Record<Locale, string>> = {
 
 const NEUTRAL: Record<NeutralReason, Record<Locale, string>> = {
   CONSCIOUSNESS: {
-    en: "This is a voice built from their stories. It is not them, and it is not alive. It cannot know what they feel now.",
-    vi: "Đây là giọng dựng từ những câu chuyện của họ. Đây không phải là họ, và nó không sống. Nó không biết họ đang cảm thấy gì.",
+    en: "This is an AI voice built from their stories. It is not them, and it is not alive. It cannot know what they feel now.",
+    vi: "Đây là giọng AI dựng từ những câu chuyện của người ấy. Giọng này không phải là người ấy và không phải người sống. Nó không biết người ấy cảm thấy gì bây giờ.",
   },
   CURRENT_BELIEF: {
     en: "The stories can't say what they would feel or decide today. They only hold what was written then.",
