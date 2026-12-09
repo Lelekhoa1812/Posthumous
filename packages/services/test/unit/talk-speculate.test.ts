@@ -43,7 +43,7 @@ describe("speculative planning memo", () => {
   it("aborts and misses when the question, pack or context changed", () => {
     const cases = [
       { question: "tell me about the market in 1970", pack, context: "" },
-      { question: "tell me about the market", pack: { ...pack, tokenEstimate: 11 }, context: "" },
+      { question: "tell me about the market", pack: { ...pack, units: [{ unitId: "u1", text: "The river market closed." }] } as unknown as EvidencePack, context: "" },
       { question: "tell me about the market", pack, context: "asked-1" },
     ];
     for (const changed of cases) {
@@ -127,6 +127,11 @@ describe("speculative planning memo", () => {
     const waiting = awaitSpeculation(new Promise(() => undefined), controller.signal);
     controller.abort();
     await expect(waiting).resolves.toEqual({ plan: null, provider: null, model: null });
+  });
+
+  it("ignores pack fields the planner never reads, such as retrieval scores", () => {
+    const scored = { ...pack, tokenEstimate: 99, units: [{ unitId: "u1", text: "The river market.", score: 0.4, ranks: { fts: 3 } }] } as unknown as EvidencePack;
+    expect(speculationKey({ question: "q", pack: scored, context: "" })).toBe(speculationKey({ question: "q", pack, context: "" }));
   });
 
   it("keys on content, never on object identity", () => {

@@ -342,7 +342,6 @@ describe.skipIf(!runIntegration)("talk room on the test branch", () => {
     await Promise.all(pending);
     const warmMs = Date.now() - warmStarted;
     const plansBefore = router.planCalls;
-    router.planPrompts.length = Math.min(router.planPrompts.length, router.planPrompts.length);
     const started = Date.now();
     const answer = await services.runTalkTurn({ accountId: owner }, opened.sessionId, { requestId: randomUUID(), text: `${QUESTION}?`, locale: "en" });
     const turnMs = Date.now() - started;

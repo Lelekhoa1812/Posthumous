@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { EvidencePack, PlanAttempt } from "@posthumous/answer";
+import { plannerUserText, type EvidencePack, type PlanAttempt } from "@posthumous/answer";
 
 /**
  * Speculative answer planning (owner decision 2026-12-09).
@@ -68,13 +68,15 @@ function sha(value: string): string {
 }
 
 /**
- * Hashes of what the planner reads. The pack goes through a JSON round trip first because the turn hands the
- * planner a JSON copy of the retrieved pack.
+ * Hashes of what the planner reads. The pack is hashed as the planner sees it (unit ids, metadata, text,
+ * claims, conflicts and their order), not as raw JSON: retrieval scores and ranks, which the planner never
+ * reads, can differ between the warm pack and the turn's own copy (seen on the test branch, 2026-12-09).
+ * The verifier still checks a reused plan against the turn's pack.
  */
 function keyParts(input: SpeculationInput): KeyParts {
   return {
     question: sha(normaliseQuestion(input.question)),
-    pack: sha(JSON.stringify(JSON.parse(JSON.stringify(input.pack)) as unknown)),
+    pack: sha(plannerUserText("", input.pack)),
     context: sha(input.context),
   };
 }
