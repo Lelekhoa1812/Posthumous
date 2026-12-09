@@ -19,6 +19,7 @@ export {
   historyBlock,
   isContextDependent,
   priorSegmentIdsFrom,
+  isMoreRequest,
   priorTurnsFrom,
   retrievalText,
   type HeardSpan,

@@ -35,6 +35,18 @@ const EN_CONTINUE = /^(and|then|so|but|also|ok so|okay so)\b|\b(after that|befor
 /** Vietnamese is matched with its diacritics: folded, "còn" (and) is "con" (child) and "họ" (they) is "hồ" (lake). */
 const VI_CONTINUE = /^(còn|rồi|thế|vậy)(?=\s|$)|(^|\s)(rồi sau đó|sau đó|trước đó|thì sao|thế còn|kể thêm|kể tiếp|nói thêm|còn gì nữa|tại sao vậy|vì sao vậy|sao vậy|sao nữa|tiếp đi|nói tiếp|còn nữa không|xong rồi sao)(?=\s|$)/u;
 
+/**
+ * A bare request for more on the topic just answered ("what else?", "tell me more", "còn gì nữa không?"). When the
+ * stories hold nothing further, the listener hears that they say no more about it, not that they never mention it (C-G20).
+ */
+const EN_MORE = /^(and |so |ok |okay )?(what else|anything else|tell me more|more|more please|go on|keep going|and then|then what|what happened next|what happened after that|more about that|continue|is there more|anything more)( please)?[?!. ]*$/;
+const VI_MORE = /^(dạ |vậy |thế )?(còn gì nữa( không)?|còn gì khác( không)?|còn nữa không|kể thêm( đi| nữa| nữa đi)?|kể tiếp( đi)?|rồi sao( nữa)?|rồi sau đó( thì sao)?|sau đó thì sao|tiếp đi|nói tiếp( đi)?|nói thêm( đi)?)( ạ| nhé| nha)?[?!. ]*$/u;
+
+export function isMoreRequest(text: string): boolean {
+  const trimmed = text.normalize("NFC").toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
+  return EN_MORE.test(trimmed) || VI_MORE.test(trimmed);
+}
+
 /** Third-person reference. It needs an antecedent outside the question unless the question names someone itself. */
 const EN_PRONOUN = /\b(he|him|his|she|her|hers|they|them|their)\b/;
 const VI_PRONOUN = /(^|\s)(ông ấy|bà ấy|anh ấy|chị ấy|cô ấy|chú ấy|bác ấy|dì ấy|em ấy|người đó|người ấy|họ)(?=\s|$)/u;

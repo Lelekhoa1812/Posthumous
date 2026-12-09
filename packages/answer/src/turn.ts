@@ -32,7 +32,7 @@ import * as retrieval from "./retrieve/index";
 import { classify, isOpenInvitation } from "./safety";
 import { suggestQuestions } from "./suggest";
 import { composeStyle, presentLines, type LineSource, type StyleContext } from "./style";
-import { listenerMiss, openInvitationQuestion, stoppedLine } from "./templates";
+import { listenerMiss, openInvitationQuestion, stoppedLine, unknownLine } from "./templates";
 import type { AnswerPlan, EvidencePack, Locale, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope, VerifiedProposition, WarmReason } from "./types";
 import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type VerifyResult } from "./verify";
 import { withDeadline } from "./deadline";
@@ -41,6 +41,7 @@ import {
   historyBlock,
   isContextDependent,
   priorSegmentIdsFrom,
+  isMoreRequest,
   priorSpokenQuotes,
   priorTurnsFrom,
   retrievalText,
@@ -470,6 +471,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
 
     const [historyRows, history] = await Promise.all([historyRowsPromise, historyPromise]);
     // "What can I ask?" is planned as an open request for one of the person's stories (C-G18); it used to abstain.
+    const asksForMore = history.length > 0 && isMoreRequest(input.text);
+    const miss = (why: "empty" | "insufficient") => (asksForMore ? unknownLine(locale) : listenerMiss(locale, why));
     const openStory = isOpenInvitation(input.text);
     const question = openStory ? openInvitationQuestion(locale) : input.text;
     const contextDep = isContextDependent(question, locale, history);
@@ -540,7 +543,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       }
     });
     if (retrieved === null) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: [], models });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: [], models });
     }
     seenPack = retrieved;
     let pack = retrieved;
@@ -563,7 +566,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       if (fresh.length > 0) pack = { ...pack, units: fresh };
     }
     if (pack.units.length === 0) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "empty") }), route: decision.route, timings, suggestions: [], models });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("empty") }), route: decision.route, timings, suggestions: [], models });
     }
 
     if (stop.signal.aborted) return await finish(stopped());
@@ -578,7 +581,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     let plan: AnswerPlan | null = first.plan;
     let planProvider: string | null = first.provider;
     if (!plan) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: "plan" });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: "plan" });
     }
 
     let verified = verifyPlan(plan, pack, { highRisk: decision.highRisk });
@@ -635,7 +638,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, question) };
     let grounded = groundFacts({ question: question, pack, propositions: verified.propositions });
     if (grounded.abstain) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: "grounding" });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: "grounding" });
     }
     verified = { ...verified, propositions: grounded.propositions };
     if (grounded.textClip && grounded.clipUnitId && verified.propositions.length === 0) {
@@ -760,7 +763,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       }
     }
     if (relevant.kept.length === 0) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: toJudge.length === 0 ? "planner-abstain" : "relevance" });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: toJudge.length === 0 ? "planner-abstain" : "relevance" });
     }
     verified = { ...verified, propositions: relevant.kept };
     const byId = new Map(styled.lines.map((line) => [line.id, line.text]));

@@ -334,6 +334,26 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(seen).toEqual([["cat"]]);
   });
 
+  it.each([
+    ["What else?", "en", true, "Their stories do not say more about this."],
+    ["Còn gì nữa không?", "vi", true, "Các câu chuyện không nói thêm về điều này."],
+    ["What else?", "en", false, "Their stories do not mention that."],
+  ] as const)("a bare %j with nothing further says the stories say no more (history: %s) (C-G20)", async (text, locale, withHistory, expected) => {
+    const told = "Our first cat was a grey kitten we called Mướp.";
+    const evidence = pack([unit({ unitId: "cat", text: told })]);
+    const historyRows = withHistory
+      ? [{ request_id: "r0", input_text: "What was your first cat called?", output_envelope: { outcome: "ANSWER", utterances: [{ kind: "DIRECT", text: told, evidence: [{ segmentId: SEG }] }] } }]
+      : [];
+    const { router } = makeSpyRouter([]);
+    const deps: TurnDeps = {
+      ...makeDeps({ router, evidence, historyRows }),
+      plan: async () => ({ plan: { outcome: "ABSTAIN", clipUnitId: null, propositions: [] }, provider: "test", model: "test-model" }),
+    };
+    const result = await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: `req-more-${locale}-${withHistory}`, text, locale });
+    expect(result.envelope.outcome).toBe("ABSTAIN");
+    expect(result.envelope.utterances.map((u) => u.text)).toEqual([expected]);
+  });
+
   it("does not trigger stance repair on a non-tag question when relevance drops all lines", async () => {
     const line = "Our first cat was a grey kitten we called Mướp.";
     const evidence = pack([unit({ unitId: "cat", text: line })]);

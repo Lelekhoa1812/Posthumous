@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { historyBlock, isContextDependent, priorTurnsFrom, retrievalText } from "../../src/context";
+import { historyBlock, isContextDependent, isMoreRequest, priorTurnsFrom, retrievalText } from "../../src/context";
 import { plannerUserText } from "../../src/prompts";
 import { pack, unit } from "./pack";
 
@@ -193,5 +193,14 @@ describe("history after a barge-in (the listener heard part of the answer)", () 
     const block = historyBlock([{ question: "Tell me about the market.", answer: [], cut: true }]);
     expect(block).toContain("(nothing from this answer was heard in full)");
     expect(block).toContain("[cut off by the listener");
+  });
+});
+
+describe("isMoreRequest (C-G20)", () => {
+  it.each(["What else?", "Tell me more.", "Anything else?", "And then?", "Go on", "More please", "Còn gì nữa không?", "Kể thêm đi", "Rồi sao nữa?", "Dạ còn gì nữa không ạ?"])("recognises %j", (text) => {
+    expect(isMoreRequest(text)).toBe(true);
+  });
+  it.each(["What else did the market sell?", "Tell me more about your father", "Còn ông nội thì sao?", "Who else was there?", "More than ten people came", ""])("leaves %j alone", (text) => {
+    expect(isMoreRequest(text)).toBe(false);
   });
 });
