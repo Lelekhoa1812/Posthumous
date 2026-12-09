@@ -538,11 +538,12 @@ export function isRepeatRequest(text: string, locale?: "en" | "vi"): boolean {
 }
 
 /**
- * Thanks and warm comments said with nothing playing ("thank you", "that's lovely", "cảm ơn bà"). They are neither a
- * question nor an interruption, yet they were sent as questions and answered "Their stories do not mention that"
- * (found 2026-12-09 with a live planner probe: 7 of 7 abstained). Kept apart from the backchannel lists on purpose:
- * mid-answer, "thanks" can mean "enough", so it must not keep the voice playing. Whole short utterances only, and
- * anything that carries a request ("thanks, tell me more") is not matched.
+ * Thanks and warm comments ("thank you", "that's lovely", "cảm ơn bà"). Thanks go to the server, whose WARM route
+ * answers with the person's own cited affectionate words; the room only keeps them from cancelling an answer still
+ * being prepared. Warm comments are not questions and the server has no route for them, so the room keeps them
+ * (as a question they were answered "Their stories do not mention that", found 2026-12-09). Kept apart from the
+ * backchannel lists on purpose: mid-answer, "thanks" can mean "enough", so it must not keep the voice playing.
+ * Whole short utterances only; anything that carries a request ("thanks, tell me more") is not matched.
  */
 const EN_THANKS_CORE = new Set(["thank you", "thanks", "many thanks", "thank you kindly", "thanks a lot", "thanks so much", "thank you so much", "thank you very much", "thanks very much"]);
 const EN_THANKS_TAIL = new Set(["", "for sharing", "for sharing that", "for telling me", "for telling me that", "for that", "again"]);
@@ -587,34 +588,53 @@ const VI_COMMENT_CORE = new Set([
   "câu chuyện thật đẹp",
 ]);
 
-export function isThanksOrComment(text: string): boolean {
+function warmTokens(text: string): string[] | null {
   const withoutEvents = stripNonSpeechEvents(text).replace(/[’‘]/g, "'");
-  if (withoutEvents.includes("?") || !/\p{L}/u.test(withoutEvents)) return false;
+  if (withoutEvents.includes("?") || !/\p{L}/u.test(withoutEvents)) return null;
   const tokens = tokeniseTranscript(withoutEvents);
-  if (tokens.length === 0 || tokens.length > 8) return false;
-  const full = tokens.join(" ");
-  if (VI_THANKS.test(full) || VI_COMMENT_CORE.has(full)) return true;
-  // English: [lead] core [tail], or a warm comment with an optional lead ("wow, that's beautiful").
+  if (tokens.length === 0 || tokens.length > 8) return null;
+  return tokens;
+}
+
+function withoutLead(tokens: string[]): string {
   const rest = tokens.slice();
   while (rest.length > 1 && EN_THANKS_LEAD.has(rest[0]!) && rest[0] !== "") rest.shift();
-  const joined = rest.join(" ");
-  if (EN_COMMENT_CORE.has(joined)) return true;
+  return rest.join(" ");
+}
+
+/** "Thank you", "thanks so much", "cảm ơn bà nhiều ạ": thanks and nothing else. */
+export function isThanks(text: string): boolean {
+  const tokens = warmTokens(text);
+  if (!tokens) return false;
+  if (VI_THANKS.test(tokens.join(" "))) return true;
+  const joined = withoutLead(tokens);
   for (const core of EN_THANKS_CORE) {
     if (!joined.startsWith(core)) continue;
-    const tail = joined.slice(core.length).trim();
-    if (EN_THANKS_TAIL.has(tail)) return true;
+    if (EN_THANKS_TAIL.has(joined.slice(core.length).trim())) return true;
   }
   return false;
 }
 
+/** "That's lovely", "what a beautiful story", "hay quá": a warm comment and nothing else. */
+export function isWarmComment(text: string): boolean {
+  const tokens = warmTokens(text);
+  if (!tokens) return false;
+  return VI_COMMENT_CORE.has(tokens.join(" ")) || EN_COMMENT_CORE.has(withoutLead(tokens));
+}
+
+export function isThanksOrComment(text: string): boolean {
+  return isThanks(text) || isWarmComment(text);
+}
+
 /**
- * What to do with an acknowledgement when no answer is being spoken: an idle "thank you", "okay", "I see", "mm-hm" or
- * "that's lovely" after an answer. True means do not send it as a question.
+ * An acknowledgement the room keeps instead of sending: "okay", "I see", "mm-hm", "that's lovely". True means it is
+ * not a question. Thanks are not included: the server answers them warmly (see isThanks).
  */
 export function isIdleAcknowledgement(text: string, locale?: "en" | "vi"): boolean {
   const withoutEvents = stripNonSpeechEvents(text);
   if (!/\p{L}/u.test(withoutEvents)) return false;
-  return isThanksOrComment(text) || isBackchannelOrNonSpeech(text, locale);
+  if (isThanks(text)) return false;
+  return isWarmComment(text) || isBackchannelOrNonSpeech(text, locale);
 }
 
 /**

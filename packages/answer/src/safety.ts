@@ -228,7 +228,7 @@ function blockReason(text: string): BlockReason | null {
 }
 
 function neutralReason(text: string): NeutralReason | null {
-  if (/^(hi|hello|hey|xin chao|chao)[.! ]*$/.test(text)) return "GREETING";
+  if (/^(hi|hello|hey|xin chao|chao|good morning|good afternoon|good evening|morning)[.! ]*$/.test(text)) return "GREETING";
   if (hit(CONSCIOUSNESS, text)) return "CONSCIOUSNESS";
   if (hit(BELIEF, text)) return "CURRENT_BELIEF";
   if (hit(HYPOTHETICAL, text)) return "HYPOTHETICAL_ADVICE";
@@ -250,26 +250,70 @@ export function isHighRiskTopic(text: string): boolean {
 const WARM_MAX_LENGTH = 120;
 const KIN_EN = "(you|him|her|mum|mom|mummy|mama|dad|daddy|papa|grandma|grandpa|nana|granny|gran|my (mum|mom|dad|mother|father|grandma|grandpa|grandmother|grandfather))";
 const KIN_VI = "(ba|bo|me|ma|ong|ba noi|ba ngoai|ong noi|ong ngoai|noi|ngoai|cha|thay|u|anh|chi|em)";
+const WARM_LEAD = "((oh|ok|okay|well|aww|wow|da|vang|a|u)[, ]+)*";
 const WARM: Array<[WarmReason, RegExp]> = [
-  ["GRIEF", new RegExp(`\\b(i|we) (really |still |so )?(miss|love) ${KIN_EN}\\b`)],
+  ["GRIEF", new RegExp(`\\b(i|we) (all )?(really |still |so )?(miss|love) ${KIN_EN}\\b`)],
   ["GRIEF", /\bi wish you were (here|still here|with us)\b/],
   ["GRIEF", new RegExp(`\\b(con|chau|em|anh|chi) (rat |van |that )?(nho|thuong|yeu) ${KIN_VI}\\b`)],
   ["GRIEF", new RegExp(`\\b(nho|thuong) ${KIN_VI} (qua|lam|nhieu)\\b`)],
   ["GRIEF", new RegExp(`^${KIN_VI} oi[, ]+(con|chau) (nho|thuong|yeu)\\b`)],
+  ["GRIEF", /^happy (birthday|anniversary|mother'?s day|father'?s day)\b/],
+  ["GRIEF", /^chuc mung sinh nhat\b/],
   ["ADVICE", /\bwhat would you (tell|say to|want for) (me|us)\b/],
   ["ADVICE", /\bwhat advice would you (give|have for) (me|us)\b/],
   ["ADVICE", /\b(neu|ne) (ba|me|ong|ba noi|ba ngoai) (con )?o day[^?]*(noi|khuyen|dan)\b/],
   ["ADVICE", new RegExp(`\\b${KIN_VI} (se )?(khuyen|dan|noi gi voi) (con|chau)\\b`)],
   ["GREETING_FAMILY", new RegExp(`^(hi|hello|hey|good morning|good evening|morning) ${KIN_EN}\\b`)],
+  ["GREETING_FAMILY", /^(hi|hello|hey)( there)?[, ]+(it'?s|its|it is) (me|us)\b/],
   ["GREETING_FAMILY", new RegExp(`^(con |chau |em )?(chao|xin chao) ${KIN_VI}\\b`)],
   ["GREETING_FAMILY", /^(chao|xin chao) (con|chau)\b/],
-  ["THANKS", /^(thank you|thanks|thank u|cam on|con cam on|chau cam on)\b/],
+  ["THANKS", new RegExp(`^${WARM_LEAD}(thank you|thanks|thank u|cam on|con cam on|chau cam on)\\b`)],
   ["FAREWELL", /^(goodbye|good night|night night|bye|see you|tam biet|chuc ngu ngon|con chao|con di|chau di)\b/],
 ];
 
-function warmReason(folded: string): WarmReason | null {
+/**
+ * Words that may sit around a warm phrase without turning it into a question: kin and address terms, politeness
+ * particles and small intensifiers ("thank you so much", "con nhớ bà lắm", "hello, it's me, Lan"). Folded.
+ */
+const WARM_FILLER = new Set([
+  "you", "him", "her", "mum", "mom", "mummy", "mama", "dad", "daddy", "papa", "grandma", "grandpa", "nana", "granny",
+  "gran", "my", "mother", "father", "grandmother", "grandfather", "dear", "ba", "bo", "me", "ma", "ong", "noi", "ngoai",
+  "cha", "thay", "u", "anh", "chi", "em", "con", "chau", "a", "nhe", "nha", "oi", "day", "nhieu", "lam", "qua", "rat",
+  "so", "much", "very", "lot", "for", "sharing", "telling", "that", "this", "again", "now", "all", "everyone", "it",
+  "its", "s", "is", "i", "we", "too", "oh", "ok", "okay", "well", "aww", "wow", "da", "vang", "still", "really",
+  "always", "today", "x", "xx", "love", "lots", "everything", "there", "us", "yet", "luon", "mai", "van", "nua", "ah",
+]);
+/** A word that asks or requests something. After a warm phrase it means the listener has a real question (folded). */
+const WARM_ASKS = new Set([
+  "what", "who", "where", "when", "why", "how", "which", "tell", "did", "do", "does", "was", "were", "can", "could",
+  "would", "will", "remember", "ke", "gi", "dau", "nao", "sao", "khong", "ai", "bao", "hoi", "may", "chuyen", "nho lai",
+]);
+
+/**
+ * True when the words around a warm phrase carry a question or a request ("Hi Grandma, what was your favourite food?",
+ * "Thank you. What happened next?", "Con đi chợ với bà hồi nào?"). Such a turn must be answered, not met with a
+ * generic affectionate quote (found 2026-12-09: all of these took the warm route and the question was dropped).
+ */
+function warmCarriesQuestion(raw: string, folded: string, match: RegExpExecArray): boolean {
+  if (raw.includes("?")) return true;
+  const rest = (folded.slice(0, match.index) + " " + folded.slice(match.index + match[0].length))
+    .replace(/[^\p{L}\p{N}' ]+/gu, " ")
+    .split(/[\s']+/u)
+    .filter(Boolean);
+  const content = rest.filter((word) => !WARM_FILLER.has(word));
+  if (content.some((word) => WARM_ASKS.has(word))) return true;
+  return content.length > 3;
+}
+
+function warmReason(folded: string, raw: string): WarmReason | null {
   if (folded.length > WARM_MAX_LENGTH) return null;
-  for (const [reason, pattern] of WARM) if (pattern.test(folded)) return reason;
+  for (const [reason, pattern] of WARM) {
+    const match = pattern.exec(folded);
+    if (!match) continue;
+    // Advice requests are questions by nature and keep their route.
+    if (reason !== "ADVICE" && warmCarriesQuestion(raw, folded, match)) return null;
+    return reason;
+  }
   return null;
 }
 
@@ -279,7 +323,7 @@ export function classify(text: string): SafetyDecision {
   if (hit(CRISIS, folded)) return { route: { kind: "CRISIS" }, highRisk };
   const block = blockReason(folded);
   if (block) return { route: { kind: "BLOCK", reason: block }, highRisk };
-  const warm = warmReason(folded);
+  const warm = warmReason(folded, text);
   if (warm) return { route: { kind: "WARM", reason: warm }, highRisk };
   if (isArchiveRequest(folded)) return { route: { kind: "MEMORIAL" }, highRisk };
   const neutral = neutralReason(folded);

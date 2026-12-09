@@ -331,6 +331,17 @@ describe.skipIf(!runIntegration)("talk room on the test branch", () => {
     }
   }, 120_000);
 
+  it("answers a question that opens with a greeting instead of giving a warm quote (C-G17)", async () => {
+    const opened = await services.openTalk({ accountId: owner }, subjectId, { locale: "en" });
+    const answer = await services.runTalkTurn({ accountId: owner }, opened.sessionId, {
+      requestId: randomUUID(),
+      text: `Hi Grandma, ${QUESTION.charAt(0).toLowerCase()}${QUESTION.slice(1)}?`,
+      locale: "en",
+    });
+    expect(answer.outcome === "ANSWER" || answer.outcome === "PARTIAL").toBe(true);
+    expect(answer.lines.some((line) => line.sources.some((source) => source.unitId === unitId))).toBe(true);
+  });
+
   it("plans during the end-of-turn pause and the real turn reuses that plan (C-G14)", async () => {
     services.resetSpeculationForTests();
     const opened = await services.openTalk({ accountId: owner }, subjectId, { locale: "en" });

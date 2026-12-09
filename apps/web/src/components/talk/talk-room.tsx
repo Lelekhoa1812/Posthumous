@@ -24,6 +24,7 @@ import {
   isPauseCommand,
   repairRoute,
   isIdleAcknowledgement,
+  isThanks,
   isMisunderstandingComplaint,
   type HoldState,
   isResumeCommand,
@@ -689,20 +690,27 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   /**
-   * "Thank you", "okay", "that's lovely" with no question in it. It is never sent: as a question it was answered "Their
-   * stories do not mention that", and it would also cancel an answer still being prepared. Mid-answer it stops the
-   * voice (a thank-you can mean "enough"); with nothing playing it shows a quiet note. Returns true when handled.
+   * "Okay", "I see", "that's lovely" with no question in it: never sent. As a question it was answered "Their stories
+   * do not mention that", and it would also cancel an answer still being prepared. Mid-answer it stops the voice;
+   * with nothing playing it shows a quiet note. Thanks are sent, because the server answers them with the person's
+   * own warm words, but never while an answer is still being prepared, which they would cancel. Returns true when handled.
    */
   function routeAcknowledgement(text: string): boolean {
-    if (!isIdleAcknowledgement(text, locale)) return false;
+    const thanks = isThanks(text);
+    if (!thanks && !isIdleAcknowledgement(text, locale)) return false;
     if (!exchanges.some((item) => item.status === "answered")) return false;
+    const inFlight = exchanges.some((item) => item.status === "waiting");
+    if (inFlight) {
+      pendingSpokenTurnRef.current = null;
+      return true;
+    }
+    if (thanks) return false;
     pendingSpokenTurnRef.current = null;
     if (held.current) {
       confirmBargeIn();
       return true;
     }
-    const inFlight = exchanges.some((item) => item.status === "waiting");
-    if (inFlight || speaking !== null || localPauseRef.current) return true;
+    if (speaking !== null || localPauseRef.current) return true;
     showTimedNote(copy.acknowledged, ACK_NOTE_CLEAR_MS);
     return true;
   }

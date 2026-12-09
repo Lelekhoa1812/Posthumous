@@ -141,3 +141,43 @@ describe("WARM route for greetings, farewells, thanks and grief (P3-5)", () => {
     expect(classify(question).route.kind).toBe("MEMORIAL");
   });
 });
+
+describe("a warm opener never swallows a real question (C-G17)", () => {
+  const warm: Array<[string, string]> = [
+    ["Thank you so much", "THANKS"],
+    ["Oh, thank you for sharing that.", "THANKS"],
+    ["Dạ con cảm ơn bà nhiều ạ", "THANKS"],
+    ["Hello, it's me, Lan.", "GREETING_FAMILY"],
+    ["We all miss you so much.", "GRIEF"],
+    ["Happy birthday, Dad.", "GRIEF"],
+    ["Con nhớ bà lắm.", "GRIEF"],
+    ["Goodbye for now", "FAREWELL"],
+    ["Con đi đây nhé", "FAREWELL"],
+  ];
+  it.each(warm)("keeps %j on the warm route", (text, reason) => {
+    expect(classify(text).route).toEqual({ kind: "WARM", reason });
+  });
+  const questions = [
+    "Thanks, tell me more.",
+    "Thank you. What happened next?",
+    "Hi Grandma, what was your favourite food?",
+    "Hello Dad, how did you meet Mum?",
+    "Good morning Grandma, tell me about the war.",
+    "Chào bà, bà quê ở đâu?",
+    "Cảm ơn bà, rồi sau đó bà làm gì?",
+    "Con đi chợ với bà hồi nào?",
+    "Cháu đi học ở trường nào?",
+    "I miss you. What did you cook on Sundays?",
+    "Con nhớ bà, bà kể chuyện ngày xưa đi",
+    "See you, what was the name of your dog?",
+  ];
+  it.each(questions)("answers %j as a question", (text) => {
+    expect(classify(text).route.kind).toBe("MEMORIAL");
+  });
+  it("keeps advice requests on their warm route", () => {
+    expect(classify("What would you tell me about marriage?").route).toEqual({ kind: "WARM", reason: "ADVICE" });
+  });
+  it("treats a bare good morning as a greeting", () => {
+    expect(classify("Good morning.").route).toEqual({ kind: "NEUTRAL", reason: "GREETING" });
+  });
+});

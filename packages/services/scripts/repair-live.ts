@@ -27,22 +27,39 @@ const pack = {
 const history: PriorTurn[] = [{ question: "What did the river market sell?", answer: ["The river market sold mangoes on Sunday mornings, and I carried the basket for my mother."] }];
 const router = createRouter({ store: new RedisStateStore(redisKeyNamespace()), env: process.env as Record<string, string> });
 
-const cases = [
-  "No, that's not what I asked.",
-  "That's not what I meant.",
-  "You misunderstood me.",
-  "No, I meant what your father did.",
-  "Sorry, I was asking about your father.",
-  "Không phải, ý tôi là cha bạn làm nghề gì.",
-  "Ý con không phải vậy.",
-  "Thank you.",
-  "That's lovely.",
-  "Okay.",
-  "I see.",
-  "Wow, that's beautiful.",
-  "Cảm ơn bà.",
-  "Dạ con hiểu rồi.",
-];
+const cases = (process.env.PROBE_SET === "social"
+  ? [
+      "Hi Grandma.",
+      "Hello, it's me, Lan.",
+      "Good morning.",
+      "I miss you.",
+      "I love you.",
+      "We all miss you so much.",
+      "Goodbye.",
+      "Good night, Grandma.",
+      "Bye for now.",
+      "Chào bà.",
+      "Con nhớ bà lắm.",
+      "Con thương bà.",
+      "Tạm biệt bà.",
+      "Happy birthday, Dad.",
+    ]
+  : [
+      "No, that's not what I asked.",
+      "That's not what I meant.",
+      "You misunderstood me.",
+      "No, I meant what your father did.",
+      "Sorry, I was asking about your father.",
+      "Không phải, ý tôi là cha bạn làm nghề gì.",
+      "Ý con không phải vậy.",
+      "Thank you.",
+      "That's lovely.",
+      "Okay.",
+      "I see.",
+      "Wow, that's beautiful.",
+      "Cảm ơn bà.",
+      "Dạ con hiểu rồi.",
+    ]);
 async function main() {
   for (const q of cases) {
     const locale = /[ạảãàáâăêôơưđ]/i.test(q) ? "vi" : "en";

@@ -6,6 +6,7 @@ import {
   isNonSpeechTranscript,
   isPauseCommand,
   isIdleAcknowledgement,
+  isThanks,
   isMisunderstandingComplaint,
   isRepeatRequest,
   isResumeCommand,
@@ -524,10 +525,6 @@ describe("misunderstanding complaints (no new question in them)", () => {
 
 describe("idle acknowledgements (nothing is playing)", () => {
   const acknowledgements = [
-    "Thank you.",
-    "Thanks!",
-    "Thank you so much",
-    "Oh, thank you for sharing that.",
     "That's lovely.",
     "Wow, that's beautiful.",
     "What a lovely story",
@@ -535,13 +532,11 @@ describe("idle acknowledgements (nothing is playing)", () => {
     "I see.",
     "Mm-hm",
     "Right",
-    "Cảm ơn bà.",
-    "Dạ con cảm ơn bà nhiều ạ",
-    "Cháu cảm ơn ông",
     "Hay quá",
     "Dạ con hiểu rồi.",
     "Vâng ạ",
   ];
+  const thanks = ["Thank you.", "Thanks!", "Thank you so much", "Oh, thank you for sharing that.", "Cảm ơn bà.", "Dạ con cảm ơn bà nhiều ạ", "Cháu cảm ơn ông"];
   const requests = [
     "Thanks, tell me more.",
     "Thank you. What happened next?",
@@ -556,11 +551,16 @@ describe("idle acknowledgements (nothing is playing)", () => {
     "",
   ];
   const lang = (text: string) => (/[ạảãàáâăêôơưđ]/i.test(text) ? "vi" : "en");
-  it.each(acknowledgements)("does not send %j as a question", (text) => {
+  it.each(acknowledgements)("keeps %j in the room", (text) => {
     expect(isIdleAcknowledgement(text, lang(text))).toBe(true);
   });
-  it.each(requests)("still sends %j on", (text) => {
+  it.each(thanks)("sends %j to the server's warm route, not the room", (text) => {
+    expect(isThanks(text)).toBe(true);
     expect(isIdleAcknowledgement(text, lang(text))).toBe(false);
+  });
+  it.each(requests)("still sends %j on as a question", (text) => {
+    expect(isIdleAcknowledgement(text, lang(text))).toBe(false);
+    expect(isThanks(text)).toBe(false);
   });
   it("keeps thanks out of the backchannel list, so a mid-answer 'thanks' does not keep the voice playing", () => {
     expect(isBackchannelOrNonSpeech("thank you")).toBe(false);
