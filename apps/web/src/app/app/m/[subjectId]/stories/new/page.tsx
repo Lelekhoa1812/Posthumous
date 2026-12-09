@@ -1,7 +1,8 @@
 import { getStoryDesk } from "@posthumous/services";
 import { cookies } from "next/headers";
 import { StoryComposer } from "@/components/stories/story-composer";
-import { loadStoryPage } from "@/components/stories/load";
+import { loadStoryPage, readOrBlocked } from "@/components/stories/load";
+import { StoriesBlocked } from "@/components/stories/stories-blocked";
 import pageStyles from "@/components/app/page.module.css";
 import styles from "@/components/stories/stories.module.css";
 import { ButtonLink } from "@/components/ui/button";
@@ -15,8 +16,9 @@ export default async function NewStoryPage({ params }: { params: Promise<{ subje
   const { subjectId } = await params;
   const { memorial } = await loadStoryPage(subjectId, "add");
   const actor = await requireActor();
-  const desk = await getStoryDesk({ accountId: actor.accountId }, subjectId);
+  const desk = await readOrBlocked(() => getStoryDesk({ accountId: actor.accountId }, subjectId));
   const copy = storiesCopy(readLocaleCookie((await cookies()).get(LOCALE_COOKIE)?.value));
+  if (!desk) return <StoriesBlocked subjectId={subjectId} memorialName={memorial.displayName} copy={copy} />;
   const language = memorial.locale === "vi" ? "vi" : "en";
   return (
     <div className={`${pageStyles.page} ${styles.shell}`}>

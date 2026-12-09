@@ -334,6 +334,7 @@
   max-width: 68ch;
   margin: var(--ph-space-1) 0 0;
   padding-left: 1.25rem;
+  list-style: disc outside;
   color: var(--ph-ink);
   font-size: 0.98rem;
   line-height: 1.65;

@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { StoryReview } from "@/components/stories/story-review";
 import { loadStoryPage } from "@/components/stories/load";
+import { StoriesBlocked } from "@/components/stories/stories-blocked";
 import pageStyles from "@/components/app/page.module.css";
 import styles from "@/components/stories/stories.module.css";
 import { requireActor } from "@/lib/auth/server";
@@ -20,7 +21,10 @@ export default async function ReviewStoriesPage({ params }: { params: Promise<{ 
   try {
     desk = await readStoryReview({ accountId: actor.accountId }, subjectId);
   } catch (err) {
-    if (err instanceof ServiceError && (err.code === "not_found" || err.code === "forbidden")) notFound();
+    if (err instanceof ServiceError && err.code === "not_found") notFound();
+    if (err instanceof ServiceError && err.code === "forbidden") {
+      return <StoriesBlocked subjectId={subjectId} memorialName={memorial.displayName} copy={copy} />;
+    }
     throw err;
   }
   return (

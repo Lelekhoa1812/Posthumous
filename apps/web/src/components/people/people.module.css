@@ -33,6 +33,11 @@
   gap: var(--ph-space-4);
 }
 
+/* A button in a form takes its own width, not the whole row. */
+.formGrid > button {
+  justify-self: start;
+}
+
 .label {
   display: grid;
   gap: var(--ph-space-2);
@@ -46,9 +51,13 @@
   padding: var(--ph-space-3);
   border: 1px solid var(--ph-line-strong);
   border-radius: var(--ph-r-md);
-  background: var(--ph-raised);
+  background-color: var(--ph-raised);
   color: var(--ph-ink);
   font: inherit;
+}
+
+.select {
+  padding-right: 2.5rem;
 }
 
 .input:focus-visible,
@@ -63,7 +72,7 @@
   font-family: var(--ph-font-display);
   font-style: italic;
   font-size: 1.05rem;
-  color: #9a5b14;
+  color: var(--ph-accent);
 }
 
 .checkboxRow {
@@ -105,6 +114,11 @@
   color: var(--ph-muted);
   font-size: var(--ph-text-xs);
   line-height: 1.5;
+}
+
+.checkboxRow .hint {
+  display: block;
+  margin-top: var(--ph-space-1);
 }
 
 .linkBox {

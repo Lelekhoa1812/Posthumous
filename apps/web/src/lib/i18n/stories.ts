@@ -33,6 +33,9 @@ export type StoriesCopy = {
   retry: string;
   save: string;
   backToStories: string;
+  blockedTitle: string;
+  blockedBody: string;
+  backToMemorial: string;
   empty: string;
   reading: string;
   readingOne: string;
@@ -140,6 +143,9 @@ const EN: StoriesCopy = {
   retry: "Try again",
   save: "Save this story",
   backToStories: "Back to their stories",
+  blockedTitle: "Stories are not open yet",
+  blockedBody: "Keeping stories here needs a consent that is not on record yet. The person who set this memorial up can put it in place, and then this page will open.",
+  backToMemorial: "Back to the memorial",
   empty: "No stories yet. Add the first one when you are ready.",
   reading: "We are reading this story.",
   readingOne: "We are still reading a story.",
@@ -308,6 +314,9 @@ const VI: StoriesCopy = {
   retry: "Thử lại",
   save: "Lưu câu chuyện này",
   backToStories: "Về các câu chuyện",
+  blockedTitle: "Các câu chuyện chưa mở",
+  blockedBody: "Để lưu giữ câu chuyện ở đây cần có một sự đồng thuận chưa được ghi nhận. Người đã lập trang tưởng niệm này có thể hoàn tất, và khi đó trang sẽ mở ra.",
+  backToMemorial: "Về trang tưởng niệm",
   empty: "Chưa có câu chuyện. Hãy thêm câu đầu khi bạn sẵn sàng.",
   reading: "Chúng tôi đang đọc câu chuyện này.",
   readingOne: "Chúng tôi vẫn đang đọc một câu chuyện.",

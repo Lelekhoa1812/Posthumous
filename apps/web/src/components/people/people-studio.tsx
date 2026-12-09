@@ -227,7 +227,7 @@ export function PeopleStudio({ subjectId, initial, copy, siteOrigin }: Props) {
             />
             <span>
               <strong>{copy.inviteTalkLabel}</strong>
-              <span className={styles.hint}> {copy.inviteTalkHint}</span>
+              <span className={styles.hint}>{copy.inviteTalkHint}</span>
             </span>
           </label>
           <Button onClick={() => void createInvite()} disabled={busy}>

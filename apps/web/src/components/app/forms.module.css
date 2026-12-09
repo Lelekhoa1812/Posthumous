@@ -83,10 +83,14 @@
   padding: 0 var(--ph-space-4);
   border: 1px solid var(--ph-line-strong);
   border-radius: var(--ph-r-md);
-  background: var(--ph-raised);
+  background-color: var(--ph-raised);
   color: var(--ph-ink);
   font: inherit;
   font-size: var(--ph-text-md);
+}
+
+.select {
+  padding-right: 2.5rem;
 }
 
 .input:focus-visible,

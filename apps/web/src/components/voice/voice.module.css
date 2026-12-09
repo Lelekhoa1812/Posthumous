@@ -59,10 +59,11 @@
 
 .panelTitle {
   margin: 0;
-  font-family: var(--ph-font-sans);
-  font-size: 1.05rem;
-  font-weight: 600;
-  line-height: 1.35;
+  font-family: var(--ph-font-display);
+  font-size: var(--ph-text-xl);
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  line-height: 1.25;
 }
 
 .count {
@@ -473,10 +474,14 @@
   padding: 0 var(--ph-space-3);
   border: 1px solid var(--ph-line-strong);
   border-radius: var(--ph-r-sm);
-  background: var(--ph-surface);
+  background-color: var(--ph-surface);
   color: var(--ph-ink);
   font: inherit;
   font-weight: 400;
+}
+
+.field select {
+  padding-right: 2.25rem;
 }
 
 .field input:focus-visible,

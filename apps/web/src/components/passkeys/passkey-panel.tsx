@@ -123,13 +123,14 @@ export function PasskeyPanel() {
 
   return (
     <section className={styles.section} aria-labelledby="passkeys-title">
-      <div>
-        <h2 id="passkeys-title" className={pageStyles.title}>
+      <header>
+        <h1 id="passkeys-title" className={pageStyles.title}>
           {copy.title}
-        </h2>
-        <p className={pageStyles.muted}>{copy.lead}</p>
-      </div>
+        </h1>
+        <p className={pageStyles.lead}>{copy.lead}</p>
+      </header>
 
+      <div className={pageStyles.panel}>
       {loadFailed ? (
         <p role="status" className={`${styles.notice} ${styles.error}`}>
           {copy.failed}
@@ -187,6 +188,7 @@ export function PasskeyPanel() {
       <p role="status" aria-live="polite" className={`${styles.notice} ${notice?.tone === "error" ? styles.error : styles.info}`}>
         {notice?.text ?? ""}
       </p>
+      </div>
 
       {stepUpOpen ? <StepUpDialog onCancel={() => { setStepUpOpen(false); setPending(null); }} onVerified={onVerified} /> : null}
     </section>

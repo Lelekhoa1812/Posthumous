@@ -242,6 +242,9 @@ export function ExportStudio({ subjectId, initialExports, initialError = null }:
     [locale],
   );
 
+  // Denied before the person did anything: say so calmly and switch the form off, instead of an error under a live button.
+  const blocked = initialError === "forbidden" || initialError === "consent_required";
+
   const hasInFlight = useMemo(
     () => items.some((item) => item.state === "REQUESTED" || item.state === "BUILDING"),
     [items],
@@ -351,7 +354,7 @@ export function ExportStudio({ subjectId, initialExports, initialError = null }:
               type="checkbox"
               checked={includeOriginals}
               onChange={(e) => setIncludeOriginals(e.target.checked)}
-              disabled={requesting || hasInFlight}
+              disabled={requesting || hasInFlight || blocked}
             />
             <span>
               <strong>{copy.includeOriginalsLabel}</strong>
@@ -367,7 +370,7 @@ export function ExportStudio({ subjectId, initialExports, initialError = null }:
               type="checkbox"
               checked={includeVoiceRecords}
               onChange={(e) => setIncludeVoiceRecords(e.target.checked)}
-              disabled={requesting || hasInFlight}
+              disabled={requesting || hasInFlight || blocked}
             />
             <span>
               <strong>{copy.includeVoiceRecordsLabel}</strong>
@@ -380,7 +383,7 @@ export function ExportStudio({ subjectId, initialExports, initialError = null }:
           <div>
             <Button
               onClick={() => void requestArchive({ includeOriginals, includeVoiceRecords })}
-              disabled={requesting || hasInFlight}
+              disabled={requesting || hasInFlight || blocked}
             >
               {requesting ? copy.requesting : copy.requestAction}
             </Button>
@@ -393,7 +396,21 @@ export function ExportStudio({ subjectId, initialExports, initialError = null }:
           </p>
         ) : null}
 
-        {errorCode ? (
+        {errorCode && blocked && errorCode === initialError ? (
+          <p
+            role="status"
+            style={{
+              margin: 0,
+              padding: "var(--ph-space-3) var(--ph-space-4)",
+              borderRadius: "var(--ph-r-md)",
+              background: "var(--ph-warn-soft)",
+              color: "var(--ph-warn)",
+              fontSize: "var(--ph-text-sm)",
+            }}
+          >
+            {errorMessage(copy, errorCode)}
+          </p>
+        ) : errorCode ? (
           <p
             role="alert"
             style={{

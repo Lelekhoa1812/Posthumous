@@ -51,3 +51,92 @@ h3 {
   transform: translateY(0);
   box-shadow: var(--ph-focus);
 }
+
+/*
+ * Form controls. The browser's own checkbox, radio and select clash with the palette, so every one in the app starts
+ * from the candlelight look of the "Start a memorial" form: ivory wells, a gold fill when chosen, a gold focus ring.
+ * :where() keeps the specificity at zero, so a component's own class still wins.
+ */
+:where(input[type="checkbox"], input[type="radio"]) {
+  appearance: none;
+  flex: none;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  border: 1.5px solid var(--ph-line-strong);
+  background: var(--ph-raised) center / 12px no-repeat;
+  cursor: pointer;
+  transition:
+    background-color var(--ph-dur) var(--ph-ease),
+    border-color var(--ph-dur) var(--ph-ease),
+    box-shadow var(--ph-dur) var(--ph-ease);
+}
+
+:where(input[type="checkbox"]) {
+  border-radius: 7px;
+}
+
+:where(input[type="radio"]) {
+  border-radius: 50%;
+}
+
+:where(input[type="checkbox"]):hover:not(:disabled),
+:where(input[type="radio"]):hover:not(:disabled) {
+  border-color: var(--ph-accent);
+}
+
+:where(input[type="checkbox"]):checked,
+:where(input[type="radio"]):checked {
+  border-color: #c98a3a;
+  background-color: #e9b65c;
+  box-shadow: 0 0 10px 1px rgba(233, 182, 92, 0.4);
+}
+
+:where(input[type="checkbox"]):checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.6-5' fill='none' stroke='%232a1d0c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+:where(input[type="radio"]):checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='2.6' fill='%232a1d0c'/%3E%3C/svg%3E");
+}
+
+:where(input[type="checkbox"], input[type="radio"]):focus-visible {
+  outline: none;
+  box-shadow: var(--ph-focus);
+}
+
+:where(input[type="checkbox"], input[type="radio"]):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+:where(select) {
+  appearance: none;
+  padding-right: 2.5rem;
+  background-color: var(--ph-raised);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%235f566a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 1rem center;
+  background-size: 12px 8px;
+  cursor: pointer;
+}
+
+:where(select):disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (prefers-color-scheme: dark) {
+  :where(select) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%23c3b8cf' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+}
+
+@media (forced-colors: active) {
+  :where(input[type="checkbox"], input[type="radio"]):checked {
+    background-color: Highlight;
+    border-color: Highlight;
+  }
+}
