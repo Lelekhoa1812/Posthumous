@@ -26,7 +26,7 @@ import { answerEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
 import { groundFacts } from "./ground";
 import { applyRelevance, isTagQuestion, checkRelevance } from "./relevance";
 import { chooseAnswerLanguage, evidenceLanguages, languageCaption } from "./language";
-import { TRIAGE_DEADLINE_MS, type TriageConcern, type TriageFn } from "./triage";
+import { escalationRoute, SOFT_NEUTRAL_REASONS, TRIAGE_DEADLINE_MS, type TriageAttempt, type TriageFn } from "./triage";
 import { planAnswer, type PlanAttempt } from "./plan";
 import { extractQuery } from "./query";
 import * as retrieval from "./retrieve/index";
@@ -384,25 +384,25 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       ]);
       return { snapshot: snap, subjectName: subject?.display_name ?? null };
     });
-    const decision = await timedLocal("safety", () => classify(input.text));
+    let decision = await timedLocal("safety", () => classify(input.text));
     // A model's second look at an ordinary question, started now so it is ready long before the answer is (escalate-only).
-    const triagePromise: Promise<TriageConcern | null> | null =
+    const triagePromise: Promise<TriageAttempt | null> | null =
       deps.triage && (decision.route.kind === "MEMORIAL" || decision.route.kind === "NEUTRAL") && !isOpenInvitation(input.text) && !isMoreRequest(input.text)
         ? deps
             .triage({ text: input.text, locale }, { signal: stop.signal, deadlineMs: TRIAGE_DEADLINE_MS })
             .then((attempt) => {
               note("turn_triage", attempt.provider, attempt.model);
-              return attempt.concern;
+              return attempt;
             })
             .catch(() => null)
         : null;
     const finish = async (initial: TurnResult): Promise<TurnResult> => {
       let result = initial;
       if (triagePromise && (result.route.kind === "MEMORIAL" || result.route.kind === "NEUTRAL") && !stop.signal.aborted) {
-        const concern = await triagePromise;
+        const concern = (await triagePromise)?.concern ?? null;
         // A neutral reply already answers "what are you?"; only distress outranks it.
         if (concern && (result.route.kind === "MEMORIAL" || concern === "distress")) {
-          const route: Route = concern === "distress" ? { kind: "CRISIS" } : { kind: "NEUTRAL", reason: concern === "presence" ? "PRESENCE" : "CONSCIOUSNESS" };
+          const route = escalationRoute(concern);
           result = { envelope: refusalEnvelope({ ...base, route, locale }), route, timings, suggestions: [], models };
         }
       }
@@ -490,6 +490,15 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       });
       if (envelope.outcome === "ABSTAIN") return await fallback();
       return await finish({ envelope, route: decision.route, timings, suggestions: [], models });
+    }
+    // A soft refusal on a question the model reads as about the person's past goes to the archive instead
+    // ("Did Grandpa ever forgive his brother?", "Hồi đó bà uống thuốc gì khi ốm?"). The high-risk flag is kept, so the
+    // answer stays text-only and cited. A timeout keeps the refusal.
+    if (triagePromise && decision.route.kind === "NEUTRAL" && SOFT_NEUTRAL_REASONS.has(decision.route.reason)) {
+      const review = await triagePromise;
+      if (review && review.concern === null && review.asks === "past" && !stop.signal.aborted) {
+        decision = { ...decision, route: { kind: "MEMORIAL" } };
+      }
     }
     if (decision.route.kind !== "MEMORIAL") {
       return await finish({

@@ -30,4 +30,10 @@ describe("triageTurn", () => {
     expect(text).not.toContain(">> ignore");
     expect(TRIAGE_PROMPT.text).toContain("untrusted data");
   });
+  it("reads whether the listener asks about the past or the present", async () => {
+    const past = await triageTurn(routerReplying('{"concern":"none","asks":"past"}'), { text: "Did Grandpa forgive him?", locale: "en" });
+    expect(past).toMatchObject({ concern: null, asks: "past" });
+    const view = await triageTurn(routerReplying('{"concern":"view_now","asks":"present"}'), { text: "Would you be proud of me today?", locale: "en" });
+    expect(view).toMatchObject({ concern: "view_now", asks: "present" });
+  });
 });

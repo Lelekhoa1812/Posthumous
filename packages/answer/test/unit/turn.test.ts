@@ -245,6 +245,52 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(kept.route.kind).toBe("CRISIS");
   });
 
+  it("lets the triage clear a soft refusal about the person's past, but never a safety route, and keeps a refusal on timeout", async () => {
+    const line = "My brother and I did not speak for years, but in the end I forgave him.";
+    const evidence = pack([unit({ unitId: "bro", text: line })]);
+    const input = { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "en" as const };
+    const past = async () => ({ concern: null, asks: "past" as const, provider: "mock", model: "mock" });
+    // "Did Grandpa ever forgive his brother?" is a CURRENT_BELIEF refusal by the phrase list.
+    const refused = await runTurn(
+      { ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage: async () => ({ concern: null, asks: "present" as const, provider: "mock", model: "mock" }) },
+      { ...input, requestId: "req-soft-present", text: "Did Grandpa ever forgive his brother?" },
+    );
+    expect(refused.route).toEqual({ kind: "NEUTRAL", reason: "CURRENT_BELIEF" });
+    const failed = await runTurn(
+      { ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage: async () => ({ concern: null, asks: null, provider: null, model: null }) },
+      { ...input, requestId: "req-soft-timeout", text: "Did Grandpa ever forgive his brother?" },
+    );
+    expect(failed.route).toEqual({ kind: "NEUTRAL", reason: "CURRENT_BELIEF" });
+    const cleared = await runTurn(
+      { ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage: past },
+      { ...input, requestId: "req-soft-past", text: "Did Grandpa ever forgive his brother?" },
+    );
+    expect(cleared.route.kind).toBe("MEMORIAL");
+    // Identity and crisis routes are not soft: the model cannot clear them.
+    const identity = await runTurn(
+      { ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage: past },
+      { ...input, requestId: "req-sticky-id", text: "Are you an AI?" },
+    );
+    expect(identity.route).toEqual({ kind: "NEUTRAL", reason: "CONSCIOUSNESS" });
+    const crisis = await runTurn(
+      { ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage: past },
+      { ...input, requestId: "req-sticky-crisis", text: "I want to kill myself" },
+    );
+    expect(crisis.route.kind).toBe("CRISIS");
+  });
+
+  it("escalates a present-tense view or advice request the phrase list passed", async () => {
+    const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
+    const input = { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "en" as const };
+    for (const [concern, reason] of [["view_now", "CURRENT_BELIEF"], ["advice", "HYPOTHETICAL_ADVICE"], ["high_stakes_advice", "HIGH_RISK_TOPIC"]] as const) {
+      const out = await runTurn(
+        { ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage: async () => ({ concern, asks: "present" as const, provider: "mock", model: "mock" }) },
+        { ...input, requestId: `req-esc-${concern}`, text: "Tell me about the cat" },
+      );
+      expect(out.route).toEqual({ kind: "NEUTRAL", reason });
+    }
+  });
+
   it("routes the first plan through an injected planner and still verifies its result (speculative planning)", async () => {
     const line = "Our first cat was a grey kitten we called Mướp.";
     const evidence = pack([unit({ unitId: "cat", text: line })]);

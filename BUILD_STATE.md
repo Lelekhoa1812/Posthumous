@@ -97,6 +97,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T26 | Mixed English and Vietnamese turns; bounded repeating groups (C-G29) | T25 | VERIFIED (CI green) | `packages/answer/src/safety.ts` | answer 853/853, services 322/322, evaluation 123/123, web 467/467; 3,000 repeated kin words classify in about 3 ms |
 | T27 | Hold the answer on "wait" while it is prepared (C-G30); wider crisis detection with false-positive guards (C-G31) | T26 | VERIFIED (CI green; hold not device-tested) | `apps/web/src/components/talk/talk-room.tsx`, `apps/web/src/lib/talk/false-barge-in.ts`, `packages/answer/src/safety.ts` | answer 937/937, services 322/322, evaluation 123/123, web 472/472; talk e2e 15/15; nudge 12/12; crisis sweep 46/46 caught, 0/38 false |
 | T28 | Model triage for distress, identity and presence (C-G32) | T27 | VERIFIED (CI green) | `packages/answer/src/triage.ts`, `packages/answer/src/turn.ts`, `packages/router/src/roles.ts`, `packages/services/src/talk.ts` | answer 942/942, router 90/90, services 322/322, evaluation 123/123, web 472/472; live probe 20/20 |
+| T29 | Triage reads past versus present; clears soft refusals, escalates present-tense view and advice (C-G33) | T28 | VERIFIED (local; CI pending on push) | `packages/answer/src/triage.ts`, `packages/answer/src/turn.ts` | answer 945/945, router 90/90, services 322/322, evaluation 123/123, web 472/472; live probes 26/26 and 20/20 |
 
 ## Blockers (external)
 
