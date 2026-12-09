@@ -325,7 +325,8 @@ export function isDecisiveInterruption(text: string, locale?: "en" | "vi"): bool
 }
 
 const PAUSE_PREFIX_FILLERS = new Set(["hey", "oh", "um", "uh", "uhm", "ok", "okay", "sorry", "dạ", "ừ", "ừm", "à", "ơi"]);
-const PAUSE_SUFFIX_FILLERS = new Set(["please", "nhé", "nha", "ạ", "đi"]);
+// "a" is the unmarked "ạ"; as a trailing filler only, so a lone "a" is never a command.
+const PAUSE_SUFFIX_FILLERS = new Set(["please", "nhé", "nha", "ạ", "đi", "a"]);
 
 const EN_PAUSE_COMMANDS = new Set([
   "stop for a moment",
@@ -555,7 +556,7 @@ const VI_REPEAT_REQUESTS = new Set([
   "chú nói lại",
 ]);
 
-const REPEAT_FILLERS = new Set(["please", "sorry", "ạ", "nhé", "nha", "đi", "lại"]);
+const REPEAT_FILLERS = new Set(["please", "sorry", "ạ", "nhé", "nha", "đi", "lại", "a"]);
 
 export function isRepeatRequest(text: string, locale?: "en" | "vi"): boolean {
   void locale;

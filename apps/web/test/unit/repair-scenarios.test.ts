@@ -23,8 +23,8 @@ type Category = keyof typeof detectors | "question";
 
 const scenarios: Array<[string, Category]> = [
   ["sorry, what?", "repeat"], ["what did you say?", "repeat"], ["say that again please", "repeat"], ["can you repeat that?", "repeat"],
-  ["pardon?", "repeat"], ["bà nói lại đi", "repeat"], ["Dạ? Bà nói gì ạ?", "repeat"], ["ba noi lai duoc khong", "repeat"],
-  ["wait", "pause"], ["hold on a second", "pause"], ["stop for a moment", "pause"], ["khoan đã bà", "pause"], ["khoan da ba", "pause"], ["dừng lại một chút", "pause"],
+  ["pardon?", "repeat"], ["bà nói lại đi", "repeat"], ["Dạ? Bà nói gì ạ?", "repeat"], ["ba noi lai duoc khong", "repeat"], ["noi lai a", "repeat"],
+  ["wait", "pause"], ["hold on a second", "pause"], ["stop for a moment", "pause"], ["khoan đã bà", "pause"], ["khoan da ba", "pause"], ["thoi a", "pause"], ["khoan a", "pause"], ["dừng lại một chút", "pause"],
   ["go on", "resume"], ["continue please", "resume"], ["okay, carry on", "resume"], ["tiếp đi bà", "resume"], ["tiep di ba", "resume"],
   ["that's not what I asked", "complaint"], ["you didn't answer my question", "complaint"], ["no, I meant the other one", "question"], ["bà trả lời sai rồi", "complaint"], ["con không hỏi cái đó", "complaint"],
   ["are you there?", "presence"], ["hello? can you hear me?", "presence"], ["bà còn đó không", "presence"], ["ba oi, ba nghe con khong", "presence"],
