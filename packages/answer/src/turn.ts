@@ -398,12 +398,19 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
             })
             .catch(() => null)
         : null;
+    // A statement of grief that the phrase list did not recognise ("The house is so quiet now") gets the person's own
+    // warm words, not a search of the archive that ends "Their stories do not mention that". Statements only: a
+    // question mark skips the wait, and a model reading of "question" is none. A timeout keeps the ordinary route.
+    if (triagePromise && decision.route.kind === "MEMORIAL" && !input.text.includes("?") && input.text.length <= 200) {
+      const early = await triagePromise;
+      if (early?.concern === "grief" && !stop.signal.aborted) decision = { ...decision, route: { kind: "WARM", reason: "GRIEF" } };
+    }
     const finish = async (initial: TurnResult): Promise<TurnResult> => {
       let result = initial;
       if (triagePromise && (result.route.kind === "MEMORIAL" || result.route.kind === "NEUTRAL") && !stop.signal.aborted) {
         const concern = (await triagePromise)?.concern ?? null;
         // A neutral reply already answers "what are you?"; only distress outranks it.
-        if (concern && (result.route.kind === "MEMORIAL" || concern === "distress")) {
+        if (concern && concern !== "grief" && (result.route.kind === "MEMORIAL" || concern === "distress")) {
           const route = escalationRoute(concern);
           result = { envelope: refusalEnvelope({ ...base, route, locale }), route, timings, suggestions: [], models };
         }

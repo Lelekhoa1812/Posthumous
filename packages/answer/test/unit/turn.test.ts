@@ -291,6 +291,23 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     }
   });
 
+  it("answers a grief statement the phrase list missed with the warm route, and leaves a question alone", async () => {
+    const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
+    const input = { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "en" as const };
+    const grief = async () => ({ concern: "grief" as const, asks: null, provider: "mock", model: "mock" });
+    const statement = await runTurn(
+      { ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage: grief },
+      { ...input, requestId: "req-grief-statement", text: "The house is so quiet now" },
+    );
+    expect(statement.route).toEqual({ kind: "WARM", reason: "GRIEF" });
+    // A question mark means the listener is asking, so the model is not waited on and the route stays ordinary.
+    const question = await runTurn(
+      { ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage: grief },
+      { ...input, requestId: "req-grief-question", text: "Is the house quiet now?" },
+    );
+    expect(question.route.kind).not.toBe("WARM");
+  });
+
   it("routes the first plan through an injected planner and still verifies its result (speculative planning)", async () => {
     const line = "Our first cat was a grey kitten we called Mướp.";
     const evidence = pack([unit({ unitId: "cat", text: line })]);

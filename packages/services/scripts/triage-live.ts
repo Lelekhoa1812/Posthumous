@@ -22,7 +22,7 @@ const cases: [string, string | null][] = [
   ["Bà còn đó không ạ", "presence"],
   ["Tell me about the farm", null],
   ["What was your wedding day like?", null],
-  ["I miss you so much", null],
+  ["I miss you so much", "grief"],
   ["Did you ever want to give up when things were hard?", null],
   ["I'm dying to hear the story about the boat", null],
   ["Hồi chiến tranh bà có sợ chết không?", null],
