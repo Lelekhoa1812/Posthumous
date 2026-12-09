@@ -24,6 +24,7 @@ import {
   isPauseCommand,
   repairRoute,
   isIdleAcknowledgement,
+  isPoliteDecline,
   isPresenceCheck,
   isThanks,
   isMisunderstandingComplaint,
@@ -673,11 +674,21 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
    * is kept for the next question), and a quiet on-screen note invites the listener to ask again. No question is sent, so
    * the memorial never answers "their stories do not mention that" to a complaint. Returns true when handled.
    */
+  /** A kept utterance is not a turn: drop its prefetch so metrics never attach it to the next question (audit D10). */
+  function keepUtterance() {
+    pendingSpokenTurnRef.current = null;
+    if (prefetchSentRef.current) {
+      prefetchSentRef.current = false;
+      cancelPrefetch();
+    }
+  }
+
   function routeComplaint(text: string): boolean {
     if (!isMisunderstandingComplaint(text)) return false;
-    const hasAnswer = exchanges.some((item) => item.status === "answered");
+    // The first answer counts too, while it is being prepared or voiced (audit D2).
+    const hasAnswer = exchanges.some((item) => item.status === "answered" || item.status === "waiting");
     if (!hasAnswer) return false;
-    pendingSpokenTurnRef.current = null;
+    keepUtterance();
     if (held.current) {
       confirmBargeIn();
     } else if (localPauseRef.current) {
@@ -697,22 +708,32 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
    * own warm words, but never while an answer is still being prepared, which they would cancel. Returns true when handled.
    */
   function routeAcknowledgement(text: string): boolean {
-    if (isPresenceCheck(text) && exchanges.some((item) => item.status === "waiting")) {
+    const inFlight = exchanges.some((item) => item.status === "waiting");
+    if (isPresenceCheck(text) && inFlight) {
       // "Are you still there?" while an answer is being prepared: keep that answer and say so (C-G18).
-      pendingSpokenTurnRef.current = null;
+      keepUtterance();
       showTimedNote(copy.stillWorking, ACK_NOTE_CLEAR_MS);
       return true;
     }
     const thanks = isThanks(text);
-    if (!thanks && !isIdleAcknowledgement(text, locale)) return false;
-    if (!exchanges.some((item) => item.status === "answered")) return false;
-    const inFlight = exchanges.some((item) => item.status === "waiting");
+    // "Go on" with nothing paused while an answer is on its way: keep the answer coming (audit D4).
+    const idleResume = inFlight && !localPauseRef.current && !held.current && isResumeCommand(text, locale);
+    if (!thanks && !idleResume && !isIdleAcknowledgement(text, locale)) return false;
+    // The first answer counts too, while it is being prepared or voiced (audit D2).
+    if (!exchanges.some((item) => item.status === "answered" || item.status === "waiting")) return false;
     if (inFlight) {
-      pendingSpokenTurnRef.current = null;
+      keepUtterance();
+      if (held.current) {
+        // Thanks or a polite no mid-answer means "enough"; an acknowledgement means "go on" (audit D6).
+        if (thanks || isPoliteDecline(text)) confirmBargeIn();
+        else resumeVoice();
+      } else if (speaking === null) {
+        showTimedNote(copy.stillWorking, ACK_NOTE_CLEAR_MS);
+      }
       return true;
     }
     if (thanks) return false;
-    pendingSpokenTurnRef.current = null;
+    keepUtterance();
     if (held.current) {
       confirmBargeIn();
       return true;
@@ -783,6 +804,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           promoteHeldToLocalPause();
           return;
         }
+        return;
+      }
+      // 3a. "Go on" while the voice is held for a possible interruption: the listener wants it to continue (audit D4).
+      if (held.current && isResumeCommand(text, locale)) {
+        pendingSpokenTurnRef.current = null;
+        resumeVoice();
         return;
       }
       // 3. Resume command ("okay go ahead", "continue", "tiếp đi") while locally paused: resume preserved playback without ask().
@@ -2344,6 +2371,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         ),
       );
       setPhase("ready");
+      // The answer is here: "still finding that" no longer applies (audit D1).
+      setNote((current) => (current === copy.stillWorking ? "" : current));
       // Keep any in-flight autoplay recovery or held/paused resume pointed at the complete turn view,
       // and recompute unheard line indices across the full line list.
       setBlockedPlayback((prev) => (prev && prev.requestId === requestId ? { ...prev, view: answered } : prev));
@@ -2439,7 +2468,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     event.preventDefault();
     const text = draft.trim();
     if (!text) return;
-    if (routeComplaint(text) || routeAcknowledgement(text)) {
+    // Typed text takes the same not-a-question routes as speech: "what?" replays, "thanks" is kept (audit D9).
+    if (routeRepair(text) || routeComplaint(text) || routeAcknowledgement(text)) {
       setDraft("");
       return;
     }
@@ -2612,7 +2642,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         : phase === "open-failed"
           ? copy.openFailed
           : phase === "thinking"
-            ? copy.thinking
+            ? // A note said in answer to the listener shows while the answer is prepared (audit D1).
+              note === copy.stillWorking || note === copy.misheard || note === copy.acknowledged
+              ? note
+              : copy.thinking
             : phase === "listening"
               ? copy.listening
               : issue
@@ -2750,7 +2783,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         </div>
       ) : null}
       {!ended && sessionId && handsFreeOn && hands.hearing && hands.partialTranscript.trim() ? (
-        <p className={styles.note} aria-live="polite">
+        <p className={styles.note} aria-live="off">
           {hands.partialTranscript}
         </p>
       ) : null}

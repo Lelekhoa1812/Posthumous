@@ -6,6 +6,7 @@ import {
   isNonSpeechTranscript,
   isPauseCommand,
   isIdleAcknowledgement,
+  isPoliteDecline,
   isPresenceCheck,
   isThanks,
   isMisunderstandingComplaint,
@@ -581,4 +582,32 @@ describe("presence checks (C-G18)", () => {
       expect(isPresenceCheck(text)).toBe(false);
     },
   );
+});
+
+describe("audit 2026-12-09 batch D detectors", () => {
+  it.each(["hello?", "Hello", "you there?", "Are you there grandma?", "Bà ơi?", "Bà ơi bà có nghe con nói không?", "Bà có đó không?"])(
+    "treats %j as a presence check while an answer is in flight (D3)",
+    (text) => {
+      expect(isPresenceCheck(text)).toBe(true);
+    },
+  );
+  it.each(["thanks, stop", "enough, thanks", "cảm ơn, thôi", "thank you, stop"])("treats %j as a stop (D7)", (text) => {
+    expect(isPauseCommand(text)).toBe(true);
+  });
+  it.each(["No thanks", "no, thank you", "No thank you grandma", "Dạ không ạ", "Không cần đâu ạ"])("keeps %j as a polite no (D7)", (text) => {
+    expect(isPoliteDecline(text)).toBe(true);
+    expect(isIdleAcknowledgement(text)).toBe(true);
+  });
+  it.each(["Thank you grandma", "thanks mum for sharing"])("hears %j as thanks (D7)", (text) => {
+    expect(isThanks(text)).toBe(true);
+  });
+  it("does not replay on a bare apology, but does on 'sorry?' (D8)", () => {
+    expect(isRepeatRequest("sorry")).toBe(false);
+    expect(isRepeatRequest("Sorry?")).toBe(true);
+    expect(isRepeatRequest("sorry, what?")).toBe(true);
+  });
+  it.each(["No, I meant your father", "No, what was his name?", "Stop asking me that, where did you live?"])("still sends %j", (text) => {
+    expect(isPoliteDecline(text)).toBe(false);
+    expect(isPauseCommand(text)).toBe(false);
+  });
 });

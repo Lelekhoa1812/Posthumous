@@ -431,6 +431,15 @@ export function isPauseCommand(text: string, locale?: "en" | "vi"): boolean {
 
   let start = 0;
   let end = tokens.length;
+  // "Thanks, stop", "enough, thank you", "cảm ơn, thôi": thanks beside a stop is still a stop (audit 2026-12-09 D7).
+  const thanksAt = (from: number): number => {
+    const pair = `${tokens[from] ?? ""} ${tokens[from + 1] ?? ""}`;
+    if (pair === "thank you" || pair === "cảm ơn" || pair === "cám ơn") return 2;
+    return tokens[from] === "thanks" ? 1 : 0;
+  };
+  if (end - start > 1) start += Math.min(thanksAt(start), end - start - 1);
+  if (end - start > 2 && ["thank you", "cảm ơn", "cám ơn"].includes(`${tokens[end - 2]} ${tokens[end - 1]}`)) end -= 2;
+  else if (end - start > 1 && tokens[end - 1] === "thanks") end -= 1;
   if (end - start > 1 && PAUSE_PREFIX_FILLERS.has(tokens[start]!)) start += 1;
   if (end - start > 1 && PAUSE_SUFFIX_FILLERS.has(tokens[end - 1]!)) end -= 1;
   const core = tokens.slice(start, end).join(" ");
@@ -527,6 +536,8 @@ export function isRepeatRequest(text: string, locale?: "en" | "vi"): boolean {
   if (tokens.length === 0 || tokens.length > 6) return false;
 
   const full = tokens.join(" ");
+  // A bare "sorry" is usually an apology for interrupting, not "say that again"; "sorry?" asks (audit 2026-12-09 D8).
+  if (full === "sorry" && !withoutEvents.includes("?")) return false;
   if (EN_REPEAT_REQUESTS.has(full) || VI_REPEAT_REQUESTS.has(full)) return true;
 
   // Allow one politeness word at either end ("sorry, what?", "what, please", "nói lại đi ạ"), not both.
@@ -546,7 +557,13 @@ export function isRepeatRequest(text: string, locale?: "en" | "vi"): boolean {
  * Whole short utterances only; anything that carries a request ("thanks, tell me more") is not matched.
  */
 const EN_THANKS_CORE = new Set(["thank you", "thanks", "many thanks", "thank you kindly", "thanks a lot", "thanks so much", "thank you so much", "thank you very much", "thanks very much"]);
-const EN_THANKS_TAIL = new Set(["", "for sharing", "for sharing that", "for telling me", "for telling me that", "for that", "again"]);
+const EN_THANKS_KIN = ["grandma", "grandpa", "gran", "granny", "nana", "nan", "mum", "mom", "dad", "papa", "mama", "mother", "father"];
+const EN_THANKS_TAIL = new Set([
+  "", "for sharing", "for sharing that", "for telling me", "for telling me that", "for that", "again",
+  ...EN_THANKS_KIN,
+  ...EN_THANKS_KIN.map((kin) => `${kin} for sharing`),
+  ...EN_THANKS_KIN.map((kin) => `${kin} for sharing that`),
+]);
 const EN_THANKS_LEAD = new Set(["", "ok", "okay", "oh", "well", "yes", "yeah", "aww", "wow", "alright"]);
 const EN_COMMENT_CORE = new Set([
   "that's lovely",
@@ -633,8 +650,20 @@ export function isThanksOrComment(text: string): boolean {
 export function isIdleAcknowledgement(text: string, locale?: "en" | "vi"): boolean {
   const withoutEvents = stripNonSpeechEvents(text);
   if (!/\p{L}/u.test(withoutEvents)) return false;
+  if (isPoliteDecline(text)) return true;
   if (isThanks(text)) return false;
   return isWarmComment(text) || isBackchannelOrNonSpeech(text, locale);
+}
+
+/** "No thanks", "no, thank you, grandma", "dạ không ạ": a polite no, never a question (audit 2026-12-09 D7). */
+export function isPoliteDecline(text: string): boolean {
+  const tokens = warmTokens(text);
+  if (!tokens) return false;
+  const joined = tokens.join(" ");
+  return (
+    new RegExp(`^(no|nope|nah)( (thanks|thank you|thank u))?( (${EN_THANKS_KIN.join("|")}))?$`).test(joined) ||
+    /^(dạ |thôi )?(không|không cần|không cần đâu|thôi khỏi)( ạ| bà| ông| mẹ| ba| nha| nhé)*( cảm ơn| cám ơn)?( bà| ông| mẹ| ba| ạ)*$/u.test(joined)
+  );
 }
 
 /**
@@ -804,6 +833,14 @@ function foldPresence(text: string): string {
 }
 
 const PRESENCE_CHECKS = [
+  // Bare "hello?", "you there?", "bà ơi?" (audit 2026-12-09 D3); only ever checked while an answer is in flight.
+  /^(hello|hi|hey|hiya|alo|a lo)[?!.]*$/,
+  /^((hello|hi|hey)[?!.,]* )*(are )?(you|u) (still )?there( (grandma|grandpa|gran|granny|nana|mum|mom|dad))?[?!. ]*$/,
+  /^((hello|hi|hey)[?!.,]* )*(are|r) (you|u) (still )?(there|listening|here|with me)( (grandma|grandpa|gran|granny|nana|mum|mom|dad))?[?!. ]*$/,
+  /^((hello|hi|hey)[?!.,]* )*(can|do) (you|u) hear me( now)?( (grandma|grandpa|gran|granny|nana|mum|mom|dad))?[?!. ]*$/,
+  /^((a lo|alo)[?!.,]* )*(ba|ong|me|bo|cha|ma|noi|ngoai)( noi| ngoai)? oi[?!. ]*$/,
+  /^((ba|ong|me|bo|cha|ma|noi|ngoai)( noi| ngoai)? oi[?!.,]* )?(ba|ong|me|bo|cha|ma|noi|ngoai)?( noi| ngoai)? ?(co )?(con )?(o )?(do|day) (khong|ko|k)[?!. ]*$/,
+  /^((ba|ong|me|bo|cha|ma|noi|ngoai)( noi| ngoai)? oi[?!.,]* )?(ba|ong|me|bo|cha|ma|noi|ngoai)?( noi| ngoai)? ?(co )?(nghe|nghe thay) (con|chau|toi|em|minh)( noi)?( duoc)? (khong|ko|k)[?!. ]*$/,
   /^((hello|hi|hey)[?!.,]* )*(can|do) (you|u) hear me( now)?[?!. ]*$/,
   /^((hello|hi|hey)[?!.,]* )*(are|r) (you|u) (still )?(there|listening|here|with me)[?!. ]*$/,
   /^(hello[?!.,]*\s*){2,}$/,

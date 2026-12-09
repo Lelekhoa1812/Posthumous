@@ -393,7 +393,11 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
       const job = queue.current
         .then(async () => {
           if (gen !== generation.current) return;
-          const { sessionId, locale, onTranscript, onMissed } = latest.current;
+          const { sessionId, locale } = latest.current;
+          // Callbacks are read after each await, not before: the room's state (answers, playback) may have changed
+          // while the transcript was being committed or fetched (audit 2026-12-09 D5).
+          const onTranscript = (text: string) => latest.current.onTranscript(text);
+          const onMissed = () => latest.current.onMissed();
           if (!sessionId) return;
 
           // Prefer Scribe v2 Realtime commit when this turn streamed cleanly from speech start.
