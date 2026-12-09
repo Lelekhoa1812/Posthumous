@@ -173,3 +173,20 @@ describe("first-audio budget (measurement target)", () => {
     expect(firstAudioBudget({ p50Ms: null, p95Ms: null })).toEqual({ p50: "no_data", p95: "no_data" });
   });
 });
+
+describe("pause-time prefetch and speculative plan outcomes (C-G14)", () => {
+  it("counts a warm hit, a cold miss and a reused plan, without any content", async () => {
+    const { ConversationMetricsTracker } = await import("../../src/lib/talk/conversation-metrics");
+    const tracker = new ConversationMetricsTracker();
+    tracker.recordPrefetchDispatch();
+    const first = tracker.beginTurn({ locale: "en", speechEndMs: 0, sttCommitMs: 10 });
+    tracker.recordPrefetchOutcome(true, first);
+    tracker.recordSpeculativePlanHit();
+    tracker.recordPrefetchDispatch();
+    const second = tracker.beginTurn({ locale: "en", speechEndMs: 100, sttCommitMs: 110 });
+    tracker.recordPrefetchOutcome(false, second);
+    const snapshot = tracker.snapshot();
+    expect(snapshot.prefetch).toMatchObject({ dispatchedCount: 2, hitCount: 1, missCount: 1, hitRate: 0.5 });
+    expect(snapshot.turnTaking.speculativePlanHitCount).toBe(1);
+  });
+});

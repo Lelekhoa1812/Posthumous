@@ -64,6 +64,11 @@ export const TalkAnswerViewSchema = z.strictObject({
   lines: z.array(TalkLineSchema).min(1).max(12),
   suggestions: z.array(TalkSuggestionSchema).max(6),
   originalClip: TalkOriginalClipSchema.optional(),
+  /**
+   * What the turn reused from the listener's end-of-turn pause, for latency metrics only: `context` the warm
+   * evidence pack (T7), `plan` also the speculative answer plan (C-G14). Absent on replays and restores.
+   */
+  warm: z.enum(["none", "context", "plan"]).optional(),
 });
 export type TalkAnswerView = z.infer<typeof TalkAnswerViewSchema>;
 

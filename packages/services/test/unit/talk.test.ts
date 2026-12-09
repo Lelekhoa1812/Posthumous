@@ -1240,6 +1240,7 @@ describe("speculative retrieval prefetch consumption in runTalkTurn (T7)", () =>
     });
 
     expect(view.lines[0]?.text).toBe(excerpt);
+    expect(view.warm).toBe("context");
     expect(returnedEmbed).toBeNull();
     expect(returnedPack).toBe(warmPack);
     expect(returnedStyle).toBe(warmStyle);
@@ -1417,8 +1418,9 @@ describe("speculative retrieval prefetch consumption in runTalkTurn (T7)", () =>
       mockAnswer.onRunTurn = async (deps) => {
         reused = await deps.plan!({ question: "Tell me about the Sunday market?", pack: JSON.parse(JSON.stringify(warmPack)), context: "" }, { signal: new AbortController().signal, deadlineMs: 5_000 });
       };
-      await runTalkTurn(actor, SESSION, { requestId: REQUEST, text: "Tell me about the Sunday market?", locale: "en" });
+      const warmView = await runTalkTurn(actor, SESSION, { requestId: REQUEST, text: "Tell me about the Sunday market?", locale: "en" });
       expect(reused).toBe(speculative);
+      expect(warmView.warm).toBe("plan");
       expect(planCalls).toEqual(["tell me about the sunday market"]);
 
       // A changed question misses and goes to the planner.
@@ -1428,8 +1430,9 @@ describe("speculative retrieval prefetch consumption in runTalkTurn (T7)", () =>
       mockAnswer.onRunTurn = async (deps) => {
         planned = await deps.plan!({ question: "Tell me about the mango trees", pack: warmPack, context: "" }, { signal: new AbortController().signal, deadlineMs: 5_000 });
       };
-      await runTalkTurn(actor, SESSION, { requestId: REQUEST, text: "Tell me about the mango trees", locale: "en" });
+      const coldView = await runTalkTurn(actor, SESSION, { requestId: REQUEST, text: "Tell me about the mango trees", locale: "en" });
       expect(planned).toBe(fresh);
+      expect(coldView.warm).toBe("none");
       expect(speculationStats()).toMatchObject({ started: 2, hits: 1, misses: 1 });
 
       // A relative-date question is re-ranked by the turn first, so it is never planned ahead.

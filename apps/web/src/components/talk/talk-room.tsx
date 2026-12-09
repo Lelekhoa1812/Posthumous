@@ -371,6 +371,8 @@ type TurnMetricHandle = {
   turnIndex: number;
   firstLineMarked: boolean;
   firstAudioMarked: boolean;
+  /** A speculative prefetch was sent during this spoken question's pause, so the answer counts as a hit or a miss. */
+  prefetched: boolean;
 };
 
 function monotonicMs(): number {
@@ -490,6 +492,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const metricsRef = useRef(createConversationMetricsTracker());
   const turnMetricsRef = useRef(new Map<string, TurnMetricHandle>());
   const pendingSpokenTurnRef = useRef<{ speechEndMs: number; sttCommitMs?: number; endReason?: TurnEndReason } | null>(null);
+  /** True once a speculative prefetch went out for the question being spoken; read and cleared when it is sent. */
+  const prefetchSentRef = useRef(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>("opening");
@@ -770,6 +774,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       };
     },
     onPrefetchDispatched: () => {
+      prefetchSentRef.current = true;
       metricsRef.current.recordPrefetchDispatch();
     },
     onPrefetchAborted: () => {
@@ -2088,10 +2093,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               sttCommitMs: now,
             },
       );
+      const prefetched = spoken !== null && prefetchSentRef.current;
+      prefetchSentRef.current = false;
       turnMetricsRef.current.set(requestId, {
         turnIndex,
         firstLineMarked: false,
         firstAudioMarked: false,
+        prefetched,
       });
     }
     try {
@@ -2242,6 +2250,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
     const answered: TalkAnswerView | null = view;
     if (answered) {
+      // Hit or miss of the pause-time prefetch and plan, from the server's content-free `warm` flag.
+      const metricHandle = turnMetricsRef.current.get(requestId);
+      if (metricHandle?.prefetched && answered.warm !== undefined) {
+        metricsRef.current.recordPrefetchOutcome(answered.warm !== "none", metricHandle.turnIndex);
+        if (answered.warm === "plan") metricsRef.current.recordSpeculativePlanHit();
+      }
       // With the voice off the answer is read on screen as soon as it lands, so later speech is a new question.
       if (!voiceWanted.current && openSpokenTurnRef.current?.requestId === requestId) openSpokenTurnRef.current = null;
       setExchanges((prev) =>

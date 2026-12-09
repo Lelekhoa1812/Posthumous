@@ -1125,6 +1125,8 @@ export async function runTalkTurn(
 
     const baseRetrieve = liveRetrieve();
     const baseLoadStyle = liveLoadStyle();
+    // Content-free record of what this turn reused from the pause, returned for latency metrics.
+    let warm: "none" | "context" | "plan" = "none";
     let turnEmbedQuery = embedQuery;
     let turnRetrieve: RetrieveFn = baseRetrieve;
     let turnLoadStyle = baseLoadStyle;
@@ -1156,6 +1158,7 @@ export async function runTalkTurn(
           query.timeFrom === expectedQuery.timeFrom &&
           query.timeTo === expectedQuery.timeTo;
         if (matchesPrefetch) {
+          if (warm === "none") warm = "context";
           return prefetched.pack;
         }
         let vector = queryEmbedding;
@@ -1189,6 +1192,7 @@ export async function runTalkTurn(
           const speculated = heard == null ? takeSpeculativePlan(speculationScope, planInput) : null;
           if (speculated) {
             const attempt = await awaitSpeculation(speculated, planOpts.signal);
+            if (attempt.plan) warm = "plan";
             if (attempt.plan || planOpts.signal.aborted) return attempt;
           }
           return planAnswer(router, planInput, planOpts);
@@ -1345,7 +1349,7 @@ export async function runTalkTurn(
       safety: result.route.kind === "CRISIS" ? "CRISIS" : "NONE",
       ...(originalClip ? { originalClip } : {}),
     });
-    const parsed = TalkAnswerViewSchema.safeParse(view);
+    const parsed = TalkAnswerViewSchema.safeParse({ ...view, warm });
     if (!parsed.success) throw new ServiceError("invalid", "invalid_view");
     // Emit any remaining verified, citation-resolved and speech-persisted lines not already streamed
     // during Stage 1 before returning the complete answer envelope.

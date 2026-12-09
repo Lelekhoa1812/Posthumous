@@ -375,6 +375,8 @@ export interface ConversationTelemetrySnapshot {
   turnTaking: {
     /** Resumed speech joined to a question whose answer had not been heard (continuation.ts). */
     continuationMergeCount: number;
+    /** Turns whose answer plan was made during the listener's pause and reused (C-G14). */
+    speculativePlanHitCount: number;
   };
 }
 
@@ -508,6 +510,7 @@ export class ConversationMetricsTracker {
   private backchannelResumeCount = 0;
   private falseBargeInSuppressedCount = 0;
   private continuationMergeCount = 0;
+  private speculativePlanHitCount = 0;
   private echoGraceSuppressedCount = 0;
   private ambientNoiseSuppressedCount = 0;
 
@@ -635,6 +638,11 @@ export class ConversationMetricsTracker {
     this.continuationMergeCount += 1;
   }
 
+  /** Records a turn whose answer plan was made during the listener's pause and reused (C-G14). */
+  recordSpeculativePlanHit(): void {
+    this.speculativePlanHitCount += 1;
+  }
+
   /** Records a false barge-in suppressed by acoustic gating or non-speech/backchannel checks. */
   recordFalseBargeInSuppressed(): void {
     this.falseBargeInSuppressedCount += 1;
@@ -711,6 +719,7 @@ export class ConversationMetricsTracker {
       },
       turnTaking: {
         continuationMergeCount: this.continuationMergeCount,
+        speculativePlanHitCount: this.speculativePlanHitCount,
       },
     };
   }
@@ -734,6 +743,7 @@ export class ConversationMetricsTracker {
     this.backchannelResumeCount = 0;
     this.falseBargeInSuppressedCount = 0;
     this.continuationMergeCount = 0;
+    this.speculativePlanHitCount = 0;
     this.echoGraceSuppressedCount = 0;
     this.ambientNoiseSuppressedCount = 0;
     this.provenanceVerifiedCount = 0;
