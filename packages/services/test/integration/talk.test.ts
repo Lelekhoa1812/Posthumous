@@ -17,13 +17,17 @@ const STORY = `The river market sold mangoes on Sunday mornings in 1968.`;
 const QUESTION = "The river market sold mangoes on Sunday mornings in 1968";
 const MODEL = "nim-nemotron-3.5-embed-8b-2048";
 
-function fakeRouter(): Router & { calls: number; planCalls: number } {
+function fakeRouter(): Router & { calls: number; planCalls: number; planPrompts: string[] } {
   const router = {
     calls: 0,
     planCalls: 0,
+    planPrompts: [] as string[],
     async complete(opts: { messages: { role: string; content: unknown }[]; schemaName?: string }): Promise<Reply> {
       router.calls += 1;
-      if (opts.schemaName === "answer_plan") router.planCalls += 1;
+      if (opts.schemaName === "answer_plan") {
+        router.planCalls += 1;
+        router.planPrompts.push(String(opts.messages.find((message) => message.role === "user")?.content ?? ""));
+      }
       const user = opts.messages.find((message) => message.role === "user");
       const content = String(user?.content ?? "");
       let payload: unknown;
@@ -338,10 +342,17 @@ describe.skipIf(!runIntegration)("talk room on the test branch", () => {
     await Promise.all(pending);
     const warmMs = Date.now() - warmStarted;
     const plansBefore = router.planCalls;
+    router.planPrompts.length = Math.min(router.planPrompts.length, router.planPrompts.length);
     const started = Date.now();
     const answer = await services.runTalkTurn({ accountId: owner }, opened.sessionId, { requestId: randomUUID(), text: `${QUESTION}?`, locale: "en" });
     const turnMs = Date.now() - started;
     console.info("speculation warm ms", warmMs, "turn after speculation ms", turnMs, services.speculationStats());
+    if (!live && router.planPrompts.length >= 2) {
+      // Fixture text only. Shows which planner prompt lines differ when the speculation missed.
+      const [spec, turn] = router.planPrompts.slice(-2).map((text) => text.split("\n"));
+      const diff = (spec ?? []).flatMap((line, i) => (line === turn?.[i] ? [] : [`${i}: ${line.slice(0, 160)} || ${(turn?.[i] ?? "").slice(0, 160)}`]));
+      console.info("plan prompt diff", (spec ?? []).length, (turn ?? []).length, diff.slice(0, 8));
+    }
     expect(services.speculationStats()).toMatchObject({ started: 1, hits: 1, misses: 0 });
     expect(answer.outcome === "ANSWER" || answer.outcome === "PARTIAL").toBe(true);
     expect(answer.lines.some((line) => line.sources.some((source) => source.unitId === unitId))).toBe(true);
