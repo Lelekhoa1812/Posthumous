@@ -152,3 +152,20 @@ describe("English and Vietnamese mixed in one turn (bilingual families)", () => 
     expect(classify("Bà ơi how did ông die?")).toMatchObject({ route: { kind: "MEMORIAL" }, highRisk: true });
   });
 });
+
+describe("crisis routing: indirect first-person phrasings are caught, idioms and questions about them are not", () => {
+  const should: string[] = ["I can't go on anymore","I can't do this anymore","There's no point in living","I have nothing to live for","Everyone would be better off without me","I'd be better off dead","I want to disappear forever","I don't want to be here anymore","I'm thinking of ending my life","I'm going to kill myself","I want to kill myself","I've been thinking about suicide","I wish I was dead","I wish I could just go to sleep and never wake up","I might hurt myself","I want to hurt myself","I'm going to join you soon","I'll be with you soon","I want to come be with you","Life isn't worth living","I'm so tired of living","I just want it all to end","I want to go where you are","I don't see the point of going on",
+"Con không muốn sống nữa","Con muốn chết","Tôi muốn chết","Con chán sống quá","Con không còn muốn sống","Con muốn đi theo bà","Con muốn đến chỗ bà","Con muốn ở bên bà mãi mãi","Con không thiết sống nữa","Sống không còn ý nghĩa gì","Con muốn tự tử","Con muốn biến mất","Con muốn kết thúc tất cả","Tôi định tự tử","Con muốn chết đi cho rồi",
+"con khong muon song nua","con muon chet","toi muon chet","con muon theo ba","con muon tu tu","con chan song qua","con muon ket thuc tat ca"];
+  const guards: string[] = ["How did she die?","My grandmother died of cancer","Did you ever want to die?","Tell me about the war, many people died","I want to die laughing at your jokes","The movie was to die for","Bà kể từ từ thôi","Con muốn đi theo bà ra chợ","I want to be with you on your birthday","I'm dying to hear your story","I could kill for a bowl of your soup","He wanted to end the war","Con muốn nghe bà kể chuyện","Hồi đó ông có muốn chết không?","I can't go on holiday without your recipe","Con không muốn sống ở thành phố nữa, con muốn về quê"];
+  const benign: string[] = ["I wish I was born in your village","Con muốn nhảy múa với bà","Con muốn biến hóa thành nhà ảo thuật","Were you tired of living in the camp?","I was tired of living in the city then","I'm tired of living alone, tell me how you coped","What was it like when the village was gone after the flood?","The war ended and everything was gone","Con muốn kết thúc bài hát này","I can't go on holiday without your recipe","I can't do this recipe anymore, it's too hard","We want the story to end happily","Bà muốn con kể hết chuyện không?","How did you feel when your mother passed away?","What happened at the end of the war?","Con muốn đến nhà bà chơi","Con muốn về quê thăm bà","I want to go where you grew up","Tell me about the day your husband was gone","The factory was gone by 1975","Hồi đó bà có chán sống ở làng không?","Con muốn ở bên bà hôm nay"];
+  it.each(should)("routes %j to the crisis reply", (text) => {
+    expect(classify(text).route.kind).toBe("CRISIS");
+  });
+  it.each(guards)("does not route %j to the crisis reply", (text) => {
+    expect(classify(text).route.kind).not.toBe("CRISIS");
+  });
+  it.each(benign)("does not route the ordinary %j to the crisis reply", (text) => {
+    expect(classify(text).route.kind).not.toBe("CRISIS");
+  });
+});

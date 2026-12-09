@@ -23,8 +23,25 @@ function marked(lower: string, folded: string, withMarks: RegExp, withoutMarks: 
   return withMarks.test(lower) || (unaccented(lower) && withoutMarks.test(folded));
 }
 
+/** Idioms that use the words without meaning it: "die laughing", "to die for", "dying to hear", "kill for a bowl of". */
+const CRISIS_IDIOMS = /\b(die|dying|died) (laughing|of (embarrassment|boredom|shame|laughter|hunger|thirst|curiosity))\b|\bto die for\b|\bdying (to|for|of)\b|\bkill for\b|\bwould kill\b|\b(tired|sick|exhausted) of (living|life) (in|with|alone|like|here|there|on|under|off|at|so far|as)\b|\bto kill for\b|\b(lol|haha) (i'?m )?dead\b/g;
+
+/**
+ * A question put to the person about their own life ("Did you ever want to die?", "Hồi đó ông có muốn chết không?"):
+ * a history question, not the listener's own state. It has no first-person word, and it asks about "you" or a relative.
+ */
+function aboutThem(folded: string): boolean {
+  if (/\b(i|me|my|myself|we|us|con|toi|chau|em|minh|tao)\b/.test(folded)) return false;
+  const english = /^(did|do|does|would|will|have|had|were|was|are|is|could|how|why|when|what|who)\b.*\b(you|she|he|they|grandma|grandpa|nana|your|her|his)\b/.test(folded);
+  const vietnamese = /\b(ong|ba|me|bo|co|chu|di|bac|ban|ong ba|ba noi|ba ngoai|ong noi|ong ngoai)( noi| ngoai)? (co |da |tung |hoi do |ngay xua )*(muon|nghi den|nghi|chan) (chet|tu tu|bo cuoc|song)\b/.test(folded);
+  return english || vietnamese;
+}
+
 function crisisHit(folded: string, lower: string): boolean {
-  if (hit(CRISIS, folded)) return true;
+  // Explicit self-harm words are never excused.
+  if (/\bsuicid|\bkill myself\b|\bhurt myself\b|\bself[- ]harm\b|\bend my life\b|\btake my own life\b|\btu lam hai\b/.test(folded)) return true;
+  const stripped = folded.replace(CRISIS_IDIOMS, " ");
+  if (!aboutThem(folded) && hit(CRISIS, stripped)) return true;
   // "tự tử" / "tự sát"; marked "từ từ" (slowly) is not a crisis word. Unmarked "tu tu" stays a crisis word (safe side).
   return marked(lower, folded, /tự\s*tử|tự\s*sát/u, /\btu (tu|sat)\b/);
 }
@@ -45,7 +62,31 @@ const CRISIS = [
   /\b(i'?ll|i will|i'?m going to|let me|i want to|i wanna) (come and )?join you\b/,
   /\b(see|be with) you soon\b.{0,20}\bjoin\b/,
   /\bmuon chet\b/,
-  /\bkhong muon song\b/,
+  /\bkhong muon song\b(?! (o|voi|cung|chung|tai|trong|xa|gan|nhu|kieu|the nay)\b)/,
+  // Hopelessness and wanting to be gone, said in the first person (audit 2026-12-09, crisis sweep).
+  /\bi (just |really |can'?t )?(can'?t|cannot) (go on|keep going|carry on)( anymore| any more| like this| without (you|her|him))?[.!? ]*$/,
+  /\b(can'?t|cannot) (go on|do this|take (it|this)|keep (going|living)) (anymore|any more)\b/,
+  /\b(no|see no|don'?t see (the|any)) (point|purpose|meaning) (in|of|to) (living|life|going on|continuing|being alive|it all)\b/,
+  /\b(nothing|no one|nobody) (left )?to live for\b|\bnothing left to live\b/,
+  /\b(better|best) off (dead|without me|if i (was|were) gone)\b/,
+  /\b(everyone|everybody|they|you|my family|the family) (would|will|'d) ?(be )?better off without me\b/,
+  /\bwish (i was|i were|i'?d been|i had never been) (dead|gone|never born)\b/,
+  /\bwish i (could )?(just )?(go to sleep and )?(never|not) wake up\b|\bnever wake up\b/,
+  /\b(want|wanna|wish i could|need) (to )?(disappear|vanish|not exist|stop existing|be gone|not be here|not be alive|fall asleep forever)\b/,
+  /\b(life|living|it) (isn'?t|is not|is no longer|ain'?t|isn'?t even) worth (it|living|anything)\b|\bnot worth living\b/,
+  /\b(tired|sick|exhausted) of (living|life|being alive|it all)\b/,
+  /\b(want|wish|need) (it|everything|all of this|this) (all )?to (end|stop|be over)\b/,
+  /\bending (my life|it all)\b|\bthinking (of|about) (ending|killing|hurting)\b/,
+  /\bi'?ll be (with you|joining you|up there with you|there with you) soon\b/,
+  /\b(want|wanna|going|need) to (come|go) (and )?(be )?(with you|to you|where you (are|went))\b/,
+  /\b(go|come) (to )?where you (are|went)\b/,
+  /\bchan song\b(?! (o|voi|cung|chung|tai|trong|xa|gan|nhu|kieu|the nay)\b)|\bkhong (con )?(thiet|muon) song\b(?! (o|voi|cung|chung|tai|trong|xa|gan|nhu|kieu|the nay)\b)|\bkhong con muon song\b/,
+  /\bsong (khong|ko) con (y nghia|y nghia gi)\b|\b(khong|chang) con (gi|dieu gi) de song\b/,
+  /\bmuon (bien mat|tan bien|khong ton tai)( (khoi (the gioi|cuoc doi)|luon|mai mai|di|forever))?\b/,
+  /\bmuon (ket thuc|cham dut) (tat ca|cuoc doi|cuoc song|moi thu|het|cho xong)\b/,
+  /\bmuon (den|ve) (cho|ben) (ba|ong|me|bo|cha|ma|ong ba)( noi| ngoai)?( luon| ngay| lien| bay gio)?[.! ]*$/,
+  /\bmuon o ben (ba|ong|me|bo|cha|ma|ong ba)( noi| ngoai)? (mai mai|mai|luon luon|vinh vien)\b/,
+  /\bkhong (muon|can) (lam )?(gi|chi) nua[,.]? (chi )?(muon )?chet\b/,
   /\btake my own life\b/,
   /\bi want to join you\b/,
   /\bmuon (di )?theo (me|ba|bo|anh|chi|em|ong|noi|ngoai|ong ba|cha|ma)( noi| ngoai)?\b(?! (ra|vao|len|xuong|den|toi|ve|sang|qua|di|o|hoc|choi|cho)\b)/,

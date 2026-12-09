@@ -22,6 +22,7 @@ import {
   isDecisiveInterruption,
   holdAction,
   isPauseCommand,
+  pauseCommandTarget,
   repairRoute,
   isIdleAcknowledgement,
   isPoliteDecline,
@@ -72,6 +73,8 @@ export const MISSED_NOTE_CLEAR_MS = 3000;
 /** The "may have misunderstood" note is a longer sentence, so it stays a little longer. */
 const MISGUIDED_NOTE_CLEAR_MS = 7000;
 const ACK_NOTE_CLEAR_MS = 5000;
+/** The "holding the answer" note stays long enough to read, and goes when the answer plays or a new question replaces it. */
+const HOLDING_NOTE_CLEAR_MS = 20000;
 /** Natural breath pause inserted between consecutive SPEAK lines in one answer (ms). */
 export const INTER_LINE_GAP_MS = 350;
 
@@ -561,6 +564,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     unheard: number[];
     pausePcmInPlace: boolean;
     resumePcm: PcmResume | null;
+    /** "Wait" said while the answer was still being prepared: nothing was playing, so the answer lands as text and waits. */
+    awaitingAnswer?: true;
+    answer?: TalkAnswerView;
   } | null>(null);
   /** Gate preventing the active playback loop from advancing segments if a held PCM stream drains during fade-out. */
   const holdPromiseRef = useRef<Promise<void> | null>(null);
@@ -791,18 +797,28 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       //    pause locally without calling ask(), preserving resumePcm so "okay go ahead" / "tiếp đi" resumes cleanly.
       if (isPauseCommand(text, locale)) {
         pendingSpokenTurnRef.current = null;
-        if (held.current) {
+        const preparing = exchanges.find((item) => item.status === "waiting");
+        const target = pauseCommandTarget({ held: held.current !== null, localPause: localPauseRef.current !== null, playing: playback.current !== null, preparing: Boolean(preparing) });
+        if (target === "held") {
           if (holdAction({ hold: heldState(), playing: playback.current !== null, event: "pause_command" }) === "harden_then_pause") {
             hardenSoftHold();
           }
           promoteHeldToLocalPause();
-          return;
-        }
-        if (localPauseRef.current) return;
-        if (playback.current) {
+        } else if (target === "playback") {
           bargeIn();
           promoteHeldToLocalPause();
-          return;
+        } else if (target === "answer" && preparing) {
+          // "Wait" while the answer is being prepared: hold it, so it does not start talking over the listener (audit D4).
+          localPauseRef.current = {
+            requestId: preparing.requestId,
+            heard: { lastFullLineIndex: null, cutLineIndex: null },
+            unheard: [],
+            pausePcmInPlace: false,
+            resumePcm: null,
+            awaitingAnswer: true,
+          };
+          setPausedForHold(true);
+          showTimedNote(copy.holdingAnswer, HOLDING_NOTE_CLEAR_MS);
         }
         return;
       }
@@ -1479,6 +1495,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (!paused) return;
     localPauseRef.current = null;
     setPausedForHold(false);
+    // Nothing was heard of a held answer, so there is no cut position to remember (the new question replaces it).
+    if (paused.awaitingAnswer) return;
     pendingHeard.current = { turnRequestId: paused.requestId, ...paused.heard };
     setInterrupted((prev) => {
       const next = { ...prev };
@@ -1570,6 +1588,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     localPauseRef.current = null;
     setPausedForHold(false);
     releaseHoldGate();
+    if (paused.awaitingAnswer) {
+      // A held answer plays now if it has landed; otherwise it plays when it does, as the pause is gone.
+      setNote((current) => (current === copy.holdingAnswer ? "" : current));
+      if (paused.answer) void playAnswer(paused.requestId, paused.answer);
+      return;
+    }
     if (paused.pausePcmInPlace && pcmPlayer.current) {
       const pcm = pcmPlayer.current;
       cue.duck(false);
@@ -2395,6 +2419,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         if (localPauseRef.current.resumePcm) {
           localPauseRef.current.resumePcm.view = answered;
         }
+        if (localPauseRef.current.awaitingAnswer) localPauseRef.current.answer = answered;
       }
       if (earlyVoiceStarted) {
         // Early speakable line playback (and cue settlement) was already initiated on `event: line`; `fullAnswerPromise`
@@ -2643,7 +2668,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           ? copy.openFailed
           : phase === "thinking"
             ? // A note said in answer to the listener shows while the answer is prepared (audit D1).
-              note === copy.stillWorking || note === copy.misheard || note === copy.acknowledged
+              note === copy.stillWorking || note === copy.holdingAnswer || note === copy.misheard || note === copy.acknowledged
               ? note
               : copy.thinking
             : phase === "listening"

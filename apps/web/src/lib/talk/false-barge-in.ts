@@ -886,3 +886,16 @@ for (const set of [
 const VI_PHRASES_UNMARKED = new Set([...VI_PHRASES].map(unmarkedText).filter((plain) => !VI_PHRASES.has(plain)));
 const VI_THANKS_UNMARKED = new RegExp(unmarkedText(VI_THANKS.source), "u");
 const VI_DECLINE_UNMARKED = new RegExp(unmarkedText(VI_DECLINE.source), "u");
+
+/**
+ * What a pause command ("wait", "hold on", "khoan đã") acts on, in order: a voice held for a possible interruption,
+ * a pause already in place, playback, or an answer still being prepared (held so it lands as text and waits for "go on",
+ * audit D4). With none of these there is nothing to pause.
+ */
+export function pauseCommandTarget(state: { held: boolean; localPause: boolean; playing: boolean; preparing: boolean }): "held" | "already_paused" | "playback" | "answer" | "none" {
+  if (state.held) return "held";
+  if (state.localPause) return "already_paused";
+  if (state.playing) return "playback";
+  if (state.preparing) return "answer";
+  return "none";
+}

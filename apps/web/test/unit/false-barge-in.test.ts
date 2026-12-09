@@ -7,6 +7,7 @@ import {
   isPauseCommand,
   isIdleAcknowledgement,
   isPoliteDecline,
+  pauseCommandTarget,
   isPresenceCheck,
   isThanks,
   isMisunderstandingComplaint,
@@ -633,5 +634,18 @@ describe("Vietnamese without diacritics reads like the marked form (ASR and type
     for (const text of ["Hoi nho ba o dau", "Ba lam nghe gi", "Cho cua ba ban gi"]) {
       expect(isPauseCommand(text) || isThanks(text) || isIdleAcknowledgement(text) || isRepeatRequest(text)).toBe(false);
     }
+  });
+});
+
+describe("what a pause command acts on (audit D4)", () => {
+  const base = { held: false, localPause: false, playing: false, preparing: false };
+  it.each([
+    [{ ...base, held: true, preparing: true }, "held"],
+    [{ ...base, localPause: true, preparing: true }, "already_paused"],
+    [{ ...base, playing: true, preparing: true }, "playback"],
+    [{ ...base, preparing: true }, "answer"],
+    [base, "none"],
+  ] as const)("%j -> %s", (state, expected) => {
+    expect(pauseCommandTarget(state)).toBe(expected);
   });
 });
