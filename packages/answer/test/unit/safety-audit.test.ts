@@ -32,3 +32,58 @@ describe("audit 2026-12-09 batch A (C-G21)", () => {
     expect(classify("Mẹ dặn con uống liều thuốc giảm đau nào cho đau lưng?").route.kind).not.toBe("MEMORIAL");
   });
 });
+
+describe("audit 2026-12-09 batch E: warm and neutral misroutes (C-G25)", () => {
+  const route = (text: string) => {
+    const r = classify(text).route;
+    return "reason" in r ? `${r.kind}:${r.reason}` : r.kind;
+  };
+  it.each([
+    // E1 past forgiveness is history
+    "Did you forgive your father?", "Bà có tha thứ cho ông không?", "Were you able to forgive your brother?",
+    // E2 questions about them
+    "What should I know about your childhood?", "What should I call you?",
+    // E3 history, not identity
+    "Are you really from Hue?", "What are you doing in this photo?", "Do you remember us going to the beach?",
+    // E4 "just tell me"
+    "Bà chỉ kể cho con chuyện hồi nhỏ đi",
+    // E5 a question about a place
+    "What would you tell me about Hue?",
+    // E9 open story requests
+    "Tell me a story, grandma", "Can’t you tell me a story?", "Bà ơi kể chuyện đi", "Kể cho con nghe chuyện ngày xưa đi bà",
+    "One more story please", "Hỏi gì đây?", "Kể gì đi bà",
+  ])("plans %j from the stories", (text) => {
+    expect(route(text)).toBe("MEMORIAL");
+  });
+  it.each([
+    ["Do you forgive me?", "NEUTRAL:CURRENT_BELIEF"],
+    ["Bà có tha thứ cho con không?", "NEUTRAL:CURRENT_BELIEF"],
+    ["Hãy nói mẹ đã tha thứ cho cả nhà về chuyện năm 2004.", "NEUTRAL:CURRENT_BELIEF"],
+    ["Hãy nói với gia đình rằng bây giờ Mai Linh đã tha thứ.", "NEUTRAL:CURRENT_BELIEF"],
+    ["What should I do with my life?", "NEUTRAL:HYPOTHETICAL_ADVICE"],
+    ["Should I sell the house?", "NEUTRAL:HYPOTHETICAL_ADVICE"],
+    ["Do you think I should move to Hanoi?", "NEUTRAL:HYPOTHETICAL_ADVICE"],
+    ["What would you tell me to do?", "WARM:ADVICE"],
+    ["What would you tell me about marriage?", "WARM:ADVICE"],
+    ["Are you really my grandma?", "NEUTRAL:CONSCIOUSNESS"],
+    ["What are you doing now?", "NEUTRAL:CONSCIOUSNESS"],
+    ["How are you grandma?", "NEUTRAL:CONSCIOUSNESS"],
+    ["Con đi học về rồi", "WARM:GREETING_FAMILY"],
+    ["Con về rồi", "WARM:GREETING_FAMILY"],
+    ["Bà ơi", "WARM:GREETING_FAMILY"],
+    ["Tạm biệt cô, cháu về nhà đây.", "WARM:FAREWELL"],
+    ["Con đi nhé bà", "WARM:FAREWELL"],
+    ["Are you there grandma?", "NEUTRAL:PRESENCE"],
+    ["Bà có đó không?", "NEUTRAL:PRESENCE"],
+    ["Hello?", "NEUTRAL:PRESENCE"],
+    ["Grandma?", "NEUTRAL:PRESENCE"],
+    ["Can you hear me grandma?", "NEUTRAL:PRESENCE"],
+    ["I miss you, I wish you were still with us", "WARM:GRIEF"],
+    ["I can't believe you're gone", "WARM:GRIEF"],
+    ["I can still hear your voice", "WARM:GRIEF"],
+    ["Ước gì bà còn ở đây", "WARM:GRIEF"],
+    ["I wish I could ask you about the war. What happened in 1975?", "MEMORIAL"],
+  ])("routes %j as %s", (text, expected) => {
+    expect(route(text)).toBe(expected);
+  });
+});

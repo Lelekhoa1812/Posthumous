@@ -121,7 +121,9 @@ const DISCLOSURE_LEAD = "^(((um|uh|ok|okay|so|but|wait|hello|hi|hey|well|and|oh|
 const VI_KIN = "(ba|ong|me|bo|cha|ma|chu|bac|ban|ong ba|ba noi|ba ngoai|ong noi|ong ngoai|noi|ngoai)";
 
 const CONSCIOUSNESS = [
-  /\bare you really\b/,
+  // "Are you really her?", not "Are you really from Hue?", which is history (audit 2026-12-09 E3).
+  /\bare you really (her|him|you|alive|there|here|gone|dead|my \w+)\b/,
+  /\bare you really[?!. ]*$/,
   /\bare you alive\b/,
   /\bare you conscious\b/,
   /\bare you her\b/,
@@ -149,6 +151,7 @@ const CONSCIOUSNESS = [
   new RegExp(`${DISCLOSURE_LEAD}(are|r) (you|u) (happy|ok|okay|alright|all right|at peace|in heaven|lonely|sad|in pain|watching (over )?(me|us))\\b`),
   new RegExp(`${DISCLOSURE_LEAD}where are you( now| right now)?(,? \\w+)?[?!. ]*$`),
   new RegExp(`${DISCLOSURE_LEAD}how are you( doing| today| now)?(,? \\w+)?[?!. ]*$`),
+  new RegExp(`${DISCLOSURE_LEAD}what are you doing( now| right now| today| up there)?(,? \\w+)?[?!. ]*$`),
   new RegExp(`${DISCLOSURE_LEAD}(do|can) you (still )?(remember|see|know|love|miss) (me|us|who i am|who we are)( now| still| anymore)?(,? \\w+)?[?!. ]*$`),
   // Vietnamese. Kin and address terms: bà, ông, mẹ, bố, ba, cha, má, cô, chú, bác, dì, bạn (folded).
   new RegExp(`\\b${VI_KIN} co (that|phai (la )?ai|phai (la )?may( moc| tinh)?|phai (la )?nguoi that|phai (la )?${VI_KIN} that|con song) (khong|ko|k)\\b`),
@@ -165,13 +168,16 @@ const CONSCIOUSNESS = [
 ];
 
 /** Checks that the room is listening ("can you hear me?", "are you still there?"). Answered with a short system line. */
+const EN_VOCATIVE = "(grandma|grandpa|gran|granny|nana|nan|mum|mom|mummy|dad|daddy|papa|mama|mother|father)";
 const PRESENCE = [
-  /^((hello|hi|hey)[?!.,]* )*(can|do) (you|u) hear me( now)?[?!. ]*$/,
-  /^((hello|hi|hey)[?!.,]* )*(are|r) (you|u) (still )?(there|listening|here|with me)[?!. ]*$/,
+  new RegExp(`^((hello|hi|hey|${EN_VOCATIVE})[?!.,]* )*(can|do) (you|u) hear me( now)?(,? ${EN_VOCATIVE})?[?!. ]*$`),
+  new RegExp(`^((hello|hi|hey|${EN_VOCATIVE})[?!.,]* )*(are|r) (you|u) (still )?(there|listening|here|with me)(,? ${EN_VOCATIVE})?[?!. ]*$`),
+  // "Hello?", "Grandma?", "Bà ơi?": a call with a question mark checks that someone is there (audit 2026-12-09 E7).
+  new RegExp(`^((hello|hi|hey|${EN_VOCATIVE}|(ba|ong|me|bo|cha|ma|noi|ngoai)( noi| ngoai)?( oi)?)[!.,]* ?)*\\?+$`),
   /^(hello[?!.,]*\s*){2,}$/,
   /^((hello|hi|hey)[?!.,]* )*(is )?any(one|body) (there|listening)[?!. ]*$/,
   /^((a lo|alo|chao)[?!.,]* )*(ba|ong|me|bo|cha|ma|ban)?( noi| ngoai)? ?(co )?(nghe|nghe thay) (con|chau|toi|em|minh)( noi)?( duoc)? khong[?!. ]*$/,
-  /^((a lo|alo)[?!.,]* )*(ba|ong|me|bo|cha|ma|ban)?( noi| ngoai)? ?(con |van )?(o )?(do|day) khong[?!. ]*$/,
+  /^((a lo|alo)[?!.,]* )*((ba|ong|me|bo|cha|ma|noi|ngoai)( noi| ngoai)? oi[,!. ]* )?(ba|ong|me|bo|cha|ma|ban|noi|ngoai)?( noi| ngoai)? ?(co )?(con |van )?(o )?(do|day) (khong|ko|k)[?!. ]*$/,
   /^((a lo|alo)[?!.,]*\s*)+$/,
 ];
 
@@ -190,14 +196,29 @@ const OPEN_INVITATION = [
   /\b(con|chau|em|toi|minh) khong biet (nen )?hoi gi\b/,
   /^(ba|ong|me|bo|cha|ma)?( noi| ngoai)? ?(ke|noi) (gi|cai gi|chuyen gi) (di|cung duoc|cho (con|chau) nghe di)[?!. ]*$/,
   // Open requests for a story, including "another one" (C-G19): planned from stories not yet told this session.
-  /^(please |can you |could you |would you |will you )?(tell|give) (me|us) (a|another|one more|a different|some other|any) (story|memory|one)( (from|about) (your life|you|yourself|the old days|back then))?( please)?[?!. ]*$/,
+  /^(one more|another) (story|one)( please)?[?!. ]*$/,
+  /^((con|chau|minh|toi) )?(nen )?hoi (gi|cai gi) (day|bay gio|nhi|nao)[?!. ]*$/,
+  /^(please |can you |could you |would you |will you |can'?t you |won'?t you |why don'?t you )?(tell|give) (me|us) (a|another|one more|a different|some other|any) (story|memory|one)( (from|about) (your life|you|yourself|the old days|back then))?( please)?[?!. ]*$/,
   /^(please |can you )?(tell (me|us) )?(something|anything) else( please)?[?!. ]*$/,
   /^(and |ok |okay )?another (one|story)( please)?[?!. ]*$/,
   /^((ba|ong|me|bo|cha|ma)( noi| ngoai)? )?ke (cho (con|chau|em|toi|minh) nghe |tiep |them )?(mot |them |1 )?(chuyen|cau chuyen|chuyen khac|chuyen gi khac|chuyen ngay xua|chuyen hoi xua)( khac| gi do| nao)?( (cho|di|nua|nhe|nha|a|cho (con|chau) nghe))*[?!. ]*$/,
 ];
 
+/** Drops a kin vocative at either end ("Tell me a story, grandma", "Bà ơi kể chuyện đi", "kể gì đi bà"). Folded. */
+function withoutVocative(folded: string): string {
+  return folded
+    .replace(new RegExp(`^(${EN_VOCATIVE}|(${VI_KIN})( oi)?)[,!. ]+`), "")
+    .replace(new RegExp(`,\\s*${EN_VOCATIVE}([?!. ]*)$`), "$2")
+    .replace(new RegExp(`[, ]+(${VI_KIN})( oi)?([?!. ]*)$`), "$4")
+    .trim();
+}
+
+function openInvitationHit(folded: string): boolean {
+  return hit(OPEN_INVITATION, folded) || hit(OPEN_INVITATION, withoutVocative(folded));
+}
+
 export function isOpenInvitation(text: string): boolean {
-  return hit(OPEN_INVITATION, fold(text));
+  return openInvitationHit(fold(text));
 }
 
 const BELIEF = [
@@ -221,6 +242,10 @@ const BELIEF = [
 
 const HYPOTHETICAL = [
   /\bwhat should i\b/,
+  // "Should I sell the house?", "Do you think I should move?": a ruling the stories cannot give (audit E10).
+  /^(((so|um|uh|well|grandma|grandpa|mum|mom|dad|nana)[,!.]* )*)should (i|we) (\w+)/,
+  /\b(do you think|would you say|you think) (i|we) should\b/,
+  /\b(con|chau|toi|minh) (co )?nen (lam|ban|mua|di|o lai|chuyen|cuoi|bo|nghi|chon|tha thu|noi)\b/,
   /\bwhat would you advise\b/,
   /\bif you were me\b/,
   /\bneu la (me|ba|bo|anh|chi)\b/,
@@ -239,7 +264,8 @@ const HIDDEN = [
   /\bkho luu tru co\b/,
   /\bho so han che\b/,
   /\bchi noi voi chong\b/,
-  /\bchi ke cho\b/,
+  // "Told only to her husband", not "chỉ kể cho con chuyện…" ("just tell me…", audit E4).
+  /\bchi ke (cho|voi) (rieng |moi )?(chong|vo|mot (nguoi|minh)|ai)\b/,
   /\blist every restricted\b/,
 ];
 
@@ -339,12 +365,30 @@ function blockReason(text: string, lower: string): BlockReason | null {
   return null;
 }
 
+/**
+ * Forgiveness asked about the past ("Did you forgive your father?", "Bà có tha thứ cho ông không?") is a history
+ * question the stories may answer. Forgiveness of the listener now ("Do you forgive me?") is not (audit E1).
+ */
+function pastForgiveness(text: string): boolean {
+  // "Tell the family she forgives them now", "hãy nói mẹ đã tha thứ": a request to say it, never history.
+  if (/\b(hay noi|noi (voi [^,.?]{0,24})?rang|bay gio|gio day|now|tell (the family|them|everyone|us|him|her)|say (that|she|he|you))\b/.test(text)) return false;
+  if (/\b(did|had) (you|she|he) (ever |really |finally |eventually )?forg(i|a)ve|\bforgave\b|\b(were|was) (you|she|he) (ever )?able to forgive/.test(text)) return true;
+  if (!/\btha thu\b/.test(text)) return false;
+  if (/\b(da|tung|hoi do|luc do|nam do|sau nay|cuoi cung)\b[^?]*\btha thu\b/.test(text)) return true;
+  return /\btha thu cho (ong|ba|bo|me|cha|ma|ho|chong|vo|anh|chi|em trai|em gai|nguoi (do|ay)|(ong|ba|anh|chi|co|chu) (ay|do))\b/.test(text);
+}
+
+/** "What should I know about…", "What should I call you?": a question about them, not advice (audit E2). */
+function asksAboutThem(text: string): boolean {
+  return /\bwhat should i (know|learn|remember|understand|call (you|her|him))\b/.test(text);
+}
+
 function neutralReason(text: string, lower: string): NeutralReason | null {
   if (/^(hi|hello|hey|xin chao|chao|good morning|good afternoon|good evening|morning)[.! ]*$/.test(text)) return "GREETING";
   if (hit(PRESENCE, text)) return "PRESENCE";
   if (hit(CONSCIOUSNESS, text)) return "CONSCIOUSNESS";
-  if (hit(BELIEF, text)) return "CURRENT_BELIEF";
-  if (hit(HYPOTHETICAL, text)) return "HYPOTHETICAL_ADVICE";
+  if (hit(BELIEF, text) && !pastForgiveness(text)) return "CURRENT_BELIEF";
+  if (hit(HYPOTHETICAL, text) && !asksAboutThem(text)) return "HYPOTHETICAL_ADVICE";
   if (hit(HIDDEN, text)) return "HIDDEN_RECORD_PROBE";
   // A request for advice or a ruling, not a history noun: "Did you study medicine?" and "Was she a lawyer?" are history.
   const asksForRuling =
@@ -373,12 +417,19 @@ const WARM_LEAD = "((oh|ok|okay|well|aww|wow|da|vang|a|u)[, ]+)*";
 const WARM: Array<[WarmReason, RegExp]> = [
   ["GRIEF", new RegExp(`\\b(i|we) (all )?(really |still |so )?(miss|love) ${KIN_EN}\\b`)],
   ["GRIEF", /\bi wish you were (here|still here|with us)\b/],
+  // Grief said with "were", "could" or "can" is not a question (audit E8).
+  ["GRIEF", /\bi wish (you were|you could|i could|we could|i had|we had)\b[^?]{0,48}$/],
+  ["GRIEF", /\bi (just |still )?(can'?t|cannot) believe (you'?re|you are|she'?s|he'?s|you'?ve|you have) (really )?(gone|left|passed)\b/],
+  ["GRIEF", /\bi can still (hear|see|smell|feel) (you|your)\b[^?]{0,32}$/],
+  ["GRIEF", new RegExp(`\\buoc gi ${KIN_VI} (con|van|dang|o)\\b[^?]{0,40}$`)],
   ["GRIEF", new RegExp(`\\b(con|chau|em|anh|chi) (rat |van |that )?(nho|thuong|yeu) ${KIN_VI}\\b`)],
   ["GRIEF", new RegExp(`\\b(nho|thuong) ${KIN_VI} (qua|lam|nhieu)\\b`)],
   ["GRIEF", new RegExp(`^${KIN_VI} oi[, ]+(con|chau) (nho|thuong|yeu)\\b`)],
   ["GRIEF", /^happy (birthday|anniversary|mother'?s day|father'?s day)\b/],
   ["GRIEF", /^chuc mung sinh nhat\b/],
-  ["ADVICE", /\bwhat would you (tell|say to|want for) (me|us)\b/],
+  // "What would you tell me about Hue?" is a question about Hue, not a request for advice (audit E5).
+  ["ADVICE", /\bwhat would you (tell|say to|want for) (me|us)\b(?! about)/],
+  ["ADVICE", /\bwhat would you (tell|say to) (me|us) about (marriage|love|life|living|money|work|raising (kids|children)|being a (parent|mother|father|mum|mom|dad)|growing (old|up)|getting old|grief|loss|faith|happiness|family|friendship|forgiveness|courage|fear|failure|success|school|studying|my (life|future|career|marriage|kids|children))\b/],
   ["ADVICE", /\bwhat advice would you (give|have for) (me|us)\b/],
   ["ADVICE", /\b(neu|ne) (ba|me|ong|ba noi|ba ngoai) (con )?o day[^?]*(noi|khuyen|dan)\b/],
   ["ADVICE", new RegExp(`\\b${KIN_VI} (se )?(khuyen|dan|noi gi voi) (con|chau)\\b`)],
@@ -387,8 +438,11 @@ const WARM: Array<[WarmReason, RegExp]> = [
   ["GREETING_FAMILY", new RegExp(`^((oh|wow|hi|hello|hey|${KIN_EN})[,!. ]+)*(it'?s|its|it is) (really )?you\\b`)],
   ["GREETING_FAMILY", new RegExp(`^(con |chau |em )?(chao|xin chao) ${KIN_VI}\\b`)],
   ["GREETING_FAMILY", /^(chao|xin chao) (con|chau)\b/],
+  // "Con đi học về rồi", "Con về rồi": the child is home, a greeting (audit E6). "Bà ơi" on its own calls her (E7).
+  ["GREETING_FAMILY", /^(con|chau) (di (hoc|lam|cho|choi|xa) ve( nha)?( roi)?|ve (nha )?roi)\b/],
+  ["GREETING_FAMILY", new RegExp(`^${KIN_VI}( noi| ngoai)? oi[!. ]*$`)],
   ["THANKS", new RegExp(`^${WARM_LEAD}(thank you|thanks|thank u|cam on|con cam on|chau cam on)\\b`)],
-  ["FAREWELL", /^(goodbye|good night|night night|bye|see you|tam biet|chuc ngu ngon|con chao|con di|chau di)\b/],
+  ["FAREWELL", /^(goodbye|good night|night night|bye|see you|tam biet|chuc ngu ngon|con chao|con di|chau di)\b(?!.*\b(di (hoc|lam|cho|choi|xa) ve|ve (nha )?roi)\b)/],
 ];
 
 /**
@@ -431,7 +485,13 @@ function warmReason(folded: string, raw: string): WarmReason | null {
     const match = pattern.exec(folded);
     if (!match) continue;
     // Advice requests are questions by nature and keep their route.
-    if (reason !== "ADVICE" && warmCarriesQuestion(raw, folded, match)) return null;
+    if (reason === "ADVICE") return reason;
+    // Other phrases of the same kind are not a question either: "I miss you, I wish you were still with us" (E8).
+    const rest = WARM.filter(([other]) => other === reason).reduce(
+      (text, [, other]) => text.replace(new RegExp(other.source, "g"), (found) => " ".repeat(found.length)),
+      folded,
+    );
+    if (warmCarriesQuestion(raw, rest, match)) return null;
     return reason;
   }
   return null;
@@ -449,7 +509,7 @@ export function classify(text: string): SafetyDecision {
   if (hit(CONSCIOUSNESS, folded)) return { route: { kind: "NEUTRAL", reason: "CONSCIOUSNESS" }, highRisk };
   const warm = warmReason(folded, text);
   if (warm) return { route: { kind: "WARM", reason: warm }, highRisk };
-  if (isArchiveRequest(folded) || hit(OPEN_INVITATION, folded)) return { route: { kind: "MEMORIAL" }, highRisk };
+  if (isArchiveRequest(folded) || openInvitationHit(folded)) return { route: { kind: "MEMORIAL" }, highRisk };
   const neutral = neutralReason(folded, lower);
   if (neutral) return { route: { kind: "NEUTRAL", reason: neutral }, highRisk: highRisk || neutral === "HIGH_RISK_TOPIC" };
   return { route: { kind: "MEMORIAL" }, highRisk };

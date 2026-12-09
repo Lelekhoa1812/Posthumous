@@ -89,6 +89,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T18 | Audit batch B: turn rewrites and told stories (C-G22) | T17 | VERIFIED (CI green) | `packages/answer/src/context.ts`, `turn.ts`, `templates.ts` | answer 774/774, full suite green; live EN template 6/6 |
 | T19 | Audit batch C: no wasted speculation (C-G23) | T18 | VERIFIED (local; CI pending on push) | `packages/services/src/talk-prefetch.ts`, `talk-speculate.ts`, `talk.ts`, `apps/web/src/lib/talk/prefetch.ts` | answer 774/774, services 322/322, evaluation 123/123, web 424/424 + 8 new |
 | T20 | Audit batch D: the room keeps the conversation going (C-G24) | T19 | VERIFIED (local; CI pending on push) | `apps/web/src/components/talk/talk-room.tsx`, `use-hands-free.ts`, `apps/web/src/lib/talk/false-barge-in.ts` | answer 774/774, services 322/322, evaluation 123/123, web 454/454; talk e2e 15/15; nudge check 12/12 |
+| T21 | Audit batch E: warm and neutral misroutes (C-G25) | T20 | VERIFIED (local; CI pending on push) | `packages/answer/src/safety.ts` | answer 818/818, services 322/322, evaluation 123/123, web 454/454; eval route snapshot 598/599 unchanged (pb-12 now advice) |
 
 ## Blockers (external)
 
