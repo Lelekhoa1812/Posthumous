@@ -17,11 +17,13 @@ const STORY = `The river market sold mangoes on Sunday mornings in 1968.`;
 const QUESTION = "The river market sold mangoes on Sunday mornings in 1968";
 const MODEL = "nim-nemotron-3.5-embed-8b-2048";
 
-function fakeRouter(): Router & { calls: number } {
+function fakeRouter(): Router & { calls: number; planCalls: number } {
   const router = {
     calls: 0,
+    planCalls: 0,
     async complete(opts: { messages: { role: string; content: unknown }[]; schemaName?: string }): Promise<Reply> {
       router.calls += 1;
+      if (opts.schemaName === "answer_plan") router.planCalls += 1;
       const user = opts.messages.find((message) => message.role === "user");
       const content = String(user?.content ?? "");
       let payload: unknown;
@@ -324,6 +326,27 @@ describe.skipIf(!runIntegration)("talk room on the test branch", () => {
       expect(replay.lines.map((line) => line.voice)).toEqual(answer.lines.map((line) => line.voice));
     }
   }, 120_000);
+
+  it("plans during the end-of-turn pause and the real turn reuses that plan (C-G14)", async () => {
+    services.resetSpeculationForTests();
+    const opened = await services.openTalk({ accountId: owner }, subjectId, { locale: "en" });
+    const pending: Promise<unknown>[] = [];
+    const partial = QUESTION.toLowerCase();
+    const warmStarted = Date.now();
+    await services.speculateTalkTurn({ accountId: owner }, opened.sessionId, { text: partial, locale: "en" }, { keepAlive: (p) => pending.push(p) });
+    expect(pending).toHaveLength(1);
+    await Promise.all(pending);
+    const warmMs = Date.now() - warmStarted;
+    const plansBefore = router.planCalls;
+    const started = Date.now();
+    const answer = await services.runTalkTurn({ accountId: owner }, opened.sessionId, { requestId: randomUUID(), text: `${QUESTION}?`, locale: "en" });
+    const turnMs = Date.now() - started;
+    console.info("speculation warm ms", warmMs, "turn after speculation ms", turnMs, services.speculationStats());
+    expect(services.speculationStats()).toMatchObject({ started: 1, hits: 1, misses: 0 });
+    expect(answer.outcome === "ANSWER" || answer.outcome === "PARTIAL").toBe(true);
+    expect(answer.lines.some((line) => line.sources.some((source) => source.unitId === unitId))).toBe(true);
+    if (!live) expect(router.planCalls).toBe(plansBefore);
+  });
 
   it("refuses a viewer until the memorial grant, then refuses again after revoke while the story stays", async () => {
     await db.withActor({ accountId: owner }, (tx) =>
