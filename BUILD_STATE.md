@@ -99,7 +99,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T28 | Model triage for distress, identity and presence (C-G32) | T27 | VERIFIED (CI green) | `packages/answer/src/triage.ts`, `packages/answer/src/turn.ts`, `packages/router/src/roles.ts`, `packages/services/src/talk.ts` | answer 942/942, router 90/90, services 322/322, evaluation 123/123, web 472/472; live probe 20/20 |
 | T29 | Triage reads past versus present; clears soft refusals, escalates present-tense view and advice (C-G33) | T28 | VERIFIED (CI green) | `packages/answer/src/triage.ts`, `packages/answer/src/turn.ts` | answer 945/945, router 90/90, services 322/322, evaluation 123/123, web 472/472; live probes 26/26 and 20/20 |
 | T30 | Repair scenario matrix and shared address strip (C-G34); triage latency measured | T29 | VERIFIED (CI green) | `apps/web/src/lib/talk/false-barge-in.ts`, `apps/web/test/unit/repair-scenarios.test.ts` | web 515/515, answer 945/945, services 322/322, evaluation 123/123, router 90/90; talk e2e 15/15; triage p50 1.2 s |
-| T31 | Triage v6: grief statements to the warm route, indirect distress cues, held-out probes (C-G35) | T30 | VERIFIED (local; CI pending on push) | `packages/answer/src/triage.ts`, `packages/answer/src/turn.ts` | answer 945+, live probes grief 21/21, distress 30/30, over-flag 1/60 |
+| T31 | Triage v6: grief statements to the warm route, indirect distress cues, held-out probes (C-G35) | T30 | VERIFIED (CI green) | `packages/answer/src/triage.ts`, `packages/answer/src/turn.ts` | answer 945+, live probes grief 21/21, distress 30/30, over-flag 1/60 |
 
 ## Blockers (external)
 
