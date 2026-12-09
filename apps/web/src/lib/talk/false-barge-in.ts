@@ -184,6 +184,25 @@ function tokeniseTranscript(withoutEvents: string): string[] {
     .filter((token) => token.length > 0);
 }
 
+const ADDRESS_KIN = new Set([
+  "ba", "bà", "ông", "ong", "mẹ", "me", "bố", "bo", "cô", "chú", "bác", "dì", "cha", "má",
+  "grandma", "grandpa", "gran", "granny", "nana", "mum", "mom", "mummy", "dad", "daddy", "papa", "mama",
+]);
+
+/**
+ * Drops a kin word the listener uses to address the voice, at either end ("khoan đã bà", "bà ơi, nói lại đi", "wait,
+ * grandma"), so the command lists need not repeat every phrase for every relative. It never empties the utterance.
+ */
+function withoutAddress(tokens: string[]): string[] {
+  let out = tokens;
+  if (out.length > 2 && ["dạ", "da", "vâng", "vang"].includes(out[0]!)) out = out.slice(1);
+  if (out.length > 2 && ADDRESS_KIN.has(out[0]!) && (out[1] === "ơi" || out[1] === "oi")) out = out.slice(2);
+  else if (out.length > 2 && ADDRESS_KIN.has(out[0]!)) out = out.slice(1);
+  else if (out.length > 1 && ADDRESS_KIN.has(out[out.length - 1]!)) out = out.slice(0, -1);
+  if (out.length > 2 && (out[out.length - 1] === "ơi" || out[out.length - 1] === "oi") && ADDRESS_KIN.has(out[out.length - 2]!)) out = out.slice(0, -2);
+  return out;
+}
+
 function hasStopOrQuestionToken(tokens: readonly string[]): boolean {
   for (const token of tokens) {
     if (STOP_OR_QUESTION_TOKENS.has(token)) return true;
@@ -309,6 +328,9 @@ const PAUSE_PREFIX_FILLERS = new Set(["hey", "oh", "um", "uh", "uhm", "ok", "oka
 const PAUSE_SUFFIX_FILLERS = new Set(["please", "nhé", "nha", "ạ", "đi"]);
 
 const EN_PAUSE_COMMANDS = new Set([
+  "stop for a moment",
+  "stop for a second",
+  "stop a moment",
   "wait",
   "wait a second",
   "wait a sec",
@@ -344,6 +366,8 @@ const EN_PAUSE_COMMANDS = new Set([
 ]);
 
 const VI_PAUSE_COMMANDS = new Set([
+  "dừng lại một chút",
+  "dừng một chút",
   "khoan",
   "khoan đã",
   "đợi",
@@ -423,7 +447,7 @@ export function isPauseCommand(text: string, locale?: "en" | "vi"): boolean {
   if (withoutEvents.includes("?")) return false;
   if (!/\p{L}/u.test(withoutEvents)) return false;
 
-  const tokens = tokeniseTranscript(withoutEvents);
+  const tokens = withoutAddress(tokeniseTranscript(withoutEvents));
   if (tokens.length === 0 || tokens.length > 6) return false;
 
   const full = tokens.join(" ");
@@ -457,7 +481,7 @@ export function isResumeCommand(text: string, locale?: "en" | "vi"): boolean {
   if (withoutEvents.includes("?")) return false;
   if (!/\p{L}/u.test(withoutEvents)) return false;
 
-  const tokens = tokeniseTranscript(withoutEvents);
+  const tokens = withoutAddress(tokeniseTranscript(withoutEvents));
   if (tokens.length === 0 || tokens.length > 6) return false;
 
   const full = tokens.join(" ");
@@ -481,6 +505,8 @@ export function isResumeCommand(text: string, locale?: "en" | "vi"): boolean {
  * Matches a whole short utterance only, so a real question that contains the same word ("what did she cook?") does not.
  */
 const EN_REPEAT_REQUESTS = new Set([
+  "what did you say",
+  "what was that again",
   "what",
   "huh",
   "pardon",
@@ -505,6 +531,10 @@ const EN_REPEAT_REQUESTS = new Set([
 ]);
 
 const VI_REPEAT_REQUESTS = new Set([
+  "nói gì",
+  "nói gì cơ",
+  "nói gì vậy",
+  "nói lại được không",
   "hả",
   "gì cơ",
   "sao cơ",
@@ -532,7 +562,7 @@ export function isRepeatRequest(text: string, locale?: "en" | "vi"): boolean {
   const withoutEvents = stripNonSpeechEvents(text);
   if (!/\p{L}/u.test(withoutEvents)) return false;
 
-  const tokens = tokeniseTranscript(withoutEvents);
+  const tokens = withoutAddress(tokeniseTranscript(withoutEvents));
   if (tokens.length === 0 || tokens.length > 6) return false;
 
   const full = tokens.join(" ");
@@ -664,6 +694,7 @@ export function isPoliteDecline(text: string): boolean {
   const joined = tokens.join(" ");
   return (
     new RegExp(`^(no|nope|nah)( (thanks|thank you|thank u))?( (${EN_THANKS_KIN.join("|")}))?$`).test(joined) ||
+    /^(not (right )?now|maybe later|not today|not just yet|i'm fine|i am fine|i'm okay|i am okay|i'm good)( thanks| thank you)?$/.test(joined) ||
     VI_DECLINE.test(joined) ||
     VI_DECLINE_UNMARKED.test(joined)
   );
@@ -699,6 +730,12 @@ const EN_COMPLAINTS = new Set([
   "you didn't understand",
   "you didn't understand me",
   "you got me wrong",
+  "you didn't answer my question",
+  "you did not answer my question",
+  "you didn't answer the question",
+  "that doesn't answer my question",
+  "that didn't answer my question",
+  "that's not an answer",
   "that's not it",
   "that's not right",
   "no that's not it",
@@ -728,6 +765,13 @@ const VI_COMPLAINTS = new Set([
   "hiểu sai rồi",
   "hiểu lầm rồi",
   "nghe nhầm rồi",
+  "trả lời sai rồi",
+  "trả lời không đúng",
+  "không trả lời câu con hỏi",
+  "không trả lời câu tôi hỏi",
+  "con không hỏi cái đó",
+  "tôi không hỏi cái đó",
+  "con không hỏi chuyện đó",
   "bạn nghe nhầm rồi",
 ]);
 const COMPLAINT_LEADS = new Set(["no", "nope", "sorry", "actually", "hmm", "oh", "uh", "um", "ơ", "à", "dạ", "không"]);
@@ -735,7 +779,7 @@ const COMPLAINT_LEADS = new Set(["no", "nope", "sorry", "actually", "hmm", "oh",
 export function isMisunderstandingComplaint(text: string): boolean {
   const withoutEvents = stripNonSpeechEvents(text).replace(/[’‘]/g, "'");
   if (!/\p{L}/u.test(withoutEvents)) return false;
-  const tokens = tokeniseTranscript(withoutEvents);
+  const tokens = withoutAddress(tokeniseTranscript(withoutEvents));
   if (tokens.length === 0 || tokens.length > 9) return false;
   const full = tokens.join(" ");
   if (EN_COMPLAINTS.has(full) || VI_COMPLAINTS.has(full)) return true;
