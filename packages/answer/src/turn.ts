@@ -29,10 +29,10 @@ import { chooseAnswerLanguage, evidenceLanguages, languageCaption } from "./lang
 import { planAnswer, type PlanAttempt } from "./plan";
 import { extractQuery } from "./query";
 import * as retrieval from "./retrieve/index";
-import { classify } from "./safety";
+import { classify, isOpenInvitation } from "./safety";
 import { suggestQuestions } from "./suggest";
 import { composeStyle, presentLines, type LineSource, type StyleContext } from "./style";
-import { listenerMiss, stoppedLine } from "./templates";
+import { listenerMiss, openInvitationQuestion, stoppedLine } from "./templates";
 import type { AnswerPlan, EvidencePack, Locale, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope, VerifiedProposition, WarmReason } from "./types";
 import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type VerifyResult } from "./verify";
 import { withDeadline } from "./deadline";
@@ -469,16 +469,18 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     }
 
     const [historyRows, history] = await Promise.all([historyRowsPromise, historyPromise]);
-    const contextDep = isContextDependent(input.text, locale, history);
-    const lookup = retrievalText(input.text, history, locale);
+    // "What can I ask?" is planned as an open request for one of the person's stories (C-G18); it used to abstain.
+    const question = isOpenInvitation(input.text) ? openInvitationQuestion(locale) : input.text;
+    const contextDep = isContextDependent(question, locale, history);
+    const lookup = retrievalText(question, history, locale);
     // History reaches the planner only for a question that needs it, so an independent question is read on its own.
     const context = contextDep ? historyBlock(history) : "";
-    const needsAnchor = relativeRequest(input.text);
+    const needsAnchor = relativeRequest(question);
     const queryPromise = needsAnchor
       ? timed("query", 1, "query", true, async () => {
           const extracted = extractQuery(lookup);
           try {
-            const window = await deps.run((tx) => resolveAnchorDate(tx, session.subject_id, input.text));
+            const window = await deps.run((tx) => resolveAnchorDate(tx, session.subject_id, question));
             if (!window) return extracted;
             return { ...extracted, timeFrom: window.from, timeTo: window.to };
           } catch {
@@ -541,9 +543,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     }
     seenPack = retrieved;
     let pack = retrieved;
-    const literalBounds = extractQuery(input.text);
+    const literalBounds = extractQuery(question);
     const anchored = Boolean(
-      relativeRequest(input.text) &&
+      relativeRequest(question) &&
       query.timeFrom &&
       query.timeTo &&
       (query.timeFrom !== literalBounds.timeFrom || query.timeTo !== literalBounds.timeTo),
@@ -562,8 +564,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     if (stop.signal.aborted) return await finish(stopped());
     const first = await timed("plan", 5, "answer_planning", false, () =>
       deps.plan
-        ? deps.plan({ question: input.text, pack, context }, { signal: stop.signal, deadlineMs: limits.plan })
-        : planAnswer(deps.router, { question: input.text, pack, context }, { signal: stop.signal, deadlineMs: limits.plan }),
+        ? deps.plan({ question: question, pack, context }, { signal: stop.signal, deadlineMs: limits.plan })
+        : planAnswer(deps.router, { question: question, pack, context }, { signal: stop.signal, deadlineMs: limits.plan }),
     );
     note("answer_planning", first.provider, first.model);
     let plan: AnswerPlan | null = first.plan;
@@ -602,7 +604,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     ): Promise<{ verified: VerifyResult; provider: string | null } | null> {
       const failures = explicitFailures ?? failureCodes(verified.checks);
       const repaired = await timed("plan", stepIdx, "answer_planning_repair", false, () =>
-        planAnswer(deps.router, { question: input.text, pack, failures, context }, { signal: stop.signal, deadlineMs: limits.repair }),
+        planAnswer(deps.router, { question: question, pack, failures, context }, { signal: stop.signal, deadlineMs: limits.repair }),
       );
       note("answer_planning_repair", repaired.provider, repaired.model);
       if (!repaired.plan) return null;
@@ -623,8 +625,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       return applyEntailment(verified.propositions, verified.checks, result.ids ? new Set(result.ids) : null);
     }
 
-    verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, input.text) };
-    let grounded = groundFacts({ question: input.text, pack, propositions: verified.propositions });
+    verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, question) };
+    let grounded = groundFacts({ question: question, pack, propositions: verified.propositions });
     if (grounded.abstain) {
       return await finish({ envelope: abstainEnvelope({ ...base, locale, text: listenerMiss(locale, "insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: "grounding" });
     }
@@ -665,7 +667,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       viewerRelation: input.viewerRelation ?? null,
       hiddenPhrases: deps.hiddenPhrases,
       signatureHistory: deps.signatureHistory,
-      question: input.text,
+      question: question,
       conflictUnitIds: conflictUnitIds(pack),
       ...(history.length > 0 ? { history } : {}),
     };
@@ -689,7 +691,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const relevanceStart = deps.clock.now();
     const relevancePromise = checkRelevance(
       deps.router,
-      { question: input.text, context, propositions: toJudge, pack, subjectName },
+      { question: question, context, propositions: toJudge, pack, subjectName },
       { signal: stop.signal, deadlineMs: limits.relevance },
     ).then((outcome) => {
       timings.verify = (timings.verify ?? 0) + (deps.clock.now() - relevanceStart);
@@ -706,7 +708,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     note("answer_relevance", judged.provider, judged.model);
     // The weaker hedge model's plans are fail-closed: if the relevance judge gave no verdict, the turn abstains instead of
     // falling back to topic words (both measured abstention misses on the US Borman run were hedge plans).
-    const tagQuestion = isTagQuestion(input.text);
+    const tagQuestion = isTagQuestion(question);
     let relevant = applyRelevance(verified.propositions, judged.verdicts ? new Map(judged.verdicts) : null, lookup, {
       failClosed: planProvider !== null && planProvider !== "gemini",
       dropPartial: tagQuestion,
@@ -723,8 +725,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         planProvider = repaired.provider;
         const repairedEntail = await entailStep(8);
         verified = { ...verified, propositions: repairedEntail.propositions, checks: repairedEntail.checks };
-        verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, input.text) };
-        const regrounded = groundFacts({ question: input.text, pack, propositions: verified.propositions });
+        verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, question) };
+        const regrounded = groundFacts({ question: question, pack, propositions: verified.propositions });
         if (!regrounded.abstain) {
           grounded = regrounded;
           verified = { ...verified, propositions: regrounded.propositions };
@@ -732,7 +734,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
             const retryStart = deps.clock.now();
             const retryOutcome = await checkRelevance(
               deps.router,
-              { question: input.text, context, propositions: verified.propositions, pack, subjectName },
+              { question: question, context, propositions: verified.propositions, pack, subjectName },
               { signal: stop.signal, deadlineMs: limits.relevance },
             );
             timings.verify = (timings.verify ?? 0) + (deps.clock.now() - retryStart);

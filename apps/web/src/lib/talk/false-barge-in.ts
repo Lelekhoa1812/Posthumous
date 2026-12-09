@@ -791,3 +791,34 @@ export function holdAction(input: { hold: HoldState; playing: boolean; event: Ho
       return hold === "none" ? "ignore" : "confirm_stop";
   }
 }
+
+function foldPresence(text: string): string {
+  return stripNonSpeechEvents(text)
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/[đĐ]/g, "d")
+    .replace(/[’‘]/g, "'")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const PRESENCE_CHECKS = [
+  /^((hello|hi|hey)[?!.,]* )*(can|do) (you|u) hear me( now)?[?!. ]*$/,
+  /^((hello|hi|hey)[?!.,]* )*(are|r) (you|u) (still )?(there|listening|here|with me)[?!. ]*$/,
+  /^(hello[?!.,]*\s*){2,}$/,
+  /^((hello|hi|hey)[?!.,]* )*(is )?any(one|body) (there|listening)[?!. ]*$/,
+  /^((a lo|alo|chao)[?!.,]* )*(ba|ong|me|bo|cha|ma|ban)?( noi| ngoai)? ?(co )?(nghe|nghe thay) (con|chau|toi|em|minh)( noi)?( duoc)? khong[?!. ]*$/,
+  /^((a lo|alo)[?!.,]* )*(ba|ong|me|bo|cha|ma|ban)?( noi| ngoai)? ?(con |van )?(o )?(do|day) khong[?!. ]*$/,
+  /^((a lo|alo)[?!.,]*\s*)+$/,
+];
+
+/**
+ * "Hello? Are you still there?", "bà có nghe con nói không?": a check that the room is listening, said most often while
+ * an answer is still being prepared (C-G18). Sent as a question it cancelled that answer. Mirrors the server's PRESENCE
+ * route, which answers it when nothing is in flight.
+ */
+export function isPresenceCheck(text: string): boolean {
+  const folded = foldPresence(text);
+  return folded.length > 0 && PRESENCE_CHECKS.some((pattern) => pattern.test(folded));
+}

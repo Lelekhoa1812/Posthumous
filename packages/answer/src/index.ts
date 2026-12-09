@@ -1,6 +1,6 @@
 export * from "./types";
 export * from "./retrieve/index";
-export { classify, isHighRiskTopic } from "./safety";
+export { classify, isHighRiskTopic, isOpenInvitation } from "./safety";
 export { extractQuery } from "./query";
 export { PLANNER_PROMPT, ENTAILMENT_PROMPT, STYLE_PROMPT, fenceData, plannerUserText } from "./prompts";
 export { planAnswer, coercePlan, type PlanAttempt } from "./plan";

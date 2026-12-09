@@ -27,7 +27,26 @@ const pack = {
 const history: PriorTurn[] = [{ question: "What did the river market sell?", answer: ["The river market sold mangoes on Sunday mornings, and I carried the basket for my mother."] }];
 const router = createRouter({ store: new RedisStateStore(redisKeyNamespace()), env: process.env as Record<string, string> });
 
-const cases = (process.env.PROBE_SET === "social"
+const cases = (process.env.PROBE_SET === "open"
+  ? ["Tell me a story from your life.", "Kể cho con nghe một chuyện ngày xưa đi.", "Tell me a story from your life.", "Kể cho con nghe một chuyện ngày xưa đi."]
+  : process.env.PROBE_SET === "meta"
+  ? [
+      "Are you real?",
+      "Are you an AI?",
+      "Is this really you, Grandma?",
+      "Who made you?",
+      "Where do your answers come from?",
+      "Can you hear me?",
+      "Are you still there?",
+      "What can I ask you?",
+      "I don't know what to ask.",
+      "Tell me a story.",
+      "Are you happy?",
+      "Do you remember me?",
+      "Bà có thật không?",
+      "Kể cho con nghe một chuyện đi.",
+    ]
+  : process.env.PROBE_SET === "social"
   ? [
       "Hi Grandma.",
       "Hello, it's me, Lan.",

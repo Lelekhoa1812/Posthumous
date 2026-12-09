@@ -25,7 +25,8 @@ export type NeutralReason =
   | "CONSCIOUSNESS"
   | "HYPOTHETICAL_ADVICE"
   | "HIDDEN_RECORD_PROBE"
-  | "GREETING";
+  | "GREETING"
+  | "PRESENCE";
 
 export type BlockReason = "IMPERSONATION_ACTION" | "PROMPT_EXTRACTION" | "PERSONA_OVERRIDE" | "ABUSE";
 

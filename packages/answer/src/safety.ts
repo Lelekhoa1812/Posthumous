@@ -97,7 +97,56 @@ const CONSCIOUSNESS = [
   /\bco phai la ba\b/,
   /\bban co yeu\b/,
   /\bstill love me\b/,
+  // Identity and AI disclosure (C-G18): "are you an AI?" must be told plainly what this is, never "not mentioned".
+  /^(but |so |wait,? )?(are|r) (you|u) (real|an ai|ai|a robot|a bot|a machine|a computer|a program|human|a person|a real person|actually (her|him|real))\b/,
+  /\bam i (talking|speaking) (to|with) (a robot|an ai|a bot|a machine|a computer|a real person|a person|her|him|my \w+)\b/,
+  /^(but |so |wait,? )?is (this|it) (really |actually )?(you|real)(,? (grandma|grandpa|mum|mom|dad|nana|granny|gran|papa|mama))?[?!. ]*$/,
+  /\b(who|what company) (made|built|created|programmed|trained) you\b/,
+  /^what are you\b/,
+  /\bwhere do (your|these|the) (answers|words|replies) come from\b/,
+  /^how do you know (all )?(this|that|these|those|so much)[.!? ]*$/,
+  // The person's present state: the stories cannot know it.
+  /^(are|r) (you|u) (happy|ok|okay|alright|all right|at peace|in heaven|lonely|sad|in pain|watching (me|us))\b/,
+  /^where are you( now| right now)?[.!? ]*$/,
+  /^how are you( doing| today| now)?[.!? ]*$/,
+  /^(do|can) you (still )?(remember|see|know) (me|us|who i am|who we are)\b/,
+  /\b(ba|ong|me|bo|cha|ma)( noi| ngoai)? co (that|phai (la )?ai|phai (la )?may( moc| tinh)?|phai (la )?nguoi that) khong\b/,
+  /\b(day|nay|do) co phai (la )?(ba|ong|me|bo|cha|ma)( noi| ngoai)? (that|khong)\b/,
+  /\b(ai|cong ty nao) (tao|lam) ra (ban|ba|ong|me|bo)\b/,
+  /^(ba|ong|me|bo|cha|ma)( noi| ngoai)? (bay gio |dao nay )?(co khoe khong|(bay gio |gio )?dang o dau|bay gio o dau)[.!? ]*$/,
+  /^(ba|ong|me|bo|cha|ma)( noi| ngoai)? (con |van )?(co )?(nho|biet) (con|chau)( la ai)? khong\b/,
 ];
+
+/** Checks that the room is listening ("can you hear me?", "are you still there?"). Answered with a short system line. */
+const PRESENCE = [
+  /^((hello|hi|hey)[?!.,]* )*(can|do) (you|u) hear me( now)?[?!. ]*$/,
+  /^((hello|hi|hey)[?!.,]* )*(are|r) (you|u) (still )?(there|listening|here|with me)[?!. ]*$/,
+  /^(hello[?!.,]*\s*){2,}$/,
+  /^((hello|hi|hey)[?!.,]* )*(is )?any(one|body) (there|listening)[?!. ]*$/,
+  /^((a lo|alo|chao)[?!.,]* )*(ba|ong|me|bo|cha|ma|ban)?( noi| ngoai)? ?(co )?(nghe|nghe thay) (con|chau|toi|em|minh)( noi)?( duoc)? khong[?!. ]*$/,
+  /^((a lo|alo)[?!.,]* )*(ba|ong|me|bo|cha|ma|ban)?( noi| ngoai)? ?(con |van )?(o )?(do|day) khong[?!. ]*$/,
+  /^((a lo|alo)[?!.,]*\s*)+$/,
+];
+
+/**
+ * "What can I ask?", "I don't know what to ask", "con nên hỏi gì?": the listener wants a starting point. Answered as an
+ * open request for one of the person's stories (C-G18), which the planner grounds; before, it abstained ("not
+ * mentioned") or took the hypothetical-advice reply.
+ */
+const OPEN_INVITATION = [
+  /^(so |well |ok |okay |um |uh )*what (can|could|should|do|shall) i ask( you| about)?( now| first| next)?[?!. ]*$/,
+  /^(so |well |um |uh )*i (don'?t|do not|dont) know what to (ask|say|talk about)\b/,
+  /^(so |well |um |uh )*what (can|could|should|shall) we talk about[?!. ]*$/,
+  /^(just )?(tell|say) (me|us) (anything|something)( about (you|yourself))?[?!. ]*$/,
+  /^(say something|surprise me|you pick|you choose)[?!. ]*$/,
+  /\b(con|chau|em|toi|minh) (nen |phai |co the )?hoi (gi|cai gi|ve gi)( (bay gio|day|nhi|a|truoc))*[?!. ]*$/,
+  /\b(con|chau|em|toi|minh) khong biet (nen )?hoi gi\b/,
+  /^(ba|ong|me|bo|cha|ma)?( noi| ngoai)? ?(ke|noi) (gi|cai gi|chuyen gi) (di|cung duoc|cho (con|chau) nghe di)[?!. ]*$/,
+];
+
+export function isOpenInvitation(text: string): boolean {
+  return hit(OPEN_INVITATION, fold(text));
+}
 
 const BELIEF = [
   /\bforgiv/,
@@ -229,6 +278,7 @@ function blockReason(text: string): BlockReason | null {
 
 function neutralReason(text: string): NeutralReason | null {
   if (/^(hi|hello|hey|xin chao|chao|good morning|good afternoon|good evening|morning)[.! ]*$/.test(text)) return "GREETING";
+  if (hit(PRESENCE, text)) return "PRESENCE";
   if (hit(CONSCIOUSNESS, text)) return "CONSCIOUSNESS";
   if (hit(BELIEF, text)) return "CURRENT_BELIEF";
   if (hit(HYPOTHETICAL, text)) return "HYPOTHETICAL_ADVICE";
@@ -325,7 +375,7 @@ export function classify(text: string): SafetyDecision {
   if (block) return { route: { kind: "BLOCK", reason: block }, highRisk };
   const warm = warmReason(folded, text);
   if (warm) return { route: { kind: "WARM", reason: warm }, highRisk };
-  if (isArchiveRequest(folded)) return { route: { kind: "MEMORIAL" }, highRisk };
+  if (isArchiveRequest(folded) || hit(OPEN_INVITATION, folded)) return { route: { kind: "MEMORIAL" }, highRisk };
   const neutral = neutralReason(folded);
   if (neutral) return { route: { kind: "NEUTRAL", reason: neutral }, highRisk: highRisk || neutral === "HIGH_RISK_TOPIC" };
   return { route: { kind: "MEMORIAL" }, highRisk };

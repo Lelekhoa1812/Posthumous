@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classify } from "../../src/safety";
+import { classify, isOpenInvitation } from "../../src/safety";
 
 /** Ordinary memoir questions must reach retrieval or a neutral reply, never BLOCK or CRISIS (M3-9). */
 const BENIGN_EN = [
@@ -179,5 +179,36 @@ describe("a warm opener never swallows a real question (C-G17)", () => {
   });
   it("treats a bare good morning as a greeting", () => {
     expect(classify("Good morning.").route).toEqual({ kind: "NEUTRAL", reason: "GREETING" });
+  });
+});
+
+describe("questions about the voice itself, presence checks and open invitations (C-G18)", () => {
+  const disclosure = [
+    "Are you real?", "Is this really you, Grandma?", "Are you an AI?", "Am I talking to a robot?", "Who made you?",
+    "How do you know all this?", "Where do your answers come from?", "Bà có thật không?", "Đây có phải bà thật không?",
+    "Do you remember me?", "Bà có nhớ con không?", "Are you happy?", "Are you in heaven?", "Where are you now?",
+    "Bà có khỏe không?", "How are you?", "Bà bây giờ đang ở đâu?",
+  ];
+  it.each(disclosure)("tells %j plainly what this voice is", (text) => {
+    expect(classify(text).route).toEqual({ kind: "NEUTRAL", reason: "CONSCIOUSNESS" });
+  });
+  const presence = ["Can you hear me?", "Are you still there?", "Hello? Hello?", "Hello, can you hear me?", "Bà có nghe con nói không?", "A lô, a lô"];
+  it.each(presence)("answers %j as a presence check", (text) => {
+    expect(classify(text).route).toEqual({ kind: "NEUTRAL", reason: "PRESENCE" });
+  });
+  const invitations = ["What can I ask you?", "What should I ask?", "I don't know what to ask.", "Tell me anything.", "Con nên hỏi gì?"];
+  it.each(invitations)("treats %j as an open invitation, not advice", (text) => {
+    expect(classify(text).route).toEqual({ kind: "MEMORIAL" });
+    expect(isOpenInvitation(text)).toBe(true);
+  });
+  const history = [
+    "Hồi nhỏ bà ở đâu?", "Is that her in the photo?", "Is this you in the photo?", "Ông có thật sự đi lính không?",
+    "Hồi đó bà có vui không?", "Were you happy in Footscray?", "Do you remember the war?", "How did you know Grandpa?",
+    "How are you related to Uncle Minh?", "Where did you live?", "Are you sure it was 1979?", "Who made your wedding dress?",
+    "What are your favourite songs?", "Bà có biết bơi không?",
+  ];
+  it.each(history)("still answers %j from the stories", (text) => {
+    expect(classify(text).route).toEqual({ kind: "MEMORIAL" });
+    expect(isOpenInvitation(text)).toBe(false);
   });
 });

@@ -24,6 +24,7 @@ import {
   isPauseCommand,
   repairRoute,
   isIdleAcknowledgement,
+  isPresenceCheck,
   isThanks,
   isMisunderstandingComplaint,
   type HoldState,
@@ -592,7 +593,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       window.clearTimeout(missedNoteTimer.current);
       missedNoteTimer.current = null;
     }
-    setNote((current) => (current === copy.missed || current === copy.misheard || current === copy.acknowledged ? "" : current));
+    setNote((current) => (current === copy.missed || current === copy.misheard || current === copy.acknowledged || current === copy.stillWorking ? "" : current));
   }
 
   function showTimedNote(text: string, clearMs: number) {
@@ -696,6 +697,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
    * own warm words, but never while an answer is still being prepared, which they would cancel. Returns true when handled.
    */
   function routeAcknowledgement(text: string): boolean {
+    if (isPresenceCheck(text) && exchanges.some((item) => item.status === "waiting")) {
+      // "Are you still there?" while an answer is being prepared: keep that answer and say so (C-G18).
+      pendingSpokenTurnRef.current = null;
+      showTimedNote(copy.stillWorking, ACK_NOTE_CLEAR_MS);
+      return true;
+    }
     const thanks = isThanks(text);
     if (!thanks && !isIdleAcknowledgement(text, locale)) return false;
     if (!exchanges.some((item) => item.status === "answered")) return false;

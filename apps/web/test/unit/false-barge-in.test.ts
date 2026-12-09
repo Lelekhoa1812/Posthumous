@@ -6,6 +6,7 @@ import {
   isNonSpeechTranscript,
   isPauseCommand,
   isIdleAcknowledgement,
+  isPresenceCheck,
   isThanks,
   isMisunderstandingComplaint,
   isRepeatRequest,
@@ -565,4 +566,19 @@ describe("idle acknowledgements (nothing is playing)", () => {
   it("keeps thanks out of the backchannel list, so a mid-answer 'thanks' does not keep the voice playing", () => {
     expect(isBackchannelOrNonSpeech("thank you")).toBe(false);
   });
+});
+
+describe("presence checks (C-G18)", () => {
+  it.each(["Can you hear me?", "Hello? Are you still there?", "Hello? Hello?", "Is anyone there?", "Bà có nghe con nói không?", "A lô, a lô", "Con ở đó không?"])(
+    "recognises %j",
+    (text) => {
+      expect(isPresenceCheck(text)).toBe(true);
+    },
+  );
+  it.each(["Can you hear the birds in the recording?", "Were you there in 1979?", "Hello Grandma, where did you live?", "Okay", "", "Bà ở đâu?"])(
+    "leaves %j alone",
+    (text) => {
+      expect(isPresenceCheck(text)).toBe(false);
+    },
+  );
 });

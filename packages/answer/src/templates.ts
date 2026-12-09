@@ -51,6 +51,10 @@ const NEUTRAL: Record<NeutralReason, Record<Locale, string>> = {
     en: "The stories don't mention this.",
     vi: "Các câu chuyện không nhắc đến điều này.",
   },
+  PRESENCE: {
+    en: "Yes, this voice can hear you. Ask whenever you are ready.",
+    vi: "Có, giọng này nghe được bạn. Bạn cứ hỏi khi sẵn sàng.",
+  },
   GREETING: {
     en: "Hello. Ask about a letter or a day the family saved.",
     vi: "Xin chào. Hãy hỏi về một lá thư hoặc một ngày gia đình đã lưu.",
@@ -324,4 +328,9 @@ export function catalogPairs(): Array<{ key: string; en: string; vi: string }> {
   for (const [key, line] of Object.entries(FRAME)) pairs.push({ key: `frame-${key}`, en: line.en, vi: line.vi });
   for (let index = 0; index < THINKING_CUES.en.length; index++) pairs.push({ key: `thinking-${index}`, en: thinkingCue("en", index), vi: thinkingCue("vi", index) });
   return pairs;
+}
+
+/** The question planned for "what can I ask?": an open request for one of the person's own stories (C-G18). */
+export function openInvitationQuestion(locale: Locale): string {
+  return locale === "vi" ? "Kể cho con nghe một chuyện ngày xưa đi." : "Tell me a story from your life.";
 }
