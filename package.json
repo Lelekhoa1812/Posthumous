@@ -22,6 +22,7 @@
     "ops:restore-drill": "node scripts/ops/restore-drill.mjs",
     "ops:slo-check": "node scripts/ops/slo-check.mjs",
     "ui:talk-e2e": "node scripts/ui/talk-e2e.mjs",
+    "ui:nudge-check": "node scripts/ui/nudge-check.mjs",
     "ui:app-e2e": "node scripts/ui/app-e2e.mjs --start-server"
   },
   "devDependencies": {

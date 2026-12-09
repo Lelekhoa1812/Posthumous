@@ -35,7 +35,7 @@ jobs:
       - run: pnpm test
       - name: Ops & UI script syntax check
         run: |
-          for script in scripts/ops/restore-drill.mjs scripts/ops/smoke.mjs scripts/ops/slo-check.mjs scripts/ui/talk-e2e.mjs scripts/ui/axe-audit.mjs scripts/ui/app-e2e.mjs; do
+          for script in scripts/ops/restore-drill.mjs scripts/ops/smoke.mjs scripts/ops/slo-check.mjs scripts/ui/talk-e2e.mjs scripts/ui/nudge-check.mjs scripts/ui/axe-audit.mjs scripts/ui/app-e2e.mjs; do
             node --check "$script"
           done
       - name: SLO check (dry-run)
@@ -71,6 +71,8 @@ jobs:
           fi
       - name: Voice-room Chromium E2E (13/13)
         run: pnpm ui:talk-e2e
+      - name: Silence nudge Chromium check (muted, no login)
+        run: pnpm ui:nudge-check
       - name: Build web app (placeholder env, zero secrets)
         env:
           NEON_AUTH_BASE_URL: https://auth.example.invalid
