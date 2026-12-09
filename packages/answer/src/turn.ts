@@ -42,6 +42,7 @@ import {
   isContextDependent,
   priorSegmentIdsFrom,
   isMoreRequest,
+  anchorTopic,
   priorSpokenQuotes,
   priorTurnsFrom,
   retrievalText,
@@ -248,6 +249,16 @@ export async function startConversation(
     };
   });
 }
+
+/** Vietnamese marks mean Vietnamese; otherwise the room's locale. Used to pick a planning template (audit B9). */
+function spokenLocale(text: string, locale: Locale): Locale {
+  if (/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/iu.test(text)) return "vi";
+  if (/^[\x00-\x7f]*$/.test(text) && /\b(tell|what|more|story|another|anything|something|ask|go on|keep going|else|then)\b/i.test(text)) return "en";
+  return locale;
+}
+
+/** Stories told earlier this session (whole session, not only the planner's last turns), for "another story" (audit B6). */
+const TOLD_TURNS = 40;
 
 export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnResult> {
   const locale: Locale = input.locale === "vi" ? "vi" : "en";
@@ -473,15 +484,39 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     // "What can I ask?" is planned as an open request for one of the person's stories (C-G18); it used to abstain.
     const asksForMore = history.length > 0 && isMoreRequest(input.text);
     const miss = (why: "empty" | "insufficient") => (asksForMore ? unknownLine(locale) : listenerMiss(locale, why));
-    const openStory = isOpenInvitation(input.text);
+    // After an answer, "anything else?" means more on that subject, not any story (audit B2).
+    const openStory = !asksForMore && isOpenInvitation(input.text);
     // After a cut answer, "go on" keeps its own path: the history says what was not heard and the planner resumes there.
     const moreOnSubject = asksForMore && history.at(-1)?.cut !== true;
-    const question = openStory ? openInvitationQuestion(locale) : moreOnSubject ? moreQuestion(locale) : input.text;
-    const contextDep = isContextDependent(question, locale, history);
-    const lookup = retrievalText(question, history, locale);
+    const rewritten = openStory || moreOnSubject;
+    // The template follows the language spoken, not the room's locale (audit B9).
+    const askLocale = spokenLocale(input.text, locale);
+    const question = openStory ? openInvitationQuestion(askLocale) : moreOnSubject ? moreQuestion(askLocale) : input.text;
+    const sessionToldPromise: Promise<string[]> = rewritten
+      ? deps
+          .run((tx) =>
+            tx
+              .selectFrom("turns")
+              .select(["request_id", "input_text", "output_envelope"])
+              .where("session_id", "=", input.sessionId)
+              .where("seq", "<", accepted.turn.seq)
+              .where("state", "=", "COMMITTED")
+              .where("policy_epoch", "=", accepted.turn.policy_epoch)
+              .orderBy("seq", "desc")
+              .limit(TOLD_TURNS)
+              .execute(),
+          )
+          .then((rows) => priorSegmentIdsFrom(rows as PriorTurnRow[], input.heard))
+          .catch(() => [])
+      : Promise.resolve([]);
+    // An open story request stands alone: it never leans back to the last (or a cut) story (audit B8).
+    const contextDep = openStory ? false : isContextDependent(question, locale, history);
+    const lookup = openStory ? question : retrievalText(question, history, locale);
+    // Relevance compares lines with the subject, not with the template's words ("story", "subject") (audit B11).
+    const topicText = openStory ? "" : moreOnSubject ? anchorTopic(history, locale) : lookup;
     // History reaches the planner only for a question that needs it, so an independent question is read on its own.
     const context = contextDep ? historyBlock(history) : "";
-    const needsAnchor = relativeRequest(question);
+    const needsAnchor = rewritten ? null : relativeRequest(question);
     const queryPromise = needsAnchor
       ? timed("query", 1, "query", true, async () => {
           const extracted = extractQuery(lookup);
@@ -525,6 +560,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       }
     })();
     const priorSegmentIds = history.length > 0 ? priorSegmentIdsFrom(historyRows, input.heard) : [];
+    const told = new Set([...priorSegmentIds, ...(await sessionToldPromise)]);
+    /** Suggestions never offer a story already told this session (audit B7). */
+    const untold = (units: EvidencePack["units"]) => units.filter((unit) => !told.has(unit.segmentId));
     const retrieveOptions: retrieval.RetrieveOptions | undefined =
       history.length > 0 && (contextDep || priorSegmentIds.length > 0)
         ? {
@@ -561,10 +599,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       const window = { from: query.timeFrom, to: query.timeTo };
       pack = { ...retrieved, units: boostWindowUnits(retrieved.units, window) };
     }
-    if ((openStory || moreOnSubject) && priorSegmentIds.length > 0) {
+    if (rewritten && told.size > 0) {
       // An open story request is answered from a story not yet told this session, while one remains (C-G19).
       // "Tell me more" is answered only from what has not been told; with nothing left it says so (C-G20).
-      const told = new Set(priorSegmentIds);
       const fresh = pack.units.filter((unit) => !told.has(unit.segmentId));
       if (fresh.length > 0 || moreOnSubject) pack = { ...pack, units: fresh };
     }
@@ -584,7 +621,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     let plan: AnswerPlan | null = first.plan;
     let planProvider: string | null = first.provider;
     if (!plan) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: "plan" });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, abstainAt: "plan" });
     }
 
     let verified = verifyPlan(plan, pack, { highRisk: decision.highRisk });
@@ -641,7 +678,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, question) };
     let grounded = groundFacts({ question: question, pack, propositions: verified.propositions });
     if (grounded.abstain) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: "grounding" });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, abstainAt: "grounding" });
     }
     verified = { ...verified, propositions: grounded.propositions };
     if (grounded.textClip && grounded.clipUnitId && verified.propositions.length === 0) {
@@ -722,7 +759,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     // The weaker hedge model's plans are fail-closed: if the relevance judge gave no verdict, the turn abstains instead of
     // falling back to topic words (both measured abstention misses on the US Borman run were hedge plans).
     const tagQuestion = isTagQuestion(question);
-    let relevant = applyRelevance(verified.propositions, judged.verdicts ? new Map(judged.verdicts) : null, lookup, {
+    let relevant = applyRelevance(verified.propositions, judged.verdicts ? new Map(judged.verdicts) : null, topicText, {
       failClosed: planProvider !== null && planProvider !== "gemini",
       dropPartial: tagQuestion,
       combinedVerdict: judged.combinedVerdict,
@@ -752,7 +789,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
             );
             timings.verify = (timings.verify ?? 0) + (deps.clock.now() - retryStart);
             note("answer_relevance", retryOutcome.provider, retryOutcome.model);
-            relevant = applyRelevance(verified.propositions, retryOutcome.verdicts, lookup, {
+            relevant = applyRelevance(verified.propositions, retryOutcome.verdicts, topicText, {
               failClosed: planProvider !== null && planProvider !== "gemini",
               dropPartial: true,
               combinedVerdict: retryOutcome.combinedVerdict ?? null,
@@ -766,7 +803,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       }
     }
     if (relevant.kept.length === 0) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(pack.units, locale), models, abstainAt: toJudge.length === 0 ? "planner-abstain" : "relevance" });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, abstainAt: toJudge.length === 0 ? "planner-abstain" : "relevance" });
     }
     verified = { ...verified, propositions: relevant.kept };
     const byId = new Map(styled.lines.map((line) => [line.id, line.text]));
@@ -796,9 +833,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const cited = new Set(envelope.utterances.flatMap((item) => item.evidence.map((ref) => ref.segmentId)));
     const suggestions =
       envelope.outcome === "ABSTAIN"
-        ? suggestQuestions(pack.units, locale)
+        ? suggestQuestions(untold(pack.units), locale)
         : envelope.outcome === "ANSWER" || envelope.outcome === "PARTIAL"
-          ? suggestQuestions(pack.units.filter((unit) => !cited.has(unit.segmentId)), locale, 2)
+          ? suggestQuestions(untold(pack.units).filter((unit) => !cited.has(unit.segmentId)), locale, 2)
           : [];
     return await finish({
       envelope,

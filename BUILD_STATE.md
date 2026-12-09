@@ -86,6 +86,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T15 | A follow-up with nothing more says so (C-G20) | T14 | VERIFIED (CI green) | `packages/answer/src/context.ts`, `packages/answer/src/turn.ts` | answer 627/627; full suite and e2e green |
 | T16 | 'Tell me more' stays on the subject (C-G20) | T15 | VERIFIED (CI green) | `packages/answer/src/templates.ts`, `packages/answer/src/turn.ts` | answer 629/629, services 314/314, web 424/424; e2e 15/15; live 14/14 (EN and VI) |
 | T17 | Audit batch A: crisis, disclosure, false refusals (C-G21) | T16 | VERIFIED (local; CI pending on push) | `packages/answer/src/safety.ts`, `text.ts`, `templates.ts`, `test/unit/safety-audit.test.ts` | answer 746/746, services 314/314, evaluation 123/123, web 424/424; eval routes 598/599 unchanged, 1 improved |
+| T18 | Audit batch B: turn rewrites and told stories (C-G22) | T17 | VERIFIED (local; CI pending on push) | `packages/answer/src/context.ts`, `turn.ts`, `templates.ts` | answer 774/774, full suite green; live EN template 6/6 |
 
 ## Blockers (external)
 

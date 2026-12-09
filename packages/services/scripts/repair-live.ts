@@ -29,9 +29,9 @@ const router = createRouter({ store: new RedisStateStore(redisKeyNamespace()), e
 
 const cases = (process.env.PROBE_SET === "more" || process.env.PROBE_SET === "more-extra"
   ? [
-      "Kể thêm về đúng chuyện lúc nãy. Chỉ những chuyện về đúng chuyện đó mới tính.",
-      "Kể thêm về đúng chuyện lúc nãy. Chỉ những chuyện về đúng chuyện đó mới tính.",
-      "Kể thêm về đúng chuyện lúc nãy. Chỉ những chuyện về đúng chuyện đó mới tính.",
+      "Tell me more about that same subject. Only stories about that subject count.",
+      "Tell me more about that same subject. Only stories about that subject count.",
+      "Tell me more about that same subject. Only stories about that subject count.",
     ]
   : process.env.PROBE_SET === "told"
   ? ["Tell me a story from your life.", "Kể cho con nghe một chuyện ngày xưa đi.", "Tell me a story from your life."]

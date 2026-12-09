@@ -204,3 +204,23 @@ describe("isMoreRequest (C-G20)", () => {
     expect(isMoreRequest(text)).toBe(false);
   });
 });
+
+describe("isMoreRequest widened (audit B3)", () => {
+  it.each(["Ke them di", "con gi nua khong", "Roi sao nua", "Tiep di", "Ke tiep di ba", "Còn gì nữa không bà", "Kể tiếp đi bà", "Kể thêm đi bà ơi", "Tell me more, grandma", "Bà kể thêm đi", "Um, tell me more", "Ok, tell me more", "Then what happened?", "Is there anything else?", "tell me more about that", "Tell me more about her", "Can you tell me more?", "Tell me more, please"])(
+    "recognises %j",
+    (text) => {
+      expect(isMoreRequest(text)).toBe(true);
+    },
+  );
+  it.each(["Tell me more about your father", "What else did the market sell?", "Bà kể về chợ đi", "Ba", "Okay", "Please"])("leaves %j alone", (text) => {
+    expect(isMoreRequest(text)).toBe(false);
+  });
+});
+
+describe("retrieval anchor after an open story request (audit B4)", () => {
+  it("anchors 'tell me more' on the story told, not on 'what can I ask?'", () => {
+    const history = [{ question: "What can I ask?", answer: ["The river market sold mangoes on Sunday mornings."] }];
+    expect(retrievalText("Tell me more about that same subject. Only stories about that subject count.", history, "en")).toContain("river market");
+    expect(retrievalText("Tell me more about that same subject. Only stories about that subject count.", history, "en")).not.toContain("What can I ask");
+  });
+});

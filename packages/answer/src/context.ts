@@ -5,6 +5,7 @@
  * question; every factual line still cites a unit in this turn's pack (invariant 4). Only turns committed under the
  * current policy epoch are used, so text from evidence that has since been hidden never reaches the planner.
  */
+import { isOpenInvitation } from "./safety";
 import { fold } from "./text";
 import type { Locale } from "./types";
 
@@ -39,13 +40,47 @@ const VI_CONTINUE = /^(còn|rồi|thế|vậy)(?=\s|$)|(^|\s)(rồi sau đó|sau
  * A bare request for more on the topic just answered ("what else?", "tell me more", "còn gì nữa không?"). When the
  * stories hold nothing further, the listener hears that they say no more about it, not that they never mention it (C-G20).
  */
-const EN_MORE = /^(and |so |ok |okay )?(what else|anything else|tell me more|more|more please|go on|keep going|and then|then what|what happened next|what happened after that|more about that|continue|is there more|anything more)( please)?[?!. ]*$/;
-const VI_MORE = /^(dạ |vậy |thế )?(còn gì nữa( không)?|còn gì khác( không)?|còn nữa không|kể thêm( đi| nữa| nữa đi)?|kể tiếp( đi)?|rồi sao( nữa)?|rồi sau đó( thì sao)?|sau đó thì sao|tiếp đi|nói tiếp( đi)?|nói thêm( đi)?)( ạ| nhé| nha)?[?!. ]*$/u;
+/** Fillers and vocatives around a bare request for more (folded). */
+const MORE_EDGE = "(um|uh|ok|okay|so|and|well|oh|da|vay|the|grandma|grandpa|gran|granny|nana|nan|mum|mom|dad|papa|mama|ba|ong|me|bo|cha|ma|noi|ngoai|ba oi|ong oi|me oi|bo oi|noi oi|ngoai oi|oi|a|nhe|nha|please)";
+const MORE_CORE = new RegExp(
+  "^(" +
+    [
+      "what else", "anything else", "is there anything else", "is there more", "anything more", "more", "more please",
+      "(can|could|would|will) you tell me more", "tell me more( about (that|it|this|him|her|them|those|these))?",
+      "go on", "keep going", "and then", "then what( happened)?", "what happened next", "what happened after that",
+      "continue", "more about that",
+      "con gi nua( khong)?", "con gi khac( khong)?", "con nua khong", "ke them( di| nua| nua di)?", "ke tiep( di)?",
+      "roi sao( nua)?", "roi sau do( thi sao)?", "sau do thi sao", "tiep di", "noi tiep( di)?", "noi them( di)?",
+    ].join("|") +
+    ")$",
+);
 
+/**
+ * A bare request for more on the topic just answered ("what else?", "tell me more, grandma", "bà kể thêm đi",
+ * "ke them di"). When the stories hold nothing further, the listener hears that they say no more about it, not that
+ * they never mention it (C-G20). Folded, so ASR output without marks matches too; fillers and vocatives at either end
+ * are allowed (audit 2026-12-09 B3).
+ */
 export function isMoreRequest(text: string): boolean {
-  const trimmed = text.normalize("NFC").toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
-  return EN_MORE.test(trimmed) || VI_MORE.test(trimmed);
+  let words = fold(text).replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const edge = new RegExp(`^${MORE_EDGE}$`);
+  const edgePair = new RegExp(`^${MORE_EDGE} ${MORE_EDGE}$`);
+  for (let changed = true; changed && words.length > 1; ) {
+    changed = false;
+    if (words.length > 2 && edgePair.test(words.slice(0, 2).join(" ")) && !MORE_CORE.test(words.join(" "))) {
+      words = words.slice(2);
+      changed = true;
+    } else if (edge.test(words[0]!) && !MORE_CORE.test(words.join(" "))) {
+      words = words.slice(1);
+      changed = true;
+    } else if (edge.test(words[words.length - 1]!) && !MORE_CORE.test(words.join(" "))) {
+      words = words.slice(0, -1);
+      changed = true;
+    }
+  }
+  return words.length > 0 && MORE_CORE.test(words.join(" "));
 }
+
 
 /** Third-person reference. It needs an antecedent outside the question unless the question names someone itself. */
 const EN_PRONOUN = /\b(he|him|his|she|her|hers|they|them|their)\b/;
@@ -83,13 +118,28 @@ export function isContextDependent(text: string, locale: Locale, history?: reado
   return !named && (EN_PRONOUN.test(folded) || /\bthere\b/.test(folded));
 }
 
-/** The last turn whose question had a topic of its own. A chain of "and then?" turns resolves to the topic before it. */
-function anchorTurn(history: readonly PriorTurn[], locale: Locale): PriorTurn | null {
+/**
+ * The topic of the conversation so far: the last question with a topic of its own. A chain of "and then?" turns
+ * resolves to the topic before it. A turn that asked for any story ("tell me a story", "another one") has no topic in
+ * its question, so the story it got stands for the topic (audit 2026-12-09 B4).
+ */
+function anchorText(history: readonly PriorTurn[], locale: Locale): string | null {
   for (let index = history.length - 1; index >= 0; index -= 1) {
     const turn = history[index];
-    if (turn && !isContextDependent(turn.question, locale)) return turn;
+    if (!turn) continue;
+    if (isMoreRequest(turn.question) || isContextDependent(turn.question, locale)) continue;
+    if (isOpenInvitation(turn.question)) {
+      if (turn.answer.length > 0) return clip(turn.answer.join(" "), ANSWER_CHARS);
+      continue;
+    }
+    return turn.question;
   }
-  return history[history.length - 1] ?? null;
+  return history[history.length - 1]?.question ?? null;
+}
+
+/** The anchor topic for a follow-up, without the follow-up itself (used as the relevance topic for "tell me more"). */
+export function anchorTopic(history: readonly PriorTurn[], locale: Locale): string {
+  return anchorText(history, locale) ?? "";
 }
 
 /**
@@ -98,8 +148,8 @@ function anchorTurn(history: readonly PriorTurn[], locale: Locale): PriorTurn | 
  */
 export function retrievalText(text: string, history: readonly PriorTurn[], locale: Locale): string {
   if (history.length === 0 || !isContextDependent(text, locale, history)) return text;
-  const anchor = anchorTurn(history, locale);
-  return anchor ? `${anchor.question} ${text}` : text;
+  const anchor = anchorText(history, locale);
+  return anchor ? `${anchor} ${text}` : text;
 }
 
 function clip(text: string, max: number): string {
@@ -157,8 +207,12 @@ function answerEnvelope(raw: unknown): { utterances: unknown[] } | null {
   if (!raw || typeof raw !== "object") return null;
   const record = raw as Record<string, unknown>;
   const envelope = (record.envelope && typeof record.envelope === "object" ? record.envelope : record) as Record<string, unknown>;
-  if (envelope.outcome !== "ANSWER" && envelope.outcome !== "PARTIAL") return null;
-  return { utterances: Array.isArray(envelope.utterances) ? envelope.utterances : [] };
+  // A played original (ORIGINAL_PLAYBACK) was told too: its spoken lines and its clip (audit 2026-12-09 B5).
+  if (envelope.outcome !== "ANSWER" && envelope.outcome !== "PARTIAL" && envelope.outcome !== "ORIGINAL_PLAYBACK") return null;
+  const utterances = Array.isArray(envelope.utterances) ? [...envelope.utterances] : [];
+  const played = envelope.originalClip as Record<string, unknown> | undefined;
+  if (played && typeof played.segmentId === "string") utterances.push({ kind: "DIRECT", text: "", evidence: [{ segmentId: played.segmentId }] });
+  return { utterances };
 }
 
 /** Grounded utterances already spoken/shown in earlier turns of this session (for multi-turn anti-repetition). */
