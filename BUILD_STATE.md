@@ -84,7 +84,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T13 | AI disclosure, presence checks and open invitations (C-G18) | T12 | VERIFIED (CI green; not device-tested) | `packages/answer/src/safety.ts`, `templates.ts`, `turn.ts`, `apps/web/src/lib/talk/false-barge-in.ts`, `talk-room.tsx`, `apps/web/src/lib/i18n/talk.ts` | answer 590/590, services 314/314, web 424/424; `pnpm ui:talk-e2e` 15/15; live: story requests 4/4 grounded (were ABSTAIN) |
 | T14 | Another story is a new story (C-G19) | T13 | VERIFIED (CI green; not device-tested) | `packages/answer/src/safety.ts`, `packages/answer/src/turn.ts` | answer 608/608, services 314/314, web 424/424; e2e 15/15; live: 3/3 new story after one was told |
 | T15 | A follow-up with nothing more says so (C-G20) | T14 | VERIFIED (CI green) | `packages/answer/src/context.ts`, `packages/answer/src/turn.ts` | answer 627/627; full suite and e2e green |
-| T16 | 'Tell me more' stays on the subject (C-G20) | T15 | VERIFIED (local; CI pending on push) | `packages/answer/src/templates.ts`, `packages/answer/src/turn.ts` | answer 629/629, services 314/314, web 424/424; e2e 15/15; live 14/14 (EN and VI) |
+| T16 | 'Tell me more' stays on the subject (C-G20) | T15 | VERIFIED (CI green) | `packages/answer/src/templates.ts`, `packages/answer/src/turn.ts` | answer 629/629, services 314/314, web 424/424; e2e 15/15; live 14/14 (EN and VI) |
 
 ## Blockers (external)
 
