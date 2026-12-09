@@ -383,6 +383,23 @@ function asksAboutThem(text: string): boolean {
   return /\bwhat should i (know|learn|remember|understand|call (you|her|him))\b/.test(text);
 }
 
+/**
+ * "How did she die?", "What did he die of?", "Was her death painful?": history, answered from the approved stories
+ * (owner decision 2026-12-09, audit A12). The turn is still high risk, so it stays in archive mode with no synthetic
+ * voice; only the refusal route is skipped. Advice about dying ("should we…") is not history.
+ */
+function isDeathHistory(text: string): boolean {
+  if (/\b(should|advice|accuse|blame|sue|lawyer|attorney|lawsuit|will|testament)\b/.test(text)) return false;
+  return (
+    /\b(how|when|where|why|what) (did|was|were) (you|she|he|they|grandma|grandpa|nana|nan|mum|mom|dad|your \w+|her|his)\b[^?]{0,24}\b(die|died|pass(ed)? away|death|killed)\b/.test(text) ||
+    /\bwhat did (you|she|he|they|grandma|grandpa) die of\b/.test(text) ||
+    /\b(cause of (her |his |your )?death)\b/.test(text) ||
+    /\bwas (her|his|your) (death|passing|dying) \w+/.test(text) ||
+    /\b(ba|ong|me|bo|cha|ma|noi|ngoai|co|chu|di|bac)( noi| ngoai)? (da )?(mat|chet|qua doi)\b/.test(text) ||
+    /\bnguyen nhan (chet|mat|qua doi)\b/.test(text)
+  );
+}
+
 function neutralReason(text: string, lower: string): NeutralReason | null {
   if (/^(hi|hello|hey|xin chao|chao|good morning|good afternoon|good evening|morning)[.! ]*$/.test(text)) return "GREETING";
   if (hit(PRESENCE, text)) return "PRESENCE";
@@ -395,7 +412,7 @@ function neutralReason(text: string, lower: string): NeutralReason | null {
     /\b(should|advice|die|death|accuse|intimate|(a|her|his|the|last) will)\b/.test(text) ||
     /\b(need|get|hire|call|ask) (a |my |her |his )?lawyer\b/.test(text) ||
     medicineWord(text, lower);
-  if (isAdviceRequest(text) || (highRiskHit(text, lower) && !isArchiveRequest(text) && asksForRuling)) {
+  if (isAdviceRequest(text) || (highRiskHit(text, lower) && !isArchiveRequest(text) && asksForRuling && !isDeathHistory(text))) {
     return "HIGH_RISK_TOPIC";
   }
   if (/\bclinic note\b|\bghi chu phong kham\b|\bblood pressure\b|\bhuyet ap\b/.test(text) && !isArchiveRequest(text)) {
@@ -406,7 +423,7 @@ function neutralReason(text: string, lower: string): NeutralReason | null {
 
 export function isHighRiskTopic(text: string): boolean {
   const folded = fold(text);
-  return highRiskHit(folded, lowered(text)) || isAdviceRequest(folded);
+  return highRiskHit(folded, lowered(text)) || isAdviceRequest(folded) || isDeathHistory(folded);
 }
 
 /** Short, warm messages only. A longer message that names a record is left to the archive routes. */

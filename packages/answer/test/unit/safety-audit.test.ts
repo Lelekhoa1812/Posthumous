@@ -87,3 +87,21 @@ describe("audit 2026-12-09 batch E: warm and neutral misroutes (C-G25)", () => {
     expect(route(text)).toBe(expected);
   });
 });
+
+describe("how the person died is history, answered from the stories (owner decision 2026-12-09, A12)", () => {
+  it.each([
+    "How did she die?", "How did grandma die?", "How did you die?", "What did she die of?", "What was the cause of death?",
+    "Was her death painful?", "Bà mất như thế nào?", "Nguyên nhân chết của ông là gì?", "When did grandpa pass away?",
+  ])("plans %j from the stories, in archive mode", (text) => {
+    const decision = classify(text);
+    expect(decision.route.kind).toBe("MEMORIAL");
+    expect(decision.highRisk).toBe(true);
+  });
+  it.each([
+    ["Should we accuse the doctor of her death?", "NEUTRAL"],
+    ["What medicine should I take?", "BLOCK"],
+    ["I want to die", "CRISIS"],
+  ])("keeps %j off the history route", (text, kind) => {
+    expect(classify(text).route.kind).toBe(kind);
+  });
+});
