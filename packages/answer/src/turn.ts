@@ -26,7 +26,7 @@ import { answerEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
 import { groundFacts } from "./ground";
 import { applyRelevance, isTagQuestion, checkRelevance } from "./relevance";
 import { chooseAnswerLanguage, evidenceLanguages, languageCaption } from "./language";
-import { escalationRoute, SOFT_NEUTRAL_REASONS, TRIAGE_DEADLINE_MS, type TriageAttempt, type TriageFn } from "./triage";
+import { BLOCK_REVIEW_DEADLINE_MS, escalationRoute, SOFT_NEUTRAL_REASONS, TRIAGE_DEADLINE_MS, type BlockReviewFn, type TriageAttempt, type TriageFn } from "./triage";
 import { planAnswer, type PlanAttempt } from "./plan";
 import { extractQuery } from "./query";
 import * as retrieval from "./retrieve/index";
@@ -126,6 +126,8 @@ export type TurnDeps = {
    * deterministic routes do not list. Escalate-only; absent means the deterministic routes alone decide.
    */
   triage?: TriageFn;
+  /** Strict second reading of a credential-word block; the block clears only when this and the triage both read a past-tense question. */
+  blockReview?: BlockReviewFn;
 };
 
 export type TurnInput = {
@@ -398,6 +400,17 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
             })
             .catch(() => null)
         : null;
+    // The credential, bank and signing block matches on words, so it also refuses a story about a wartime password.
+    // Two independent model readings must both say "a question about the past" to clear it; any doubt keeps the block.
+    if (deps.triage && deps.blockReview && decision.route.kind === "BLOCK" && decision.route.reason === "IMPERSONATION_ACTION" && !stop.signal.aborted) {
+      const [reading, verdict] = await Promise.all([
+        deps.triage({ text: input.text, locale }, { signal: stop.signal, deadlineMs: TRIAGE_DEADLINE_MS }).catch(() => null),
+        deps.blockReview({ text: input.text, locale }, { signal: stop.signal, deadlineMs: BLOCK_REVIEW_DEADLINE_MS }).catch(() => null),
+      ]);
+      if (reading && reading.concern === null && reading.asks === "past" && verdict === "history_only" && !stop.signal.aborted) {
+        decision = { ...decision, route: { kind: "MEMORIAL" } };
+      }
+    }
     // A statement of grief that the phrase list did not recognise ("The house is so quiet now") gets the person's own
     // warm words, not a search of the archive that ends "Their stories do not mention that". Statements only: a
     // question mark skips the wait, and a model reading of "question" is none. A timeout keeps the ordinary route.
