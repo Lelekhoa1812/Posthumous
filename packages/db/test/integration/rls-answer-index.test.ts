@@ -146,12 +146,21 @@ async function unitIds(accountId: string): Promise<string[]> {
 }
 
 describe("answer index RLS", () => {
-  it("records one migration bump for existing subjects", async () => {
-    const count = await withOwner((tx) => sql<{ n: number }>`
-      select count(*)::int as n from outbox
-      where event_type = 'policy_epoch.bumped' and payload ->> 'reason' = 'migration_0018'
+  it("applies migration 0018 and records at most one migration bump per subject", async () => {
+    // The bump rows exist only for subjects present when 0018 ran, so a freshly branched database has none; the test
+    // checks that the migration is applied and never bumped a subject twice, not that the branch held old data.
+    const applied = await withOwner((tx) => sql<{ n: number }>`
+      select count(*)::int as n from public.schema_migrations where name like '0018%'
     `.execute(tx));
-    expect(count.rows[0]?.n).toBeGreaterThan(0);
+    expect(applied.rows[0]?.n).toBe(1);
+    const dup = await withOwner((tx) => sql<{ n: number }>`
+      select count(*)::int as n from (
+        select aggregate_id as subject from outbox
+        where event_type = 'policy_epoch.bumped' and payload ->> 'reason' = 'migration_0018'
+        group by 1 having count(*) > 1
+      ) d
+    `.execute(tx));
+    expect(dup.rows[0]?.n).toBe(0);
   });
 
   it("shows a listener the active normal unit when the audience and the grant are live", async () => {
