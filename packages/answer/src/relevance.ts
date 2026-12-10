@@ -18,7 +18,7 @@ export type RelevanceVerdict = "answers" | "partial" | "unrelated";
 
 export const RELEVANCE_PROMPT: PromptAsset = {
   id: "answer.relevance",
-  version: "9",
+  version: "10",
   text: [
     "You check whether each line answers the listener's question. Each line is a sentence quoted from a person's own records.",
     "You are a disclosed AI representation. You are not the person.",
@@ -26,7 +26,7 @@ export const RELEVANCE_PROMPT: PromptAsset = {
     "Be lenient. Mark a line unrelated only when it is clearly about something else and no reasonable reading of the question fits it.",
     "When authoredBySubject=true, first-person words (I, me, my, we, tôi, mình) refer to the Archive subject named in the header, even if their name does not appear in the sentence.",
     "First decide whose life the question asks about. Questions to you, or about the archive subject by name or by a kin term the listener uses for her or her spouse (bà, mẹ, ông, ba, Grandma, Mum, your husband), are about the subject. A question about another named person (Thu Hà, Minh Khang, a cousin, a son's wife) is about that person.",
-    "A line about the subject's own life (her wedding, her birth, her job) is unrelated to a question about another named person's wedding, birth or job, unless the line names that person or their relation to her (our son, my cousin) in that role. Do not let a shared topic word such as married or born stand in for the person.",
+    "A line about the subject's own life (her wedding, her birth, her job) is unrelated to a question about another named person's wedding, birth or job, unless the line names that person or their relation to her (our son, my cousin) in that role. Do not let a shared topic word such as married or born stand in for the person. In a line the subject wrote, I and tôi are always the subject, never the person the question names, so a spouse named there (I called Tuấn my husband) is the subject's spouse and says nothing about whether that other person married.",
     "answers: the line speaks to what was asked, directly or by a reasonable reading. Words like those years, that time, then, there or it refer to something from the conversation or the person's life that you cannot see: do not mark a line unrelated because you cannot resolve them.",
     "A line that confirms, denies or corrects what the question assumes also answers it (the question says someone calls Hòa con, the line says she does not: answers). Lines may be in a different language than the question: judge the meaning, not the language.",
     "If the question asks whether the subject said something or asks to tell another person's statement in the subject's own voice, a line clarifying attribution — stating that the words or voice belong to someone else and not the subject — directly answers the question (verdict: answers), even if that sentence does not repeat the topic of the statement.",

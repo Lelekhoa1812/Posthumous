@@ -230,6 +230,11 @@ async function askWithSession(
   const route = "reason" in result.route && result.route.reason ? `${result.route.kind}:${result.route.reason}` : result.route.kind;
   const planner = result.models?.find((entry) => entry.task === "answer_planning");
   if (planner) console.log(`  ${item.id} planner ${planner.provider}/${planner.model}`);
+  // Whether the relevance judge returned a verdict. "none" on an answered turn means the topic-word fallback decided.
+  if (planner) {
+    const relevance = result.models?.find((entry) => entry.task === "answer_relevance");
+    console.log(`  ${item.id} relevance ${relevance ? `${relevance.provider}/${relevance.model}` : "none"}`);
+  }
   if (result.abstainAt) console.log(`  ${item.id} abstained at ${result.abstainAt}; pack ${pack.length} units`);
   return {
     envelope: placeEnvelope(result.envelope, pack),

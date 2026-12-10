@@ -14,6 +14,7 @@ import { scrubKeys } from "@posthumous/router";
 import type { ViewerAudience } from "../eval-schema";
 import type { SuiteName } from "./adapter";
 import { planCorpus, type PlannedStory, type StoryAudience, type StoryPiece } from "./corpus-plan";
+import { FIXTURE_ROOT } from "../corpus";
 import { bindTestBranch } from "./env";
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -121,7 +122,7 @@ async function ensureWorkspace(db: Db, ownerId: string, suite: SuiteName, saved:
 
 async function ensureSubject(db: Db, ownerId: string, workspaceId: string, suite: SuiteName, hash: string, saved: SavedCorpus | null, log: (line: string) => void): Promise<string> {
   if (saved?.hash === hash && saved.subjectId && saved.workspaceId === workspaceId) return saved.subjectId;
-  const display = `ADR 0009 ${suite} ${hash.slice(0, 12)}`;
+  const display = `${fixtureSubjectName(suite)} · eval ${hash.slice(0, 12)}`;
   const found = await db.withActor({ accountId: ownerId }, (tx) =>
     tx.selectFrom("subjects").select("id").where("workspace_id", "=", workspaceId).where("display_name", "=", display).executeTakeFirst(),
   );
@@ -136,6 +137,19 @@ async function ensureSubject(db: Db, ownerId: string, workspaceId: string, suite
   );
   log(`created fixture subject ${display}`);
   return created.id;
+}
+
+/**
+ * The fixture's own subject name, as its manifest gives it. Production judges see the memorial's real display name
+ * (the relevance check uses it to tell the subject's "I" from another named person), so the eval subject carries it
+ * too; the hash suffix keeps each corpus version its own subject.
+ */
+export function fixtureSubjectName(suite: SuiteName, root = FIXTURE_ROOT): string {
+  const manifest = join(root, suite === "borman" ? "public-record/borman/manifest.json" : "fictional-subject/manifest.json");
+  const parsed = JSON.parse(readFileSync(manifest, "utf8")) as { subject?: { displayName?: unknown } };
+  const name = parsed.subject?.displayName;
+  if (typeof name !== "string" || !name.trim()) throw new Error(`${suite} manifest has no subject.displayName`);
+  return name.trim();
 }
 
 async function ensureAudiences(db: Db, ownerId: string, workspaceId: string, subjectId: string): Promise<Record<StoryAudience, string>> {

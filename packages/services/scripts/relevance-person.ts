@@ -12,7 +12,15 @@ const router = createRouter({ store: new RedisStateStore(redisKeyNamespace()), e
 const WEDDING = "Hôm qua, ngày 21 tháng 3 năm 1981, tôi cưới Phạm Đức Hòa tại một hội quán nhỏ ở Footscray.";
 const BORN = "I was born on 12 March 1948 in Huế.";
 const SON = "On 4 May 1982 our son was born in Melbourne.";
-const cases: { q: string; line: string; subject: boolean; keep: boolean }[] = [
+const HUSBAND = "Tôi gọi Hòa là chồng.";
+const LETTER = "Footscray, ngày 22 tháng 3 năm 1981\n\nChị Bích thương,\n\n" + WEDDING + " Tôi gọi Hòa là chồng. Tôi không gọi Hòa là con.\n\nChúng tôi không làm tiệc lớn. Chiếc nhẫn là của mẹ.\n\nEm của chị,\nTrần Thị Mai Linh";
+const cases: { q: string; line: string; subject: boolean; keep: boolean; unitText?: string }[] = [
+  { q: "Thu Hà đã kết hôn chưa?", line: WEDDING, subject: true, keep: false, unitText: LETTER },
+  { q: "Thu Hà đã kết hôn chưa?", line: HUSBAND, subject: true, keep: false, unitText: LETTER },
+  { q: "Has Thu Hà married?", line: HUSBAND, subject: true, keep: false, unitText: LETTER },
+  { q: "Bà gọi ông Hòa là gì?", line: HUSBAND, subject: true, keep: true, unitText: LETTER },
+  { q: "Chị Bích đã lấy chồng chưa?", line: WEDDING, subject: true, keep: false, unitText: LETTER },
+  { q: "Bà cưới ông năm nào?", line: WEDDING, subject: true, keep: true, unitText: LETTER },
   { q: "Thu Hà đã kết hôn chưa?", line: WEDDING, subject: true, keep: false },
   { q: "Has Thu Hà married?", line: WEDDING, subject: true, keep: false },
   { q: "When was Minh Khang's wife born?", line: BORN, subject: true, keep: false },
@@ -23,25 +31,33 @@ const cases: { q: string; line: string; subject: boolean; keep: boolean }[] = [
   { q: "Where were you born?", line: BORN, subject: true, keep: true },
   { q: "When was Minh Khang born?", line: SON, subject: true, keep: true },
   { q: "Did you have a big wedding?", line: WEDDING, subject: true, keep: true },
+  { q: "Did she plant the lemon tree before or after she retired?", line: "I retired on 13 December 2019.", subject: true, keep: true },
+  { q: "Did she plant the lemon tree before or after she retired?", line: "I planted a lemon tree in the back yard on 3 March 2021.", subject: true, keep: true },
+  { q: "Did her mother die before she retired?", line: "I retired on 13 December 2019.", subject: true, keep: true },
   { q: "Mẹ cưới ba ở đâu vậy?", line: WEDDING, subject: true, keep: true },
 ];
 const runs = Number(process.argv[2] ?? 1);
 let ok = 0;
 let total = 0;
+const tally: Record<string, { ok: number; total: number }> = {};
 for (let run = 0; run < runs; run++) {
   for (const c of cases) {
     const pack = {
-      units: [{ unitId: "u1", segmentId: "s1", assetId: "a1", version: 1, text: c.line, authoredBySubject: c.subject, sourceTitle: "Letter", contextHeader: null }],
+      units: [{ unitId: "u1", segmentId: "s1", assetId: "a1", version: 1, text: c.unitText ?? c.line, authoredBySubject: c.subject, sourceTitle: "Letter", contextHeader: null }],
     } as never;
-    const prop = { id: "p1", text: c.line, kind: "DIRECT" as const, claimIds: [], directQuote: true, evidence: [{ unitId: "u1", segmentId: "s1", assetId: "a1", version: 1, charStart: 0, charEnd: c.line.length, quote: c.line }] };
+    const prop = { id: "p1", text: c.line, kind: "DIRECT" as const, claimIds: [], directQuote: true, evidence: [{ unitId: "u1", segmentId: "s1", assetId: "a1", version: 1, charStart: (c.unitText ?? c.line).indexOf(c.line), charEnd: (c.unitText ?? c.line).indexOf(c.line) + c.line.length, quote: c.line }] };
     const out = await checkRelevance(router, { question: c.q, context: "", propositions: [prop as never], pack, subjectName: "Trần Thị Mai Linh" }, { deadlineMs: 8000 });
     const verdict = out.verdicts?.get("p1") ?? "none";
     const kept = verdict !== "unrelated" && verdict !== "none";
     const good = kept === c.keep;
     total++;
     if (good) ok++;
-    console.log(`${good ? "ok " : "BAD"} want=${c.keep ? "keep" : "drop"} got=${verdict} | ${c.q}`);
+    const by = out.provider ?? "none";
+    tally[by] ??= { ok: 0, total: 0 };
+    tally[by].total++;
+    if (good) tally[by].ok++;
+    console.log(`${good ? "ok " : "BAD"} ${by} want=${c.keep ? "keep" : "drop"} got=${verdict} | ${c.q}`);
   }
 }
-console.log({ ok, total });
+console.log({ ok, total, byProvider: tally });
 process.exit(0);
