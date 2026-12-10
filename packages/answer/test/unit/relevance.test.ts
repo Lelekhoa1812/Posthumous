@@ -192,7 +192,7 @@ describe("surrounding unit context and multi-hop combinedVerdict", () => {
     expect(seenPrompts[0]).toContain("Surrounding unit context (not quoted):");
     expect(seenPrompts[0]).toContain("<<EVIDENCE p1-context>>");
     expect(seenPrompts[0]).toContain("Apollo 1 Review Board");
-    expect(RELEVANCE_PROMPT.version).toBe("8");
+    expect(RELEVANCE_PROMPT.version).toBe("9");
     expect(RELEVANCE_PROMPT.text).toContain("combinedVerdict");
     expect(RELEVANCE_PROMPT.text).toContain("generic refusal or memory-gap");
   });
