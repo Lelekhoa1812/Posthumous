@@ -41,6 +41,7 @@ import {
   shouldUseMediaStreamAec,
   type PcmStreamPlayer,
 } from "@/lib/talk/stream-player";
+import { conversationText } from "@/lib/talk/conversation-text";
 import { TurnFeedback } from "./turn-feedback";
 import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
@@ -2510,6 +2511,24 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (failed) void ask(failed.asked, failed.requestId);
   }
 
+  /** Saves what is on screen as a text file in this browser. Nothing is uploaded (Invariant 7). */
+  function saveConversation() {
+    const date = new Date().toISOString().slice(0, 10);
+    const text = conversationText(
+      exchanges,
+      { title: copy.savedTitle.replace("{name}", displayName), aiNote: copy.aiTextLabel, you: copy.savedYou, reply: copy.savedReply, from: copy.savedFrom },
+      date,
+    );
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `conversation-${date}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   function restart() {
     pendingHeard.current = null;
     openSpokenTurnRef.current = null;
@@ -2780,6 +2799,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       {issue === "session_unavailable" ? (
         <button type="button" className={`${styles.retry} ${styles.control}`} onClick={restart}>
           {copy.startAgain}
+        </button>
+      ) : null}
+      {exchanges.some((item) => item.status === "answered" && item.safety !== "CRISIS") ? (
+        <button type="button" className={`${styles.retry} ${styles.control}`} onClick={saveConversation}>
+          {copy.saveConversation}
         </button>
       ) : null}
       {voiceAvailable && !ended ? (

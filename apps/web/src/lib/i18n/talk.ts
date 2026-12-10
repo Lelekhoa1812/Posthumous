@@ -49,6 +49,13 @@ export type TalkCopy = {
   feedbackOther: string;
   feedbackThanks: string;
   feedbackFailed: string;
+  /** Saves the conversation on screen as a text file in this browser. Nothing is uploaded. */
+  saveConversation: string;
+  /** "A conversation with {name}" file heading; `{name}` is replaced. */
+  savedTitle: string;
+  savedYou: string;
+  savedReply: string;
+  savedFrom: string;
   close: string;
   checkWords: string;
   missed: string;
@@ -120,6 +127,11 @@ const EN: TalkCopy = {
   feedbackOther: "Something else",
   feedbackThanks: "Thank you. We have noted it.",
   feedbackFailed: "That did not send. Please try again.",
+  saveConversation: "Save this conversation",
+  savedTitle: "A conversation with {name}",
+  savedYou: "You",
+  savedReply: "Reply",
+  savedFrom: "From their stories",
   close: "Close",
   checkWords: "Check the words, then send.",
   missed: "I didn't catch that. You can try again, or type.",
@@ -205,6 +217,11 @@ const VI: TalkCopy = {
   feedbackOther: "Lý do khác",
   feedbackThanks: "Cảm ơn bạn. Chúng tôi đã ghi nhận.",
   feedbackFailed: "Chưa gửi được. Vui lòng thử lại.",
+  saveConversation: "Lưu cuộc trò chuyện này",
+  savedTitle: "Cuộc trò chuyện với {name}",
+  savedYou: "Bạn",
+  savedReply: "Trả lời",
+  savedFrom: "Từ câu chuyện của họ",
   close: "Đóng",
   checkWords: "Xem lại lời, rồi gửi.",
   missed: "Mình chưa nghe rõ. Bạn có thể nói lại, hoặc gõ.",
