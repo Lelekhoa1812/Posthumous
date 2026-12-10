@@ -48,6 +48,7 @@ import { useHandsFree } from "./use-hands-free";
 import { useThinkingCue } from "./use-thinking-cue";
 import { useSilenceNudge } from "./use-silence-nudge";
 import { useBreakOffer } from "./use-break-offer";
+import { storedChoice } from "@/lib/talk/stored-choice";
 import { BASE_PATIENCE_MS, continuationDecision, nextPatience, type OpenSpokenTurn } from "@/lib/talk/continuation";
 
 type Phase = "opening" | "open-failed" | "ready" | "listening" | "thinking" | "closed" | "goodbye";
@@ -373,35 +374,10 @@ function paceQuery(pace: VoicePace): string {
   return pace === "normal" ? "" : `&pace=${pace}`;
 }
 
-/** The pace for this page load, read from localStorage once. Storage can be blocked: then normal. */
-let paceValue: VoicePace | null = null;
-const paceListeners = new Set<() => void>();
-function readPace(): VoicePace {
-  if (paceValue === null) {
-    try {
-      const saved = window.localStorage.getItem(PACE_KEY);
-      paceValue = saved === "slow" || saved === "fast" ? saved : "normal";
-    } catch {
-      paceValue = "normal";
-    }
-  }
-  return paceValue;
-}
-function subscribePace(listener: () => void): () => void {
-  paceListeners.add(listener);
-  return () => {
-    paceListeners.delete(listener);
-  };
-}
-function setPacePref(value: VoicePace) {
-  paceValue = value;
-  try {
-    window.localStorage.setItem(PACE_KEY, value);
-  } catch {
-    // Storage is blocked. The choice lasts this page load.
-  }
-  paceListeners.forEach((listener) => listener());
-}
+const paceChoice = storedChoice<VoicePace>(PACE_KEY, ["slow", "normal", "fast"], "normal");
+/** Larger text for older or low-vision listeners. A closed choice saved in the browser; it scales the whole room. */
+type TextSize = "normal" | "large";
+const textSizeChoice = storedChoice<TextSize>("posthumous.talk.textSize", ["normal", "large"], "normal");
 
 type PrefetchedPcm = {
   turnId: string;
@@ -528,7 +504,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const pcmDisabled = useRef(false);
   const pcmFetchAbort = useRef<AbortController | null>(null);
   const prefetchedPcm = useRef<PrefetchedPcm | null>(null);
-  const pace = useSyncExternalStore(subscribePace, readPace, () => "normal" as VoicePace);
+  const pace = useSyncExternalStore(paceChoice.subscribe, paceChoice.read, () => paceChoice.fallback);
+  const textSize = useSyncExternalStore(textSizeChoice.subscribe, textSizeChoice.read, () => textSizeChoice.fallback);
   const paceRef = useRef<VoicePace>(pace);
   paceRef.current = pace;
   const volumeRamp = useRef<number | null>(null);
@@ -1385,7 +1362,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   /** The next reply the memorial speaks uses this pace. A reply already playing finishes as it is. */
   function choosePace(next: VoicePace) {
     paceRef.current = next;
-    setPacePref(next);
+    paceChoice.set(next);
     cancelPrefetchedPcm();
   }
 
@@ -2770,7 +2747,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   );
 
   return (
-    <section className={styles.room} aria-labelledby={titleId}>
+    <section className={styles.room} data-text-size={textSize} aria-labelledby={titleId}>
       <Monogram name={displayName} deceased={deceased} size="lg" />
       <h1 id={titleId} className={styles.name}>
         {displayName}
@@ -2897,6 +2874,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         <div className={styles.voiceRow}>
           <button type="button" className={`${styles.voiceToggle} ${styles.control}`} aria-pressed={handsFreeOn} onClick={toggleHandsFree}>
             {copy.handsFree}
+          </button>
+          <button
+            type="button"
+            className={`${styles.voiceToggle} ${styles.control}`}
+            aria-pressed={textSize === "large"}
+            onClick={() => textSizeChoice.set(textSize === "large" ? "normal" : "large")}
+          >
+            {copy.largerText}
           </button>
           {handsFreeOn ? (
             <span className={styles.handsIndicator} data-state={handsState} role="status" aria-live="polite">

@@ -579,3 +579,8 @@
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+
+/* Larger text (listener choice): scales the whole room, layout included, so nothing overlaps. */
+.room[data-text-size="large"] {
+  zoom: 1.2;
+}
