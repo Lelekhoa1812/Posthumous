@@ -195,7 +195,8 @@ const ADDRESS_KIN = new Set([
  * grandma"), so the command lists need not repeat every phrase for every relative. It never empties the utterance.
  */
 function withoutAddress(tokens: string[]): string[] {
-  let out = tokens;
+  // "wait, wait" is "wait": a word said twice in a row counts once.
+  let out = tokens.filter((token, i) => i === 0 || token !== tokens[i - 1]);
   if (out.length > 2 && ["dạ", "da", "vâng", "vang"].includes(out[0]!)) out = out.slice(1);
   if (out.length > 2 && ADDRESS_KIN.has(out[0]!) && (out[1] === "ơi" || out[1] === "oi")) out = out.slice(2);
   else if (out.length > 2 && ADDRESS_KIN.has(out[0]!)) out = out.slice(1);
@@ -330,6 +331,9 @@ const PAUSE_PREFIX_FILLERS = new Set(["hey", "oh", "um", "uh", "uhm", "ok", "oka
 const PAUSE_SUFFIX_FILLERS = new Set(["please", "nhé", "nha", "ạ", "đi", "a"]);
 
 const EN_PAUSE_COMMANDS = new Set([
+  "pause for a moment",
+  "pause for a second",
+  "pause a moment",
   "stop for a moment",
   "stop for a second",
   "stop a moment",
@@ -368,6 +372,12 @@ const EN_PAUSE_COMMANDS = new Set([
 ]);
 
 const VI_PAUSE_COMMANDS = new Set([
+  "đợi con chút",
+  "đợi con một chút",
+  "chờ con chút",
+  "chờ con một chút",
+  "tạm dừng chút",
+  "tạm dừng một chút",
   "dừng lại một chút",
   "dừng một chút",
   "khoan",
@@ -395,6 +405,7 @@ const VI_PAUSE_COMMANDS = new Set([
 const RESUME_PREFIX_FILLERS = new Set([
   "ok",
   "okay",
+  "sorry",
   "alright",
   "yes",
   "yeah",
@@ -468,7 +479,7 @@ export function isPauseCommand(text: string, locale?: "en" | "vi"): boolean {
   else if (end - start > 1 && tokens[end - 1] === "thanks") end -= 1;
   if (end - start > 1 && PAUSE_PREFIX_FILLERS.has(tokens[start]!)) start += 1;
   if (end - start > 1 && PAUSE_SUFFIX_FILLERS.has(tokens[end - 1]!)) end -= 1;
-  const core = tokens.slice(start, end).join(" ");
+  const core = withoutAddress(tokens.slice(start, end)).join(" ");
   return EN_PAUSE_COMMANDS.has(core) || VI_PAUSE_COMMANDS.has(core);
 }
 
@@ -492,7 +503,7 @@ export function isResumeCommand(text: string, locale?: "en" | "vi"): boolean {
   let start = 0;
   let end = tokens.length;
   while (end - start > 1 && RESUME_PREFIX_FILLERS.has(tokens[start]!)) start += 1;
-  const withoutPrefix = tokens.slice(start, end).join(" ");
+  const withoutPrefix = withoutAddress(tokens.slice(start, end)).join(" ");
   if (EN_RESUME_COMMANDS.has(withoutPrefix) || VI_RESUME_COMMANDS.has(withoutPrefix)) return true;
   if (end - start > 1 && (tokens[end - 1] === "please" || tokens[end - 1] === "nhé" || tokens[end - 1] === "nha" || tokens[end - 1] === "ạ")) {
     end -= 1;
@@ -507,6 +518,15 @@ export function isResumeCommand(text: string, locale?: "en" | "vi"): boolean {
  * Matches a whole short utterance only, so a real question that contains the same word ("what did she cook?") does not.
  */
 const EN_REPEAT_REQUESTS = new Set([
+  "could you say that again",
+  "can you say that again",
+  "could you repeat that",
+  "can you repeat that",
+  "can you go over that once more",
+  "could you go over that again",
+  "go over that again",
+  "say that once more",
+  "once more",
   "what did you say",
   "what was that again",
   "what",
@@ -533,6 +553,12 @@ const EN_REPEAT_REQUESTS = new Set([
 ]);
 
 const VI_REPEAT_REQUESTS = new Set([
+  "nói lại giùm con",
+  "nói lại giúp con",
+  "nói lại cho con nghe",
+  "nói lại coi",
+  "nói lại nhé",
+  "con chưa nghe rõ",
   "nói gì",
   "nói gì cơ",
   "nói gì vậy",
@@ -565,7 +591,7 @@ export function isRepeatRequest(text: string, locale?: "en" | "vi"): boolean {
   if (!/\p{L}/u.test(withoutEvents)) return false;
 
   const tokens = withoutAddress(tokeniseTranscript(withoutEvents));
-  if (tokens.length === 0 || tokens.length > 6) return false;
+  if (tokens.length === 0 || tokens.length > 7) return false;
 
   const full = tokens.join(" ");
   // A bare "sorry" is usually an apology for interrupting, not "say that again"; "sorry?" asks (audit 2026-12-09 D8).
@@ -709,6 +735,12 @@ export function isPoliteDecline(text: string): boolean {
  * is not matched: it goes through as a question. Whole short utterances only.
  */
 const EN_COMPLAINTS = new Set([
+  "you've misunderstood me",
+  "you have misunderstood me",
+  "that's the wrong story",
+  "that is the wrong story",
+  "that wasn't my question",
+  "that was not my question",
   "that's not what i asked",
   "that is not what i asked",
   "that's not what i meant",
@@ -743,6 +775,10 @@ const EN_COMPLAINTS = new Set([
   "no that's not it",
 ]);
 const VI_COMPLAINTS = new Set([
+  "hiểu nhầm ý con rồi",
+  "hiểu nhầm ý con",
+  "hiểu nhầm rồi",
+  "hiểu sai ý con rồi",
   "không phải vậy",
   "không phải thế",
   "không phải ý tôi",
