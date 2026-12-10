@@ -75,6 +75,9 @@ export type TalkCopy = {
   silenceNudge: string;
   /** The same, when the last answer offered no suggested questions. */
   silenceNudgeOpen: string;
+  /** A gentle offer to rest after a long visit. No pressure and no counts. */
+  breakOffer: string;
+  breakOfferStay: string;
   askLabel: string;
   placeholder: string;
   opening: string;
@@ -153,6 +156,8 @@ const EN: TalkCopy = {
   suggestions: "You could ask",
   silenceNudge: "Take your time. When you are ready, you could ask one of these, or anything else.",
   silenceNudgeOpen: "Take your time. Ask whenever you are ready.",
+  breakOffer: "You have been here a while. It is fine to stop for now; their stories will be here whenever you come back. If you would like to keep going, that is fine too.",
+  breakOfferStay: "Keep talking",
   askLabel: "Your question",
   placeholder: "Ask about a story",
   opening: "Opening the room…",
@@ -247,6 +252,8 @@ const VI: TalkCopy = {
   suggestions: "Bạn có thể hỏi",
   silenceNudge: "Cứ thong thả. Khi sẵn sàng, bạn có thể hỏi một trong những câu này, hoặc bất cứ điều gì khác.",
   silenceNudgeOpen: "Cứ thong thả. Hãy hỏi bất cứ khi nào bạn sẵn sàng.",
+  breakOffer: "Bạn đã ở đây khá lâu. Nghỉ một lúc cũng không sao; những câu chuyện của họ vẫn ở đây khi bạn quay lại. Nếu bạn muốn tiếp tục, cũng hoàn toàn được.",
+  breakOfferStay: "Tiếp tục trò chuyện",
   askLabel: "Câu hỏi của bạn",
   placeholder: "Hỏi về một câu chuyện",
   opening: "Đang mở phòng…",

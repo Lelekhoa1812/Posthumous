@@ -47,6 +47,7 @@ import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
 import { useThinkingCue } from "./use-thinking-cue";
 import { useSilenceNudge } from "./use-silence-nudge";
+import { useBreakOffer } from "./use-break-offer";
 import { BASE_PATIENCE_MS, continuationDecision, nextPatience, type OpenSpokenTurn } from "@/lib/talk/continuation";
 
 type Phase = "opening" | "open-failed" | "ready" | "listening" | "thinking" | "closed" | "goodbye";
@@ -2762,6 +2763,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     !hands.transcribing &&
     draft.trim() === "";
   const silenceNudge = useSilenceNudge(silenceIdle);
+  const breakOffer = useBreakOffer(
+    !ended && sessionId !== null,
+    lastAnswered !== undefined,
+    phase === "ready" && speaking === null && !cue.playing && playingOriginal === null && !hands.hearing && !hands.transcribing,
+  );
 
   return (
     <section className={styles.room} aria-labelledby={titleId}>
@@ -2903,6 +2909,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         <p className={styles.note} aria-live="off">
           {hands.partialTranscript}
         </p>
+      ) : null}
+      {breakOffer.visible ? (
+        <div className={styles.nudge} role="status" aria-live="polite">
+          <p>{copy.breakOffer}</p>
+          <button type="button" className={`${styles.voiceToggle} ${styles.control}`} onClick={breakOffer.dismiss}>
+            {copy.breakOfferStay}
+          </button>
+        </div>
       ) : null}
       {silenceNudge && lastAnswered ? (
         <p className={styles.nudge} role="status" aria-live="polite">
