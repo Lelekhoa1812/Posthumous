@@ -40,7 +40,7 @@ const fake: { rows: Record<string, Record<string, unknown>[]>; inserted: { table
 };
 const abac: { deny: string | null; actions: string[] } = { deny: null, actions: [] };
 const gate: { state: "open" | "closed" | "unpublished" } = { state: "open" };
-const synthCalls: { text: string; language?: string }[] = [];
+const synthCalls: { text: string; language?: string; speed?: number }[] = [];
 const byteStore = new Map<string, Uint8Array>();
 
 vi.mock("@posthumous/db", async (importOriginal) => {
@@ -156,8 +156,8 @@ beforeEach(() => {
   configureVoiceRuntimeForTests({
     // Named mock synthesiser: returns two seconds of silent WAV and records the text it was asked to speak.
     synthesiser: {
-      async speak(_ref: unknown, text: string, opts?: { language?: string }) {
-        synthCalls.push({ text, language: opts?.language });
+      async speak(_ref: unknown, text: string, opts?: { language?: string; speed?: number }) {
+        synthCalls.push({ text, language: opts?.language, speed: opts?.speed });
         return { bytes: encodeWav(new Float32Array(48_000), 24_000), mime: "audio/wav" };
       },
     } as never,
@@ -1213,5 +1213,38 @@ describe("readTalkOriginalClip: ORIGINAL_PLAYBACK archive audio (ADR 0007 Rule 1
       originalClip: clipView,
     });
     expect(normalView.originalClip).toBeUndefined();
+  });
+});
+
+describe("speakTalkLine: the listener's speaking pace", () => {
+  it("speaks at the default voice for normal or no pace, at 0.85 for slow and 1.15 for fast", async () => {
+    await speakTalkLine(actor, request);
+    expect(synthCalls.every((call) => call.speed === undefined)).toBe(true);
+    synthCalls.length = 0;
+    await speakTalkLine(actor, { ...request, pace: "normal" });
+    expect(synthCalls.length).toBe(0); // same cache key as no pace: the clip is already cached
+    await speakTalkLine(actor, { ...request, pace: "slow" });
+    expect(synthCalls.length).toBeGreaterThan(0);
+    expect(synthCalls.every((call) => call.speed === 0.85)).toBe(true);
+    synthCalls.length = 0;
+    await speakTalkLine(actor, { ...request, pace: "fast" });
+    expect(synthCalls.every((call) => call.speed === 1.15)).toBe(true);
+  });
+
+  it("caches each pace separately, so a slow clip is never served for normal", async () => {
+    await speakTalkLine(actor, request);
+    const afterNormal = byteStore.size;
+    await speakTalkLine(actor, { ...request, pace: "slow" });
+    expect(byteStore.size).toBe(afterNormal + 1);
+    synthCalls.length = 0;
+    await speakTalkLine(actor, { ...request, pace: "slow" });
+    expect(synthCalls).toHaveLength(0); // the second slow request is a cache hit
+  });
+
+  it("rejects a pace outside the closed list, including a number, before any read", async () => {
+    for (const pace of ["slower", "0.5", 0.5, "", "SLOW"]) {
+      await expect(speakTalkLine(actor, { ...request, pace } as never)).rejects.toThrow();
+    }
+    expect(synthCalls).toHaveLength(0);
   });
 });

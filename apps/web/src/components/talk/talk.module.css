@@ -573,3 +573,9 @@
 .feedbackNote {
   margin: 0.6rem 0 0;
 }
+
+.paceGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

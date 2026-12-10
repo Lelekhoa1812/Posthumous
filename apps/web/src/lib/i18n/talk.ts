@@ -51,6 +51,11 @@ export type TalkCopy = {
   feedbackFailed: string;
   /** Saves the conversation on screen as a text file in this browser. Nothing is uploaded. */
   saveConversation: string;
+  /** Speaking pace of the memorial's voice. Closed choice; the next reply uses it. */
+  paceLabel: string;
+  paceSlow: string;
+  paceNormal: string;
+  paceFast: string;
   /** "A conversation with {name}" file heading; `{name}` is replaced. */
   savedTitle: string;
   savedYou: string;
@@ -128,6 +133,10 @@ const EN: TalkCopy = {
   feedbackThanks: "Thank you. We have noted it.",
   feedbackFailed: "That did not send. Please try again.",
   saveConversation: "Save this conversation",
+  paceLabel: "Speaking pace",
+  paceSlow: "Slower",
+  paceNormal: "Normal pace",
+  paceFast: "Faster",
   savedTitle: "A conversation with {name}",
   savedYou: "You",
   savedReply: "Reply",
@@ -218,6 +227,10 @@ const VI: TalkCopy = {
   feedbackThanks: "Cảm ơn bạn. Chúng tôi đã ghi nhận.",
   feedbackFailed: "Chưa gửi được. Vui lòng thử lại.",
   saveConversation: "Lưu cuộc trò chuyện này",
+  paceLabel: "Tốc độ nói",
+  paceSlow: "Chậm hơn",
+  paceNormal: "Tốc độ thường",
+  paceFast: "Nhanh hơn",
   savedTitle: "Cuộc trò chuyện với {name}",
   savedYou: "Bạn",
   savedReply: "Trả lời",

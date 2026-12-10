@@ -364,10 +364,49 @@ type PcmSegmentOutcome =
  * An in-flight PCM audio fetch kicked off on `event: line` or while the previous line streams.
  * `segment === null` denotes a whole-line single-WS `?stream=pcm` fetch (no `?segment=` query param).
  */
+/** The listener's speaking pace for the memorial's voice. A closed choice the server maps to a speed (never a number). */
+type VoicePace = "slow" | "normal" | "fast";
+const PACE_KEY = "posthumous.talk.voicePace";
+/** The query fragment for a pace. Normal is the default voice and sends nothing, so cached clips stay shared. */
+function paceQuery(pace: VoicePace): string {
+  return pace === "normal" ? "" : `&pace=${pace}`;
+}
+
+/** The pace for this page load, read from localStorage once. Storage can be blocked: then normal. */
+let paceValue: VoicePace | null = null;
+const paceListeners = new Set<() => void>();
+function readPace(): VoicePace {
+  if (paceValue === null) {
+    try {
+      const saved = window.localStorage.getItem(PACE_KEY);
+      paceValue = saved === "slow" || saved === "fast" ? saved : "normal";
+    } catch {
+      paceValue = "normal";
+    }
+  }
+  return paceValue;
+}
+function subscribePace(listener: () => void): () => void {
+  paceListeners.add(listener);
+  return () => {
+    paceListeners.delete(listener);
+  };
+}
+function setPacePref(value: VoicePace) {
+  paceValue = value;
+  try {
+    window.localStorage.setItem(PACE_KEY, value);
+  } catch {
+    // Storage is blocked. The choice lasts this page load.
+  }
+  paceListeners.forEach((listener) => listener());
+}
+
 type PrefetchedPcm = {
   turnId: string;
   index: number;
   segment: number | null;
+  pace: VoicePace;
   controller: AbortController;
   response: Promise<Response | null>;
 };
@@ -488,6 +527,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const pcmDisabled = useRef(false);
   const pcmFetchAbort = useRef<AbortController | null>(null);
   const prefetchedPcm = useRef<PrefetchedPcm | null>(null);
+  const pace = useSyncExternalStore(subscribePace, readPace, () => "normal" as VoicePace);
+  const paceRef = useRef<VoicePace>(pace);
+  paceRef.current = pace;
   const volumeRamp = useRef<number | null>(null);
   const voiceRun = useRef(0);
   const voiceWanted = useRef(false);
@@ -1181,15 +1223,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   function prefetchPcmSegment(turnId: string, index: number, segment: number | null = null) {
     if (!sessionId || !canUsePcmStream()) return;
     const existing = prefetchedPcm.current;
-    if (existing && existing.turnId === turnId && existing.index === index && existing.segment === segment) return;
+    const paceNow = paceRef.current;
+    if (existing && existing.turnId === turnId && existing.index === index && existing.segment === segment && existing.pace === paceNow) return;
     cancelPrefetchedPcm();
     const controller = new AbortController();
-    const query = segment === null ? "stream=pcm" : `segment=${segment}&stream=pcm`;
+    const query = `${segment === null ? "stream=pcm" : `segment=${segment}&stream=pcm`}${paceQuery(paceNow)}`;
     const response = fetch(
       `/api/v1/talk/${sessionId}/turns/${turnId}/lines/${index}/audio?${query}`,
       { signal: controller.signal },
     ).catch(() => null);
-    prefetchedPcm.current = { turnId, index, segment, controller, response };
+    prefetchedPcm.current = { turnId, index, segment, pace: paceNow, controller, response };
   }
 
   /** Stops any playing original archive recording without touching AI voice state. */
@@ -1336,6 +1379,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   function toggleVoice() {
     if (voiceOn) stopVoice();
     setVoiceOn(!voiceOn);
+  }
+
+  /** The next reply the memorial speaks uses this pace. A reply already playing finishes as it is. */
+  function choosePace(next: VoicePace) {
+    paceRef.current = next;
+    setPacePref(next);
+    cancelPrefetchedPcm();
   }
 
   function toggleHandsFree() {
@@ -1646,12 +1696,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
    * play while the next is still being synthesised. Failures are not cached, so a retry asks again.
    */
   function clipFor(turnId: string, index: number, segment: number): Promise<ClipResult> {
-    const key = `${turnId}:${index}:${segment}`;
+    const key = `${turnId}:${index}:${segment}:${paceRef.current}`;
     const known = clips.current.get(key);
     if (known) return known;
     const pending = (async (): Promise<ClipResult> => {
       try {
-        const response = await fetch(`/api/v1/talk/${sessionId}/turns/${turnId}/lines/${index}/audio?segment=${segment}`);
+        const response = await fetch(`/api/v1/talk/${sessionId}/turns/${turnId}/lines/${index}/audio?segment=${segment}${paceQuery(paceRef.current)}`);
         if (!response.ok) {
           clips.current.delete(key);
           const body = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -1716,7 +1766,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       prefetchedPcm.current &&
       prefetchedPcm.current.turnId === input.turnId &&
       prefetchedPcm.current.index === input.index &&
-      prefetchedPcm.current.segment === requestedSegment
+      prefetchedPcm.current.segment === requestedSegment &&
+      prefetchedPcm.current.pace === paceRef.current
         ? prefetchedPcm.current
         : null;
     if (matchedPrefetch) prefetchedPcm.current = null;
@@ -1750,7 +1801,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     pcmFetchAbort.current = controller;
     let firstAudioStarted = false;
     try {
-      const query = requestedSegment === null ? "stream=pcm" : `segment=${requestedSegment}&stream=pcm`;
+      const query = `${requestedSegment === null ? "stream=pcm" : `segment=${requestedSegment}&stream=pcm`}${paceQuery(paceRef.current)}`;
       const response = matchedPrefetch
         ? await matchedPrefetch.response
         : await fetch(
@@ -2821,6 +2872,19 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               {autoplayCopy.button}
             </button>
           ) : null}
+          <div className={styles.paceGroup} role="group" aria-label={copy.paceLabel}>
+            {(
+              [
+                ["slow", copy.paceSlow],
+                ["normal", copy.paceNormal],
+                ["fast", copy.paceFast],
+              ] as const
+            ).map(([value, label]) => (
+              <button key={value} type="button" className={`${styles.voiceToggle} ${styles.control}`} aria-pressed={pace === value} onClick={() => choosePace(value)}>
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       ) : null}
       {!ended && sessionId ? (

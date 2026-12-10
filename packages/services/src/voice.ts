@@ -1816,6 +1816,8 @@ type MemorialSpokenInput = {
   quality?: unknown;
   /** Invoked only on a cache miss, immediately before calling Fish synthesis (e.g., to reserve daily quota). */
   onCacheMiss?: () => Promise<void>;
+  /** Fish prosody speed multiplier (0.7 to 1.3). Absent or 1 is the default voice; other values enter the cache key. */
+  speed?: number;
 };
 
 function resolveMemorialSpeechPlan(actor: ServiceActor, input: MemorialSpokenInput) {
@@ -1823,7 +1825,8 @@ function resolveMemorialSpeechPlan(actor: ServiceActor, input: MemorialSpokenInp
   const deps = voiceDeps(actor, input.workspaceId);
   const env = deps.env ?? process.env;
   const fishModel = resolveFishModel(input.fishModel, fishPaidAllowed(env));
-  const cacheSettings = { ...memorialFishPlayback(1, fishModel), format: "wav" as const, normalize: false, sampleRate: null };
+  const speed = input.speed === undefined ? 1 : Math.max(0.7, Math.min(1.3, input.speed));
+  const cacheSettings = { ...memorialFishPlayback(speed, fishModel), format: "wav" as const, normalize: false, sampleRate: null };
   const allChunks = splitSpeechChunks(input.spoken);
   // A segment is one or more whole sentences, playable on its own; without one the whole line is rendered.
   const segments = speechSegments(allChunks);
@@ -1843,6 +1846,7 @@ function resolveMemorialSpeechPlan(actor: ServiceActor, input: MemorialSpokenInp
     deps,
     env,
     fishModel,
+    speed,
     speechChunks,
     objectKey,
     cache,
@@ -1890,7 +1894,7 @@ export async function speakMemorialSpoken(
 ): Promise<{ bytes: Uint8Array; mime: "audio/wav"; headers: Record<string, string>; durationMs: number; cacheHit: boolean; segmentCount: number; gapAfterMs: number }> {
   assertNoTestOverridesInProduction();
   if (input.ref.provider !== "fish_audio") throw new ServiceError("conflict", "voice_unavailable");
-  const { deps, fishModel, speechChunks, objectKey, cache, segmentCount, gapAfterMs } = resolveMemorialSpeechPlan(actor, input);
+  const { deps, fishModel, speed, speechChunks, objectKey, cache, segmentCount, gapAfterMs } = resolveMemorialSpeechPlan(actor, input);
   try {
     const stored = await readThroughByteCache(cache, objectKey, "audio/wav", async () => {
       if (input.onCacheMiss) await input.onCacheMiss();
@@ -1903,6 +1907,7 @@ export async function speakMemorialSpoken(
           format: "wav",
           normalize: false,
           model: fishModel,
+          ...(speed === 1 ? {} : { speed }),
         });
         chunks.push(out.bytes);
       }
@@ -1956,7 +1961,7 @@ export async function streamMemorialSpokenPcm(
 ): Promise<MemorialPcmStream> {
   assertNoTestOverridesInProduction();
   if (input.ref.provider !== "fish_audio") throw new ServiceError("conflict", "voice_unavailable");
-  const { deps, fishModel, speechChunks, objectKey, cache, segmentCount, gapAfterMs } = resolveMemorialSpeechPlan(actor, input);
+  const { deps, fishModel, speed, speechChunks, objectKey, cache, segmentCount, gapAfterMs } = resolveMemorialSpeechPlan(actor, input);
   if (speechChunks.length === 0) throw new ServiceError("invalid", "voice_invalid_request");
 
   const provenance = { generator: { provider: "fish_audio" as const, model: fishModel }, generatedAt: new Date() };
@@ -2047,6 +2052,7 @@ export async function streamMemorialSpokenPcm(
           sampleRate: FISH_PCM_DEFAULT_SAMPLE_RATE,
           normalize: false,
           normalizeLoudness: false,
+          ...(speed === 1 ? {} : { speed }),
           signal: abortController.signal,
         });
         upstream = { sampleRate: live.sampleRate, frames: live.stream };

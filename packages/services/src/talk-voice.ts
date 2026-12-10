@@ -201,6 +201,16 @@ async function prepareTalkLineSpeech(actor: ServiceActor, input: unknown) {
 }
 
 /**
+ * The listener's pace choice as a Fish speed multiplier. A closed list, so the request can never name an arbitrary
+ * number; normal and absent are the default voice and leave every existing cached clip valid.
+ */
+export const PACE_SPEED = { slow: 0.85, normal: 1, fast: 1.15 } as const;
+
+function paceSpeed(pace: "slow" | "normal" | "fast" | undefined): { speed?: number } {
+  return pace === undefined || pace === "normal" ? {} : { speed: PACE_SPEED[pace] };
+}
+
+/**
  * Audio for one SPEAK line of a committed turn.
  * The text comes from the stored speech plan of that turn, never from the request. The request names the session, the turn and the line index.
  * Refusal codes: talk_closed, talk_unpublished (gate); turn_unknown (no committed turn for this session);
@@ -220,6 +230,7 @@ export async function speakTalkLine(actor: ServiceActor, input: unknown): Promis
     spoken,
     language,
     ...(request.segment === undefined ? {} : { segment: request.segment }),
+    ...paceSpeed(request.pace),
     onCacheMiss: () => reserveSpeechQuota(actor, voice, estimate),
   });
 
@@ -275,6 +286,7 @@ export async function streamTalkLinePcm(
     language,
     ...(request.segment === undefined ? {} : { segment: request.segment }),
     ...(opts?.signal ? { signal: opts.signal } : {}),
+    ...paceSpeed(request.pace),
     onCacheMiss: () => reserveSpeechQuota(actor, voice, estimate),
   });
 

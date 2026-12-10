@@ -26,7 +26,15 @@ export async function GET(
       const raw = searchParams.get("segment");
       const segment = raw === null ? undefined : /^\d{1,2}$/.test(raw) ? Number(raw) : Number.NaN;
       const streamMode = searchParams.get("stream");
-      const payload = { sessionId, turnId, lineIndex: Number(lineIndex), ...(segment === undefined ? {} : { segment }) };
+      // A closed choice (slow, normal, fast); the request schema rejects anything else.
+      const pace = searchParams.get("pace");
+      const payload = {
+        sessionId,
+        turnId,
+        lineIndex: Number(lineIndex),
+        ...(segment === undefined ? {} : { segment }),
+        ...(pace === null ? {} : { pace }),
+      };
 
       if (streamMode === "pcm") {
         const streamed = await streamTalkLinePcm(actor, payload, { signal: request.signal });

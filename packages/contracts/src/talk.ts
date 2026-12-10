@@ -146,6 +146,8 @@ export const TalkLineAudioRequestSchema = z.strictObject({
   lineIndex: z.number().int().nonnegative().max(11),
   /** One sentence group of the line, so playback can start before the whole line is synthesised. Absent: the whole line. */
   segment: z.number().int().nonnegative().max(39).optional(),
+  /** The listener's speaking pace for the memorial's voice. A closed choice, never a number; absent means normal. */
+  pace: z.enum(["slow", "normal", "fast"]).optional(),
 });
 export type TalkLineAudioRequest = z.infer<typeof TalkLineAudioRequestSchema>;
 
