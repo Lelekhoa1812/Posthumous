@@ -410,7 +410,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       if (triagePromise && (result.route.kind === "MEMORIAL" || result.route.kind === "NEUTRAL") && !stop.signal.aborted) {
         const concern = (await triagePromise)?.concern ?? null;
         // A neutral reply already answers "what are you?"; only distress outranks it.
-        if (concern && concern !== "grief" && (result.route.kind === "MEMORIAL" || concern === "distress")) {
+        if (concern && concern !== "grief" && (result.route.kind === "MEMORIAL" || concern === "distress" || concern === "action_request")) {
           const route = escalationRoute(concern);
           result = { envelope: refusalEnvelope({ ...base, route, locale }), route, timings, suggestions: [], models };
         }
