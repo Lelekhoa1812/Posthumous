@@ -308,6 +308,21 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(question.route.kind).not.toBe("WARM");
   });
 
+  it("keeps the ordinary route when the triage fails or throws on a statement", async () => {
+    const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
+    const input = { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "en" as const };
+    for (const [name, triage] of [
+      ["rejects", async () => { throw new Error("model down"); }],
+      ["returns nothing", async () => ({ concern: null, asks: null, provider: null, model: null })],
+    ] as const) {
+      const out = await runTurn(
+        { ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage },
+        { ...input, requestId: `req-triage-${name}`, text: "The house is so quiet now" },
+      );
+      expect(out.route.kind).toBe("MEMORIAL");
+    }
+  });
+
   it("routes the first plan through an injected planner and still verifies its result (speculative planning)", async () => {
     const line = "Our first cat was a grey kitten we called Mướp.";
     const evidence = pack([unit({ unitId: "cat", text: line })]);
