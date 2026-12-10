@@ -24,7 +24,7 @@ for (let i = 0; i < n; i++) x[i] = b.readInt16LE(44 + 2 * i) / 32768;
 ort.env.wasm.numThreads = 1;
 const session = await ort.InferenceSession.create(readFileSync(resolve(__dirname, "../../public/vad/silero_vad_v5.onnx")), { executionProviders: ["wasm"] });
 let ctx = new Float32Array(64);
-let state = new ort.Tensor("float32", new Float32Array(256), [2, 1, 128]);
+let state: ort.Tensor = new ort.Tensor("float32", new Float32Array(256), [2, 1, 128]);
 const nFrames = Math.floor(n / FRAME);
 const probs = new Float32Array(nFrames);
 const rms = new Float32Array(nFrames);
@@ -43,7 +43,7 @@ for (let f = 0; f < nFrames; f++) {
 }
 // Playback window: given, else the first sustained run of frames above the lead-in noise.
 const lead = [...rms.slice(0, 30)].sort((a, c) => a - c)[15]!;
-let startF = startArg ? Math.round((Number(startArg) * 1000) / FRAME_MS) : rms.findIndex((v, i) => i > 30 && v > lead * 3 && rms[i + 1]! > lead * 3 && rms[i + 2]! > lead * 3);
+const startF = startArg ? Math.round((Number(startArg) * 1000) / FRAME_MS) : rms.findIndex((v, i) => i > 30 && v > lead * 3 && rms[i + 1]! > lead * 3 && rms[i + 2]! > lead * 3);
 const lenF = lenArg ? Math.round((Number(lenArg) * 1000) / FRAME_MS) : Math.min(nFrames - startF, Math.round(8000 / FRAME_MS));
 const active = [...rms.slice(startF, startF + lenF)].filter((v) => v > lead * 3);
 const echoRms = Math.sqrt(active.reduce((a, v) => a + v * v, 0) / Math.max(1, active.length));

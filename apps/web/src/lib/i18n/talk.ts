@@ -38,6 +38,17 @@ export type TalkCopy = {
   closedTitle: string;
   closedBody: string;
   fromStories: string;
+  /** Per-answer feedback. A rating and a reason from a closed list; never free text. */
+  feedbackLabel: string;
+  feedbackHelpful: string;
+  feedbackNotRight: string;
+  feedbackWhy: string;
+  feedbackWrongFact: string;
+  feedbackNotWhatIAsked: string;
+  feedbackUpsetting: string;
+  feedbackOther: string;
+  feedbackThanks: string;
+  feedbackFailed: string;
   close: string;
   checkWords: string;
   missed: string;
@@ -99,6 +110,16 @@ const EN: TalkCopy = {
   closedTitle: "Talk is not open for you yet",
   closedBody: "When a keeper opens talk for you, you can sit here.",
   fromStories: "From their stories",
+  feedbackLabel: "Was this reply right?",
+  feedbackHelpful: "This helped",
+  feedbackNotRight: "This isn't right",
+  feedbackWhy: "What was wrong?",
+  feedbackWrongFact: "A detail is wrong",
+  feedbackNotWhatIAsked: "Not what I asked",
+  feedbackUpsetting: "It upset me",
+  feedbackOther: "Something else",
+  feedbackThanks: "Thank you. We have noted it.",
+  feedbackFailed: "That did not send. Please try again.",
   close: "Close",
   checkWords: "Check the words, then send.",
   missed: "I didn't catch that. You can try again, or type.",
@@ -174,6 +195,16 @@ const VI: TalkCopy = {
   closedTitle: "Trò chuyện chưa mở cho bạn",
   closedBody: "Khi người giữ trang mở trò chuyện cho bạn, bạn có thể ngồi ở đây.",
   fromStories: "Từ câu chuyện của họ",
+  feedbackLabel: "Câu trả lời này có đúng không?",
+  feedbackHelpful: "Câu trả lời này hữu ích",
+  feedbackNotRight: "Câu trả lời này chưa đúng",
+  feedbackWhy: "Chưa đúng ở chỗ nào?",
+  feedbackWrongFact: "Có chi tiết sai",
+  feedbackNotWhatIAsked: "Không đúng điều con hỏi",
+  feedbackUpsetting: "Làm con buồn",
+  feedbackOther: "Lý do khác",
+  feedbackThanks: "Cảm ơn bạn. Chúng tôi đã ghi nhận.",
+  feedbackFailed: "Chưa gửi được. Vui lòng thử lại.",
   close: "Đóng",
   checkWords: "Xem lại lời, rồi gửi.",
   missed: "Mình chưa nghe rõ. Bạn có thể nói lại, hoặc gõ.",

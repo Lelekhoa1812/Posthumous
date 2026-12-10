@@ -1,4 +1,5 @@
 export { ServiceError } from "./errors";
+export { recordTurnFeedback, type TurnFeedbackInput } from "./turn-feedback";
 export type { ServiceErrorCode } from "./errors";
 export type { ServiceActor, ServiceOpts } from "./types";
 export { hashRequest, canonicalJson } from "./hash";

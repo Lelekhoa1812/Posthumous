@@ -41,6 +41,7 @@ import {
   shouldUseMediaStreamAec,
   type PcmStreamPlayer,
 } from "@/lib/talk/stream-player";
+import { TurnFeedback } from "./turn-feedback";
 import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
 import { useThinkingCue } from "./use-thinking-cue";
@@ -2744,6 +2745,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                   {playingOriginal === item.turnId ? copy.stopOriginal : copy.playOriginal}
                 </button>
               </div>
+            ) : null}
+            {item.status === "answered" && item.safety !== "CRISIS" && sessionId ? (
+              <TurnFeedback sessionId={sessionId} requestId={item.requestId} copy={copy} />
             ) : null}
             {item.status === "answered" && item.safety === "CRISIS" ? (
               <section className={styles.crisis} role="alert">

@@ -555,3 +555,21 @@
   color: #f6efe2;
   font: inherit;
 }
+
+.feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+.feedbackPrompt,
+.feedbackNote {
+  color: rgba(246, 239, 226, 0.78);
+  font-size: 0.9rem;
+}
+
+.feedbackNote {
+  margin: 0.6rem 0 0;
+}
