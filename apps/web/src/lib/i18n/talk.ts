@@ -58,6 +58,8 @@ export type TalkCopy = {
   paceFast: string;
   /** Toggle that scales the room text up for older or low-vision listeners. */
   largerText: string;
+  /** Replays one answered reply in the memorial voice, from the start. */
+  hearAgain: string;
   /** "A conversation with {name}" file heading; `{name}` is replaced. */
   savedTitle: string;
   savedYou: string;
@@ -143,6 +145,7 @@ const EN: TalkCopy = {
   paceNormal: "Normal pace",
   paceFast: "Faster",
   largerText: "Larger text",
+  hearAgain: "Hear it again",
   savedTitle: "A conversation with {name}",
   savedYou: "You",
   savedReply: "Reply",
@@ -240,6 +243,7 @@ const VI: TalkCopy = {
   paceNormal: "Tốc độ thường",
   paceFast: "Nhanh hơn",
   largerText: "Chữ lớn hơn",
+  hearAgain: "Nghe lại",
   savedTitle: "Cuộc trò chuyện với {name}",
   savedYou: "Bạn",
   savedReply: "Trả lời",

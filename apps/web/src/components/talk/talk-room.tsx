@@ -1359,6 +1359,25 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     setVoiceOn(!voiceOn);
   }
 
+  /**
+   * Plays one answered reply again, from the start, through the same path as a new reply: the same cached clips, the
+   * same AI voice label, the same SPEAK-only lines. Anything already playing stops first, so there is one voice.
+   */
+  function hearAgain(item: Exchange) {
+    if (!item.turnId || item.safety === "CRISIS") return;
+    if (speaking !== null) stopVoice();
+    unlockAudioForGesture();
+    void playAnswer(item.requestId, {
+      turnId: item.turnId,
+      outcome: "ANSWER",
+      disclosure: "AI_REPRESENTATION",
+      safety: item.safety,
+      lines: item.lines,
+      suggestions: item.suggestions,
+      ...(item.originalClip ? { originalClip: item.originalClip } : {}),
+    });
+  }
+
   /** The next reply the memorial speaks uses this pace. A reply already playing finishes as it is. */
   function choosePace(next: VoicePace) {
     paceRef.current = next;
@@ -2798,6 +2817,18 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                   {playingOriginal === item.turnId ? copy.stopOriginal : copy.playOriginal}
                 </button>
               </div>
+            ) : null}
+            {item.status === "answered" &&
+            item.safety !== "CRISIS" &&
+            item.turnId &&
+            voiceOn &&
+            voiceAvailable &&
+            !ended &&
+            speaking?.requestId !== item.requestId &&
+            item.lines.some((line) => line.voice === "SPEAK") ? (
+              <button type="button" className={`${styles.voiceToggle} ${styles.control}`} onClick={() => hearAgain(item)}>
+                {copy.hearAgain}
+              </button>
             ) : null}
             {item.status === "answered" && item.safety !== "CRISIS" && sessionId ? (
               <TurnFeedback sessionId={sessionId} requestId={item.requestId} copy={copy} />
