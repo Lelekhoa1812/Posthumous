@@ -236,6 +236,7 @@ async function askWithSession(
     console.log(`  ${item.id} relevance ${relevance ? `${relevance.provider}/${relevance.model}` : "none"}`);
   }
   if (result.abstainAt) console.log(`  ${item.id} abstained at ${result.abstainAt}; pack ${pack.length} units`);
+  if (result.relevance) console.log(`  ${item.id} relevance verdicts ${result.relevance.verdicts.join(",")} combined ${result.relevance.combined ?? "none"}${result.relevance.failClosed ? " fail-closed" : ""}`);
   return {
     envelope: placeEnvelope(result.envelope, pack),
     pack,

@@ -54,7 +54,9 @@ export const ROLE_PLANS = {
     hedgeMs: 1_000,
     legs: [
       { provider: "gemini", chain: ["gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
-      { provider: "nim", chain: ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3.5-bolt-e4b", "nvidia/nemotron-3.5-super-vl-120b-a12b"] },
+      // GLM first: NIM-only A/B 2026-12-11 (20 pressure items each) covered EN 12/20 vs 9/20 and VI 13/20 vs 4/20 against lightning,
+      // judge-unsupported 0; lightning stays as the fallback.
+      { provider: "nim", chain: ["z-ai/glm-5.3-flash", "nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3.5-bolt-e4b", "nvidia/nemotron-3.5-super-vl-120b-a12b"] },
       // Not hedged: tried only when both fast legs have failed, so a refused or rate-limited key pair still gets a plan.
       { provider: "openrouter", chain: OPENROUTER_FREE },
     ],

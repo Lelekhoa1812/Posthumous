@@ -205,6 +205,8 @@ export type TurnResult = {
   cancelled?: boolean;
   /** Stage that ended an ABSTAIN with the generic miss line: plan, grounding, relevance or empty. Label only, no content. */
   abstainAt?: "plan" | "planner-abstain" | "grounding" | "relevance" | "verified-empty";
+  /** Relevance verdict per judged line, in plan order, plus the combined verdict. Labels only, no content. */
+  relevance?: { verdicts: Array<"answers" | "partial" | "unrelated" | "none">; combined: string | null; failClosed: boolean };
   /** Provider and model names for stages that returned. No prompt text. */
   models?: Array<{ task: string; provider: string; model: string }>;
   /** Pack returned by retrieval. Absent when the turn stopped before retrieval. */

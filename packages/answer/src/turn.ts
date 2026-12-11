@@ -866,8 +866,13 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         }
       }
     }
+    const relevanceLabels = {
+      verdicts: toJudge.map((prop) => judged.verdicts?.find(([id]) => id === prop.id)?.[1] ?? ("none" as const)),
+      combined: judged.combinedVerdict,
+      failClosed: planProvider !== null && planProvider !== "gemini",
+    };
     if (relevant.kept.length === 0) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, abstainAt: toJudge.length === 0 ? "planner-abstain" : "relevance" });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, relevance: relevanceLabels, abstainAt: toJudge.length === 0 ? "planner-abstain" : "relevance" });
     }
     verified = { ...verified, propositions: relevant.kept };
     const byId = new Map(styled.lines.map((line) => [line.id, line.text]));

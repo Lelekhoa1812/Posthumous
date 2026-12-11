@@ -659,6 +659,9 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
 
     expect(result.envelope.outcome).toBe("ABSTAIN");
     expect(result.abstainAt).toBe("relevance");
+    // Labels only: the verdict per judged line, never the line or the reason.
+    expect(result.relevance).toEqual({ verdicts: ["unrelated"], combined: "unrelated", failClosed: false });
+    expect(JSON.stringify(result.relevance)).not.toContain("Mướp");
     expect(requests).toHaveLength(2);
     expect(recordedSteps.some((step) => step.task === "answer_planning_repair")).toBe(false);
   });
