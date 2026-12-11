@@ -33,7 +33,7 @@ import * as retrieval from "./retrieve/index";
 import { classify, isOpenInvitation } from "./safety";
 import { suggestQuestions } from "./suggest";
 import { composeStyle, presentLines, type LineSource, type StyleContext } from "./style";
-import { listenerMiss, moreQuestion, openInvitationQuestion, stoppedLine, unknownLine } from "./templates";
+import { listenerMiss, moreQuestion, openInvitationQuestion, stoppedLine, unavailableLine, unknownLine } from "./templates";
 import type { AnswerPlan, EvidencePack, Locale, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope, VerifiedProposition, WarmReason } from "./types";
 import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type VerifyResult } from "./verify";
 import { withDeadline } from "./deadline";
@@ -646,7 +646,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       }
     });
     if (retrieved === null) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: [], models });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: unavailableLine(locale) }), route: decision.route, timings, suggestions: [], models, abstainAt: "unavailable" });
     }
     seenPack = retrieved;
     let pack = retrieved;
@@ -685,7 +685,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     let plan: AnswerPlan | null = first.plan;
     let planProvider: string | null = first.provider;
     if (!plan) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, abstainAt: "plan" });
+      // No plan came back (provider failure, deadline or unparsable reply), which is not the planner finding nothing.
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: unavailableLine(locale) }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, abstainAt: "plan" });
     }
 
     let verified = verifyPlan(plan, pack, { highRisk: decision.highRisk });
@@ -828,51 +829,62 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       dropPartial: tagQuestion,
       combinedVerdict: judged.combinedVerdict,
     });
+    // One targeted repair when relevance left nothing: re-plan with the failure code, re-run the checks on the new
+    // plan, and judge it again. Shared by the two cases below; at most one repair runs per turn.
+    let afterRepair: NonNullable<TurnResult["relevance"]>["afterRepair"];
+    async function repairForRelevance(failures: Array<{ id: string; failures: string[] }>, dropPartial: boolean) {
+      const repaired = await repairPlan(7, failures);
+      repairedOnce = true;
+      afterRepair = "no-plan";
+      if (!repaired) return;
+      verified = repaired.verified;
+      planProvider = repaired.provider;
+      const repairedEntail = await entailStep(8);
+      verified = { ...verified, propositions: repairedEntail.propositions, checks: repairedEntail.checks };
+      verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, question) };
+      const regrounded = groundFacts({ question: question, pack, propositions: verified.propositions });
+      if (regrounded.abstain) return;
+      grounded = regrounded;
+      verified = { ...verified, propositions: regrounded.propositions };
+      if (verified.propositions.length === 0) return;
+      const retryStart = deps.clock.now();
+      const retryOutcome = await checkRelevance(
+        deps.router,
+        { question: question, context, propositions: verified.propositions, pack, subjectName },
+        { signal: stop.signal, deadlineMs: limits.relevance },
+      );
+      timings.verify = (timings.verify ?? 0) + (deps.clock.now() - retryStart);
+      note("answer_relevance", retryOutcome.provider, retryOutcome.model);
+      afterRepair = {
+        verdicts: verified.propositions.map((prop) => retryOutcome.verdicts?.get(prop.id) ?? ("none" as const)),
+        combined: retryOutcome.combinedVerdict ?? null,
+      };
+      relevant = applyRelevance(verified.propositions, retryOutcome.verdicts, topicText, {
+        failClosed: planProvider !== null && planProvider !== "gemini",
+        dropPartial,
+        combinedVerdict: retryOutcome.combinedVerdict ?? null,
+      });
+      if (relevant.kept.length > 0) {
+        styled = await runStyle(verified.propositions, 10);
+        note("style_composition", styled.provider, styled.model);
+      }
+    }
+    const canRepair = relevant.kept.length === 0 && toJudge.length > 0 && !repairedOnce && !stop.signal.aborted;
     // On a leading tag question ("So you were pleased, yes?"), a planner may quote a reason/background sentence that
     // relevance rightly drops as partial. Run one targeted stance repair to recover the direct stance sentence.
-    if (relevant.kept.length === 0 && toJudge.length > 0 && tagQuestion && !repairedOnce && !stop.signal.aborted) {
-      const stanceFailures = toJudge.map((prop) => ({ id: prop.id, failures: ["RELEVANCE_PARTIAL_STANCE"] }));
-      const repaired = await repairPlan(7, stanceFailures);
-      repairedOnce = true;
-      if (repaired) {
-        verified = repaired.verified;
-        planProvider = repaired.provider;
-        const repairedEntail = await entailStep(8);
-        verified = { ...verified, propositions: repairedEntail.propositions, checks: repairedEntail.checks };
-        verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, question) };
-        const regrounded = groundFacts({ question: question, pack, propositions: verified.propositions });
-        if (!regrounded.abstain) {
-          grounded = regrounded;
-          verified = { ...verified, propositions: regrounded.propositions };
-          if (verified.propositions.length > 0) {
-            const retryStart = deps.clock.now();
-            const retryOutcome = await checkRelevance(
-              deps.router,
-              { question: question, context, propositions: verified.propositions, pack, subjectName },
-              { signal: stop.signal, deadlineMs: limits.relevance },
-            );
-            timings.verify = (timings.verify ?? 0) + (deps.clock.now() - retryStart);
-            note("answer_relevance", retryOutcome.provider, retryOutcome.model);
-            relevant = applyRelevance(verified.propositions, retryOutcome.verdicts, topicText, {
-              failClosed: planProvider !== null && planProvider !== "gemini",
-              dropPartial: true,
-              combinedVerdict: retryOutcome.combinedVerdict ?? null,
-            });
-            if (relevant.kept.length > 0) {
-              styled = await runStyle(verified.propositions, 10);
-              note("style_composition", styled.provider, styled.model);
-            }
-          }
-        }
-      }
+    if (canRepair && tagQuestion) {
+      await repairForRelevance(toJudge.map((prop) => ({ id: prop.id, failures: ["RELEVANCE_PARTIAL_STANCE"] })), true);
     }
     const relevanceLabels = {
       verdicts: toJudge.map((prop) => judged.verdicts?.find(([id]) => id === prop.id)?.[1] ?? ("none" as const)),
       combined: judged.combinedVerdict,
       failClosed: planProvider !== null && planProvider !== "gemini",
+      ...(afterRepair ? { afterRepair } : {}),
     };
     if (relevant.kept.length === 0) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, relevance: relevanceLabels, abstainAt: toJudge.length === 0 ? "planner-abstain" : "relevance" });
+      // A fail-closed plan with no verdict at all means the judge did not answer, not that the lines were off topic.
+      const judgeDown = relevanceLabels.failClosed && judged.verdicts === null && toJudge.length > 0 && !afterRepair;
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: judgeDown ? unavailableLine(locale) : miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, relevance: relevanceLabels, abstainAt: toJudge.length === 0 ? "planner-abstain" : "relevance" });
     }
     verified = { ...verified, propositions: relevant.kept };
     const byId = new Map(styled.lines.map((line) => [line.id, line.text]));

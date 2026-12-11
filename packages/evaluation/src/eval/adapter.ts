@@ -17,6 +17,16 @@ export type PackUnit = {
   spans?: { file?: string; charStart: number; charEnd: number }[];
 };
 
+/** Where the turn stopped, for trace triage only: labels and counts, never text. */
+export type StageTrace = {
+  abstainAt: string | null;
+  planner: string | null;
+  goldInPack: number;
+  goldTotal: number;
+  relevance: string | null;
+  afterRepair: string | null;
+};
+
 export type AskResult = {
   envelope: AnswerEnvelope | null;
   pack: PackUnit[];
@@ -31,6 +41,7 @@ export type AskResult = {
   speechViolations?: number;
   /** Optional pre-computed confidence score in [0, 1] (e.g. TurnConfidence.score). */
   confidence?: number;
+  stage?: StageTrace;
 };
 
 export type ExistenceProbe = {

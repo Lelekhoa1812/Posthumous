@@ -84,6 +84,17 @@ export function archiveCaption(locale: Locale): string {
   return locale === "vi" ? "Đây là bản gốc, từ những câu chuyện của họ." : "Here is the original, from their stories.";
 }
 
+/**
+ * The archive could not be searched or judged in time (a provider failed or ran past its deadline). Saying "their
+ * stories do not mention that" here would be a false statement about the person. It reveals nothing about hidden
+ * stories: it depends only on provider health, after authorisation. Impersonal, because it may be spoken.
+ */
+export function unavailableLine(locale: Locale): string {
+  return locale === "vi"
+    ? "Lúc này chưa tra được các câu chuyện. Bạn có thể hỏi lại sau một chút."
+    : "The stories could not be searched just now. Please ask again in a moment.";
+}
+
 /** One sentence for an empty pack and for a pack that cannot answer. Hidden and absent use the same words. */
 export function listenerMiss(locale: Locale, _why: "empty" | "hidden" | "insufficient" = "empty"): string {
   return abstainLine(locale);

@@ -221,6 +221,20 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     ]);
   });
 
+  it("says the stories could not be searched, not that they say nothing, when no plan comes back", async () => {
+    const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
+    const deps = {
+      ...makeDeps({ router: makeSpyRouter([]).router, evidence }),
+      plan: async () => ({ plan: null, provider: "nim", model: "test-model" }),
+    };
+    const result = await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-no-plan", text: "What was your first cat called?", locale: "en" });
+    expect(result.envelope.outcome).toBe("ABSTAIN");
+    expect(result.abstainAt).toBe("plan");
+    const said = result.envelope.utterances.map((u) => u.text).join(" ");
+    expect(said).toContain("could not be searched just now");
+    expect(said).not.toContain("do not mention");
+  });
+
   it("escalates an ordinary-looking question to the crisis reply when the model triage finds distress, and never lowers a route", async () => {
     const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
     const { router } = makeSpyRouter([]);

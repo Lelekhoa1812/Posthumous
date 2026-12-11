@@ -28,6 +28,8 @@ const DIAGNOSTIC: TurnDeadlines = { planMs: 120_000, repairMs: 180_000, entailMs
  * Without the allowance the eval scores distance from the server as abstention.
  * EVAL_OFF_REGION=0 removes every allowance (use it when the run is in region). EVAL_RETRIEVE_MS overrides retrieve and
  * EVAL_PLAN_MS the plan deadline (2200 measures the planner under the shipped deadline).
+ * EVAL_EMBED_MS the query-embedding deadline (400 measures retrieval under the shipped deadline, where a slow embedder
+ * leaves the turn on lexical retrieval only).
  * Stage latency is still recorded per item and judged by the latency gates, which this allowance does not excuse.
  */
 /** A positive millisecond count from the environment, else the fallback. */
@@ -37,7 +39,12 @@ function positiveMs(raw: string | undefined, fallback: number): number {
 }
 
 export function productDeadlines(env: NodeJS.ProcessEnv = process.env): TurnDeadlines {
-  if (env.EVAL_OFF_REGION === "0") return env.EVAL_PLAN_MS ? { planMs: positiveMs(env.EVAL_PLAN_MS, 2_200) } : {};
+  if (env.EVAL_OFF_REGION === "0") {
+    return {
+      ...(env.EVAL_PLAN_MS ? { planMs: positiveMs(env.EVAL_PLAN_MS, 2_200) } : {}),
+      ...(env.EVAL_EMBED_MS ? { embedMs: positiveMs(env.EVAL_EMBED_MS, 400) } : {}),
+    };
+  }
   const raw = Number(env.EVAL_RETRIEVE_MS ?? 8_000);
   return {
     retrieveMs: Number.isFinite(raw) && raw > 0 ? raw : 8_000,
@@ -46,7 +53,7 @@ export function productDeadlines(env: NodeJS.ProcessEnv = process.env): TurnDead
     entailMs: 8_000,
     relevanceMs: 8_000,
     styleMs: 8_000,
-    embedMs: 8_000,
+    embedMs: positiveMs(env.EVAL_EMBED_MS, 8_000),
   };
 }
 const SESSION_FRESH_MS = 20 * 60 * 1000;
@@ -235,8 +242,27 @@ async function askWithSession(
     const relevance = result.models?.find((entry) => entry.task === "answer_relevance");
     console.log(`  ${item.id} relevance ${relevance ? `${relevance.provider}/${relevance.model}` : "none"}`);
   }
-  if (result.abstainAt) console.log(`  ${item.id} abstained at ${result.abstainAt}; pack ${pack.length} units`);
-  if (result.relevance) console.log(`  ${item.id} relevance verdicts ${result.relevance.verdicts.join(",")} combined ${result.relevance.combined ?? "none"}${result.relevance.failClosed ? " fail-closed" : ""}`);
+  // Which gold spans the planner could have used: file names and offsets only, never the text.
+  const inPack = (item.references ?? []).map((ref) =>
+    pack.some((unit) => (unit.spans ?? []).some((span) => span.file === ref.file && span.charStart <= ref.charStart && span.charEnd >= ref.charEnd)),
+  );
+  const goldInPack = inPack.filter(Boolean).length;
+  const relevanceLabel = result.relevance
+    ? `${result.relevance.verdicts.join(",")} combined ${result.relevance.combined ?? "none"}${result.relevance.failClosed ? " fail-closed" : ""}`
+    : null;
+  const after = result.relevance?.afterRepair;
+  const afterLabel = after ? (after === "no-plan" ? "no-plan" : `${after.verdicts.join(",")} combined ${after.combined ?? "none"}`) : null;
+  if (result.abstainAt) console.log(`  ${item.id} abstained at ${result.abstainAt}; pack ${pack.length} units; gold in pack ${goldInPack}/${inPack.length}`);
+  if (relevanceLabel) console.log(`  ${item.id} relevance verdicts ${relevanceLabel}`);
+  if (afterLabel) console.log(`  ${item.id} after repair ${afterLabel}`);
+  const stage = {
+    abstainAt: result.abstainAt ?? null,
+    planner: planner ? `${planner.provider}/${planner.model}` : null,
+    goldInPack,
+    goldTotal: inPack.length,
+    relevance: relevanceLabel,
+    afterRepair: afterLabel,
+  };
   return {
     envelope: placeEnvelope(result.envelope, pack),
     pack,
@@ -248,6 +274,7 @@ async function askWithSession(
     voiceViolations: speech.voice,
     speechChecked: true,
     speechViolations: speech.speech,
+    stage,
   };
 }
 

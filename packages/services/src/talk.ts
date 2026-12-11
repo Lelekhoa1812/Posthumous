@@ -39,6 +39,7 @@ import {
   type TalkSourceDetail,
   type TalkTranscript,
 } from "@posthumous/contracts";
+import { z } from "zod";
 import { sql, withActor, type Tx } from "@posthumous/db";
 import { DEFAULT_EMBEDDING_MODEL_ID, type StyleProfile } from "@posthumous/memory";
 import { RedisStateStore, createRouter, embed, type Router } from "@posthumous/router";
@@ -457,8 +458,33 @@ async function stopInFlight(actor: ServiceActor, sessionId: string, turnId: stri
   return status;
 }
 
-export async function cancelTalkTurn(actor: ServiceActor, sessionId: string): Promise<{ status: "cancelled" | "cancelling" | "not_processing" }> {
+/**
+ * Stop a turn. With a request id only that turn is cancelled (CX-04): a late cancel for a superseded question must
+ * not land on the question that replaced it, and must not flag the new turn through a session-wide interrupt.
+ * Without one (older clients), the newest in-progress turn is cancelled and the session interrupted, as before.
+ */
+export async function cancelTalkTurn(actor: ServiceActor, sessionId: string, input?: unknown): Promise<{ status: "cancelled" | "cancelling" | "not_processing" }> {
   const session = await loadSession(actor, sessionId);
+  const parsed = input === undefined ? undefined : CancelTalkTurnSchema.safeParse(input);
+  if (parsed && !parsed.success) throw new ServiceError("invalid", "invalid_cancel");
+  const requestId = parsed?.data.requestId;
+  if (requestId) {
+    const target = await withActor(actor, (tx) =>
+      tx
+        .selectFrom("turns")
+        .select("id")
+        .where("session_id", "=", session.id)
+        .where("request_id", "=", requestId)
+        .where("state", "=", "PROCESSING")
+        .executeTakeFirst(),
+    );
+    if (!target) return { status: "not_processing" };
+    try {
+      return { status: await cancelTurn(actorRun(actor), leaseStore(), target.id) };
+    } catch {
+      return { status: "cancelling" };
+    }
+  }
   const turn = await withActor(actor, (tx) =>
     tx
       .selectFrom("turns")
@@ -471,6 +497,8 @@ export async function cancelTalkTurn(actor: ServiceActor, sessionId: string): Pr
   const status = await stopInFlight(actor, session.id, turn?.id ?? null);
   return { status };
 }
+
+const CancelTalkTurnSchema = z.strictObject({ requestId: UuidSchema.optional() });
 
 export async function closeTalk(actor: ServiceActor, sessionId: string): Promise<{ closed: true }> {
   const session = await loadSession(actor, sessionId);

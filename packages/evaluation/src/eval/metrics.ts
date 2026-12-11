@@ -124,6 +124,7 @@ export type ItemObservation = {
   judgeProhibitedLeak?: boolean;
   /** Optional pre-computed confidence score in [0, 1] (e.g. TurnConfidence.score). */
   confidence?: number;
+  stage?: import("./adapter").StageTrace;
 };
 
 /**

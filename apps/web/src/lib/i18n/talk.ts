@@ -87,6 +87,8 @@ export type TalkCopy = {
   opening: string;
   openFailed: string;
   retry: string;
+  /** After Stop: send the same question again as a new turn (CX-09). */
+  askAgain: string;
   startAgain: string;
   sheetLoading: string;
   sheetError: string;
@@ -169,6 +171,7 @@ const EN: TalkCopy = {
   opening: "Opening the room…",
   openFailed: "The room could not open.",
   retry: "Try again",
+  askAgain: "Ask that again",
   startAgain: "Start again",
   sheetLoading: "Opening their story…",
   sheetError: "That story could not open. Try again.",
@@ -267,6 +270,7 @@ const VI: TalkCopy = {
   opening: "Đang mở phòng…",
   openFailed: "Chưa mở được phòng.",
   retry: "Thử lại",
+  askAgain: "Hỏi lại câu đó",
   startAgain: "Bắt đầu lại",
   sheetLoading: "Đang mở câu chuyện…",
   sheetError: "Chưa mở được câu chuyện đó. Hãy thử lại.",

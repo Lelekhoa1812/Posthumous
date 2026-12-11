@@ -24,6 +24,23 @@ export function loadDotEnv(): void {
     }
     process.env[key] = value;
   }
+  dropProviders();
+}
+
+/**
+ * EVAL_DROP_PROVIDERS=gemini removes that provider's keys after .env loads. Unsetting them in the shell is not enough:
+ * the loader above refills any key the shell left unset, so a "NIM-only" run silently planned with Gemini.
+ */
+function dropProviders(): void {
+  const drop = (process.env.EVAL_DROP_PROVIDERS ?? "").split(",").map((name) => name.trim().toLowerCase()).filter(Boolean);
+  const prefixes: Record<string, string[]> = { gemini: ["GOOGLE_API_KEY", "GEMINI_API_KEY"], nim: ["NVIDIA_NIM_API_KEY"], openrouter: ["OPEN_ROUTER_API_KEY"] };
+  for (const name of drop) {
+    const keys = prefixes[name];
+    if (!keys) throw new Error(`EVAL_DROP_PROVIDERS: unknown provider ${name}`);
+    for (const key of Object.keys(process.env)) {
+      if (keys.some((prefix) => key === prefix || key.startsWith(`${prefix}_`))) delete process.env[key];
+    }
+  }
 }
 
 /** Point the app pool at the test branch. Never keep the owner URL. */

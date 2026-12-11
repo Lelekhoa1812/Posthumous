@@ -484,6 +484,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const backRef = useRef<HTMLAnchorElement>(null);
   const transcriptEndRef = useRef<HTMLDivElement>(null);
   const turnAbort = useRef<AbortController | null>(null);
+  /** Request id of the question turnAbort belongs to, so Stop cancels that question and never its successor (CX-04). */
+  const turnRequest = useRef<string | null>(null);
   const closingRef = useRef(false);
   const userHearingRef = useRef(false);
   const turnSeq = useRef(0);
@@ -1475,9 +1477,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         setExchanges((prev) =>
           prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)),
         );
-        if (sessionId) {
-          void fetch(`/api/v1/talk/${sessionId}/cancel`, { method: "POST" }).catch(() => undefined);
-        }
+        void cancelOnServer(turnRequest.current);
         setPhase("ready");
       }
       stopVoice();
@@ -2171,6 +2171,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     });
   }
 
+  /** Cancel one question on the server by its request id. */
+  async function cancelOnServer(requestId: string | null): Promise<void> {
+    if (!sessionId) return;
+    await fetch(`/api/v1/talk/${sessionId}/cancel`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(requestId ? { requestId } : {}),
+    }).catch(() => undefined);
+  }
+
   async function stopTurn() {
     cancelPrefetch();
     if (openSpokenTurnRef.current) openSpokenTurnRef.current.stopped = true;
@@ -2180,7 +2190,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     controller?.abort();
     stopVoice();
     setExchanges((prev) => prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)));
-    if (sessionId) await fetch(`/api/v1/talk/${sessionId}/cancel`, { method: "POST" }).catch(() => undefined);
+    await cancelOnServer(turnRequest.current);
     setIssue("turn_cancelled");
     setPhase("ready");
   }
@@ -2194,15 +2204,18 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     // Claim turnAbort before cancelling any previous in-flight turn and fire /cancel without blocking
     // the new turn on its network RTT.
     const previousController = turnAbort.current;
+    const previousRequest = turnRequest.current;
     const controller = new AbortController();
     turnAbort.current = controller;
+    turnRequest.current = requestId;
     const seq = ++turnSeq.current;
     if (previousController) {
       previousController.abort();
       setExchanges((prev) =>
         prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)),
       );
-      void fetch(`/api/v1/talk/${sessionId}/cancel`, { method: "POST" }).catch(() => undefined);
+      // A retry reuses its request id: cancelling it would cancel the retry itself.
+      if (previousRequest !== requestId) void cancelOnServer(previousRequest);
     }
     // A typed question while the voice is paused on a barge-in is a real interruption: keep what was heard.
     if (held.current) confirmBargeIn();
@@ -2772,7 +2785,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         {displayName}
       </h1>
       <span className={styles.ai}>{copy.aiTextLabel}</span>
-      <div className={styles.live} role="log" aria-live="polite" aria-relevant="additions text" aria-label={copy.transcript}>
+      {/* CX-06: with the voice on, the memorial voice already speaks each line; a polite log would read it again over it. */}
+      <div className={styles.live} role="log" aria-live={voiceOn && voiceAvailable ? "off" : "polite"} aria-relevant="additions text" aria-label={copy.transcript}>
         {exchanges.length === 0 && phase === "ready" ? (
           <p className={styles.empty}>{emptyStarterCopy(locale)}</p>
         ) : null}
@@ -2850,6 +2864,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       </div>
       <p className={styles.status} role="status" aria-live="polite">
         {display}
+        {/* ADR 0007 rule 5: the thinking cue is the memorial voice too, so it carries the same visible AI label. */}
+        {cue.playing ? (
+          <>
+            {" "}
+            <span className={styles.voiceLabel}>{copy.aiVoiceLabel}</span>
+          </>
+        ) : null}
       </p>
       {phase === "open-failed" ? (
         <button type="button" className={`${styles.retry} ${styles.control}`} onClick={() => setAttempt((value) => value + 1)}>
@@ -2859,6 +2880,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       {canRetry ? (
         <button type="button" className={`${styles.retry} ${styles.control}`} onClick={retryLast}>
           {copy.retry}
+        </button>
+      ) : null}
+      {issue === "turn_cancelled" && lastFailed && phase === "ready" ? (
+        // CX-09: a stopped question gets a new request id, so it is asked afresh rather than matched to the stopped turn.
+        <button type="button" className={`${styles.retry} ${styles.control}`} onClick={() => void ask(lastFailed.asked, newId())}>
+          {copy.askAgain}
         </button>
       ) : null}
       {issue === "session_unavailable" ? (

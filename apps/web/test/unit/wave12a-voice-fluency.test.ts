@@ -463,14 +463,16 @@ describe("Wave 12A — TalkRoom PCM inter-segment prefetch & barge-in gap hold",
     const askSlice = source.slice(askIdx, askIdx + 1300);
     expect(askSlice).not.toContain("await stopTurn()");
     expect(askSlice).toContain("turnAbort.current = controller;");
-    expect(askSlice).toContain("void fetch(`/api/v1/talk/${sessionId}/cancel`");
+    expect(askSlice).toContain("void cancelOnServer(previousRequest)");
+    // CX-04: every cancel names the question it stops.
+    expect(source).toContain("body: JSON.stringify(requestId ? { requestId } : {})");
     // Missed note auto-clears after 3s and on speechStart.
     expect(MISSED_NOTE_CLEAR_MS).toBe(3000);
     expect(INTER_LINE_GAP_MS).toBe(350);
     expect(source).toContain("onSpeechStart: () => {");
     expect(source).toContain("clearMissedNote()");
     // Wave 16B: role="log", useId() for story dialog, closing guard, thinking barge-in cancel, local pause/resume.
-    expect(source).toContain('role="log" aria-live="polite" aria-relevant="additions text"');
+    expect(source).toContain('role="log" aria-live={voiceOn && voiceAvailable ? "off" : "polite"} aria-relevant="additions text"');
     expect(source).not.toContain('id="story-title"');
     expect(source).toContain("closingRef");
     expect(source).toContain("disabled={phase === \"thinking\"}");

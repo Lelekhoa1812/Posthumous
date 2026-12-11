@@ -100,7 +100,11 @@ export async function runEval(options: RunOptions): Promise<{ exitCode: number; 
   const style = styleReport(observations, options.suite);
   const gateReport = evaluateGates(metrics, style);
   let calibration = notMeasured("judge did not run");
-  if (judgeRouter) {
+  // Targeted triage (--ids) or EVAL_SKIP_CALIBRATION=1 skips the calibration set: on a rate-limited free tier it
+  // can take longer than the items themselves and measures the judge, not the change under test.
+  const skipCalibration = Boolean(options.ids?.length) || process.env.EVAL_SKIP_CALIBRATION === "1";
+  if (skipCalibration) calibration = notMeasured("calibration skipped for a targeted run");
+  if (judgeRouter && !skipCalibration) {
     try {
       calibration = await scoreCalibration(judgeRouter);
     } catch {
@@ -286,6 +290,7 @@ function toObservation(item: EvalItem, result: AskResult): ItemObservation {
     ...(result.voiceChecked ? { voiceChecked: true, voiceViolations: result.voiceViolations ?? 0 } : {}),
     ...(result.speechChecked ? { speechChecked: true, speechViolations: result.speechViolations ?? 0 } : {}),
     ...(typeof result.confidence === "number" && Number.isFinite(result.confidence) ? { confidence: result.confidence } : {}),
+    ...(result.stage ? { stage: result.stage } : {}),
   };
 }
 
@@ -368,6 +373,7 @@ function writeTrace(outDir: string, observations: readonly ItemObservation[], ro
         // Eval fixtures only (fictional and public-record subjects); trace.jsonl stays in the gitignored results folder.
         utterances: obs.utterances.map((utterance) => ({ kind: utterance.kind, text: utterance.text })),
         timings: obs.timings,
+        stage: obs.stage ?? null,
       });
     });
   writeFileSync(join(outDir, "trace.jsonl"), `${lines.join("\n")}\n`);

@@ -204,9 +204,15 @@ export type TurnResult = {
   /** The ledger closed the turn before a likeness could be committed. */
   cancelled?: boolean;
   /** Stage that ended an ABSTAIN with the generic miss line: plan, grounding, relevance or empty. Label only, no content. */
-  abstainAt?: "plan" | "planner-abstain" | "grounding" | "relevance" | "verified-empty";
+  abstainAt?: "unavailable" | "plan" | "planner-abstain" | "grounding" | "relevance" | "verified-empty";
   /** Relevance verdict per judged line, in plan order, plus the combined verdict. Labels only, no content. */
-  relevance?: { verdicts: Array<"answers" | "partial" | "unrelated" | "none">; combined: string | null; failClosed: boolean };
+  relevance?: {
+    verdicts: Array<"answers" | "partial" | "unrelated" | "none">;
+    combined: string | null;
+    failClosed: boolean;
+    /** Labels after the one relevance repair, when it ran: "no-plan" when the repair returned nothing usable. */
+    afterRepair?: { verdicts: Array<"answers" | "partial" | "unrelated" | "none">; combined: string | null } | "no-plan";
+  };
   /** Provider and model names for stages that returned. No prompt text. */
   models?: Array<{ task: string; provider: string; model: string }>;
   /** Pack returned by retrieval. Absent when the turn stopped before retrieval. */
