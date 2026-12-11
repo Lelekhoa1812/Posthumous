@@ -98,7 +98,9 @@ function delayedRouter(script: Record<string, LegScript>) {
   const efforts: Record<string, string | undefined> = {};
   const router: Router = {
     complete(opts) {
-      const provider = opts.provider!;
+      // A leg scripted as provider/model (two NIM legs on different models) is told apart by its first model.
+      const byModel = `${opts.provider!}/${opts.chain?.[0] ?? ""}`;
+      const provider = script[byModel] ? byModel : opts.provider!;
       started.push(provider);
       efforts[provider] = opts.reasoningEffort;
       const step = script[provider] ?? { ms: 0, result: new Exhausted("no script") };
@@ -196,6 +198,84 @@ describe("hedged answer roles", () => {
     await expect(completeRole(router, "answer_plan", { ...msg, signal: ac.signal }, hedgePlan(10))).rejects.toBeInstanceOf(RouterError);
     expect(started).toEqual(["gemini", "nim"]);
     expect(cancelled.sort()).toEqual(["gemini", "nim"]);
+  });
+
+  describe("rescue leg", () => {
+    const rescuePlan = (hedgeMs: number, rescueMs: number): Record<RoleName, RolePlan> => ({
+      ...ROLE_PLANS,
+      answer_plan: {
+        thinking: false,
+        maxOutputTokens: 100,
+        hedgeMs,
+        rescueMs,
+        legs: [
+          { provider: "gemini", chain: ["gemini-3.5-flash-lite"] },
+          { provider: "nim", chain: ["z-ai/glm-5.3-flash"] },
+          { provider: "nim", chain: ["nvidia/nemotron-3.5-lightning-30b-a3b"] },
+          { provider: "openrouter", chain: ["nvidia/nemotron-3.5-super-vl:free"] },
+        ],
+      },
+    });
+    const preferFirst = { ...msg, prefer: (x: Reply) => x.provider === "gemini" };
+    const GLM = "nim/z-ai/glm-5.3-flash";
+    const LIGHT = "nim/nvidia/nemotron-3.5-lightning-30b-a3b";
+
+    it("prefers the second leg's later reply over the rescue's earlier one once the first leg has failed", async () => {
+      const { router, started } = delayedRouter({
+        gemini: { ms: 1, result: new Exhausted("429") },
+        [GLM]: { ms: 80, result: reply("glm") },
+        [LIGHT]: { ms: 5, result: reply("lightning") },
+      });
+      const r = await completeRole(router, "answer_plan", preferFirst, rescuePlan(1_000, 20));
+      expect(r.provider).toBe("glm");
+      expect(started).toEqual(["gemini", GLM, LIGHT]);
+    });
+
+    it("uses the held rescue reply when the caller's deadline passes before the second leg answers", async () => {
+      const ac = new AbortController();
+      const { router } = delayedRouter({
+        gemini: { ms: 1, result: new Exhausted("429") },
+        [GLM]: { ms: 500, result: reply("glm") },
+        [LIGHT]: { ms: 5, result: reply("lightning") },
+      });
+      setTimeout(() => ac.abort(), 80);
+      const r = await completeRole(router, "answer_plan", { ...preferFirst, signal: ac.signal }, rescuePlan(1_000, 20));
+      expect(r.provider).toBe("lightning");
+    });
+
+    it("takes the rescue reply at once when the legs above it have failed", async () => {
+      const t0 = Date.now();
+      const { router, started } = delayedRouter({
+        gemini: { ms: 1, result: new Exhausted("429") },
+        [GLM]: { ms: 3, result: new Exhausted("busy") },
+        [LIGHT]: { ms: 3, result: reply("lightning") },
+      });
+      const r = await completeRole(router, "answer_plan", preferFirst, rescuePlan(1_000, 5_000));
+      expect(r.provider).toBe("lightning");
+      expect(started).toEqual(["gemini", GLM, LIGHT]);
+      expect(Date.now() - t0).toBeLessThan(1_000);
+    });
+
+    it("never starts the rescue when the first leg answers in time", async () => {
+      const { router, started } = delayedRouter({
+        gemini: { ms: 5, result: reply("gemini") },
+        [GLM]: { ms: 5, result: reply("glm") },
+        [LIGHT]: { ms: 5, result: reply("lightning") },
+      });
+      expect((await completeRole(router, "answer_plan", preferFirst, rescuePlan(50, 50))).provider).toBe("gemini");
+      expect(started).toEqual(["gemini"]);
+    });
+
+    it("after all three hedged legs fail, the fourth leg runs", async () => {
+      const { router, started } = delayedRouter({
+        gemini: { ms: 1, result: new Exhausted("429") },
+        [GLM]: { ms: 1, result: new Exhausted("busy") },
+        [LIGHT]: { ms: 1, result: new Exhausted("busy") },
+        openrouter: { ms: 1, result: reply("openrouter") },
+      });
+      expect((await completeRole(router, "answer_plan", preferFirst, rescuePlan(1_000, 1_000))).provider).toBe("openrouter");
+      expect(started).toEqual(["gemini", GLM, LIGHT, "openrouter"]);
+    });
   });
 
   describe("prefer", () => {

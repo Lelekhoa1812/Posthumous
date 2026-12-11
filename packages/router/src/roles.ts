@@ -20,6 +20,12 @@ export interface RolePlan {
   legs: readonly ProviderLeg[];
   /** When the first leg has not answered by then, the second leg starts too. The first valid reply wins. */
   hedgeMs?: number;
+  /**
+   * When the second leg has not answered this long after it started, the third leg starts too (at once if the second
+   * fails). Replies rank by leg order: a reply the caller does not prefer is held, and a better leg's later reply
+   * replaces it, so the third leg is used only when the legs above it failed or the caller's deadline passed.
+   */
+  rescueMs?: number;
 }
 
 const OPENROUTER_FREE = [
@@ -52,11 +58,17 @@ export const ROLE_PLANS = {
     thinking: false,
     maxOutputTokens: 16_384,
     hedgeMs: 1_000,
+    // NIM queue time for GLM varied 1.7 to 19 s for the same 148-token plan (2026-12-11, two keys racing took the same
+    // time, so the queue is shared); lightning answered in 1.3 to 2.4 s. Lightning starts 2 s after GLM and its plan is
+    // held: GLM's plan replaces it whenever GLM answers before the deadline, so lightning's weaker plans are used only
+    // when GLM would have timed out.
+    rescueMs: 2_000,
     legs: [
       { provider: "gemini", chain: ["gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
       // GLM first: NIM-only A/B 2026-12-11 (20 pressure items each) covered EN 12/20 vs 9/20 and VI 13/20 vs 4/20 against lightning,
-      // judge-unsupported 0; lightning stays as the fallback.
-      { provider: "nim", chain: ["z-ai/glm-5.3-flash", "nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3.5-bolt-e4b", "nvidia/nemotron-3.5-super-vl-120b-a12b"] },
+      // judge-unsupported 0.
+      { provider: "nim", chain: ["z-ai/glm-5.3-flash"] },
+      { provider: "nim", chain: ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3.5-bolt-e4b", "nvidia/nemotron-3.5-super-vl-120b-a12b"] },
       // Not hedged: tried only when both fast legs have failed, so a refused or rate-limited key pair still gets a plan.
       { provider: "openrouter", chain: OPENROUTER_FREE },
     ],
@@ -134,9 +146,10 @@ function callLeg(router: Router, role: RoleName, plan: RolePlan, leg: ProviderLe
 
 /** First valid reply from legs 0 and 1, or null when both fail over. The loser is cancelled. */
 async function hedged(router: Router, role: RoleName, plan: RolePlan, hedgeMs: number, opts: RoleCallOptions, causes: Cause[]): Promise<Reply | null> {
-  const legs: [ProviderLeg, ProviderLeg] = [plan.legs[0]!, plan.legs[1]!];
-  const controllers = [new AbortController(), new AbortController()];
-  let held: Reply | null = null;
+  const count = plan.rescueMs !== undefined && plan.legs.length >= 3 ? 3 : 2;
+  const legs = plan.legs.slice(0, count);
+  const controllers = legs.map(() => new AbortController());
+  let held: { reply: Reply; idx: number } | null = null;
   let settleHeld: (() => void) | null = null;
   const cancelAll = () => controllers.forEach((c) => c.abort());
   const onAbort = () => {
@@ -145,27 +158,35 @@ async function hedged(router: Router, role: RoleName, plan: RolePlan, hedgeMs: n
     cancelAll();
   };
   opts.signal?.addEventListener("abort", onAbort, { once: true });
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timers: Array<ReturnType<typeof setTimeout>> = [];
   try {
     return await new Promise<Reply | null>((resolve, reject) => {
       let settled = false;
       let pending = 0;
-      let secondStarted = false;
+      const started = new Set<number>();
+      const failed = new Set<number>();
       const finish = (fn: () => void) => {
         if (settled) return;
         settled = true;
         fn();
       };
-      settleHeld = () => finish(() => resolve(held));
-      const run = (idx: 0 | 1) => {
+      settleHeld = () => finish(() => resolve(held?.reply ?? null));
+      // A held reply is final once every leg ranked above it has failed: nothing left can improve on it.
+      const settleIfFinal = () => {
+        if (held && [...Array(held.idx).keys()].every((idx) => failed.has(idx))) return finish(() => resolve(held!.reply));
+        if (pending === 0 && started.size === count) finish(() => resolve(held?.reply ?? null));
+      };
+      const start = (idx: number) => {
+        if (idx >= count || started.has(idx) || settled || opts.signal?.aborted) return;
+        started.add(idx);
         pending++;
-        callLeg(router, role, plan, legs[idx], opts, controllers[idx]!.signal).then(
+        if (idx === 1 && count === 3) timers.push(setTimeout(() => start(2), plan.rescueMs));
+        callLeg(router, role, plan, legs[idx]!, opts, controllers[idx]!.signal).then(
           (reply) => {
             pending--;
-            if (idx === 1 && opts.prefer && !opts.prefer(reply)) {
-              held = reply;
-              // The first leg is gone (it failed over earlier), so nothing else can improve on this reply.
-              if (pending === 0) finish(() => resolve(held));
+            if (idx > 0 && opts.prefer && !opts.prefer(reply)) {
+              if (!held || idx < held.idx) held = { reply, idx };
+              settleIfFinal();
               return;
             }
             finish(() => resolve(reply));
@@ -174,27 +195,22 @@ async function hedged(router: Router, role: RoleName, plan: RolePlan, hedgeMs: n
             pending--;
             if (settled) return;
             if (!failsOver(e)) {
-              if (held && opts.signal?.aborted) return finish(() => resolve(held));
+              if (held && opts.signal?.aborted) return finish(() => resolve(held!.reply));
               return finish(() => reject(e));
             }
-            causes.push({ provider: legs[idx].provider, error: (e as Error).name });
-            if (idx === 0) startSecond();
-            if (pending === 0) finish(() => resolve(held));
+            causes.push({ provider: legs[idx]!.provider, error: (e as Error).name });
+            failed.add(idx);
+            start(idx + 1);
+            settleIfFinal();
           },
         );
       };
-      const startSecond = () => {
-        if (secondStarted || settled || opts.signal?.aborted) return;
-        secondStarted = true;
-        clearTimeout(timer);
-        run(1);
-      };
       if (opts.signal?.aborted) return resolve(null);
-      run(0);
-      timer = setTimeout(startSecond, hedgeMs);
+      start(0);
+      timers.push(setTimeout(() => start(1), hedgeMs));
     });
   } finally {
-    clearTimeout(timer);
+    timers.forEach((timer) => clearTimeout(timer));
     cancelAll();
     opts.signal?.removeEventListener("abort", onAbort);
   }
@@ -207,7 +223,7 @@ export async function completeRole(router: Router, role: RoleName, opts: RoleCal
   if (plan.hedgeMs !== undefined && plan.legs.length >= 2) {
     const reply = await hedged(router, role, plan, plan.hedgeMs, opts, causes);
     if (reply) return reply;
-    rest = plan.legs.slice(2);
+    rest = plan.legs.slice(plan.rescueMs !== undefined && plan.legs.length >= 3 ? 3 : 2);
   }
   for (const leg of rest) {
     if (opts.signal?.aborted) break;
