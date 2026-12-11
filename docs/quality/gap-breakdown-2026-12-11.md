@@ -46,6 +46,7 @@ The answer gates are the product. Everything in section 2 is ranked by how much 
 | C2 | Strict gold spans count true adjacent quotes as wrong | evaluator defect (owner decides promotions) |
 | C3 | No per-item stage attribution in the trace until today | trace gap; fixed in this pass (`stage` in `trace.jsonl`) |
 | C4 | Run-to-run variance of 1 to 2 items in 20 on the same code | stochasticity; needs repeated trials before accepting a change |
+| C5 | **Fixture-fitted grounding rules in production code.** `packages/answer/src/ground.ts` (added 2026-12-02) answers some eval questions by matching exact fixture sentences, overriding or replacing the planner: `attribution` ("These words are Helen Carter's"), `honorific` ("Tôi gọi Hòa là chồng"), `dayGap` ("Tôi không nhớ ngày"), `sameTime` (timestamp "10:15:11", "nephew", "Minh Đức"), `writtenOn` (year "1990", "Written by"), `namedBirth` ("Cháu sinh ngày"), and `sundayLunch` ("Sunday lunch is for"). Their own test says they answer "when the fake planner abstains". | eval overfitting: coverage figures since 2026-12-02 are partly produced by these rules, and on a real archive a coincidental match can override a correct plan. `sundayLunch` removed 2026-12-12 (C-G44) after it replaced the correct line on mh-04 and vi-mh-08; the rest wait for a measured A/B and the owner's decision, because removing them lowers the reported scores |
 
 ### D. Conversation experience around the answer (partly autonomous)
 

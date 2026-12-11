@@ -253,7 +253,19 @@ async function askWithSession(
   const after = result.relevance?.afterRepair;
   const afterLabel = after ? (after === "no-plan" ? "no-plan" : `${after.verdicts.join(",")} combined ${after.combined ?? "none"}`) : null;
   if (result.abstainAt) console.log(`  ${item.id} abstained at ${result.abstainAt}; pack ${pack.length} units; gold in pack ${goldInPack}/${inPack.length}`);
+  // EVAL_PACK_LOG=1: gold coverage of the pack for every item, not only abstains (counts only).
+  else if (process.env.EVAL_PACK_LOG === "1") console.log(`  ${item.id} ${result.envelope?.outcome ?? "answered"}; pack ${pack.length} units; gold in pack ${goldInPack}/${inPack.length}`);
   if (relevanceLabel) console.log(`  ${item.id} relevance verdicts ${relevanceLabel}`);
+  // Fixture file of each judged line (eval fixtures are fictional; file names and offsets only).
+  if (relevanceLabel && result.relevance?.citedUnits?.length) {
+    const starts = result.relevance.citedStarts ?? [];
+    const files = result.relevance.citedUnits.map((id, index) => {
+      const span = pack.find((unit) => unit.unitId === id);
+      const offset = (span?.charStart ?? 0) + (starts[index] ?? 0);
+      return span?.file ? `${span.file.split("/").pop()}:${offset}` : "?";
+    });
+    console.log(`  ${item.id} judged lines from ${files.join(", ")}`);
+  }
   if (afterLabel) console.log(`  ${item.id} after repair ${afterLabel}`);
   const stage = {
     abstainAt: result.abstainAt ?? null,

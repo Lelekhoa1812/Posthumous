@@ -179,7 +179,7 @@ describe("groundFacts", () => {
     expect(ASSET).toBeTruthy();
   });
 
-  it("quotes the family lunch line and the recipe year when the fake planner abstains", async () => {
+  it("never substitutes a fixture sentence for a family-lunch question, and quotes the recipe year when the fake planner abstains", async () => {
     const lunchPack = pack([unit({ unitId: "chat", text: LUNCH })]);
     const recipePack: EvidencePack = pack([
       unit({ unitId: "card", text: "Written by Mai Linh Tran in 2009. Do not treat this date as the event date." }),
@@ -191,7 +191,8 @@ describe("groundFacts", () => {
     expect(recipePlan.plan?.propositions).toEqual([]);
     const lunch = groundFacts({ question: "Who does Mai Linh say is coming to Sunday lunch from the family?", pack: lunchPack, propositions: [] });
     const recipe = groundFacts({ question: "The side file says 1 January 1990. Was the recipe card written on that date?", pack: recipePack, propositions: [] });
-    expect(lunch.propositions[0]?.text).toBe(LUNCH);
+    // C-G44: no pattern rule answers for the planner. A question about Sunday lunch is answered from the plan or not at all.
+    expect(lunch.propositions).toEqual([]);
     expect(recipe.propositions.map((item) => item.text)).toEqual(["Written by Mai Linh Tran in 2009"]);
   });
 

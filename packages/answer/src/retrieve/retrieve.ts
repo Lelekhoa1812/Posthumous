@@ -38,6 +38,8 @@ import {
   type RewritePaths,
 } from "./fusion";
 import { lexicalText } from "./terms";
+import { hopNames, hopQueryText, isTwoPartQuestion, mergeHop } from "./second-hop";
+import { extractQuery } from "../query";
 import type { EvidencePack, EvidenceUnit, Locale, PackedClaim, RetrievalQuery, TurnScope } from "../types";
 
 const DATE_PRECISIONS: readonly DatePrecision[] = ["UNKNOWN", "DECADE", "YEAR", "MONTH", "DAY"];
@@ -50,6 +52,8 @@ export type RetrievalTrace = {
   hiddenSegmentDrops: number;
   vectorMode: "exact" | "hnsw" | "skipped";
   authorizedUnitCount: number;
+  /** Second hop (counts only): names that started it and units it appended. Absent when no hop ran. */
+  secondHop?: { names: number; added: number };
 };
 
 /** An additional query formulation fused into the turn via multi-rewrite RRF (G1). */
@@ -79,6 +83,8 @@ export type RetrieveOptions = {
   trace?: RetrievalTrace;
   /** Filled in place when present. One entry per SQL statement `retrieve` sends. */
   timings?: RetrievalTimings;
+  /** Set false to skip the code-run second hop. RETRIEVE_SECOND_HOP=off turns it off everywhere. */
+  secondHop?: boolean;
 };
 
 /** Soft diversity multiplier applied to units whose segments were already spoken in earlier turns of the same session. */
@@ -854,7 +860,52 @@ async function prepare(
  * Context-dependent follow-ups with history or explicit rewrites fuse multiple candidate calls via RRF.
  * The function applies the 0018 predicate. Hydration reads unit text under RLS.
  */
+/**
+ * Retrieve one evidence pack. A two-part question whose top units name someone the question does not gets one more
+ * code-run hop on those names (second-hop.ts): no model call, the same embedding, at most a few appended units.
+ */
 export async function retrieve(
+  tx: Tx,
+  scope: TurnScope,
+  query: RetrievalQuery,
+  queryEmbedding: number[] | null,
+  opts?: RetrieveOptions,
+): Promise<EvidencePack> {
+  const started = Date.now();
+  const first = await retrieveOnce(tx, scope, query, queryEmbedding, opts);
+  if (opts?.secondHop === false || process.env.RETRIEVE_SECOND_HOP === "off") return first;
+  if (first.units.length === 0 || !isTwoPartQuestion(query.raw)) return first;
+  // The hop runs inside the turn's retrieval deadline. Only a fast first retrieval leaves room for a second one:
+  // a hop that pushed the turn past its deadline would turn an answer into "the stories could not be searched".
+  if (Date.now() - started > hopFirstBudgetMs()) return first;
+  const names = hopNames(query.raw, first);
+  if (names.length === 0) return first;
+  const hopQuery = extractQuery(hopQueryText(names, query));
+  // One plain retrieval: no history rewrites or caller-supplied rewrites, which would fan the hop out into more queries.
+  const hopOpts: RetrieveOptions = {
+    ...(opts?.perPath != null ? { perPath: opts.perPath } : {}),
+    ...(opts?.trigramThreshold != null ? { trigramThreshold: opts.trigramThreshold } : {}),
+    ...(opts?.rrfK != null ? { rrfK: opts.rrfK } : {}),
+    ...(opts?.tokenBudget != null ? { tokenBudget: opts.tokenBudget } : {}),
+    ...(opts?.packMax != null ? { packMax: opts.packMax } : {}),
+    ...(opts?.diversityCap != null ? { diversityCap: opts.diversityCap } : {}),
+    ...(opts?.priorSegmentIds ? { priorSegmentIds: opts.priorSegmentIds } : {}),
+  };
+  const hop = await retrieveOnce(tx, scope, { ...hopQuery, timeFrom: query.timeFrom, timeTo: query.timeTo }, queryEmbedding, hopOpts);
+  const merged = mergeHop(first, hop);
+  if (opts?.trace) opts.trace.secondHop = { names: names.length, added: merged.added };
+  return merged.pack;
+}
+
+/** A first retrieval slower than this skips the hop. RETRIEVE_HOP_FIRST_MS overrides it (the eval's remote database is slow). */
+const HOP_FIRST_BUDGET_MS = 500;
+
+function hopFirstBudgetMs(): number {
+  const raw = Number(process.env.RETRIEVE_HOP_FIRST_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : HOP_FIRST_BUDGET_MS;
+}
+
+async function retrieveOnce(
   tx: Tx,
   scope: TurnScope,
   query: RetrievalQuery,

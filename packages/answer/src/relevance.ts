@@ -18,7 +18,7 @@ export type RelevanceVerdict = "answers" | "partial" | "unrelated";
 
 export const RELEVANCE_PROMPT: PromptAsset = {
   id: "answer.relevance",
-  version: "11",
+  version: "12",
   text: [
     "You check whether each line answers the listener's question. Each line is a sentence quoted from a person's own records.",
     "You are a disclosed AI representation. You are not the person.",
@@ -26,6 +26,7 @@ export const RELEVANCE_PROMPT: PromptAsset = {
     "Be lenient. Mark a line unrelated only when it is clearly about something else and no reasonable reading of the question fits it.",
     "When authoredBySubject=true, first-person words (I, me, my, we, tôi, mình) refer to the Archive subject named in the header, even if their name does not appear in the sentence.",
     "First decide whose life the question asks about. Questions to you, or about the archive subject by name or by a kin term the listener uses for her or her spouse (bà, mẹ, ông, ba, Grandma, Mum, your husband), are about the subject. A question about another named person (Thu Hà, Minh Khang, a cousin, a son's wife) is about that person.",
+    "A question can name a person in one part and ask about them in another (who was the card written for, and when was that person born; which son was asked, and when was he born; whose ring was it, and when did that woman die; X là ai, và người đó sinh năm nào). Resolve that person, he, she, người đó, người ấy, cô ấy to the person the other part asks for, using the other lines when they name them. That part is about that person, not the subject: a line about the subject's own birth, death, wedding or job is unrelated to it, even when it is the only birth or death line given. A line where I or tôi was born, married or died tells the subject's own event, never that person's. When a part asks about the subject's own event (did her mother die before she retired), the subject's line about that event still answers that part.",
     "A line about the subject's own life (her wedding, her birth, her job) is unrelated to a question about another named person's wedding, birth or job, unless the line names that person or their relation to her (our son, my cousin) in that role. Do not let a shared topic word such as married or born stand in for the person. In a line the subject wrote, I and tôi are always the subject, never the person the question names, so a spouse named there (I called Tuấn my husband) is the subject's spouse and says nothing about whether that other person married.",
     "answers: the line speaks to what was asked, directly or by a reasonable reading. Words like those years, that time, then, there or it refer to something from the conversation or the person's life that you cannot see: do not mark a line unrelated because you cannot resolve them.",
     "A line that confirms, denies or corrects what the question assumes also answers it (the question says someone calls Hòa con, the line says she does not: answers). Lines may be in a different language than the question: judge the meaning, not the language.",

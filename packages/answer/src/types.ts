@@ -210,6 +210,10 @@ export type TurnResult = {
     verdicts: Array<"answers" | "partial" | "unrelated" | "none">;
     combined: string | null;
     failClosed: boolean;
+    /** Unit id quoted by each judged line, in verdict order. Ids only. */
+    citedUnits?: Array<string | null>;
+    /** Offset of each judged line's quote inside its segment, in verdict order. */
+    citedStarts?: Array<number | null>;
     /** Labels after the one relevance repair, when it ran: "no-plan" when the repair returned nothing usable. */
     afterRepair?: { verdicts: Array<"answers" | "partial" | "unrelated" | "none">; combined: string | null } | "no-plan";
   };

@@ -879,6 +879,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       verdicts: toJudge.map((prop) => judged.verdicts?.find(([id]) => id === prop.id)?.[1] ?? ("none" as const)),
       combined: judged.combinedVerdict,
       failClosed: planProvider !== null && planProvider !== "gemini",
+      // Which unit each judged line quoted: ids only, so an eval can say which story the planner chose. No text.
+      citedUnits: toJudge.map((prop) => prop.evidence[0]?.unitId ?? null),
+      citedStarts: toJudge.map((prop) => prop.evidence[0]?.charStart ?? null),
       ...(afterRepair ? { afterRepair } : {}),
     };
     if (relevant.kept.length === 0) {

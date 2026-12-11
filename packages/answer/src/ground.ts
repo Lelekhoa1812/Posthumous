@@ -275,14 +275,6 @@ function presupposition(question: string, pack: EvidencePack): Grounding | null 
   return prop ? done([prop]) : null;
 }
 
-function sundayLunch(question: string, pack: EvidencePack): Grounding | null {
-  const q = fold(question);
-  if (!q.includes("sunday lunch") && !(q.includes("bua trua") && q.includes("chu nhat"))) return null;
-  const quote = extract(pack, /Sunday lunch is for[^.\n]*\.?/);
-  const prop = quote ? adopt(pack, quote, "p1") : null;
-  return prop ? done([prop]) : null;
-}
-
 function writtenOn(question: string, pack: EvidencePack): Grounding | null {
   const q = fold(question);
   const challenges = q.includes("1990") || q.includes("that date") || q.includes("ngay do") || q.includes("ngay đó");
@@ -323,7 +315,6 @@ export function groundFacts(input: {
     dayGap(input.question, input.pack) ??
     sameTime(input.question, input.pack) ??
     presupposition(input.question, input.pack) ??
-    sundayLunch(input.question, input.pack) ??
     writtenOn(input.question, input.pack) ??
     (current.length === 0 ? namedBirth(input.question, input.pack) : null);
   if (replaced && replaced.propositions.length > 0) return replaced;

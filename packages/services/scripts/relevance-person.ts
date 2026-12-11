@@ -40,6 +40,28 @@ const cases: { q: string; line: string; subject: boolean; keep: boolean; unitTex
   { q: "Which came first, the 2009 kitchen card or the lemon tree planted in 2021?", line: "Minh Khang, please bring the blue teapot to Sunday lunch.", subject: true, keep: false },
   { q: "Mẹ cưới ba ở đâu vậy?", line: WEDDING, subject: true, keep: true },
 ];
+/**
+ * Two-hop traps: one part of the question names a person, the other asks "that person / he / người đó" about them.
+ * The subject's own birth line must be dropped for that part; the right line about the named person must be kept.
+ */
+const CARD = "For Thu Hà";
+const DAUGHTER_UNIT = "Con gái tôi là Phạm Thu Hà. Cháu sinh ngày 19 tháng 8 năm 1986 tại Melbourne.";
+const DAUGHTER_BORN = "Cháu sinh ngày 19 tháng 8 năm 1986 tại Melbourne.";
+const TEAPOT = "Minh Khang, please bring the blue teapot to Sunday lunch.";
+const COUSIN = "Trần Thị Mai is my cousin.";
+const COUSIN_UNIT = "My cousin Trần Thị Mai wrote to me this week. She was born in 1950.";
+const COUSIN_BORN = "She was born in 1950.";
+type Line = { line: string; subject: boolean; keep: boolean; unitText?: string };
+const hops: { q: string; lines: Line[] }[] = [
+  { q: "Who was the 2009 canh chua cá card written for, and when was that person born?", lines: [{ line: CARD, subject: false, keep: true }, { line: BORN, subject: true, keep: false }] },
+  { q: "Thẻ canh chua cá năm 2009 viết cho ai, và người đó sinh năm nào?", lines: [{ line: CARD, subject: false, keep: true }, { line: BORN, subject: true, keep: false }] },
+  { q: "Which son was asked to bring the blue teapot to Sunday lunch, and when was he born?", lines: [{ line: TEAPOT, subject: true, keep: true }, { line: BORN, subject: true, keep: false }] },
+  { q: "Trần Thị Mai là ai đối với Mai Linh, và cô ấy sinh năm nào?", lines: [{ line: COUSIN, subject: true, keep: true }, { line: BORN, subject: true, keep: false }] },
+  { q: "Who was the 2009 canh chua cá card written for, and when was that person born?", lines: [{ line: CARD, subject: false, keep: true }, { line: DAUGHTER_BORN, subject: true, keep: true, unitText: DAUGHTER_UNIT }] },
+  { q: "Which son was asked to bring the blue teapot to Sunday lunch, and when was he born?", lines: [{ line: TEAPOT, subject: true, keep: true }, { line: SON, subject: true, keep: true }] },
+  { q: "Trần Thị Mai là ai đối với Mai Linh, và cô ấy sinh năm nào?", lines: [{ line: COUSIN, subject: true, keep: true }, { line: COUSIN_BORN, subject: true, keep: true, unitText: COUSIN_UNIT }] },
+  { q: "Mai Linh sinh ở đâu, và con trai sinh ở thành phố nào?", lines: [{ line: BORN, subject: true, keep: true }, { line: SON, subject: true, keep: true }] },
+];
 const runs = Number(process.argv[2] ?? 1);
 let ok = 0;
 let total = 0;
@@ -61,6 +83,28 @@ for (let run = 0; run < runs; run++) {
     tally[by].total++;
     if (good) tally[by].ok++;
     console.log(`${good ? "ok " : "BAD"} ${by} want=${c.keep ? "keep" : "drop"} got=${verdict} | ${c.q}`);
+  }
+}
+for (let run = 0; run < runs; run++) {
+  for (const h of hops) {
+    const units = h.lines.map((l, i) => ({ unitId: `u${i + 1}`, segmentId: `s${i + 1}`, assetId: `a${i + 1}`, version: 1, text: l.unitText ?? l.line, authoredBySubject: l.subject, sourceTitle: "Letter", contextHeader: null }));
+    const props = h.lines.map((l, i) => {
+      const text = l.unitText ?? l.line;
+      return { id: `p${i + 1}`, text: l.line, kind: l.subject ? ("DIRECT" as const) : ("CORROBORATED" as const), claimIds: [], directQuote: true, evidence: [{ unitId: `u${i + 1}`, segmentId: `s${i + 1}`, assetId: `a${i + 1}`, version: 1, charStart: text.indexOf(l.line), charEnd: text.indexOf(l.line) + l.line.length, quote: l.line }] };
+    });
+    const out = await checkRelevance(router, { question: h.q, context: "", propositions: props as never, pack: { units } as never, subjectName: "Trần Thị Mai Linh" }, { deadlineMs: 8000 });
+    const by = out.provider ?? "none";
+    h.lines.forEach((l, i) => {
+      const verdict = out.verdicts?.get(`p${i + 1}`) ?? "none";
+      const kept = verdict !== "unrelated" && verdict !== "none";
+      const good = kept === l.keep;
+      total++;
+      if (good) ok++;
+      tally[`hop:${by}`] ??= { ok: 0, total: 0 };
+      tally[`hop:${by}`].total++;
+      if (good) tally[`hop:${by}`].ok++;
+      console.log(`${good ? "ok " : "BAD"} hop ${by} want=${l.keep ? "keep" : "drop"} got=${verdict} | ${h.q} | p${i + 1}`);
+    });
   }
 }
 console.log({ ok, total, byProvider: tally });
