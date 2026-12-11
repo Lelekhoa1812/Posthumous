@@ -9,7 +9,12 @@ const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
 export function loadDotEnv(): void {
   const path = join(PACKAGE_ROOT, "../../.env");
-  if (!existsSync(path)) return;
+  if (existsSync(path)) readDotEnv(path);
+  // Always, even with no .env file (a worktree, CI): keys can also come from the shell.
+  dropProviders();
+}
+
+function readDotEnv(path: string): void {
   for (const rawLine of readFileSync(path, "utf8").split(/\n/)) {
     let line = rawLine.trim();
     if (!line || line.startsWith("#")) continue;
@@ -24,7 +29,6 @@ export function loadDotEnv(): void {
     }
     process.env[key] = value;
   }
-  dropProviders();
 }
 
 /**

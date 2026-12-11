@@ -264,8 +264,8 @@ export function applyRelevance(
   if (verdicts) {
     // Under failClosed, a multi-part answer may legitimately have each line judged "partial" on its own while the
     // lines together answer the full question. Keep partial lines when combinedVerdict is "answers" (across >= 2
-    // non-unrelated lines) or when at least 2 distinct lines are judged "partial". Tag questions (dropPartial) and
-    // single-line failClosed partials are still strictly dropped.
+    // non-unrelated lines) or when at least 2 distinct lines are judged "partial". Tag questions (dropPartial) drop
+    // partial lines; a fail-closed plan left with only partial lines keeps them as a partial answer (below).
     const nonUnrelatedCount = propositions.filter((prop) => verdicts.get(prop.id) !== "unrelated").length;
     const partialCount = propositions.filter((prop) => verdicts.get(prop.id) === "partial").length;
     const keepFailClosedPartial =
@@ -277,6 +277,13 @@ export function applyRelevance(
       const verdict = verdicts.get(prop.id);
       return verdict !== "unrelated" && !(shouldDropPartial && verdict === "partial");
     });
+    // A fail-closed plan whose only lines are judged partial says the part it can cite and names the gap, rather than
+    // abstaining on the whole question (partial-answer policy: research "Grounded multi part answering"). The turn adds
+    // the standard "their stories do not say more" line. Tag questions still need the stance itself.
+    if (kept.length === 0 && options.failClosed && !options.dropPartial) {
+      const partials = propositions.filter((prop) => verdicts.get(prop.id) === "partial");
+      if (partials.length > 0) return { kept: partials, dropped: propositions.length - partials.length, partial: true };
+    }
     // Only a line the checker calls partial leaves a gap. Dropping an unrelated extra line does not make the rest incomplete.
     // A "partial" verdict is advisory only: the planner already marks an incomplete answer PARTIAL, and this check
     // over-called it on complete one-line answers (measured on the Borman set), which adds a false "no more" line.

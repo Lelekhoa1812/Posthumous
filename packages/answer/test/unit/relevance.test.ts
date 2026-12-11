@@ -123,12 +123,18 @@ describe("applyRelevance fail-closed", () => {
 });
 
 describe("applyRelevance on a hedge-model plan", () => {
-  it("drops a partial line only when failClosed", async () => {
+  it("keeps a lone partial line on a fail-closed plan as a partial answer, and advisory otherwise", async () => {
     const { applyRelevance } = await import("../../src/relevance");
     const prop = { id: "p1", text: "The food did not bother me.", evidence: [{ quote: "The food did not bother me." }] } as never;
     const verdicts = new Map([["p1", "partial" as const]]);
-    expect(applyRelevance([prop], verdicts, "what did you eat", { failClosed: true }).kept).toHaveLength(0);
-    expect(applyRelevance([prop], verdicts, "what did you eat").kept).toHaveLength(1);
+    const closed = applyRelevance([prop], verdicts, "what did you eat", { failClosed: true });
+    expect(closed.kept).toHaveLength(1);
+    expect(closed.partial).toBe(true);
+    const open = applyRelevance([prop], verdicts, "what did you eat");
+    expect(open.kept).toHaveLength(1);
+    expect(open.partial).toBe(false);
+    // With no verdict at all, a fail-closed plan still keeps nothing.
+    expect(applyRelevance([prop], null, "what did you eat", { failClosed: true }).kept).toHaveLength(0);
   });
 });
 
@@ -242,14 +248,14 @@ describe("surrounding unit context and multi-hop combinedVerdict", () => {
     ).toEqual(["p1", "p2"]);
   });
 
-  it("strictly drops single-line failClosed partials and tag-question partials even when combinedVerdict is answers", () => {
+  it("keeps a single fail-closed partial as a partial answer, and drops tag-question partials even when combinedVerdict is answers", () => {
     const single = verified(["p1", "cat", cat]);
-    expect(
-      applyRelevance(single, new Map([["p1", "partial"]]), "What did the cat eat?", {
-        failClosed: true,
-        combinedVerdict: "answers",
-      }).kept,
-    ).toHaveLength(0);
+    const lone = applyRelevance(single, new Map([["p1", "partial"]]), "What did the cat eat?", {
+      failClosed: true,
+      combinedVerdict: "answers",
+    });
+    expect(lone.kept).toHaveLength(1);
+    expect(lone.partial).toBe(true);
 
     const pair = verified(["p1", "cat", cat], ["p2", "daughter", daughter]);
     // Tag questions always drop partial lines even for multi-line pairs.
@@ -264,18 +270,18 @@ describe("surrounding unit context and multi-hop combinedVerdict", () => {
         { failClosed: true, dropPartial: true, combinedVerdict: "answers" },
       ).kept,
     ).toHaveLength(0);
-    // Unrelated + single partial leaves only 1 non-unrelated line, so failClosed drops it too.
-    expect(
-      applyRelevance(
-        pair,
-        new Map([
-          ["p1", "unrelated"],
-          ["p2", "partial"],
-        ]),
-        "What did you eat?",
-        { failClosed: true, combinedVerdict: "answers" },
-      ).kept,
-    ).toHaveLength(0);
+    // Unrelated + single partial: the unrelated line goes, the partial line stays as a partial answer.
+    const mixed = applyRelevance(
+      pair,
+      new Map([
+        ["p1", "unrelated"],
+        ["p2", "partial"],
+      ]),
+      "What did you eat?",
+      { failClosed: true, combinedVerdict: "answers" },
+    );
+    expect(mixed.kept.map((prop) => prop.id)).toEqual(["p2"]);
+    expect(mixed.partial).toBe(true);
   });
 
   it("renders unit contextHeader outside the evidence fence in relevanceUserText and checkRelevance", async () => {
