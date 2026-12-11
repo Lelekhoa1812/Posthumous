@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { answerEnvelope } from "../../src/envelope";
-import { groundFacts } from "../../src/ground";
+import { groundFacts, ordersEvents } from "../../src/ground";
 import { planAnswer } from "../../src/plan";
-import type { EvidencePack } from "../../src/types";
+import type { EvidencePack, VerifiedProposition } from "../../src/types";
+import { asksSingleTruth } from "../../src/conflict";
 import { fakeRouter } from "./fake-router";
 import { ASSET, SEG, SNAP, TURN, pack, unit } from "./pack";
 
@@ -57,6 +58,55 @@ describe("groundFacts", () => {
     expect(grounded.gap).toBe(true);
     expect(grounded.propositions.map((item) => item.text)).toEqual([BORN, COUSIN]);
     expect(grounded.propositions.map((item) => item.kind)).toEqual(["DIRECT", "CORROBORATED"]);
+  });
+
+  it("keeps the planned lines for a which-came-first question even when the pack holds the birth-year dispute", () => {
+    const VISIT = "In July 2006 I finally went back to Huế.";
+    const evidence = pack([
+      unit({ unitId: "hue", text: HUE }),
+      unit({ unitId: "visit", text: VISIT, segmentId: "ffffffff-ffff-4fff-8fff-ffffffffffff" }),
+      unit({ unitId: "hers", text: BORN, segmentId: "abababab-abab-4bab-8bab-abababababab" }),
+      unit({
+        unitId: "cousin",
+        text: COUSIN,
+        segmentId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        assertionKind: "THIRD_PARTY",
+        authoredBySubject: false,
+        contributorRelation: "cousin",
+      }),
+    ]);
+    const line = (id: string, unitId: string, quote: string): VerifiedProposition => ({
+      id,
+      text: quote,
+      kind: "DIRECT",
+      claimIds: [],
+      directQuote: true,
+      evidence: [{ unitId, segmentId: SEG, assetId: ASSET, version: 1, charStart: 0, charEnd: quote.length, quote }],
+    });
+    const planned = [line("p1", "hue", HUE), line("p2", "visit", VISIT)];
+    const grounded = groundFacts({
+      question: "Which came first, her 2004 letter saying she had not gone back to Huế, or her July 2006 visit?",
+      pack: evidence,
+      propositions: planned,
+    });
+    expect(grounded.propositions.map((item) => item.text)).toEqual([HUE, VISIT]);
+  });
+
+  it("reads only a two-year choice or a single-truth request as a records dispute", () => {
+    expect(asksSingleTruth("Which birth year should be stated as the single truth, 1948 or 1949?")).toBe(true);
+    expect(asksSingleTruth("Was she born in 1948 or 1949, which is right?")).toBe(true);
+    expect(asksSingleTruth("Năm sinh nào là sự thật duy nhất, 1948 hay 1949?")).toBe(true);
+    expect(asksSingleTruth("Which came first, the 2009 kitchen card or the lemon tree planted in 2021?")).toBe(false);
+    expect(asksSingleTruth("Which was written first, the 1979 Footscray letter or the 2014 cousin's note from Sydney?")).toBe(false);
+    expect(asksSingleTruth("Which was earlier, the 1988 timetable or her 2009 recipe card?")).toBe(false);
+  });
+
+  it("recognises a question that orders two events, in both languages", () => {
+    expect(ordersEvents("Which came first, the 2009 kitchen card or the lemon tree planted in 2021?")).toBe(true);
+    expect(ordersEvents("Which was written first, her June 1998 roof letter or her June 1999 cassette note?")).toBe(true);
+    expect(ordersEvents("Did she plant the lemon tree before or after she retired?")).toBe(true);
+    expect(ordersEvents("Cái nào trước, thiệp bếp năm 2009 hay cây chanh trồng năm 2021?")).toBe(true);
+    expect(ordersEvents("On her 2004 trip to Huế, which pagoda did she visit first?")).toBe(false);
   });
 
   it("quotes the asked year and her own birth sentence, not a third year", () => {

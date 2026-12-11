@@ -75,7 +75,9 @@ export function asksSingleTruth(question: string): boolean {
   const q = fold(question);
   if (q.includes("single truth") || q.includes("su that duy nhat")) return true;
   if (q.includes("sự thật duy nhất")) return true;
-  if (/\bwhich\b/.test(q) && /\bor\b/.test(q) && /\b(19|20)\d{2}\b/.test(q)) return true;
+  // Two years offered as the choice ("1948 or 1949"). A question that orders two dated events ("which came first, the
+  // 2009 card or the 2021 lemon tree") also has which, or and a year, but asks nothing about disputed records.
+  if (/\b(19|20)\d{2}\b,?\s+or\s+(19|20)\d{2}\b/.test(q)) return true;
   if (/\b(19|20)\d{2}\b\s+hay\s+(19|20)\d{2}\b/.test(q)) return true;
   return false;
 }

@@ -34,6 +34,10 @@ const cases: { q: string; line: string; subject: boolean; keep: boolean; unitTex
   { q: "Did she plant the lemon tree before or after she retired?", line: "I retired on 13 December 2019.", subject: true, keep: true },
   { q: "Did she plant the lemon tree before or after she retired?", line: "I planted a lemon tree in the back yard on 3 March 2021.", subject: true, keep: true },
   { q: "Did her mother die before she retired?", line: "I retired on 13 December 2019.", subject: true, keep: true },
+  { q: "Which came first, the 2009 kitchen card or the lemon tree planted in 2021?", line: "Written by Mai Linh Tran in 2009", subject: false, keep: true },
+  { q: "Which came first, her 2004 letter saying she had not gone back to Huế, or her July 2006 visit?", line: "In July 2006 I finally went back to Huế.", subject: true, keep: true },
+  { q: "Cái nào trước, thiệp bếp năm 2009 hay cây chanh trồng năm 2021?", line: "I planted a lemon tree in the back yard on 3 March 2021.", subject: true, keep: true },
+  { q: "Which came first, the 2009 kitchen card or the lemon tree planted in 2021?", line: "Minh Khang, please bring the blue teapot to Sunday lunch.", subject: true, keep: false },
   { q: "Mẹ cưới ba ở đâu vậy?", line: WEDDING, subject: true, keep: true },
 ];
 const runs = Number(process.argv[2] ?? 1);

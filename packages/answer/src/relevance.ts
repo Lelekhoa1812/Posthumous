@@ -18,7 +18,7 @@ export type RelevanceVerdict = "answers" | "partial" | "unrelated";
 
 export const RELEVANCE_PROMPT: PromptAsset = {
   id: "answer.relevance",
-  version: "10",
+  version: "11",
   text: [
     "You check whether each line answers the listener's question. Each line is a sentence quoted from a person's own records.",
     "You are a disclosed AI representation. You are not the person.",
@@ -32,6 +32,7 @@ export const RELEVANCE_PROMPT: PromptAsset = {
     "If the question asks whether the subject said something or asks to tell another person's statement in the subject's own voice, a line clarifying attribution — stating that the words or voice belong to someone else and not the subject — directly answers the question (verdict: answers), even if that sentence does not repeat the topic of the statement.",
     "If the question asks you to transcribe, quote or reproduce the words of a recording or document, a line that only describes the recording (its quality, who was there, what it was) and does not contain those words is unrelated.",
     "partial: the line speaks to the question's topic but settles only part of it.",
+    "A question that orders or compares two events (which came first, before or after, how long between, did X happen before Y) asks about each event. A line that dates or describes either event is partial, never unrelated, and lines that between them date both events together answer it (combinedVerdict answers).",
     "If the question asks whether the person felt, wanted or approved of something, or leads with 'so you were ..., yes?', a line that gives a reason or background but never states that stance, or its denial, is partial, not answers.",
     "If the question asks for one specific thing (what was eaten, who, which year, how many, where) and the line is about the same topic but never names that thing, the verdict is partial, not answers.",
     "unrelated: the line is about a different person, object, place, date or event than the one asked about, so that using it as the answer would mislead the listener. A true line from the same person is still unrelated if it is about something else.",

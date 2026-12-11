@@ -240,13 +240,21 @@ function sameTime(question: string, pack: EvidencePack): Grounding | null {
   return done(adoptAll(pack, speeches.slice(0, 2)), true);
 }
 
+/** A question that orders two dated events. The planner's two dated lines answer it; no single-line rule replaces them. */
+const ORDERS_EVENTS =
+  /\bwhich (?:one )?(?:came|was|happened)(?: written| made| sent)? (?:first|earlier|later|last)\b|\bcame first\b|\bbefore or after\b|\bhow long (?:between|after|before)\b|\btruoc hay sau\b|\bnao (?:co |den |xay ra )?truoc\b/;
+
+export function ordersEvents(question: string): boolean {
+  return ORDERS_EVENTS.test(fold(question));
+}
+
 function assumesEvent(question: string): boolean {
   const q = fold(question);
   return /\bwhich\b/.test(q) || q.includes("trip") || q.includes("also") || q.includes("chua") || /\bdid she\b/.test(q);
 }
 
 function presupposition(question: string, pack: EvidencePack): Grounding | null {
-  if (!assumesEvent(question)) return null;
+  if (!assumesEvent(question) || ordersEvents(question)) return null;
   const years = question.match(/\b(?:19|20)\d{2}\b/g) ?? [];
   if (years.length === 0) return null;
   const qTokens = new Set(fold(question).split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 3 && !/^\d+$/.test(word)));
