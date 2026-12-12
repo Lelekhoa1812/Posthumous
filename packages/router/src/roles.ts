@@ -103,7 +103,8 @@ export const TASK_ROLES = {
   claim_verification: "answer_verify",
   answer_relevance: "answer_verify",
   turn_triage: "answer_verify",
-  quote_translation: "answer_style",
+  // Hedged: a stalled Gemini leg hands over to NIM after 700 ms, inside the 2.5 s caption deadline.
+  quote_translation: "answer_verify",
   style_composition: "answer_style",
 } as const satisfies Record<string, RoleName>;
 
