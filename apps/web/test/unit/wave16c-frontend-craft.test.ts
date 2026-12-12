@@ -145,6 +145,10 @@ describe("Wave 16C enterprise frontend craft, consent integrity & EN/VI parity",
     expect(storyComposer).toContain("clearTimeout");
     expect(storyComposer).toContain("copy.readingTimedOut");
     expect(storyComposer).toContain("copy.backToStories");
+    // Review walks undecided stories by id: a refresh drops a kept story, so a position index skipped the next one.
+    const storyReviewFile = readWebFile("src/components/stories/story-review.tsx");
+    expect(storyReviewFile).not.toContain("setIndex(");
+    expect(storyReviewFile).toContain("desk.stories.filter((item) => !decided.includes(item.assetId))");
     // A late read reply for the previous story must not take the screen back from a new draft (talk QA 2026-12-12).
     expect(storyComposer.match(/generation !== generationRef\.current/g)?.length).toBe(2);
     expect(storyComposer).toMatch(/function another\(\) \{\s*generationRef\.current \+= 1;/);

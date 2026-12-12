@@ -29,7 +29,10 @@ export function StoryReview({
 }) {
   const copy = useStoriesCopy();
   const router = useRouter();
-  const [index, setIndex] = useState(0);
+  // Stories decided in this sitting, by id. A refresh drops a decided story from desk.stories, so a position index
+  // skipped the next story (talk QA 2026-12-12: the middle of three stories never reached review).
+  const [decided, setDecided] = useState<string[]>([]);
+  const [outcomeFor, setOutcomeFor] = useState<string | null>(null);
   const [factIndex, setFactIndex] = useState(0);
   const [seen, setSeen] = useState<string[]>([]);
   const [choices, setChoices] = useState<Record<string, Choice>>({});
@@ -39,7 +42,10 @@ export function StoryReview({
   const [problem, setProblem] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<ReviewOutcome | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
-  const story = desk.stories[index];
+  const queue = desk.stories.filter((item) => !decided.includes(item.assetId));
+  const current = outcomeFor ? desk.stories.find((item) => item.assetId === outcomeFor) : undefined;
+  const story = current ?? queue[0];
+  const remainingAfter = queue.filter((item) => item.assetId !== (outcomeFor ?? story?.assetId)).length;
 
   const approvedStories = desk.approvedStories ?? [];
 
@@ -58,7 +64,7 @@ export function StoryReview({
       </section>
     ) : null;
 
-  if (!story) {
+  if (!story && !outcome) {
     return (
       <div className={styles.stack}>
         <p className={styles.live}>{copy.empty}</p>
@@ -71,7 +77,7 @@ export function StoryReview({
   }
 
   if (outcome) {
-    const last = index + 1 >= desk.stories.length;
+    const last = remainingAfter === 0;
     return (
       <div className={styles.stack}>
         <p className={styles.live} role="status">
@@ -91,7 +97,8 @@ export function StoryReview({
                 setSeen([]);
                 setFactIndex(0);
                 setEditing(false);
-                setIndex((current) => current + 1);
+                if (outcomeFor) setDecided((done) => [...done, outcomeFor]);
+                setOutcomeFor(null);
                 router.refresh();
               }}
             >
@@ -102,6 +109,8 @@ export function StoryReview({
       </div>
     );
   }
+
+  if (!story) return null;
 
   const fact = story.facts[factIndex];
   const seenWithCurrent = fact && !seen.includes(fact.claimId) ? [...seen, fact.claimId] : seen;
@@ -159,12 +168,13 @@ export function StoryReview({
       setProblem(errorSentence(copy, result.ok ? "failed" : result.error));
       return;
     }
+    setOutcomeFor(story.assetId);
     setOutcome(result.data.outcome);
   }
 
   return (
     <div className={styles.stack}>
-      <p className={styles.status}>{copy.batch(index + 1, desk.stories.length)}</p>
+      <p className={styles.status}>{copy.batch(decided.length + 1, decided.length + queue.length)}</p>
       {desk.waiting > desk.stories.length ? <p className={styles.status}>{copy.moreWait}</p> : null}
       <h2 className={styles.itemTitle}>{story.title ?? copy.untitled}</h2>
       {story.authorship === "CONTRIBUTOR" ? <p className={styles.note}>{copy.familyTold}</p> : null}
