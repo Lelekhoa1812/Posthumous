@@ -16,3 +16,6 @@ research
 **/coverage
 *.pem
 *.key
+scripts/voice-bench/.data
+**/.goal-loop
+.goal-loop
