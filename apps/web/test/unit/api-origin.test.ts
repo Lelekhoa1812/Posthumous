@@ -17,7 +17,7 @@ vi.mock("@posthumous/db", () => ({
   resolveAccount: mockAuth.resolveAccount,
 }));
 
-const { checkSameOrigin, handle, json } = await import("../../src/lib/api");
+const { checkSameOrigin, handle, json, problem } = await import("../../src/lib/api");
 
 const ACCOUNT_ID = "00000000-0000-4000-8000-0000000000bb";
 
@@ -189,5 +189,19 @@ describe("same-origin guard (checkSameOrigin + handle)", () => {
     expect(cfg).toContain("max-age=63072000; includeSubDomains");
     expect(cfg).toContain("connect-src 'self' wss://api.elevenlabs.io");
     expect(cfg).toContain("media-src 'self' blob:");
+  });
+});
+
+describe("problem responses", () => {
+  it("names the wait on a 429 and leaves other errors without Retry-After", () => {
+    const limited = problem(429, "rate_limited", 60);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("60");
+    expect(limited.headers.get("cache-control")).toBe("no-store");
+    expect(problem(400, "invalid_request").headers.get("retry-after")).toBeNull();
+  });
+  it("sends Retry-After from the talk turn route when admission is rate limited", () => {
+    const route = readFileSync(resolve(__dirname, "../../src/app/api/v1/talk/[sessionId]/turns/route.ts"), "utf8");
+    expect(route).toContain('problem(429, "rate_limited", TURN_WINDOW_SEC)');
   });
 });

@@ -105,8 +105,10 @@ export function json(body: unknown, status = 200): NextResponse {
   return NextResponse.json(body, { status, headers: NO_STORE });
 }
 
-export function problem(status: number, code: string): NextResponse {
-  return NextResponse.json({ error: code }, { status, headers: NO_STORE });
+/** A 429 may name how long to wait (RFC 9110 Retry-After, whole seconds). */
+export function problem(status: number, code: string, retryAfterSec?: number): NextResponse {
+  const headers = retryAfterSec != null ? { ...NO_STORE, "retry-after": String(Math.max(1, Math.ceil(retryAfterSec))) } : NO_STORE;
+  return NextResponse.json({ error: code }, { status, headers });
 }
 
 /** Maps service errors to HTTP. Unknown errors become a 500 with no detail, so nothing sensitive leaks. */

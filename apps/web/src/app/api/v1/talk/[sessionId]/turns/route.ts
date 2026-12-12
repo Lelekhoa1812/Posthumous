@@ -2,6 +2,9 @@ import { TalkTurnRequestSchema } from "@posthumous/contracts";
 import { ServiceError, admitTalkTurn, encodeHeartbeat, encodeSse, TALK_HEARTBEAT_MS, runTalkTurn, talkErrorCode } from "@posthumous/services";
 import { Unauthenticated, apiActor, checkSameOrigin, problem, readCapped } from "@/lib/api";
 
+/** enforceTurnRate counts turns in a fixed one-minute window, so a minute is the longest wait. */
+const TURN_WINDOW_SEC = 60;
+
 /**
  * Turn route budget. The measured answer plan p95 is 1.66 to 2.20 s (BUILD_STATE, plan stage).
  * Repair, entailment and one slow provider leg still fit inside 60s, so the commit is not cut off.
@@ -41,7 +44,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/v1/talk/[se
       heard: parsed.data.heard,
     });
   } catch (err) {
-    if (err instanceof ServiceError && err.message === "rate_limited") return problem(429, "rate_limited");
+    if (err instanceof ServiceError && err.message === "rate_limited") return problem(429, "rate_limited", TURN_WINDOW_SEC);
     // Any other admission failure is reported by the stream below with its stable code.
     admissionFailure = { error: err };
   }
