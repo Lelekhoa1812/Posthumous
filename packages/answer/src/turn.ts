@@ -899,13 +899,21 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     if (deps.translate && !stop.signal.aborted) {
       const label = translationCaption(locale);
       const translateFn = deps.translate;
+      // Content lines (not bridges) follow the verified propositions in order, so each can name the story it came from.
+      let content = -1;
+      const contextFor = presented.lines.map((line) => {
+        if (line.bridge) return undefined;
+        content += 1;
+        const unitId = verified.propositions[content]?.evidence[0]?.unitId;
+        return pack.units.find((unit) => unit.unitId === unitId)?.text;
+      });
       await Promise.all(
         presented.lines.map(async (line, index) => {
           if (line.bridge || line.caption?.startsWith(label)) return;
           const written = textLanguage(line.text);
           if ((written !== "en" && written !== "vi") || written === locale) return;
           // The line shows the quote as written, so its own text is what the reader needs translated.
-          const attempt = await translateFn({ quote: line.text, target: locale }, { signal: stop.signal, deadlineMs: TRANSLATE_DEADLINE_MS }).catch(() => null);
+          const attempt = await translateFn({ quote: line.text, target: locale, ...(contextFor[index] ? { context: contextFor[index] } : {}) }, { signal: stop.signal, deadlineMs: TRANSLATE_DEADLINE_MS }).catch(() => null);
           if (attempt?.provider) note("quote_translation", attempt.provider, attempt.model);
           if (attempt?.translation) presented.lines[index] = { ...line, caption: `${translationCaption(locale)} ${attempt.translation}` };
         }),
