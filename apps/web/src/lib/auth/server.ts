@@ -31,7 +31,9 @@ export type Actor = {
 export const requireActor = cache(async (): Promise<Actor> => {
   await connection();
 
-  const { data, error } = await auth.getSession();
+  // A failed check is retried once before sign-in, so one slow upstream call does not sign a family member out.
+  let { data, error } = await auth.getSession();
+  if (error) ({ data, error } = await auth.getSession());
   const user = data?.user;
   if (error || !user?.id) redirect("/auth/sign-in");
 
