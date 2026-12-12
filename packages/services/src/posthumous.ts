@@ -75,7 +75,7 @@ export async function attestDeath(
 
 /**
  * Opens a memorial for a person who died without enrolling. The owner's terms confirmation is recorded as
- * posthumous consent (and voice consent when asked) and the memorial goes live in the same transaction.
+ * posthumous and archive consent (and voice consent when asked) and the memorial goes live in the same transaction.
  */
 export async function openPosthumousMemorial(
   actor: ServiceActor,
@@ -115,6 +115,9 @@ export async function openPosthumousMemorial(
         basis: "owner_for_deceased" as const,
       };
       await activateTermsConsent(tx, { ...base, purpose: "posthumous_text", termsVersion: validated.termsVersion });
+      // The same confirmation covers keeping the stories and keepsakes the family adds: without archive consent the
+      // stories page stays closed to the person who just opened the memorial (talk QA 2026-12-12).
+      await activateTermsConsent(tx, { ...base, purpose: "archive", termsVersion: validated.termsVersion });
       if (validated.includeVoice) {
         await activateTermsConsent(tx, { ...base, purpose: "posthumous_voice", termsVersion: validated.termsVersion });
         await activateTermsConsent(tx, { ...base, purpose: "voice_replica", termsVersion: VOICE_TERMS_VERSION });

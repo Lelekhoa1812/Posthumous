@@ -43,6 +43,9 @@ describe.skipIf(!runIntegration)("memorial creation and listing (test branch)", 
       { subjectId: m.subjectId, termsVersion: "posthumous-terms-2026-12", includeVoice: true },
     );
     expect(opened.lifecycleState).toBe("ACTIVE_MEMORIAL");
+    // The keeper who just opened it can gather stories straight away (archive consent comes from the same terms).
+    const desk = await services.getStoryDesk({ accountId: keeper }, m.subjectId);
+    expect(desk.stories).toEqual([]);
   });
 
   it("creates a self memorial where the account holds the subject seat and is enrolled", async () => {
