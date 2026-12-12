@@ -472,29 +472,18 @@ describe("Wave 6A: privileged mutations require a fresh email step-up grant", ()
     expect(mockState.writes).toHaveLength(0);
   });
 
-  it("refuses posthumous.attestDeath with step_up_required and writes nothing", async () => {
+  it("starts a memorial without step-up: attestDeath and openPosthumousMemorial never ask for a code", async () => {
     mockState.subjectLifecycle = "DRAFT";
     mockState.deceasedAttestedAt = null;
-    await expect(attestDeath(actor, { subjectId: SUBJECT })).rejects.toMatchObject({
-      code: "step_up_required",
-      message: "step_up_required",
-    });
-    expect(mockState.writes).toHaveLength(0);
-  });
-
-  it("refuses posthumous.openPosthumousMemorial with step_up_required and writes nothing", async () => {
+    const attest = await attestDeath(actor, { subjectId: SUBJECT }).catch((err: unknown) => err);
+    expect(attest).not.toMatchObject({ code: "step_up_required" });
     mockState.subjectLifecycle = "DRAFT";
-    await expect(
-      openPosthumousMemorial(actor, {
-        subjectId: SUBJECT,
-        termsVersion: "posthumous-terms-2026-12",
-        includeVoice: true,
-      }),
-    ).rejects.toMatchObject({
-      code: "step_up_required",
-      message: "step_up_required",
-    });
-    expect(mockState.writes).toHaveLength(0);
+    const opened = await openPosthumousMemorial(actor, {
+      subjectId: SUBJECT,
+      termsVersion: "posthumous-terms-2026-12",
+      includeVoice: true,
+    }).catch((err: unknown) => err);
+    expect(opened).not.toMatchObject({ code: "step_up_required" });
   });
 
   it("keeps defensive kill switches (revokeInvitation and suspendVoice) immediate without step-up", async () => {

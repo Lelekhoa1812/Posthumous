@@ -12,7 +12,6 @@ import { sql } from "@posthumous/db";
 import { requireAbac } from "./abac-context";
 import { ServiceError } from "./errors";
 import { runMutation } from "./execute";
-import { assertStepUpFresh } from "./step-up";
 import { toSubjectResponse } from "./subjects";
 import { activateTermsConsent } from "./terms";
 import type { ServiceActor, ServiceOpts } from "./types";
@@ -20,6 +19,8 @@ import type { ServiceActor, ServiceOpts } from "./types";
 /**
  * The workspace owner records that the person has died and never enrolled (ADR 0008). The database guard is the
  * authority: owner only, DRAFT only, once, and never while a subject seat is active.
+ * No email-code step-up here or in `openPosthumousMemorial`: both run straight after the owner creates the memorial,
+ * in the same signed-in flow (owner decision 2026-12-12). The audit row still records each action.
  */
 export async function attestDeath(
   actor: ServiceActor,
@@ -31,9 +32,7 @@ export async function attestDeath(
     auditAction: "subject.attest_death",
     targetType: "subject",
     targetId: input.subjectId,
-    privilegedStepUp: true,
   }, {
-    requireStepUp: assertStepUpFresh,
     precheck: async (tx) => {
       const subject = await tx
         .selectFrom("subjects")
@@ -88,9 +87,7 @@ export async function openPosthumousMemorial(
     auditAction: "subject.open_posthumous",
     targetType: "subject",
     targetId: input.subjectId,
-    privilegedStepUp: true,
   }, {
-    requireStepUp: assertStepUpFresh,
     precheck: async (tx) => {
       await requireAbac(tx, actor.accountId, input.subjectId, "manage_consent", {
         action: "subject.open_posthumous",
