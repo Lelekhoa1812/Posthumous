@@ -694,6 +694,23 @@ async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promi
   return { units, segments, assets, claims, conflicts };
 }
 
+/** Title words too common to name one story. */
+const GENERIC_TITLE_WORDS = new Set(["letter", "letters", "note", "notes", "story", "stories", "chat", "recording", "interview", "questions", "capture", "guided", "with", "from", "about", "family"]);
+
+/** Assets whose title shares a distinctive word (four letters or more) with the question's terms. */
+export function titleNamedAssets(terms: readonly string[], hydration: Pick<Hydration, "assets">): Set<string> {
+  const wanted = new Set(terms.map((term) => fold(term)).filter((term) => term.length >= 4 && !GENERIC_TITLE_WORDS.has(term)));
+  const named = new Set<string>();
+  if (wanted.size === 0) return named;
+  for (const [assetId, asset] of hydration.assets) {
+    const title = readMeta(asset?.metadata_json).title;
+    if (!title) continue;
+    const words = fold(title).split(/[^\p{L}\p{N}]+/u);
+    if (words.some((word) => wanted.has(word))) named.add(assetId);
+  }
+  return named;
+}
+
 function emptyPack(snapshotId: string): EvidencePack {
   return { snapshotId, units: [], claims: [], conflicts: [], tokenEstimate: 0 };
 }
@@ -984,7 +1001,14 @@ async function retrieveOnce(
   ).map((entry) => entry.group);
   // Breadth first: each unit's best-matching segment, then the rest of each window (segments.ts leadFirst).
   // Keep compact top-ranked windows (such as a short email with preface + body) intact so their header segment is not dropped.
-  const diverse = leadFirst(diverseGroups, query.terms, fold, { preserveTopGroups: 2, maxGroupChars: 1_200 });
+  // A question that names a story by its title ("the 2021 garden letter") gets that whole short story, so its last
+  // lines (a sign-off, a closing date) come along even when the story is not in the top two (talk QA 2026-12-12).
+  const named = titleNamedAssets(query.terms, hydration);
+  const diverse = leadFirst(diverseGroups, query.terms, fold, {
+    preserveTopGroups: 2,
+    maxGroupChars: 1_200,
+    preserveGroup: (group) => named.has(group[0]?.assetId ?? ""),
+  });
   const packed = packUnits(diverse, { budget: knobs.budget, max: knobs.packMax });
   if (packed.packed.length === 0) return emptyPack(scope.snapshotId);
   return packEvidence(scope, packed.packed, hydration);

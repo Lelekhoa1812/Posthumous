@@ -2935,19 +2935,22 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               {autoplayCopy.button}
             </button>
           ) : null}
-          <div className={styles.paceGroup} role="group" aria-label={copy.paceLabel}>
-            {(
-              [
-                ["slow", copy.paceSlow],
-                ["normal", copy.paceNormal],
-                ["fast", copy.paceFast],
-              ] as const
-            ).map(([value, label]) => (
-              <button key={value} type="button" className={`${styles.voiceToggle} ${styles.control}`} aria-pressed={pace === value} onClick={() => choosePace(value)}>
-                {label}
-              </button>
-            ))}
-          </div>
+          {/* Pace only changes spoken replies, so it shows only while the voice is on (talk QA 2026-12-12: fewer controls). */}
+          {voiceOn ? (
+            <div className={styles.paceGroup} role="group" aria-label={copy.paceLabel}>
+              {(
+                [
+                  ["slow", copy.paceSlow],
+                  ["normal", copy.paceNormal],
+                  ["fast", copy.paceFast],
+                ] as const
+              ).map(([value, label]) => (
+                <button key={value} type="button" className={`${styles.voiceToggle} ${styles.control}`} aria-pressed={pace === value} onClick={() => choosePace(value)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
       {!ended && sessionId ? (

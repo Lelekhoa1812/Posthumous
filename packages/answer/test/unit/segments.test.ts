@@ -109,6 +109,29 @@ describe("leadFirst and packing", () => {
     expect(ordered[1]).toBe("Gemini 7 flew for fourteen days.");
     expect(ordered.slice(2)).toEqual(["We drove to West Point.", "Lovell and I lived in that cabin."]);
   });
+  it("keeps a short story the question names by its title whole, at any rank (talk QA 2026-12-12)", async () => {
+    const { leadFirst } = await import("../../src/retrieve/segments");
+    const { titleNamedAssets } = await import("../../src/retrieve/retrieve");
+    const { fold } = await import("../../src/text");
+    const assets = new Map<string, { metadata_json: unknown }>([
+      ["garden", { metadata_json: { title: "Garden injection" } }],
+      ["roof", { metadata_json: { title: "Roof sarcasm" } }],
+      ["plain", { metadata_json: { title: "Letter" } }],
+    ]);
+    const named = titleNamedAssets(["mai", "call", "herself", "2021", "garden", "letter"], { assets } as never);
+    expect([...named]).toEqual(["garden"]);
+    const top1 = [{ text: "Roof one.", assetId: "roof" }, { text: "Roof two.", assetId: "roof" }];
+    const top2 = [{ text: "Plain one.", assetId: "plain" }, { text: "Plain two.", assetId: "plain" }];
+    const chat = [{ text: "Chat one.", assetId: "chat" }, { text: "Chat two.", assetId: "chat" }];
+    const garden = [{ text: "I planted a lemon tree.", assetId: "garden" }, { text: "Mum, Mai Linh Tran", assetId: "garden" }];
+    const ordered = leadFirst([top1, top2, chat, garden], ["garden"], fold, {
+      preserveTopGroups: 2,
+      preserveGroup: (group) => named.has(group[0]?.assetId ?? ""),
+    }).map((d) => d.text);
+    // The named letter's sign-off comes with its lead, ahead of the third story's neighbour.
+    expect(ordered.indexOf("Mum, Mai Linh Tran")).toBeLessThan(ordered.indexOf("Chat two."));
+  });
+
   it("skips a segment that does not fit the budget and keeps packing shorter ones", async () => {
     const { packUnits } = await import("../../src/retrieve/fusion");
     const long = { text: "word ".repeat(4000), language: "en" };

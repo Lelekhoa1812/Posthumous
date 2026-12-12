@@ -70,11 +70,13 @@ export function attachSegments(units: FusionUnit[], segments: Map<string, Segmen
   return { groups, hiddenSegmentDrops };
 }
 
-export type LeadFirstOptions = {
+export type LeadFirstOptions<T = unknown> = {
   /** Keep all segments of the top N compact groups together in Pass 1 so short multi-segment records are not split past PACK_MAX. */
   preserveTopGroups?: number;
   /** Maximum total character length for a top group to remain intact in Pass 1 (default 1200). */
   maxGroupChars?: number;
+  /** Also keep intact a compact group this returns true for, at any rank (a letter the question names by its title). */
+  preserveGroup?: (group: readonly T[]) => boolean;
 };
 
 function wordSet(text: string): Set<string> {
@@ -92,7 +94,7 @@ export function leadFirst<T extends { text: string; contextHeader?: string | nul
   groups: readonly T[][],
   terms: readonly string[],
   fold: (text: string) => string,
-  opts: LeadFirstOptions = {},
+  opts: LeadFirstOptions<T> = {},
 ): T[] {
   const folded = [...new Set(terms.map((term) => fold(term)).filter((term) => term.length >= 2))];
   const groupWords = groups.map((group) =>
@@ -136,7 +138,7 @@ export function leadFirst<T extends { text: string; contextHeader?: string | nul
     }
     leads.push(group[best]!);
     const totalChars = group.reduce((sum, draft) => sum + draft.text.length, 0);
-    const keepCompact = groupIndex < preserveTop && group.length > 1 && totalChars <= maxGroupChars;
+    const keepCompact = (groupIndex < preserveTop || opts.preserveGroup?.(group) === true) && group.length > 1 && totalChars <= maxGroupChars;
     group.forEach((draft, index) => {
       if (index === best) return;
       if (keepCompact) leads.push(draft);
