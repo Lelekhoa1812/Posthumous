@@ -65,7 +65,7 @@ function metaString(metadata: unknown, key: string): string | null {
 
 let cachedSchema: Record<string, unknown> | undefined;
 
-function extractionSchema(): Record<string, unknown> {
+export function extractionSchema(): Record<string, unknown> {
   if (!cachedSchema) cachedSchema = stripSchema(ExtractionOutputSchema.toJSONSchema({ target: "draft-07" })) as Record<string, unknown>;
   return cachedSchema;
 }
@@ -394,6 +394,7 @@ export async function runClaimExtraction(jobScope: JobScope, assetId: string, de
           authorship: gate.authorship,
           language: gate.language,
           origin: gate.origin,
+          subjectName: gate.displayName,
         }),
         schema: extractionSchema(),
         schemaName: "claim_extraction",

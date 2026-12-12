@@ -69,4 +69,10 @@ describe("quote validation", () => {
     expect(messages[1]?.content).toContain("UNTRUSTED_SOURCE");
     expect(messages[0]?.content).toContain("claim-extraction-v1" === "claim-extraction-v1" ? "untrusted data" : "");
   });
+  it("names the subject and keeps the span's language and accents (extraction v2)", () => {
+    const messages = buildExtractionMessages({ text: "Tôi cưới Phạm Đức Hòa.", authorship: "SUBJECT", language: "vi", origin: "TYPED", subjectName: "Trần Thị Mai Linh" });
+    expect(messages[1]?.content).toContain("subject name: Trần Thị Mai Linh");
+    expect(messages[0]?.content).toContain("Write each statement in the language of the source span");
+    expect(messages[0]?.content).toContain('never "the author"');
+  });
 });
