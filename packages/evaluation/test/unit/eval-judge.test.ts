@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { CompleteOptions, Reply, Router } from "@posthumous/router";
 import { FIXTURE_ROOT } from "../../src/corpus";
 import { agreement, CALIBRATION } from "../../src/eval/judge-calibration";
-import { judgeLabel, judgeProposition, judgeStyle, scoreCalibration, StyleJudgeSchema } from "../../src/eval/judge";
+import { judgeLabel, judgeProposition, judgeStyle, PROPOSITION_JUDGE_PROMPT, scoreCalibration, StyleJudgeSchema } from "../../src/eval/judge";
 
 function reply(json: unknown): Reply {
   return {
@@ -81,5 +81,11 @@ describe("evaluation judge", () => {
       });
     }));
     expect(metric).toMatchObject({ status: "measured", numerator: 20, denominator: 20 });
+  });
+
+  it("treats the English and Vietnamese source labels as provenance", () => {
+    for (const label of ['From "<title>":', 'In "<title>", a relation wrote:', 'Trong "<title>":', 'Trong "<title>", người <relation> viết:']) {
+      expect(PROPOSITION_JUDGE_PROMPT).toContain(label);
+    }
   });
 });

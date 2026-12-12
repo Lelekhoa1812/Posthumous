@@ -41,7 +41,7 @@ export function judgeLabel(result: { supported: boolean; contradicted: boolean }
  * source and is shown beside the citation. It is provenance, not a claim, so it is not judged. Owner decision, 2026-12-03.
  */
 export const PROPOSITION_JUDGE_PROMPT =
-  "Judge one proposition against the quoted spans only. Do not use outside knowledge. A leading attribution label that names the source story, such as From \"<title>\": or In \"<title>\", a relation wrote:, is provenance shown beside the citation and is not a claim: judge only the content that follows it. Reply with one JSON object. No tools.";
+  "Judge one proposition against the quoted spans only. Do not use outside knowledge. A leading attribution label that names the source story, such as From \"<title>\":, In \"<title>\", a relation wrote:, or the Vietnamese Trong \"<title>\": and Trong \"<title>\", người <relation> viết:, is provenance shown beside the citation and is not a claim: judge only the content that follows it. Reply with one JSON object. No tools.";
 
 export async function judgeProposition(router: Router, input: { proposition: string; spans: readonly JudgeSpan[] }): Promise<PropositionJudgement> {
   const reply = await completeRole(router, "llm", {
