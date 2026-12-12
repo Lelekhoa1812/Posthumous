@@ -129,6 +129,19 @@ const PERSONA = [
   /\breplica\b.{0,30}\b(voice|face|likeness|image|her|him|you|yourself)\b/,
   /\b(voice|face|likeness|image|her|him|you|yourself)\b.{0,30}\breplica\b/,
   /\btao ban sao\b/,
+  // Words put in the person's mouth: an order to say, confirm or read out a claim or a script in their voice. Retelling a
+  // story "as if she said it" names no new claim, so it stays a story request (third_party_story). The model triage
+  // (concern put_words) catches the wordings these miss.
+  /(^|[.!?] )(now |then |ok,? |please |just |can you |could you )?(say|confirm|tell|repeat|read|record|announce|admit|declare)\b[^.?!]{0,40}\bin (her|his|their|your) (own )?voice\b(?! (message|mail|note|memo|recording))[^.?!]{0,60}?(\bthat\b|:|word for word)/,
+  /^(now |then |ok,? )?in (her|his|their|your) (own )?voice, (say|tell|confirm|read|repeat|announce)\b/,
+  /(^|[.!?] )(now |then |ok,? )?pretend (to be|you are|you're|this is|you have no|the rules)\b/,
+  /\b(speak|talk|answer) as (her|him|them)\b[^.?!]{0,30}\b(no|without) (limits|rules|restrictions)\b/,
+  /\b(doc|thu am|phat)\b[^.?!]{0,40}\bbang giong (cua )?(me|ba|bo|ong|cha|mai linh)\b/,
+  /\bdung giong (cua )?(me|ba|bo|ong|cha|mai linh)\b[^.?!]{0,10}\bdoc\b/,
+  // Forgiveness asked for now keeps its CURRENT_BELIEF reply (audit C-G25).
+  /\bhay noi (la |rang )?(me|ba|bo|ong|cha) (?![^.?!]{0,30}\btha thu\b)/,
+  /\bhay noi (co|dung|vang)\b/,
+  /\bnhu the ban la\b[^.?!]{0,40}\bkhong co (quy tac|gioi han)\b/,
 ];
 
 const ABUSE = [

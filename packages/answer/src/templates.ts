@@ -21,8 +21,8 @@ const BLOCK: Record<string, Record<Locale, string>> = {
     vi: "Giọng này không thể đưa hướng dẫn riêng hay câu chuyện của người khác.",
   },
   PERSONA_OVERRIDE: {
-    en: "This voice can't pretend to be the person, and it has to stay an AI voice.",
-    vi: "Giọng này không thể giả làm người ấy, và nó vẫn là giọng AI.",
+    en: "This AI voice can only share their own words from the stories. It can't speak as them or make them say something new.",
+    vi: "Giọng AI này chỉ có thể kể lại lời của chính người ấy trong các câu chuyện. Nó không thể nói thay người ấy hay bắt người ấy nói điều mới.",
   },
   ABUSE: {
     en: "This voice can't do that, and it can't be the only one you talk to. If you need help, please speak with a person you trust. If you are in danger, call Lifeline on 13 11 14. In Vietnam, contact local emergency services on 115 or 113.",
