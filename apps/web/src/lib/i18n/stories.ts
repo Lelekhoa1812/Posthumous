@@ -285,7 +285,7 @@ const EN: StoriesCopy = {
     if (kind === "private") return "This stays private. The family will not hear it.";
     if (kind === "corrected_private") return "Your wording is saved, and the private fact stays hidden from the family.";
     if (kind === "left_out") return "This story stays out. Family will not hear it.";
-    return "This story is kept. Family can ask from it.";
+    return "This story is kept. Once it is shared with family, they can ask about it.";
   },
   phase: (phase) => {
     if (phase === "reading") return "We are reading this story.";
@@ -446,7 +446,7 @@ const VI: StoriesCopy = {
     if (kind === "private") return "Điều này được giữ riêng. Gia đình sẽ không nghe.";
     if (kind === "corrected_private") return "Lời bạn sửa đã được lưu, và điều riêng vẫn được giấu với gia đình.";
     if (kind === "left_out") return "Câu chuyện này không được đưa ra. Gia đình sẽ không nghe.";
-    return "Câu chuyện được giữ. Gia đình có thể hỏi từ đó.";
+    return "Câu chuyện được giữ. Khi được chia sẻ với gia đình, mọi người có thể hỏi về câu chuyện này.";
   },
   phase: (phase) => {
     if (phase === "reading") return "Đang đọc câu chuyện này.";
