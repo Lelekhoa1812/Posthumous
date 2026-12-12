@@ -145,6 +145,9 @@ describe("Wave 16C enterprise frontend craft, consent integrity & EN/VI parity",
     expect(storyComposer).toContain("clearTimeout");
     expect(storyComposer).toContain("copy.readingTimedOut");
     expect(storyComposer).toContain("copy.backToStories");
+    // A late read reply for the previous story must not take the screen back from a new draft (talk QA 2026-12-12).
+    expect(storyComposer.match(/generation !== generationRef\.current/g)?.length).toBe(2);
+    expect(storyComposer).toMatch(/function another\(\) \{\s*generationRef\.current \+= 1;/);
     expect(storiesCopy("vi-VN").readingTimedOut).not.toBe(storiesCopy("en-AU").readingTimedOut);
   });
 

@@ -292,6 +292,8 @@ describe.skipIf(!runIntegration)("talk room on the test branch", () => {
     const gate = await services.getTalkGate({ accountId: owner }, { subjectId });
     expect(gate.state).toBe("open");
     const opened = await services.openTalk({ accountId: owner }, subjectId, { locale: "en" });
+    // The empty room offers the titled story as an opening question, naming a unit the owner may see.
+    expect(opened.starters).toContainEqual({ text: `Ask about “Sunday market ${run}”.`, unitId: expect.any(String) });
     const requestId = randomUUID();
     const started = Date.now();
     const answer = await services.runTalkTurn({ accountId: owner }, opened.sessionId, {

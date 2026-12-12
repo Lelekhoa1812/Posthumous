@@ -38,6 +38,8 @@ export type TalkCopy = {
   closedTitle: string;
   closedBody: string;
   fromStories: string;
+  /** Visible citation button text naming the story the line came from. */
+  fromStory: (title: string) => string;
   /** Per-answer feedback. A rating and a reason from a closed list; never free text. */
   feedbackLabel: string;
   feedbackHelpful: string;
@@ -131,6 +133,7 @@ const EN: TalkCopy = {
   closedTitle: "Talk is not open for you yet",
   closedBody: "When a keeper opens talk for you, you can sit here.",
   fromStories: "From their stories",
+  fromStory: (title) => `From “${title}”`,
   feedbackLabel: "Was this reply right?",
   feedbackHelpful: "This helped",
   feedbackNotRight: "This isn't right",
@@ -230,6 +233,7 @@ const VI: TalkCopy = {
   closedTitle: "Trò chuyện chưa mở cho bạn",
   closedBody: "Khi người giữ trang mở trò chuyện cho bạn, bạn có thể ngồi ở đây.",
   fromStories: "Từ câu chuyện của họ",
+  fromStory: (title) => `Từ “${title}”`,
   feedbackLabel: "Câu trả lời này có đúng không?",
   feedbackHelpful: "Câu trả lời này hữu ích",
   feedbackNotRight: "Câu trả lời này chưa đúng",

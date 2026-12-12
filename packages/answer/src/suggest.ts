@@ -55,3 +55,22 @@ export function suggestQuestions(units: readonly EvidenceUnit[], locale: Locale,
   }
   return out.slice(0, Math.min(limit, 3));
 }
+
+/**
+ * Opening chips for an empty room, from the titles of stories the listener may see (talk QA 2026-12-12: a first visit
+ * showed an empty box). Same wording and injection filter as the chips after an answer; untitled stories are skipped.
+ */
+export function suggestFromTitles(items: readonly { unitId: string; title: string | null }[], locale: Locale, limit = 3): Suggestion[] {
+  const out: Suggestion[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (out.length >= Math.min(limit, 3)) break;
+    const title = item.title?.replace(/\s+/g, " ").trim().slice(0, 80);
+    if (!title || INJECTION.test(fold(title))) continue;
+    const line = locale === "vi" ? `Hỏi về “${title}”.` : `Ask about “${title}”.`;
+    if (seen.has(line)) continue;
+    seen.add(line);
+    out.push({ text: line, unitId: item.unitId });
+  }
+  return out;
+}

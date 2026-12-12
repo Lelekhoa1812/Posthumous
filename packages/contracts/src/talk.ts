@@ -100,6 +100,8 @@ export const TalkOpenResponseSchema = z.strictObject({
   voiceAvailable: z.boolean(),
   /** Committed turns of a reused session, oldest first. Restored lines never play audio. A new session has none. */
   turns: z.array(TalkRestoredTurnSchema).max(TALK_RESTORE_LIMIT).default([]),
+  /** Up to three opening questions from titled stories this listener may see. Shown only while the room is empty. */
+  starters: z.array(TalkSuggestionSchema).max(3).default([]),
 });
 export type TalkOpenResponse = z.infer<typeof TalkOpenResponseSchema>;
 

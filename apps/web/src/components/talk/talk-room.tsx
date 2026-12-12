@@ -51,6 +51,9 @@ import { useBreakOffer } from "./use-break-offer";
 import { storedChoice } from "@/lib/talk/stored-choice";
 import { BASE_PATIENCE_MS, continuationDecision, nextPatience, type OpenSpokenTurn } from "@/lib/talk/continuation";
 
+/** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
+const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
+
 type Phase = "opening" | "open-failed" | "ready" | "listening" | "thinking" | "closed" | "goodbye";
 
 /** One ready sentence group of a SPEAK line: its audio, how many groups the line has, and the pause to leave after it. */
@@ -540,6 +543,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const [sheet, setSheet] = useState<TalkSourceDetail | null>(null);
   const [sheetNote, setSheetNote] = useState("");
   const [voiceAvailable, setVoiceAvailable] = useState(false);
+  /** Opening questions from titled stories, shown only until the first question (talk QA 2026-12-12). */
+  const [starters, setStarters] = useState<{ text: string; unitId: string }[]>([]);
   const [voiceOn, setVoiceOn] = useState(true);
   const [speaking, setSpeaking] = useState<{ requestId: string; index: number; segment: number } | null>(null);
   /** True while playback is paused waiting on a held barge-in transcript or local pause command, so hands-free does not treat the room as speaking. */
@@ -982,7 +987,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           signal: controller.signal,
         });
         const body = (await response.json().catch(() => null)) as
-          | { sessionId?: string; error?: string; voiceAvailable?: boolean; turns?: TalkRestoredTurn[] }
+          | { sessionId?: string; error?: string; voiceAvailable?: boolean; turns?: TalkRestoredTurn[]; starters?: { text: string; unitId: string }[] }
           | null;
         if (controller.signal.aborted) return;
         if (!response.ok || !body?.sessionId) {
@@ -996,6 +1001,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         setVoiceAvailable(body.voiceAvailable === true);
         // The committed turns of a reused session, so a reload shows the conversation so far. They are not played.
         setExchanges(exchangesFromRestored(Array.isArray(body.turns) ? body.turns : []));
+        setStarters(Array.isArray(body.starters) ? body.starters.slice(0, 3) : []);
         setPhase("ready");
       } catch {
         failOpen("network");
@@ -2788,7 +2794,20 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       {/* CX-06: with the voice on, the memorial voice already speaks each line; a polite log would read it again over it. */}
       <div className={styles.live} role="log" aria-live={voiceOn && voiceAvailable ? "off" : "polite"} aria-relevant="additions text" aria-label={copy.transcript}>
         {exchanges.length === 0 && phase === "ready" ? (
-          <p className={styles.empty}>{emptyStarterCopy(locale)}</p>
+          <div className={styles.emptyState}>
+            <p className={styles.empty}>{emptyStarterCopy(locale)}</p>
+            {starters.length > 0 ? (
+              <ul className={styles.chips} aria-label={copy.suggestions}>
+                {starters.map((item) => (
+                  <li key={item.unitId + item.text}>
+                    <button type="button" className={`${styles.chip} ${styles.control}`} onClick={() => void ask(item.text, newId())}>
+                      {item.text}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
         ) : null}
         {exchanges.map((item) => (
           <div className={styles.exchange} key={item.requestId}>
@@ -2810,8 +2829,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                         className={`${styles.source} ${styles.control}`}
                         onClick={() => void openSource(source)}
                       >
-                        {copy.fromStories}
-                        <span className={styles.srOnly}>{`, ${source.label}`}</span>
+                        {/* The story's own title, so two citations under one answer can be told apart. A story with no title
+                            gets the generic label from storyLabel, which reads better as "From their stories". */}
+                        <span className={styles.sourceTitle}>
+                          {GENERIC_STORY_LABELS.has(source.label) ? copy.fromStories : copy.fromStory(source.label)}
+                        </span>
                       </button>
                     ))}
                   </div>

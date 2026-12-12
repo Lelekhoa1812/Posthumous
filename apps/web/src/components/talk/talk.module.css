@@ -125,6 +125,22 @@
   cursor: pointer;
 }
 
+.source {
+  max-width: 100%;
+}
+
+.emptyState {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.sourceTitle {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .source,
 .chip {
   min-height: 44px;

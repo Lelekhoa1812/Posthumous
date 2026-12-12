@@ -136,6 +136,9 @@ export function StoryComposer({
   const [selectedPromptId, setSelectedPromptId] = useState<GuidedPromptId | null>(null);
   const [confirmPrompt, setConfirmPrompt] = useState<GuidedPromptItem | null>(null);
   const pollTimerRef = useRef<number | null>(null);
+  // Bumped by "Add another". A save's read request or status poll that returns after it belongs to the previous story
+  // and must not take the screen back from the new draft (talk QA 2026-12-12: a late reply wiped a half-typed memory).
+  const generationRef = useRef(0);
   const mountedRef = useRef(true);
 
   function clearPollTimer() {
@@ -193,12 +196,13 @@ export function StoryComposer({
   }
 
   async function follow(assetId: string, submitted: Pick<Draft, "title" | "authorship" | "language"> = draft) {
+    const generation = generationRef.current;
     clearPollTimer();
     setPollTimedOut(false);
     setProblem(null);
     setMode("working");
     const extracted = await postJson(`/api/v1/memorials/${subjectId}/stories/${assetId}/extract`, {});
-    if (!mountedRef.current) return;
+    if (!mountedRef.current || generation !== generationRef.current) return;
     if (!extracted.ok) {
       setCard({
         assetId,
@@ -224,13 +228,14 @@ export function StoryComposer({
   }
 
   async function poll(assetId: string, left: number) {
+    const generation = generationRef.current;
     if (!mountedRef.current) return;
     if (left <= 0) {
       setPollTimedOut(true);
       return;
     }
     const status = await getJson(`/api/v1/memorials/${subjectId}/stories/${assetId}`);
-    if (!mountedRef.current) return;
+    if (!mountedRef.current || generation !== generationRef.current) return;
     if (!status.ok || !isCard(status.data)) {
       setPollTimedOut(true);
       return;
@@ -290,6 +295,7 @@ export function StoryComposer({
   }
 
   function another() {
+    generationRef.current += 1;
     clearPollTimer();
     setPollTimedOut(false);
     setCard(null);

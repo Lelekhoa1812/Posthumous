@@ -15,6 +15,7 @@ import {
   type HeardSpan,
   type OutputLine,
   type RetrieveFn,
+  suggestFromTitles,
 } from "@posthumous/answer";
 import {
   TALK_RESTORE_LIMIT,
@@ -37,6 +38,7 @@ import {
   type TalkOriginalClip,
   type TalkRestoredTurn,
   type TalkSourceDetail,
+  type TalkSuggestionView,
   type TalkTranscript,
 } from "@posthumous/contracts";
 import { z } from "zod";
@@ -334,7 +336,8 @@ export async function openTalk(actor: ServiceActor, subjectId: string, input: un
   if (existing) {
     // A failed restore leaves the room empty, as before. The session itself is unaffected.
     const turns = await restoreTalkTurns(actor, existing).catch(() => []);
-    return TalkOpenResponseSchema.parse({ sessionId: existing, locale: validated.locale, displayName: gate.displayName, voiceAvailable, turns });
+    const starters = turns.length > 0 ? [] : await talkStarters(actor, gate.subjectId, subject?.active_snapshot_id ?? null, validated.locale);
+    return TalkOpenResponseSchema.parse({ sessionId: existing, locale: validated.locale, displayName: gate.displayName, voiceAvailable, turns, starters });
   }
   try {
     const opened = await startConversation(
@@ -347,10 +350,56 @@ export async function openTalk(actor: ServiceActor, subjectId: string, input: un
       displayName: gate.displayName,
       voiceAvailable,
       turns: [],
+      starters: await talkStarters(actor, gate.subjectId, subject?.active_snapshot_id ?? null, validated.locale),
     });
   } catch (err) {
     if (err instanceof ConversationUnavailable) throw new ServiceError("forbidden", "talk_unavailable");
     throw err;
+  }
+}
+
+/**
+ * Opening chips for an empty room: the newest titled stories in the live snapshot that this listener may see, read
+ * under withActor so RLS keeps hidden stories out. Each chip names one visible unit of that story. A failed read
+ * returns no chips; the room still opens.
+ */
+async function talkStarters(
+  actor: ServiceActor,
+  subjectId: string,
+  snapshotId: string | null,
+  locale: "en" | "vi",
+): Promise<TalkSuggestionView[]> {
+  if (!snapshotId) return [];
+  try {
+    const rows = await withActor(actor, async (tx) =>
+      (
+        await sql<{ unit_id: string; metadata_json: unknown }>`
+          select unit_id, metadata_json from (
+            select distinct on (a.id) u.id as unit_id, v.metadata_json, a.created_at
+            from retrieval_units u
+            join segments s on s.id = u.source_segment_ids[1] and s.workspace_id = u.workspace_id
+              and s.subject_id = u.subject_id and s.review_state = 'APPROVED'
+            join assets a on a.id = s.asset_id and a.workspace_id = u.workspace_id and a.subject_id = u.subject_id
+              and a.state = 'APPROVED'
+            left join lateral (
+              select metadata_json from asset_versions
+              where asset_id = a.id and workspace_id = a.workspace_id
+              order by version desc
+              limit 1
+            ) v on true
+            where u.snapshot_id = ${snapshotId}::uuid
+              and u.subject_id = ${subjectId}::uuid
+              and u.state = 'ACTIVE'
+            order by a.id, u.created_at
+          ) per_story
+          order by created_at desc
+          limit 12
+        `.execute(tx)
+      ).rows,
+    );
+    return suggestFromTitles(rows.map((row) => ({ unitId: row.unit_id, title: readTitle(row.metadata_json) })), locale, 3);
+  } catch {
+    return [];
   }
 }
 
