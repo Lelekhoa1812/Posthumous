@@ -8,7 +8,7 @@ import {
   TOKEN_BUDGET,
   VI_CHARS_PER_TOKEN,
 } from "./constants";
-import { isContextDependent, retrievalText, type PriorTurn } from "../context";
+import { isContextDependent, isMoreRequest, retrievalText, type PriorTurn } from "../context";
 import { addressesSubject, foldSearch, toneContentTokens } from "./terms";
 import type { Locale, RetrievalQuery } from "../types";
 
@@ -221,8 +221,16 @@ export function buildContextRewrites(raw: string, history: readonly PriorTurn[],
   if (!trimmed) return [];
   if (history.length === 0 || !isContextDependent(trimmed, locale)) return [trimmed];
   const anchored = retrievalText(trimmed, history, locale).trim();
-  if (!anchored || anchored === trimmed) return [trimmed];
-  return [trimmed, anchored];
+  const rewrites = [trimmed];
+  if (anchored && anchored !== trimmed) rewrites.push(anchored);
+  // "When was she born?" after "Who is her daughter?": the name is in the answer, not the question. The answer's own
+  // words find the story it came from, so a follow-up can read on in it (talk QA 2026-12-12, mt-04-t2).
+  const last = history.at(-1);
+  if (last && last.answer.length > 0 && !last.cut && !isMoreRequest(trimmed)) {
+    const said = last.answer.join(" ").replace(/\s+/g, " ").trim().slice(0, 200);
+    if (said) rewrites.push(`${said} ${trimmed}`);
+  }
+  return rewrites;
 }
 
 /**

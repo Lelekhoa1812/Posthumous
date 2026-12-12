@@ -322,9 +322,13 @@ describe("Wave 4A: adaptive diversity cap, multi-rewrite RRF (G1), sparse-lexica
   it("builds raw + history-anchored rewrites when context-dependent and fuses them via multi-rewrite RRF", () => {
     const history = [{ question: "What happened when Vanguard failed?", answer: ["When are we going to catch up?"] }];
     const rewrites = buildContextRewrites("And what about after that?", history, "en");
-    expect(rewrites).toHaveLength(2);
+    expect(rewrites).toHaveLength(3);
     expect(rewrites[0]).toBe("And what about after that?");
     expect(rewrites[1]).toContain("Vanguard");
+    // The last answer's words, so the story it came from is found again.
+    expect(rewrites[2]).toBe("When are we going to catch up? And what about after that?");
+    // "Tell me more" does not borrow the answer: it wants a different story.
+    expect(buildContextRewrites("Tell me more", history, "en")).not.toContain("When are we going to catch up? Tell me more");
 
     // Independent questions stay single-rewrite.
     expect(buildContextRewrites("Who was your coach at West Point?", history, "en")).toEqual([

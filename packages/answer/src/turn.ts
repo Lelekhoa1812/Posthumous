@@ -633,7 +633,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       history.length > 0 && (contextDep || priorSegmentIds.length > 0)
         ? {
             ...(contextDep ? { history, locale } : {}),
-            ...(priorSegmentIds.length > 0 ? { priorSegmentIds } : {}),
+            // A follow-up that points back ("when was she born?") often needs the same story read on, so it is not
+            // pushed down for having been quoted; "tell me more" still prefers a story not yet told.
+            ...(priorSegmentIds.length > 0 && !(contextDep && !asksForMore) ? { priorSegmentIds } : {}),
           }
         : undefined;
     const retrieved = await timed<EvidencePack | null>("retrieve", 3, "retrieve", true, async () => {
