@@ -65,9 +65,13 @@ export function planClaimEdges(claims: readonly EdgeClaim[]): PlannedEdge[] {
         const a = group[i]!;
         const b = group[j]!;
         if (!overlaps(a.validFrom, a.validTo, b.validFrom, b.validTo)) continue;
-        const differentObject = objectKey(a.objectValue) !== objectKey(b.objectValue);
+        // Same thing, said and denied: a conflict. Two different things both said (born 1948, born 1949): a
+        // conflict for review. A different thing denied ("calls Hòa husband", "does not call Hòa child") agrees, so
+        // it is not flagged (talk QA 2026-12-12: the wedding letter flagged itself).
+        const sameObject = objectKey(a.objectValue) === objectKey(b.objectValue);
         const opposite = a.polarity !== b.polarity;
-        if (!differentObject && !opposite) continue;
+        const conflict = sameObject ? opposite : a.polarity === "POSITIVE" && b.polarity === "POSITIVE";
+        if (!conflict) continue;
         const [left, right] = a.key < b.key ? [a.key, b.key] : [b.key, a.key];
         add(left, right, "CONTRADICTS");
       }

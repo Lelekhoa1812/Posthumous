@@ -29,4 +29,15 @@ describe("claim edges", () => {
     expect(edges.some((edge) => edge.type === "CONTRADICTS" && [edge.claimKey, edge.otherKey].sort().join() === "a,c")).toBe(true);
     expect(edges.some((edge) => edge.type === "CONTRADICTS" && (edge.claimKey === "d" || edge.otherKey === "d"))).toBe(false);
   });
+  it("does not flag a different thing denied, and still flags two different things said", () => {
+    const edges = planClaimEdges([
+      claim({ key: "h", statement: "Tôi gọi Hòa là chồng.", predicate: "calls", objectValue: "chồng", polarity: "POSITIVE", validFrom: null, validTo: null }),
+      claim({ key: "c", statement: "Tôi không gọi Hòa là con.", predicate: "calls", objectValue: "con", polarity: "NEGATIVE", validFrom: null, validTo: null }),
+      claim({ key: "b1", statement: "I was born in 1948.", predicate: "born_in", objectValue: "1948", polarity: "POSITIVE", validFrom: null, validTo: null }),
+      claim({ key: "b2", statement: "She was born in 1949.", predicate: "born_in", objectValue: "1949", polarity: "POSITIVE", validFrom: null, validTo: null }),
+    ]);
+    const pair = (x: string, y: string) => edges.some((edge) => edge.type === "CONTRADICTS" && [edge.claimKey, edge.otherKey].sort().join() === [x, y].sort().join());
+    expect(pair("h", "c")).toBe(false);
+    expect(pair("b1", "b2")).toBe(true);
+  });
 });
