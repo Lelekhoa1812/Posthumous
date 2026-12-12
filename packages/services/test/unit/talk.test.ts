@@ -179,7 +179,7 @@ describe("talk view", () => {
           text: "Chợ bên sông bán xoài.",
           voice: "SPEAK",
           speakText: "Chợ bên sông bán xoài.",
-          caption: "Translation. This is not the person's voice.",
+          caption: "AI translation, not their own words:",
         },
       ],
       evidence,
@@ -206,7 +206,7 @@ describe("talk view", () => {
       language: "vi",
       voice: "SPEAK",
       kind: "DIRECT",
-      caption: "Translation. This is not the person's voice.",
+      caption: "AI translation, not their own words:",
     });
     expect(view.lines[0]?.sources).toEqual([
       {

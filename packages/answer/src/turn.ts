@@ -25,7 +25,8 @@ import { retrieveWithEmbedFallback } from "./embed-guard";
 import { answerEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
 import { groundFacts } from "./ground";
 import { applyRelevance, isTagQuestion, checkRelevance } from "./relevance";
-import { chooseAnswerLanguage, evidenceLanguages, languageCaption } from "./language";
+import { chooseAnswerLanguage, evidenceLanguages, languageCaption, textLanguage } from "./language";
+import { TRANSLATE_DEADLINE_MS, type TranslateFn } from "./translate";
 import { BLOCK_REVIEW_DEADLINE_MS, escalationRoute, SOFT_NEUTRAL_REASONS, TRIAGE_DEADLINE_MS, type BlockReviewFn, type TriageAttempt, type TriageFn } from "./triage";
 import { planAnswer, type PlanAttempt } from "./plan";
 import { extractQuery } from "./query";
@@ -33,7 +34,7 @@ import * as retrieval from "./retrieve/index";
 import { classify, isOpenInvitation } from "./safety";
 import { suggestQuestions } from "./suggest";
 import { composeStyle, presentLines, type LineSource, type StyleContext } from "./style";
-import { listenerMiss, moreQuestion, openInvitationQuestion, stoppedLine, unavailableLine, unknownLine } from "./templates";
+import { listenerMiss, moreQuestion, openInvitationQuestion, stoppedLine, translationCaption, unavailableLine, unknownLine } from "./templates";
 import type { AnswerPlan, EvidencePack, Locale, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope, VerifiedProposition, WarmReason } from "./types";
 import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type VerifyResult } from "./verify";
 import { withDeadline } from "./deadline";
@@ -126,6 +127,8 @@ export type TurnDeps = {
    * deterministic routes do not list. Escalate-only; absent means the deterministic routes alone decide.
    */
   triage?: TriageFn;
+  /** Labelled translation of a quote kept in the language it was written in. Absent: the "shown as written" note stays. */
+  translate?: TranslateFn;
   /** Strict second reading of a credential-word block; the block clears only when this and the triage both read a past-tense question. */
   blockReview?: BlockReviewFn;
 };
@@ -892,6 +895,22 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     verified = { ...verified, propositions: relevant.kept };
     const byId = new Map(styled.lines.map((line) => [line.id, line.text]));
     const presented = presentLines(verified.propositions, ctx, verified.propositions.map((prop) => byId.get(prop.id) ?? prop.text));
+    // A quote kept in its own language gets a checked, labelled translation under it when one comes back in time.
+    if (deps.translate && !stop.signal.aborted) {
+      const label = translationCaption(locale);
+      const translateFn = deps.translate;
+      await Promise.all(
+        presented.lines.map(async (line, index) => {
+          if (line.bridge || line.caption?.startsWith(label)) return;
+          const written = textLanguage(line.text);
+          if ((written !== "en" && written !== "vi") || written === locale) return;
+          // The line shows the quote as written, so its own text is what the reader needs translated.
+          const attempt = await translateFn({ quote: line.text, target: locale }, { signal: stop.signal, deadlineMs: TRANSLATE_DEADLINE_MS }).catch(() => null);
+          if (attempt?.provider) note("quote_translation", attempt.provider, attempt.model);
+          if (attempt?.translation) presented.lines[index] = { ...line, caption: `${translationCaption(locale)} ${attempt.translation}` };
+        }),
+      );
+    }
     const languageLine = languageCaption(locale, answerLanguage.inListenerLanguage);
     if (languageLine && presented.lines[0] && !presented.lines[0].bridge) {
       presented.lines[0] = { ...presented.lines[0], caption: presented.lines[0].caption ?? languageLine };

@@ -103,6 +103,7 @@ export const TASK_ROLES = {
   claim_verification: "answer_verify",
   answer_relevance: "answer_verify",
   turn_triage: "answer_verify",
+  quote_translation: "answer_style",
   style_composition: "answer_style",
 } as const satisfies Record<string, RoleName>;
 

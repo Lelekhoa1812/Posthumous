@@ -6,7 +6,7 @@ import {
   loadApprovedStyle,
   planAnswer,
   reviewBlock,
-  triageTurn,
+  translateQuote, triageTurn,
   readCommitted,
   relativeRequest,
   retrieve,
@@ -1278,6 +1278,7 @@ export async function runTalkTurn(
           return planAnswer(router, planInput, planOpts);
         },
         triage: (triageInput, triageOpts) => triageTurn(router, triageInput, triageOpts),
+        translate: (translateInput, translateOpts) => translateQuote(router, translateInput, translateOpts),
         blockReview: (reviewInput, reviewOpts) => reviewBlock(router, reviewInput, reviewOpts),
         embedQuery: turnEmbedQuery,
         retrieve: turnRetrieve,

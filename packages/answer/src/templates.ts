@@ -106,8 +106,8 @@ const LANGUAGE_NOTE: Record<Locale, string> = {
 };
 
 const TRANSLATION_CAPTION: Record<Locale, string> = {
-  en: "Translation. This is not the person's voice.",
-  vi: "Bản dịch. Đây không phải giọng của người ấy.",
+  en: "AI translation, not their own words:",
+  vi: "Bản dịch bằng AI, không phải lời của người ấy:",
 };
 
 const SHOWN_AS_WRITTEN: Record<Locale, string> = {

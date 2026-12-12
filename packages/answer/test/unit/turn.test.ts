@@ -221,6 +221,32 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     ]);
   });
 
+  it("captions a quote kept in its own language with a checked AI translation, and keeps the note when it fails (owner 2026-12-12)", async () => {
+    const quote = "Hôm qua, ngày 21 tháng 3 năm 1981, tôi cưới Phạm Đức Hòa tại một hội quán nhỏ ở Footscray.";
+    const evidence = pack([unit({ unitId: "wed", text: quote, language: "vi" })]);
+    const plan = { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: quote, support: [{ unitId: "wed", quote }] })] };
+    const replies = () => makeSpyRouter([
+      { payload: plan, provider: "gemini" },
+      { payload: { results: [{ id: "p1", verdict: "answers", reason: "date" }], combinedVerdict: "answers" }, provider: "gemini" },
+    ]).router;
+    const ask = { accountId: ACCOUNT_ID, sessionId: SESSION_ID, text: "When did you marry Hòa?", locale: "en" as const };
+    const good = "Yesterday, 21 March 1981, I married Phạm Đức Hòa at a small hall in Footscray.";
+    const seen: string[] = [];
+    const translated = await runTurn(
+      { ...makeDeps({ router: replies(), evidence }), translate: async (input) => { seen.push(input.quote); return { translation: good, provider: "mock", model: "mock" }; } },
+      { ...ask, requestId: "req-translate-ok" },
+    );
+    expect(seen).toEqual([quote]);
+    expect(translated.lines?.[0]?.text).toBe(quote);
+    expect(translated.lines?.[0]?.caption).toBe(`AI translation, not their own words: ${good}`);
+    const failed = await runTurn(
+      { ...makeDeps({ router: replies(), evidence }), translate: async () => ({ translation: null, provider: null, model: null }) },
+      { ...ask, requestId: "req-translate-none" },
+    );
+    expect(failed.lines?.[0]?.text).toBe(quote);
+    expect(failed.lines?.[0]?.caption ?? "").not.toContain("AI translation");
+  });
+
   it("says the stories could not be searched, not that they say nothing, when no plan comes back", async () => {
     const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
     const deps = {
