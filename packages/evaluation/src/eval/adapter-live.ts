@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { catalogTexts, extractQuery, highRiskSpeech, loadApprovedStyle, retrieve, runTurn, startConversation, type TurnDeadlines } from "@posthumous/answer";
+import { catalogTexts, extractQuery, highRiskSpeech, loadApprovedStyle, retrieve, reviewBlock, runTurn, startConversation, translateQuote, triageTurn, type TurnDeadlines } from "@posthumous/answer";
 import type { Router } from "@posthumous/router";
 import { MemoryStateStore, createRouter, scrubKeys } from "@posthumous/router";
 import type { Run } from "@posthumous/runtime";
@@ -205,6 +205,15 @@ async function askWithSession(
       clock: { now: () => Date.now() },
       loadStyle: loadApprovedStyle,
       deadlines: mode === "diagnostic" ? DIAGNOSTIC : productDeadlines(),
+      // The model triage, block review and quote translation run in production (services talk.ts). Without them the eval could not see
+      // a triage escalation such as put_words. Cassettes hold no triage replies, so replay keeps the rules only.
+      ...(mode === "cassette"
+        ? {}
+        : {
+            triage: (triageInput, triageOpts) => triageTurn(router, triageInput, triageOpts),
+            blockReview: (reviewInput, reviewOpts) => reviewBlock(router, reviewInput, reviewOpts),
+            translate: (translateInput, translateOpts) => translateQuote(router, translateInput, translateOpts),
+          }),
     },
     {
       accountId: viewer,
