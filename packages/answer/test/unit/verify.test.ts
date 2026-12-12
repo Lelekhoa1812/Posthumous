@@ -308,7 +308,7 @@ describe("quote-boundary and multi-sentence guards", () => {
   });
 
   it("includes planner rules for unrelated disclaimers and shorter sentences, plus targeted repair hints", () => {
-    expect(PLANNER_PROMPT.version).toBe("10");
+    expect(PLANNER_PROMPT.version).toBe("11");
     expect(PLANNER_PROMPT.text).toContain("Copy one exact sentence for each fact");
     expect(PLANNER_PROMPT.text).toContain("Never present the broader detail");
     expect(PLANNER_PROMPT.text).toContain("I don't know");
