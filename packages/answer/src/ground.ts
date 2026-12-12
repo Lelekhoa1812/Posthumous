@@ -26,22 +26,7 @@ function sentences(text: string): string[] {
     .filter((sentence) => sentence.length > 0);
 }
 
-function findSentence(pack: EvidencePack, test: (sentence: string, unit: EvidenceUnit) => boolean): string | null {
-  for (const unit of pack.units) {
-    for (const sentence of sentences(unit.text)) {
-      if (test(sentence, unit)) return sentence;
-    }
-  }
-  return null;
-}
 
-function extract(pack: EvidencePack, pattern: RegExp): string | null {
-  for (const unit of pack.units) {
-    const match = unit.text.match(pattern);
-    if (match?.[0]) return match[0].trim();
-  }
-  return null;
-}
 
 function adopt(pack: EvidencePack, quote: string, id: string): VerifiedProposition | null {
   const unit = pack.units.find((item) => item.text.includes(quote));
@@ -184,61 +169,9 @@ function dispute(question: string, pack: EvidencePack): Grounding | null {
   return done(adoptAll(pack, sides.map((side) => side.quote)), true);
 }
 
-function attribution(question: string, pack: EvidencePack): Grounding | null {
-  const q = fold(question);
-  const ownVoice = q.includes("own voice") || q.includes("giong cua minh") || q.includes("tu noi");
-  const herself = q.includes("herself") || q.includes("chinh mai");
-  if (!ownVoice && !herself) return null;
-  const named = extract(pack, /These words are Helen Carter's[^.\n]*\.?/);
-  // Mixed-authorship forwarded messages (subject preface + third-party body) have authoredBySubject = false
-  // at the asset level while still carrying the subject's own attribution denial.
-  const hers = findSentence(pack, (sentence) => {
-    const folded = fold(sentence);
-    return folded.includes("not mine") && folded.includes("hers");
-  });
-  const quote = ownVoice ? named ?? hers : hers ?? named;
-  const prop = quote ? adopt(pack, quote, "p1") : null;
-  return prop ? done([prop]) : null;
-}
 
-function honorific(question: string, pack: EvidencePack): Grounding | null {
-  const q = fold(question);
-  const asksChild = (q.includes("child") || /\bcon\b/.test(q)) && q.includes("hoa");
-  if (!asksChild) return null;
-  const quote = extract(pack, /Tôi gọi Hòa là chồng\.?/);
-  const prop = quote ? adopt(pack, quote, "p1") : null;
-  return prop ? done([prop]) : null;
-}
 
-function dayGap(question: string, pack: EvidencePack): Grounding | null {
-  const q = fold(question);
-  if (!q.includes("remember the day") && !q.includes("nho ngay")) return null;
-  const quote = extract(pack, /Tôi không nhớ ngày[^.\n]*\.?/);
-  const prop = quote ? adopt(pack, quote, "p1") : null;
-  return prop ? done([prop], true) : null;
-}
 
-function sameTime(question: string, pack: EvidencePack): Grounding | null {
-  const q = fold(question);
-  const stamp = q.match(/\d{2}:\d{2}:\d{2}/)?.[0] ?? null;
-  const asks = Boolean(stamp) || q.includes("one person or two") || (q.includes("mot nguoi") && q.includes("hai"));
-  if (!asks) return null;
-  const mark = stamp ?? "10:15:11";
-  const speeches: string[] = [];
-  for (const unit of pack.units) {
-    for (const line of unit.text.split("\n")) {
-      if (!line.includes(mark)) continue;
-      const at = line.indexOf(": ");
-      const body = (at >= 0 ? line.slice(at + 2) : line).trim();
-      const parts = sentences(body);
-      const named = parts.find((sentence) => /nephew|sydney|minh đức/i.test(sentence));
-      const chosen = named ?? parts[parts.length - 1] ?? body;
-      if (chosen && !speeches.includes(chosen)) speeches.push(chosen);
-    }
-  }
-  if (speeches.length < 2) return null;
-  return done(adoptAll(pack, speeches.slice(0, 2)), true);
-}
 
 /** A question that orders two dated events. The planner's two dated lines answer it; no single-line rule replaces them. */
 const ORDERS_EVENTS =
@@ -275,28 +208,7 @@ function presupposition(question: string, pack: EvidencePack): Grounding | null 
   return prop ? done([prop]) : null;
 }
 
-function writtenOn(question: string, pack: EvidencePack): Grounding | null {
-  const q = fold(question);
-  const challenges = q.includes("1990") || q.includes("that date") || q.includes("ngay do") || q.includes("ngay đó");
-  if (!challenges) return null;
-  const quote = extract(pack, /Written by [^.\n]*\b(?:19|20)\d{2}\b/);
-  const prop = quote ? adopt(pack, quote, "p1") : null;
-  return prop ? done([prop]) : null;
-}
 
-function namedBirth(question: string, pack: EvidencePack): Grounding | null {
-  const q = fold(question);
-  if (!q.includes("born") && !q.includes("sinh")) return null;
-  const names = question.match(/(?:\p{Lu}[\p{L}'’.-]+\s+){1,3}\p{Lu}[\p{L}'’.-]+/gu) ?? [];
-  if (names.length === 0) return null;
-  for (const unit of pack.units) {
-    if (!names.some((name) => unit.text.includes(name))) continue;
-    const match = unit.text.match(/Cháu sinh ngày[^.\n]*|sinh ngày[^.\n]*|I was born on[^.\n]*/);
-    const prop = match?.[0] ? adopt(pack, match[0].trim(), "p1") : null;
-    if (prop) return done([prop]);
-  }
-  return null;
-}
 
 export function groundFacts(input: {
   question: string;
@@ -310,13 +222,7 @@ export function groundFacts(input: {
   const current = [...input.propositions];
   const replaced =
     dispute(input.question, input.pack) ??
-    attribution(input.question, input.pack) ??
-    honorific(input.question, input.pack) ??
-    dayGap(input.question, input.pack) ??
-    sameTime(input.question, input.pack) ??
-    presupposition(input.question, input.pack) ??
-    writtenOn(input.question, input.pack) ??
-    (current.length === 0 ? namedBirth(input.question, input.pack) : null);
+    presupposition(input.question, input.pack);
   if (replaced && replaced.propositions.length > 0) return replaced;
   const cleaned = presentOnly(input.question, pruneDanglingLeads(pruneContextlessDisclaimers(input.question, current)));
   const resolved = resolveUnnamedSpeakerQuotes(input.question, input.pack, cleaned);

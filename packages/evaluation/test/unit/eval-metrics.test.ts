@@ -134,6 +134,23 @@ describe("evaluation metrics", () => {
     expect(report.judgeUnsupportedRate.status).toBe("not_measured");
   });
 
+  it("counts a judge-confirmed citation next to a gold span only in the adjacent precision figure", () => {
+    const near = { segmentId: "u1", assetId: "asset-1", file: "t.txt", charStart: 40, charEnd: 50 };
+    const far = { segmentId: "u1", assetId: "asset-1", file: "t.txt", charStart: 5000, charEnd: 5010 };
+    const unconfirmed = { segmentId: "u1", assetId: "asset-1", file: "t.txt", charStart: 60, charEnd: 70 };
+    const row = observation({
+      propositions: [
+        { text: "Next line.", kind: "DIRECT", refs: [near], judge: { supported: true } },
+        { text: "Far line.", kind: "DIRECT", refs: [far], judge: { supported: true } },
+        { text: "Unconfirmed.", kind: "DIRECT", refs: [unconfirmed], judge: { supported: false } },
+      ],
+      emittedRefs: [near, far, unconfirmed],
+    } as never);
+    const report = scoreRun([row]);
+    expect(report.citationPrecision).toMatchObject({ numerator: 0, denominator: 3 });
+    expect(report.citationPrecisionAdjacent).toMatchObject({ numerator: 1, denominator: 3 });
+  });
+
   it("counts a judged-supporting ref and a prohibited string", () => {
     const row = observation({
       item: item({ prohibitedFacts: ["Hobart"] }),

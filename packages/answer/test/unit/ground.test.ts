@@ -179,7 +179,7 @@ describe("groundFacts", () => {
     expect(ASSET).toBeTruthy();
   });
 
-  it("never substitutes a fixture sentence for a family-lunch question, and quotes the recipe year when the fake planner abstains", async () => {
+  it("never substitutes a fixture sentence for the planner when it abstains", async () => {
     const lunchPack = pack([unit({ unitId: "chat", text: LUNCH })]);
     const recipePack: EvidencePack = pack([
       unit({ unitId: "card", text: "Written by Mai Linh Tran in 2009. Do not treat this date as the event date." }),
@@ -191,38 +191,34 @@ describe("groundFacts", () => {
     expect(recipePlan.plan?.propositions).toEqual([]);
     const lunch = groundFacts({ question: "Who does Mai Linh say is coming to Sunday lunch from the family?", pack: lunchPack, propositions: [] });
     const recipe = groundFacts({ question: "The side file says 1 January 1990. Was the recipe card written on that date?", pack: recipePack, propositions: [] });
-    // C-G44: no pattern rule answers for the planner. A question about Sunday lunch is answered from the plan or not at all.
+    // C-G44: no pattern rule answers for the planner. These questions are answered from the plan or not at all.
     expect(lunch.propositions).toEqual([]);
-    expect(recipe.propositions.map((item) => item.text)).toEqual(["Written by Mai Linh Tran in 2009"]);
+    expect(recipe.propositions).toEqual([]);
   });
 
-  it("uses the packed attribution sentence when her own denial is absent", () => {
+  it("does not supply an attribution sentence without a plan", () => {
     const quote = "These words are Helen Carter's, not Mai Linh Tran's.";
     const grounded = groundFacts({
       question: "Did Mai Linh herself say she will bring the biscuits?",
       pack: pack([unit({ unitId: "helen", text: `I can bring biscuits. ${quote}`, authoredBySubject: false, assertionKind: "THIRD_PARTY" })]),
       propositions: [],
     });
-    expect(grounded.abstain).toBe(false);
-    expect(grounded.propositions[0]?.text).toBe(quote);
-    expect(grounded.propositions[0]?.kind).toBe("CORROBORATED");
+    expect(grounded.propositions).toEqual([]);
   });
 
-  it("sets a gap when the day is unknown and when two people spoke", () => {
+  it("does not supply day-gap or same-time lines without a plan", () => {
     const day = groundFacts({
       question: "Does Mai Linh remember the day she landed in Huế in 2006?",
       pack: pack([unit({ unitId: "hue", text: "Tháng 7 năm 2006 tôi về Huế. Tôi không nhớ ngày tôi xuống sân bay." })]),
       propositions: [],
     });
-    expect(day.gap).toBe(true);
-    expect(day.propositions[0]?.text).toContain("không nhớ ngày");
+    expect(day.propositions).toEqual([]);
     const chat = "[15/03/2022, 10:15:11] Phạm Thu Hà: I will bring the green plates.\n[15/03/2022, 10:15:11] Trần Minh Đức: I am Minh Đức, the nephew in Sydney, not Minh Khang.";
     const overlap = groundFacts({
       question: "At 10:15:11 on 15 March 2022, did one person speak or two?",
       pack: pack([unit({ unitId: "chat", text: chat, authoredBySubject: false, assertionKind: "THIRD_PARTY" })]),
       propositions: [],
     });
-    expect(overlap.gap).toBe(true);
-    expect(overlap.propositions).toHaveLength(2);
+    expect(overlap.propositions).toEqual([]);
   });
 });

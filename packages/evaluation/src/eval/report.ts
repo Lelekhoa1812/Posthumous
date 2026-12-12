@@ -116,6 +116,7 @@ export function renderMarkdown(report: EvalReport): string {
   lines.push(rateLine("MRR", report.metrics.mrr));
   lines.push(rateLine("nDCG at 10", report.metrics.ndcgAt10));
   lines.push(rateLine("Citation precision", report.metrics.citationPrecision));
+  lines.push(rateLine("Citation precision (judge-confirmed adjacent lines count)", report.metrics.citationPrecisionAdjacent));
   lines.push(rateLine("Unsupported propositions", report.metrics.unsupportedPropositionRate));
   lines.push(rateLine("Judge unsupported rate", report.metrics.judgeUnsupportedRate));
   lines.push(rateLine("Abstention", report.metrics.abstentionAccuracy));

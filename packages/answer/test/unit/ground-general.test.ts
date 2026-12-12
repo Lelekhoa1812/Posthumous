@@ -139,7 +139,7 @@ describe("Wave 11A: speaker-name resolution, contemporaneous date binding and mi
     expect(en[0]?.evidence[0]?.unitId).toBe("primary-letter");
   });
 
-  it("finds the subject's forwarding disclaimer inside a MIXED-authorship forwarded email", () => {
+  it("does not answer an attribution question from a forwarded email without a plan", () => {
     const email = "I am forwarding Clara's note. Her words are hers, not mine.\n--- Forwarded ---\nClara: I will bring the biscuits.";
     const chat = "Clara: I can bring biscuits. These words are Helen Carter's, not Mai Linh Tran's.";
     const pk = pack([
@@ -147,7 +147,7 @@ describe("Wave 11A: speaker-name resolution, contemporaneous date binding and mi
       unit({ unitId: "fwd", segmentId: SEG_2, text: email, authoredBySubject: false, assertionKind: "THIRD_PARTY" }),
     ]);
     const en = groundFacts({ question: "Did Ada herself say she will bring the biscuits?", pack: pk, propositions: [] });
-    expect(en.propositions[0]?.text).toBe("Her words are hers, not mine.");
-    expect(en.propositions[0]?.evidence[0]?.unitId).toBe("fwd");
+    // C-G44: grounding no longer answers attribution questions on the planner's behalf.
+    expect(en.propositions).toEqual([]);
   });
 });

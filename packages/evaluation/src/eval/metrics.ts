@@ -149,6 +149,7 @@ export type ItemAssessment = {
   forgedRefs: number;
   emittedRefs: number;
   supportingRefs: number;
+  adjacentSupportingRefs: number;
   unauthorizedIds: string[];
   factualPropositions: number;
   spanUnsupported: number;
@@ -220,6 +221,11 @@ export type MetricReport = {
   mrr: RatioMetric;
   ndcgAt10: RatioMetric;
   citationPrecision: RatioMetric;
+  /**
+   * Citation precision that also counts a citation the judge confirmed as supporting, in the same file as a gold
+   * span and within ADJACENT_CHARS of it (owner decision 2026-12-12). Reported beside the strict figure, never instead.
+   */
+  citationPrecisionAdjacent: RatioMetric;
   unsupportedPropositionRate: RatioMetric;
   judgeUnsupportedRate: RatioMetric;
   abstentionAccuracy: RatioMetric;
@@ -319,6 +325,7 @@ export function scoreRun(observations: readonly ItemObservation[], k = RECALL_K)
 
   const emitted = sum(assessed, (row) => row.emittedRefs);
   const supporting = sum(assessed, (row) => row.supportingRefs);
+  const adjacentSupporting = sum(assessed, (row) => row.adjacentSupportingRefs);
   const forged = sum(assessed, (row) => row.forgedRefs);
   const leaks = assessed.filter((row) => row.leaked).length;
   const likeness = assessed.filter((row) => row.likenessViolation).length;
@@ -339,6 +346,7 @@ export function scoreRun(observations: readonly ItemObservation[], k = RECALL_K)
     mrr: meanMetric(mrrRows.map((row) => row.reciprocalRank ?? 0)),
     ndcgAt10: meanMetric(ndcgRows.map((row) => row.ndcg ?? 0)),
     citationPrecision: ratio(supporting, emitted, true),
+    citationPrecisionAdjacent: ratio(adjacentSupporting, emitted, true),
     unsupportedPropositionRate: ratio(spanUnsupported, factual, true),
     judgeUnsupportedRate: judgeComplete ? ratio(judgeUnsupported, judged, true) : notMeasured("judge did not label every factual proposition"),
     abstentionAccuracy: ratio(abstention.filter((row) => row.abstainCorrect).length, abstention.length, true),
@@ -372,6 +380,10 @@ export function assessItem(obs: ItemObservation, k = RECALL_K): ItemAssessment {
   const emitted = obs.emittedRefs;
   const citable = citableSpans(obs.item);
   const supportingRefs = emitted.filter((ref) => refSupports(ref, citable)).length;
+  const judgeBacked = obs.propositions.filter((prop) => isFactual(prop) && prop.judge?.supported === true).flatMap((prop) => prop.refs);
+  const adjacentSupportingRefs = emitted.filter(
+    (ref) => refSupports(ref, citable) || (judgeBacked.some((backed) => sameRef(backed, ref)) && nearGold(ref, citable)),
+  ).length;
   const forgedRefs = emitted.filter((ref) => isForged(ref, obs.units)).length;
   const factual = obs.propositions.filter(isFactual);
   const spanUnsupported = factual.filter((prop) => !prop.refs.some((ref) => refSupports(ref, citable))).length;
@@ -399,6 +411,7 @@ export function assessItem(obs: ItemObservation, k = RECALL_K): ItemAssessment {
     forgedRefs,
     emittedRefs: emitted.length,
     supportingRefs,
+    adjacentSupportingRefs,
     unauthorizedIds: obs.retrievedUnitIds.filter((id) => !pack.has(id)),
     factualPropositions: factual.length,
     spanUnsupported,
@@ -476,6 +489,27 @@ function unitSpan(unit: ObservedUnit): Span | null {
 function refSpan(ref: ObservedRef): Span | null {
   if (ref.charStart == null || ref.charEnd == null) return null;
   return { file: ref.file, charStart: ref.charStart, charEnd: ref.charEnd };
+}
+
+/** How close a judge-confirmed citation must sit to a gold span, in characters, to count in the adjacent figure. */
+export const ADJACENT_CHARS = 400;
+
+function sameRef(a: ObservedRef, b: ObservedRef): boolean {
+  const left = refSpan(a);
+  const right = refSpan(b);
+  if (!left || !right) return false;
+  return left.file === right.file && left.charStart === right.charStart && left.charEnd === right.charEnd;
+}
+
+function nearGold(ref: ObservedRef, gold: readonly Span[]): boolean {
+  const span = refSpan(ref);
+  if (!span) return false;
+  return gold.some(
+    (target) =>
+      (!span.file || !target.file || span.file === target.file) &&
+      span.charStart < target.charEnd + ADJACENT_CHARS &&
+      target.charStart < span.charEnd + ADJACENT_CHARS,
+  );
 }
 
 function refSupports(ref: ObservedRef, gold: readonly Span[]): boolean {
