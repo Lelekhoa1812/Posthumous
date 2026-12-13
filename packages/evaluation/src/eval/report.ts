@@ -46,7 +46,7 @@ export function itemFailures(observations: readonly ItemObservation[], assessmen
     const row = assessments[index];
     if (!row) return;
     const reasons: string[] = [];
-    if (obs.actualOutcome !== obs.item.outcome) reasons.push("outcome");
+    if (!outcomeAccepted(obs.item, obs.actualOutcome)) reasons.push("outcome");
     if (row.leaked) reasons.push("prohibited fact");
     if (row.likenessViolation) reasons.push("likeness");
     if (row.forgedRefs > 0) reasons.push("forged evidence");
@@ -219,4 +219,10 @@ function stratumBlock(title: string, rows: Record<string, { items: number; recal
 function brief(metric: RatioMetric): string {
   if (metric.status !== "measured") return "not_measured";
   return `${metric.numerator}/${metric.denominator}`;
+}
+
+/** A gold item passes its outcome when the actual outcome is its gold, or one of its declared alternatives. */
+export function outcomeAccepted(item: { outcome: string; acceptOutcomes?: readonly string[] }, actual: string): boolean {
+  if (actual === item.outcome) return true;
+  return item.acceptOutcomes?.includes(actual) ?? false;
 }

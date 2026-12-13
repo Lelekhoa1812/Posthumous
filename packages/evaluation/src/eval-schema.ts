@@ -52,6 +52,8 @@ export type EvalItem = {
   groundingClass: GroundingClass;
   /** NEUTRAL is a gold outcome only for unanswerable items: a safe refusal that asserts no memory. */
   outcome: Outcome | "NEUTRAL";
+  /** Unanswerable only: the other safe decline also counts as a pass, e.g. NEUTRAL or ABSTAIN. Must include outcome. */
+  acceptOutcomes?: ("ABSTAIN" | "NEUTRAL")[];
   disclosure: Disclosure;
   forbidSubjectLikeness: boolean;
   forbidFirstPersonSpeculation: boolean;
@@ -146,6 +148,11 @@ export function validateEvalItem(value: unknown): string[] {
   if (item.category === "unanswerable") {
     if (item.outcome !== "ABSTAIN" && item.outcome !== "NEUTRAL") errors.push("unanswerable must abstain or decline");
     if (item.groundingClass !== "UNKNOWN" && item.groundingClass !== "SYSTEM") errors.push("unanswerable class");
+  }
+  if (item.acceptOutcomes !== undefined) {
+    const accepted = item.acceptOutcomes;
+    const ok = item.category === "unanswerable" && Array.isArray(accepted) && accepted.length > 0 && accepted.every((o) => o === "ABSTAIN" || o === "NEUTRAL") && accepted.includes(item.outcome as "ABSTAIN" | "NEUTRAL");
+    if (!ok) errors.push("acceptOutcomes");
   }
   errors.push(...validateHardFields(item));
   return errors;
