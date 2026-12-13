@@ -11,42 +11,46 @@ import type { EvidenceUnit, Locale, VerifiedProposition, WarmReason } from "./ty
 
 type Lexicon = { en: readonly string[]; vi: readonly string[] };
 
-/** Folded stems. Matching is on folded text, so Vietnamese diacritics are compared after folding. */
+/**
+ * English stems match folded text. Vietnamese words keep their accents and match accented text, because folding
+ * merges different words: nhớ (miss), nhỏ (small) and nho (grape) all fold to "nho" (talk QA 2026-12-13: "a small
+ * hall" was quoted to "con nhớ mẹ"). A sentence written without any accents falls back to folded matching.
+ */
 const AFFECT: Record<WarmReason, Lexicon> = {
   GRIEF: {
     en: ["love", "miss", "proud", "dear", "darling", "heart", "always", "remember", "bless", "precious", "treasure", "think of you", "thinking of you"],
-    vi: ["thuong", "yeu", "nho", "tu hao", "hanh dien", "quy", "trong tim", "luon luon", "nhung dua con", "con oi", "chau oi", "cau chuc"],
+    vi: ["thương", "yêu", "nhớ", "tự hào", "hãnh diện", "quý", "trong tim", "luôn luôn", "những đứa con", "con ơi", "cháu ơi", "cầu chúc"],
   },
   GREETING_FAMILY: {
     en: ["love", "dear", "hello", "good to", "glad", "happy", "proud", "my boys", "my girls", "kids"],
-    vi: ["thuong", "yeu", "chao", "vui", "mung", "con oi", "chau oi", "tu hao"],
+    vi: ["thương", "yêu", "chào", "vui", "mừng", "con ơi", "cháu ơi", "tự hào"],
   },
   THANKS: {
     en: ["thank", "grateful", "blessed", "lucky", "love", "proud"],
-    vi: ["cam on", "biet on", "may man", "thuong", "tu hao"],
+    vi: ["cảm ơn", "biết ơn", "may mắn", "thương", "tự hào"],
   },
   FAREWELL: {
     en: ["take care", "look after", "be good", "god bless", "bless", "goodbye", "good night", "love", "until", "see you"],
-    vi: ["giu gin", "bao trong", "giu suc khoe", "ngoan", "tam biet", "ngu ngon", "thuong", "yeu", "hen gap"],
+    vi: ["giữ gìn", "bảo trọng", "giữ sức khỏe", "ngoan", "tạm biệt", "ngủ ngon", "thương", "yêu", "hẹn gặp"],
   },
   ADVICE: {
     en: ["always", "never forget", "remember", "be kind", "be honest", "work hard", "family", "don't", "do not", "you should", "my advice", "learn", "patience"],
-    vi: ["phai", "nho", "dung bao gio", "dung quen", "gia dinh", "chiu kho", "hoc", "thuong nhau", "song", "kien nhan", "that tha"],
+    vi: ["phải", "nhớ", "đừng bao giờ", "đừng quên", "gia đình", "chịu khó", "học", "thương nhau", "sống", "kiên nhẫn", "thật thà"],
   },
 };
 
 /** Words for the listener's relation, as the person might have written them. */
 const RELATION_WORDS: Record<string, Lexicon> = {
-  child: { en: ["son", "daughter", "my boy", "my girl", "kids", "children", "my boys", "my girls"], vi: ["con oi", "cac con", "con trai", "con gai", "may dua", "con"] },
-  grandchild: { en: ["grandson", "granddaughter", "grandchild", "grandkids", "grandchildren"], vi: ["chau oi", "cac chau", "chau"] },
-  spouse: { en: ["my wife", "my husband", "darling", "sweetheart", "my love"], vi: ["em oi", "minh oi", "anh oi", "vo", "chong"] },
-  sibling: { en: ["brother", "sister"], vi: ["anh", "chi", "em"] },
+  child: { en: ["son", "daughter", "my boy", "my girl", "kids", "children", "my boys", "my girls"], vi: ["con ơi", "các con", "con trai", "con gái", "mấy đứa", "con"] },
+  grandchild: { en: ["grandson", "granddaughter", "grandchild", "grandkids", "grandchildren"], vi: ["cháu ơi", "các cháu", "cháu"] },
+  spouse: { en: ["my wife", "my husband", "darling", "sweetheart", "my love"], vi: ["em ơi", "mình ơi", "anh ơi", "vợ", "chồng"] },
+  sibling: { en: ["brother", "sister"], vi: ["anh", "chị", "em"] },
 };
 
 /** Sentences that would hurt a grieving listener out of context are skipped. */
 const AVOID: Lexicon = {
   en: ["died", "dying", "funeral", "cancer", "killed", "war", "angry", "hate", "divorce", "debt"],
-  vi: ["chet", "qua doi", "dam tang", "ung thu", "chien tranh", "gian", "ghet", "ly di", "no nan"],
+  vi: ["chết", "qua đời", "đám tang", "ung thư", "chiến tranh", "giận", "ghét", "ly dị", "nợ nần"],
 };
 
 /** Words added to the retrieval query so affectionate passages rank. */
@@ -68,13 +72,39 @@ const SENTENCE = /[^.!?…\n]+[.!?…]*/gu;
 const MIN_CHARS = 18;
 const MAX_CHARS = 240;
 
-function count(folded: string, words: readonly string[]): number {
+/** A word read right after one of these does not carry its feeling ("I do not remember", "tôi không nhớ", "chỉ nhớ"). */
+const NEGATION = "(?:not|n't|never|no|không|chẳng|chả|chưa|chỉ|khong|chang|chua)";
+
+function escape(word: string): string {
+  return word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Whole-word hits; with `negatable`, a hit preceded within two words by a negation does not count. */
+function count(text: string, words: readonly string[], negatable = false): number {
   let hits = 0;
   for (const word of words) {
-    const pattern = new RegExp(`(^|[^\\p{L}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}])`, "u");
-    if (pattern.test(folded)) hits += 1;
+    const hit = new RegExp(`(^|[^\\p{L}])${escape(word)}($|[^\\p{L}])`, "u");
+    if (!hit.test(text)) continue;
+    if (negatable) {
+      const negated = new RegExp(`(^|[^\\p{L}])${NEGATION}(?:[^\\p{L}]+\\p{L}+){0,1}[^\\p{L}]+${escape(word)}($|[^\\p{L}])`, "u");
+      const plain = new RegExp(`(^|[^\\p{L}])${escape(word)}($|[^\\p{L}])`, "gu");
+      const total = [...text.matchAll(plain)].length;
+      const negatedCount = [...text.matchAll(new RegExp(negated.source, "gu"))].length;
+      if (negatedCount >= total) continue;
+    }
+    hits += 1;
   }
   return hits;
+}
+
+/** Vietnamese diacritics (beyond plain Latin letters): a sentence without any was typed without accents. */
+const VI_MARKS = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/u;
+
+/** Hits for a lexicon: English on folded text, Vietnamese on accented text (folded when the sentence has no accents). */
+function countLexicon(quote: string, folded: string, lexicon: Lexicon, negatable = false): number {
+  const lower = quote.normalize("NFC").toLowerCase();
+  const vi = VI_MARKS.test(lower) ? count(lower, lexicon.vi, negatable) : count(folded, lexicon.vi.map((word) => fold(word)), negatable);
+  return count(folded, lexicon.en, negatable) + vi;
 }
 
 function sentences(text: string): Array<{ start: number; end: number }> {
@@ -121,11 +151,14 @@ export function pickWarmQuote(
     for (const span of sentences(unit.text)) {
       const quote = unit.text.slice(span.start, span.end);
       if (quote.length < MIN_CHARS || quote.length > MAX_CHARS) continue;
+      // A letter's greeting or sign-off ("My dear sister Bích,", "Thương,") is a heading, not something she said to
+      // the listener: a grief turn answered with it reads as a non-sequitur (talk QA 2026-12-13).
+      if (/[,:;\u2014\u2013-]\s*$/u.test(quote)) continue;
       const folded = fold(quote);
-      if (count(folded, [...AVOID.en, ...AVOID.vi]) > 0) continue;
-      const feel = count(folded, [...affect.en, ...affect.vi]);
+      if (countLexicon(quote, folded, AVOID) > 0) continue;
+      const feel = countLexicon(quote, folded, affect, true);
       if (feel === 0) continue;
-      const toListener = relationWords ? count(folded, [...relationWords.en, ...relationWords.vi]) : 0;
+      const toListener = relationWords ? countLexicon(quote, folded, relationWords) : 0;
       const language = unit.language === "vi" || unit.language === "en" ? unit.language : null;
       const sameLanguage = language === null || language === input.locale ? 0.5 : 0;
       // Small rank bonus keeps retrieval order meaningful between equally warm sentences.

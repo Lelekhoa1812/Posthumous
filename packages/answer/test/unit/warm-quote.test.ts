@@ -39,6 +39,20 @@ describe("pickWarmQuote", () => {
     expect(pickWarmQuote([contributor, painful], { reason: "GRIEF", locale: "en", viewerRelation: null })).toBeNull();
   });
 
+  it("does not read nhỏ (small) or a negated nhớ / remember as affection (talk QA 2026-12-13)", () => {
+    const wedding = unit("Hôm qua, ngày 21 tháng 3 năm 1981, tôi cưới Phạm Đức Hòa tại một hội quán nhỏ ở Footscray.", { language: "vi" });
+    const airport = unit("Tôi không nhớ ngày tôi xuống sân bay. Tôi chỉ nhớ tháng.", { language: "vi" });
+    const month = unit("I do not remember the month I started teaching.");
+    expect(pickWarmQuote([wedding, airport, month], { reason: "GRIEF", locale: "vi", viewerRelation: "child" })).toBeNull();
+  });
+
+  it("still finds nhớ that means missing someone, and unaccented Vietnamese", () => {
+    const miss = unit("Mẹ nhớ các con nhiều lắm.", { language: "vi" });
+    expect(pickWarmQuote([miss], { reason: "GRIEF", locale: "vi", viewerRelation: "child" })?.quote).toBe("Mẹ nhớ các con nhiều lắm.");
+    const plain = unit("Me thuong cac con nhieu lam.", { language: "vi" });
+    expect(pickWarmQuote([plain], { reason: "GRIEF", locale: "vi", viewerRelation: "child" })?.quote).toBe("Me thuong cac con nhieu lam.");
+  });
+
   it("returns null when the record holds no warm words", () => {
     expect(pickWarmQuote([unit("The engine was a Rolls-Royce Merlin with two stages.")], { reason: "GRIEF", locale: "en", viewerRelation: null })).toBeNull();
   });
@@ -87,5 +101,9 @@ describe("warm routing", () => {
   });
   it.each(["When did you meet Mum?", "Ba sinh năm nào?", "What did you love about flying?"])("%s stays an archive question", (text) => {
     expect(warm(text).kind).not.toBe("WARM");
+  });
+  it("never offers a letter greeting or sign-off as the warm line (talk QA 2026-12-13)", () => {
+    const greeting = unit("My dear sister Bích,\nThe garden is full of lemons this year.");
+    expect(pickWarmQuote([greeting], { reason: "GRIEF", locale: "vi", viewerRelation: "sibling" })).toBeNull();
   });
 });

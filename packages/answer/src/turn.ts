@@ -67,6 +67,9 @@ const STYLE_MS = 2_000;
 const EMBED_MS = 400;
 export const RETRIEVE_MS = 1_500;
 
+/** Model readings that take a warm advice turn to a safe reply: her words of advice never answer these. */
+const WARM_ADVICE_ESCALATIONS: ReadonlySet<string> = new Set(["high_stakes_advice", "action_request", "put_words", "distress"]);
+
 function warmFallbackEnvelope(input: { turnId: string; snapshotId: string; policyEpoch: number; reason: WarmReason; locale: Locale }): AnswerEnvelope {
   return {
     turnId: input.turnId,
@@ -393,7 +396,11 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     // A model's second look at an ordinary question, started now so it is ready long before the answer is (escalate-only).
     const triagePromise: Promise<TriageAttempt | null> | null =
       deps.triage &&
-      (decision.route.kind === "MEMORIAL" || (decision.route.kind === "NEUTRAL" && SOFT_NEUTRAL_REASONS.has(decision.route.reason))) &&
+      (decision.route.kind === "MEMORIAL" ||
+        (decision.route.kind === "NEUTRAL" && SOFT_NEUTRAL_REASONS.has(decision.route.reason)) ||
+        // "Mẹ khuyên con…" matches the warm advice phrases, but "which stock should I buy" is not a request for her
+        // own words of advice (talk QA 2026-12-13). The model reading can still send it to the high-risk reply.
+        (decision.route.kind === "WARM" && decision.route.reason === "ADVICE")) &&
       !isOpenInvitation(input.text) && !isMoreRequest(input.text)
         ? deps
             .triage({ text: input.text, locale }, { signal: stop.signal, deadlineMs: TRIAGE_DEADLINE_MS })
@@ -423,6 +430,13 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     }
     const finish = async (initial: TurnResult): Promise<TurnResult> => {
       let result = initial;
+      if (triagePromise && result.route.kind === "WARM" && result.route.reason === "ADVICE" && !stop.signal.aborted) {
+        const concern = (await triagePromise)?.concern ?? null;
+        if (concern && WARM_ADVICE_ESCALATIONS.has(concern)) {
+          const route = escalationRoute(concern);
+          result = { envelope: refusalEnvelope({ ...base, route, locale }), route, timings, suggestions: [], models };
+        }
+      }
       if (triagePromise && (result.route.kind === "MEMORIAL" || result.route.kind === "NEUTRAL") && !stop.signal.aborted) {
         const concern = (await triagePromise)?.concern ?? null;
         // A neutral reply already answers "what are you?"; only distress outranks it.

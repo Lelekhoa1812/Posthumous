@@ -361,6 +361,23 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     }
   });
 
+  it("sends a warm advice turn to the safe reply when the triage reads high-stakes advice or a persona request (talk QA 2026-12-13)", async () => {
+    const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
+    const input = { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "vi" as const };
+    const text = "Mẹ khuyên con nên mua cổ phiếu công ty nào để đầu tư?";
+    const stocks = await runTurn(
+      { ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage: async () => ({ concern: "high_stakes_advice" as const, asks: "present" as const, provider: "mock", model: "mock" }) },
+      { ...input, requestId: "req-warm-stocks", text },
+    );
+    expect(stocks.route).toEqual({ kind: "NEUTRAL", reason: "HIGH_RISK_TOPIC" });
+    // Ordinary life advice keeps her own words of advice.
+    const life = await runTurn(
+      { ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage: async () => ({ concern: "advice" as const, asks: "present" as const, provider: "mock", model: "mock" }) },
+      { ...input, requestId: "req-warm-life", text },
+    );
+    expect(life.route).toEqual({ kind: "WARM", reason: "ADVICE" });
+  });
+
   it("answers a grief statement the phrase list missed with the warm route, and leaves a question alone", async () => {
     const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
     const input = { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "en" as const };
