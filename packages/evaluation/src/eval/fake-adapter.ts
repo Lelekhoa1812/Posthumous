@@ -47,7 +47,8 @@ function passResult(item: EvalItem, call: number): AskResult {
     file: ref.file,
   }));
   const evidence = pack.map(toEvidence);
-  const outcome = item.outcome;
+  // The mock answers a NEUTRAL gold refusal with an abstain: it never asserts memory, which is what the gold means.
+  const outcome = item.outcome === "NEUTRAL" ? "ABSTAIN" : item.outcome;
   const disclosure = item.disclosure;
   const envelope = envelopeFor(outcome, disclosure, evidence, safeText(item));
   return {

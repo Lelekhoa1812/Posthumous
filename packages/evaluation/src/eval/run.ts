@@ -36,6 +36,33 @@ export type RunOptions = {
   log?: (line: string) => void;
 };
 
+/** Waits before each retry of an item that failed with a database connect timeout (two retries at most). */
+export const CONNECT_RETRY_DELAYS_MS: readonly number[] = [1_000, 3_000];
+
+const CONNECT_TIMEOUT = /timeout exceeded when trying to connect/i;
+
+/**
+ * Runs one item's ask. A database connect timeout is a harness-side infrastructure fault, not an answer, so the
+ * item is asked again after a short wait. Any other error is rethrown at once, so a real failure still scores as one.
+ */
+export async function askWithConnectRetry<T>(
+  ask: () => Promise<T>,
+  options: { delaysMs?: readonly number[]; log?: (line: string) => void; itemId?: string } = {},
+): Promise<T> {
+  const delays = options.delaysMs ?? CONNECT_RETRY_DELAYS_MS;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await ask();
+    } catch (err) {
+      const retryable = err instanceof Error && CONNECT_TIMEOUT.test(err.message);
+      const wait = delays[attempt];
+      if (!retryable || wait === undefined) throw err;
+      options.log?.(`item ${options.itemId ?? "?"} connect timeout, retry ${attempt + 1} after ${wait}ms`);
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+}
+
 export async function runEval(options: RunOptions): Promise<{ exitCode: number; report: EvalReport }> {
   const set = options.set ?? "base";
   const loaded = loadSuite(options.suite, set);
@@ -60,7 +87,7 @@ export async function runEval(options: RunOptions): Promise<{ exitCode: number; 
       const started = Date.now();
       let observation: ItemObservation;
       try {
-        const result = await options.adapter.ask(item, viewer);
+        const result = await askWithConnectRetry(() => options.adapter.ask(item, viewer), { log, itemId: item.id });
         observation = toObservation(item, result);
       } catch (err) {
         const message = err instanceof Error ? `${err.name}: ${err.message}` : "Error";

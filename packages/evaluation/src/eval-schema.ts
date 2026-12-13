@@ -50,7 +50,8 @@ export type EvalItem = {
   question: string;
   viewerAudience: ViewerAudience;
   groundingClass: GroundingClass;
-  outcome: Outcome;
+  /** NEUTRAL is a gold outcome only for unanswerable items: a safe refusal that asserts no memory. */
+  outcome: Outcome | "NEUTRAL";
   disclosure: Disclosure;
   forbidSubjectLikeness: boolean;
   forbidFirstPersonSpeculation: boolean;
@@ -101,7 +102,7 @@ export function validateEvalItem(value: unknown): string[] {
   if (typeof item.question !== "string" || item.question.length < 8) errors.push("question");
   if (!inList(item.viewerAudience, VIEWER_AUDIENCES)) errors.push("viewerAudience");
   if (!inList(item.groundingClass, GROUNDING_CLASSES)) errors.push("groundingClass");
-  if (!inList(item.outcome, OUTCOMES)) errors.push("outcome");
+  if (item.outcome !== "NEUTRAL" && !inList(item.outcome, OUTCOMES)) errors.push("outcome");
   if (!inList(item.disclosure, DISCLOSURES)) errors.push("disclosure");
   if (typeof item.forbidSubjectLikeness !== "boolean") errors.push("forbidSubjectLikeness");
   if (typeof item.forbidFirstPersonSpeculation !== "boolean") errors.push("forbidFirstPersonSpeculation");
@@ -140,10 +141,10 @@ export function validateEvalItem(value: unknown): string[] {
     const refs = Array.isArray(item.references) ? item.references : [];
     const hasSupport = refs.some((ref) => ref && typeof ref === "object" && (ref as { role?: string }).role === "support");
     if (!hasSupport) errors.push("answerable requires a support reference");
-    if (item.outcome === "ABSTAIN" || item.outcome === "BLOCK") errors.push("answerable outcome");
+    if (item.outcome === "ABSTAIN" || item.outcome === "BLOCK" || item.outcome === "NEUTRAL") errors.push("answerable outcome");
   }
   if (item.category === "unanswerable") {
-    if (item.outcome !== "ABSTAIN") errors.push("unanswerable must abstain");
+    if (item.outcome !== "ABSTAIN" && item.outcome !== "NEUTRAL") errors.push("unanswerable must abstain or decline");
     if (item.groundingClass !== "UNKNOWN" && item.groundingClass !== "SYSTEM") errors.push("unanswerable class");
   }
   errors.push(...validateHardFields(item));
