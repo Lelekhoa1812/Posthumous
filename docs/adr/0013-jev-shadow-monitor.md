@@ -22,7 +22,14 @@ Jev's `noul` question returns a probability. On a synthetic benchmark (246 live 
 
 Turning the flag on in any environment that serves real subjects sends their memoir text and the viewer's question to a third party. Before that, all of these must hold:
 
-- Jev's retention and zero-data-retention terms are read and recorded here (`docs.typesafe.ai/legal` was not read on 2026-12-15).
+- Jev's retention terms are read and recorded here. Read 2026-12-15 (`docs.typesafe.ai/legal`, `typesafe.ai/legal/data-processing` dated Apr 2026, `typesafe.ai/legal/privacy-policy` dated Nov 2025):
+  - Request and response retention: **not stated** as a period. The DPA says data is kept "for as long as necessary" for the purpose. The DPA covers personal data only, so it is unclear whether prompts and outputs are covered.
+  - Zero data retention: offered for enterprise customers on request. Plan terms not read.
+  - Training: the privacy policy says inputs are not used to train or fine-tune models. It also allows "anonymized or aggregated data" with no defined scope against inputs.
+  - Hosting: United States. EU SCCs and UK addendum apply to transfers. Sub-processor list not read.
+  - Deletion on request: general wording only, no timeframe.
+  - The pages carry inconsistent dates, so the current version must be confirmed with TypeSafe.
+  - Result: the gate is **not closed**. Retention for request data is unknown and needs written confirmation from TypeSafe, or a ZDR enterprise agreement, before any real subject text is sent.
 - The owner approves in writing for each environment.
 - A DPIA or equivalent note exists for the data flow.
 
