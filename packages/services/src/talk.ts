@@ -16,6 +16,8 @@ import {
   type OutputLine,
   type RetrieveFn,
   suggestFromTitles,
+  jevShadowConfig,
+  startJevShadow,
 } from "@posthumous/answer";
 import {
   TALK_RESTORE_LIMIT,
@@ -1304,6 +1306,8 @@ export async function runTalkTurn(
       },
     );
     if (opts?.signal?.aborted || result.cancelled) throw new ServiceError("conflict", "turn_cancelled");
+    // Jev shadow monitor: off unless JEV_SHADOW_ENABLED=true. Fire and forget; it never changes the answer.
+    startJevShadow(jevShadowConfig(process.env as Record<string, string>), validated.text, result.envelope.utterances);
     const hasListeners = Boolean(opts?.onEvent || opts?.onLine);
     const emitLine = (emittedTurnId: string, index: number, line: TalkViewLine) => {
       const payload: TalkLinePayload = { turnId: emittedTurnId, index, line };
