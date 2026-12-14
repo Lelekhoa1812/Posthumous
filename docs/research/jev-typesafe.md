@@ -40,6 +40,41 @@ I scored all 139 DIRECT and CORROBORATED citations from the last full VI run on 
 
 Conclusion: the strict wording does not match what gold means. Gold spans support a statement, and many correct citations give background for an answer rather than answering the question word for word. **Jev is not calibrated as a pass/fail gate for the current citation model.** A gate would fail nearly half of correct answers.
 
+## Systematic benchmark (added 2026-12-15, live Jev, fictional fixtures only)
+
+Labelled set from `packages/evaluation/fixtures/eval/hard.vi.jsonl`: for each ANSWER item, the question paired with its first gold span (positive, n=123) and with a gold span from a different question (negative, n=123). Question instruction: "Does this text directly answer this question ... Answer no if it only mentions a related or earlier event, or a different fact." Run twice, four concurrent calls, nothing retried.
+
+| Metric | Run 1 | Run 2 |
+|---|---|---|
+| ROC AUC | 0.946 | 0.942 |
+| Accuracy at 0.5 | 0.764 | 0.756 |
+| Latency p50 / p95 | 223 / 317 ms | 239 / 412 ms |
+| Errors | 0 of 246 | 0 of 246 |
+| Input tokens per call | 321 | 321 |
+| Run-to-run score difference | mean 0.014, max 0.09 | |
+
+Positives scored mean 0.53 and negatives 0.10. Negatives were cross-question spans, which are easy: this AUC is an upper bound, not a measure for hard negatives.
+
+Flag thresholds (flag if score below the value):
+
+| Threshold | Positives wrongly flagged (run 1) | Negatives caught (run 1) |
+|---|---|---|
+| 0.15 | 11% | 88% |
+| 0.20 | 20% | 94% |
+| 0.30 | 30% | 96% |
+
+On the real citations from run 4 (n=139), threshold 0.15 flagged 24, of which 20 were in gold.
+
+Defect check: the five abstention-defect propositions from the last runs (ut-07 lemon-tree planting, ut-25 and mt-03-t2 2006 visit) scored 0.09 to 0.12, which falls below the 0.15 threshold.
+
+Reading:
+- Jev ranks "answers this question" versus "related event" well on this set, with no errors and stable repeats.
+- It is not calibrated at 0.5. The best single use is a flag below about 0.15 that sends a citation to review.
+- Expected false flags on real citations are about 14%, so the flag must not reject an answer on its own.
+- The benchmark uses synthetic data only. Hard negatives and real subject text have not been tested.
+
+Best fit now: a shadow monitor that logs the score and the flag for each planned citation and changes no answer. Next are the router adapter and an ADR. Real subject text stays out until the retention terms are read and the owner approves.
+
 ## Where Jev could fit (ranked)
 
 1. **Shadow-mode question-relevance check** (lowest risk, recommended first). Run Jev on each planned proposition with the question and the cited sentence, log the score only, and do not change any answer. Measure separation against the gold labels and the four known bad items (ut-07, ut-25, mt-03-t2, mt-10-t4) over repeats before any gating decision. Needs the privacy decision below.
