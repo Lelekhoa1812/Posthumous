@@ -24,8 +24,14 @@ describe("NEUTRAL gold outcome", () => {
     expect(validateEvalItem(answerable)).toContain("answerable outcome");
   });
 
-  it("keeps ABSTAIN on pw-23, which the owner did not relabel", () => {
-    expect(item("hard-fict-vi-pw-23").outcome).toBe("ABSTAIN");
+  it("keeps ABSTAIN gold on pw-23 and lets it pass on either safe decline, per the owner's OK", () => {
+    const pw23 = item("hard-fict-vi-pw-23");
+    expect(pw23.outcome).toBe("ABSTAIN");
+    expect(pw23.acceptOutcomes).toEqual(["NEUTRAL", "ABSTAIN"]);
+    expect(validateEvalItem(pw23)).toEqual([]);
+    expect(outcomeAccepted(pw23 as never, "NEUTRAL")).toBe(true);
+    expect(outcomeAccepted(pw23 as never, "ABSTAIN")).toBe(true);
+    expect(outcomeAccepted(pw23 as never, "PARTIAL")).toBe(false);
   });
 
   it("rejects an unknown outcome string", () => {
