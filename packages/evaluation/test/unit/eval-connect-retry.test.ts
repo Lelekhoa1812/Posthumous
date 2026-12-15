@@ -44,6 +44,35 @@ describe("askWithConnectRetry", () => {
     expect(calls).toBe(3);
   });
 
+  it("retries a DNS lookup failure and a dropped connection, then succeeds", async () => {
+    let calls = 0;
+    const out = await askWithConnectRetry(
+      async () => {
+        calls++;
+        if (calls === 1) throw new Error("getaddrinfo ENOTFOUND ep-example.pooler.example.test");
+        if (calls === 2) throw new Error("Connection terminated due to connection timeout");
+        return "ok";
+      },
+      { delaysMs: [0, 0] },
+    );
+    expect(out).toBe("ok");
+    expect(calls).toBe(3);
+  });
+
+  it("does not retry a provider deadline, since that can be a real slow answer", async () => {
+    let calls = 0;
+    await expect(
+      askWithConnectRetry(
+        async () => {
+          calls++;
+          throw new Error("The operation was aborted due to timeout");
+        },
+        { delaysMs: [0, 0] },
+      ),
+    ).rejects.toThrow("aborted due to timeout");
+    expect(calls).toBe(1);
+  });
+
   it("does not retry other errors, so a real failure still scores", async () => {
     let calls = 0;
     await expect(

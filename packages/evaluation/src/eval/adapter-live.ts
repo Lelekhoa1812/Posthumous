@@ -33,6 +33,25 @@ const DIAGNOSTIC: TurnDeadlines = { planMs: 120_000, repairMs: 180_000, entailMs
  * Stage latency is still recorded per item and judged by the latency gates, which this allowance does not excuse.
  */
 /** A positive millisecond count from the environment, else the fallback. */
+// Connection-level failures to the eval database. A run that hits one retries the step after a pool reset, so one
+// dropped connection does not end a multi-hour repeat. Other errors are thrown at once.
+const CONNECTION_ERROR = /timeout exceeded when trying to connect|Connection terminated|connection timeout|EADDRNOTAVAIL|ECONNRESET|ETIMEDOUT|ECONNREFUSED|ENOTFOUND|EAI_AGAIN/i;
+
+async function withConnectionRetry<T>(label: string, run: () => Promise<T>, log: (line: string) => void, attempts = 3): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (attempt >= attempts || !CONNECTION_ERROR.test(message)) throw error;
+      log(`${label} attempt ${attempt} hit a connection error; resetting the pool and retrying`);
+      const db = await import("@posthumous/db");
+      await db.closeDb();
+      await new Promise((resolve) => setTimeout(resolve, 2_000 * attempt));
+    }
+  }
+}
+
 function positiveMs(raw: string | undefined, fallback: number): number {
   const value = Number(raw);
   return raw !== undefined && Number.isFinite(value) && value > 0 ? value : fallback;
@@ -121,9 +140,12 @@ export function livePipelineAdapter(options: LiveOptions): PipelineAdapter {
           return null;
         }
       };
-      loaded = await loadEvalCorpus({ suite, router, embed, log });
+      const corpusRouter: Router = router;
+      loaded = await withConnectionRetry("corpus load", () => loadEvalCorpus({ suite, router: corpusRouter, embed, log }), log);
       sessions = new Map();
-      probes = await runProbes(db, loaded, router, options.mode, log);
+      const probeCorpus: LoadedCorpus = loaded;
+      const probeRouter: Router = router;
+      probes = await withConnectionRetry("existence probes", () => runProbes(db, probeCorpus, probeRouter, options.mode, log), log);
       log(`prepared ${suite} mode ${options.mode} deadlines ${JSON.stringify(options.mode === "diagnostic" ? DIAGNOSTIC : productDeadlines())}`);
       return { subjectId: loaded.subjectId, snapshotId: loaded.snapshotId, viewers: loaded.viewers };
     },

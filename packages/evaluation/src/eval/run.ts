@@ -39,7 +39,9 @@ export type RunOptions = {
 /** Waits before each retry of an item that failed with a database connect timeout (two retries at most). */
 export const CONNECT_RETRY_DELAYS_MS: readonly number[] = [1_000, 3_000];
 
-const CONNECT_TIMEOUT = /timeout exceeded when trying to connect/i;
+// Infrastructure faults to the database, retried per item: pool connect timeout, DNS lookup failures, socket resets
+// and drops. Provider deadlines (AbortSignal timeouts) are not matched here: they can be real slow answers.
+const CONNECT_TIMEOUT = /timeout exceeded when trying to connect|connect timeout|Connection terminated|Client has encountered a connection error|not queryable|getaddrinfo (ENOTFOUND|EAI_AGAIN)|EAI_AGAIN|ENOTFOUND|EADDRNOTAVAIL|ECONNRESET|ETIMEDOUT|ECONNREFUSED/i;
 
 /**
  * Runs one item's ask. A database connect timeout is a harness-side infrastructure fault, not an answer, so the
