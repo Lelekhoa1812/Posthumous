@@ -16,7 +16,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | Upstash Redis | REST + EVAL work | probe |
 | MongoDB Atlas | M0, Atlas 8.0; app user `posthumous_app` readWrite on `posthumous` only; other databases denied | driver probe |
 | Neon Auth | Enabled on the production branch; EdDSA JWT, 15 min; no MFA; shared SMTP dev-only | console + docs |
-| Vercel | CLI 54.6.1, team `lelekhoa1812s-projects`; project `posthumous` `prj_m8dnDFtPP0X6rFH1JyuHKmnm92cO`; root `apps/web`; Node 22.x; region `cle1`; Hobby | project API + preview `/api/health` and `/api/ready` |
+| Vercel | Migrated 2026-12-14 from the out-of-credit team to team `liam-4657`; project `posthumous` `prj_rV8g2kHLlC5Qj1skmzrLmegdXFHj`; root `apps/web`; Node 26.x; region `cle1` (from `vercel.ts`); Hobby. Production `https://posthumous-liam-4657.vercel.app`: `/api/health` ok, `/api/ready` ok on all five checks (Mongo about 2 s). Vercel Authentication protects previews only. Env: 60 keys pushed to production and to preview from local `.env`; `NEON_POSTGRES_URL_TEST` excluded; preview `MONGODB_DB=posthumous_preview`. Git not yet connected; deploys are manual `--archive=tgz` exports of `HEAD` | CLI 69.1.0 `vercel project inspect`, `vercel env ls`, public `curl` of `/api/health` and `/api/ready` |
 
 ## Tasks
 
@@ -131,6 +131,10 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | No identity/death/executor verification service | Memorial activation | Manual two-approval authority case; production activation BLOCKED |
 | No avatar provider contract | B07 synthetic avatar | ADR 0005 exit criteria (voice resolved by ADR 0007 amendment 1) |
 | Shared SMTP dev-only | Real-user sign-up | Configure custom SMTP in Neon Auth |
+| Vercel Git not connected to `posthumous` (owner decision 2026-12-14: manual deploy is fine) | Auto-deploy on push to `main` is off; deploys are manual `vercel deploy --archive=tgz` plus `vercel promote` | Accepted. Connecting needs a GitHub login connection on `liam-4657` (CLI returned 400 on 2026-12-14). Revisit only if the owner asks for auto-deploy |
+| Vercel automation bypass secret on `posthumous` | Preview access bypass left from a smoke test | Revoke in Settings → Deployment Protection |
+| Atlas: `posthumous_app` lacks readWrite on `posthumous_preview` | Preview Mongo readiness check | Grant the role in Atlas, or keep preview Mongo red |
+| Preview uses production Postgres (owner choice, 2026-12-14) | Preview writes reach production data | Point preview `NEON_POSTGRES_URL` at the test branch |
 
 ## Residual risks
 
