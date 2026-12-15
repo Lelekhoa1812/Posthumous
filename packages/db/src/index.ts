@@ -37,10 +37,18 @@ export function getPool(): pg.Pool {
       connectionString,
       max: Number(process.env.PG_POOL_MAX ?? 5),
       idleTimeoutMillis: 5_000,
-      connectionTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 30_000,
     });
     pool.on("error", () => {
       /* idle client errors are recycled by the pool */
+    });
+    // A client checked out for a query emits its own 'error' (e.g. a dropped TLS socket). With no listener on
+    // that client, Node treats it as unhandled and kills the process. The query in flight rejects with the same
+    // error, so the caller still sees the failure.
+    pool.on("connect", (client) => {
+      client.on("error", () => {
+        /* surfaced through the rejected query */
+      });
     });
   }
   return pool;
