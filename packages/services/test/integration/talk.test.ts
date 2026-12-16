@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Router, Reply } from "@posthumous/router";
 
 const testUrl = process.env.NEON_POSTGRES_URL_TEST;
@@ -260,6 +260,9 @@ describe.skipIf(!runIntegration)("talk room on the test branch", () => {
     );
   }, 120_000);
 
+  // Put the real clock back after the test that pins it.
+  afterEach(() => services.resetSpeculationForTests());
+
   afterAll(async () => {
     if (!db || !subjectId) return;
     const { sql, withOwner } = db;
@@ -345,7 +348,10 @@ describe.skipIf(!runIntegration)("talk room on the test branch", () => {
   });
 
   it("plans during the end-of-turn pause and the real turn reuses that plan (C-G14)", async () => {
-    services.resetSpeculationForTests();
+    // This test is about reuse. The 12 s expiry has its own unit test (talk-speculate.test.ts), and on a runner far from the
+    // database (US runner, Singapore project) a real turn reaches the lookup after the TTL, so pin the clock here.
+    const pinned = Date.now();
+    services.resetSpeculationForTests(() => pinned);
     const opened = await services.openTalk({ accountId: owner }, subjectId, { locale: "en" });
     const pending: Promise<unknown>[] = [];
     const partial = QUESTION.toLowerCase();
