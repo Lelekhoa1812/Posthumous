@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { catalogTexts, extractQuery, highRiskSpeech, loadApprovedStyle, retrieve, reviewBlock, runTurn, startConversation, translateQuote, triageTurn, type TurnDeadlines } from "@posthumous/answer";
 import type { Router } from "@posthumous/router";
-import { MemoryStateStore, createRouter, scrubKeys } from "@posthumous/router";
+import { MemoryStateStore, ROLE_PLANS, createRouter, scrubKeys, type ProviderLeg } from "@posthumous/router";
 import type { Run } from "@posthumous/runtime";
 import type { EvalItem } from "../eval-schema";
 import type { AskResult, ExistenceProbe, PipelineAdapter, SuiteName } from "./adapter";
@@ -19,6 +19,47 @@ import { bindTestBranch } from "./env";
 import { evalLeases } from "./memory-lease";
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
+/**
+ * EVAL_PLANNER_VARIANT changes the answer_plan fallback for an A/B run in this process only. Unset keeps production.
+ * glm-only: no second NIM leg, so a slow GLM is waited for until the plan deadline.
+ * super-rescue: the rescue leg tries the 120b super model before lightning.
+ * only-glm, only-lightning, only-super: that one NIM model plans every item, so its plan quality is measured without
+ * the queue luck that decides which leg answers first in a race.
+ */
+function applyPlannerVariant(name: string | undefined): void {
+  if (!name || name === "base") return;
+  const plan = ROLE_PLANS.answer_plan as unknown as { legs: ProviderLeg[]; rescueMs?: number };
+  if (name === "glm-only") {
+    plan.legs = plan.legs.filter((leg) => !(leg.provider === "nim" && leg.chain.includes("nvidia/nemotron-3.5-lightning-30b-a3b")));
+    delete plan.rescueMs;
+    console.log("planner variant glm-only");
+    return;
+  }
+  if (name === "super-rescue") {
+    plan.legs = plan.legs.map((leg) =>
+      leg.provider === "nim" && leg.chain.includes("nvidia/nemotron-3.5-lightning-30b-a3b")
+        ? { ...leg, chain: ["nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3.5-bolt-e4b"] }
+        : leg,
+    );
+    console.log("planner variant super-rescue");
+    return;
+  }
+  const only: Record<string, string> = {
+    "only-glm": "z-ai/glm-5.3-flash",
+    "only-lightning": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "only-super": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+  };
+  const model = only[name];
+  if (model) {
+    plan.legs = [{ provider: "nim", chain: [model] }];
+    delete (plan as { hedgeMs?: number }).hedgeMs;
+    delete plan.rescueMs;
+    console.log(`planner variant ${name}`);
+    return;
+  }
+  throw new Error(`EVAL_PLANNER_VARIANT: unknown variant ${name}`);
+}
+
 const DIAGNOSTIC: TurnDeadlines = { planMs: 120_000, repairMs: 180_000, entailMs: 90_000, styleMs: 120_000, embedMs: 60_000, retrieveMs: 60_000 };
 
 /**
@@ -130,6 +171,7 @@ export function livePipelineAdapter(options: LiveOptions): PipelineAdapter {
         process.on("exit", () => console.log(`http-stats ${JSON.stringify(Object.fromEntries([...stats].sort()))}`));
       }
       const env = process.env as Record<string, string>;
+      applyPlannerVariant(env.EVAL_PLANNER_VARIANT);
       router = createRouter({ store: new MemoryStateStore(`eval-${suite}-${options.mode}`), env, fetch });
       const embed = memory.routerEmbedder({ store: new MemoryStateStore(`eval-embed-${suite}`), env, fetch });
       embedQuery = async (text) => {

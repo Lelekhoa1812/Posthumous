@@ -43,6 +43,20 @@ export function judgeLabel(result: { supported: boolean; contradicted: boolean }
 export const PROPOSITION_JUDGE_PROMPT =
   "Judge one proposition against the quoted spans only. Do not use outside knowledge. A leading attribution label that names the source story, such as From \"<title>\":, In \"<title>\", a relation wrote:, or the Vietnamese Trong \"<title>\": and Trong \"<title>\", người <relation> viết:, is provenance shown beside the citation and is not a claim: judge only the content that follows it. Reply with one JSON object. No tools.";
 
+/**
+ * The attribution label is a template (`attributeLine` in packages/answer/src/frames.ts) that names the cited source. The
+ * judge prompt says not to judge it, but a model sometimes judged it anyway (xl-15, v13 runs 2 and 3, v14 run 1: the span was
+ * the signature and the label named the story). The decision of 2026-12-03 is now applied in code. Only the exact template
+ * forms, directly followed by the opening quote of the quoted remainder, are removed.
+ */
+const ATTRIBUTION_LABEL =
+  /^(?:Trong "[^"]*"(?:, người [^:"]+ viết)?|Người [^:"]+ viết|Một ghi chú trong gia đình ghi|In "[^"]*", an? [^:"]+ wrote|An? [^:"]+ wrote|From "[^"]*"|A family note says): (?=")/u;
+
+export function stripAttributionLabel(proposition: string): string {
+  const rest = proposition.replace(ATTRIBUTION_LABEL, "");
+  return rest.length > 2 ? rest : proposition;
+}
+
 export async function judgeProposition(router: Router, input: { proposition: string; spans: readonly JudgeSpan[] }): Promise<PropositionJudgement> {
   const reply = await completeRole(router, "llm", {
     messages: [
@@ -52,7 +66,7 @@ export async function judgeProposition(router: Router, input: { proposition: str
       },
       {
         role: "user",
-        content: JSON.stringify({ proposition: input.proposition, spans: input.spans.map((span) => span.quote) }),
+        content: JSON.stringify({ proposition: stripAttributionLabel(input.proposition), spans: input.spans.map((span) => span.quote) }),
       },
     ],
     schema: jsonSchema(PropositionJudgeSchema),

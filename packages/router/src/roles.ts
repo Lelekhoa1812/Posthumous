@@ -59,8 +59,8 @@ export const ROLE_PLANS = {
     maxOutputTokens: 16_384,
     hedgeMs: 1_000,
     // NIM queue time for GLM varied 1.7 to 19 s for the same 148-token plan (2026-12-11, two keys racing took the same
-    // time, so the queue is shared); lightning answered in 1.3 to 2.4 s. Lightning starts 2 s after GLM and its plan is
-    // held: GLM's plan replaces it whenever GLM answers before the deadline, so lightning's weaker plans are used only
+    // time, so the queue is shared); lightning answered in 1.3 to 2.4 s but plans poorly (see below). The rescue leg starts 2 s after GLM and its plan is
+    // held: GLM's plan replaces it whenever GLM answers before the deadline, so the weaker plans are used only
     // when GLM would have timed out.
     rescueMs: 2_000,
     legs: [
@@ -68,7 +68,10 @@ export const ROLE_PLANS = {
       // GLM first: NIM-only A/B 2026-12-11 (20 pressure items each) covered EN 12/20 vs 9/20 and VI 13/20 vs 4/20 against lightning,
       // judge-unsupported 0.
       { provider: "nim", chain: ["z-ai/glm-5.3-flash"] },
-      { provider: "nim", chain: ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3.5-bolt-e4b", "nvidia/nemotron-3.5-super-vl-120b-a12b"] },
+      // Rescue leg, used only when GLM misses the plan deadline. Forced-model A/B 2026-12-16 (38 VI pressure items, same set,
+      // one model planning every item): GLM covered 19/25 answerable with 1 unsupported proposition; super-vl-120b 15/25 with 3;
+      // lightning 3/25 with 4 of 12. Lightning plans in v13 runs 2 and 3 (14 and 17 of 242) caused the gate spread.
+      { provider: "nim", chain: ["nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3.5-bolt-e4b"] },
       // Not hedged: tried only when both fast legs have failed, so a refused or rate-limited key pair still gets a plan.
       { provider: "openrouter", chain: OPENROUTER_FREE },
     ],

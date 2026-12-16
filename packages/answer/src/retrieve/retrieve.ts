@@ -534,6 +534,24 @@ function sideClaim(row: ConflictJson, side: "a" | "b"): ClaimRow {
 }
 
 /** Unit rows, segments, assets, claims, evidence and visible conflicts. One statement. RLS applies to every read. */
+/**
+ * Egress: hydration used `row_to_json`, which repeats every column name in every row. On a 50-unit pack the key names
+ * and quoting were about half of the 51 KB sent per turn. Rows now travel as arrays in the column order below and are
+ * rebuilt into the same objects here. Add a column to a list and to its CTE together.
+ */
+export const HYDRATE_UNIT_COLS = ["id", "unit_kind", "source_segment_ids", "claim_ids", "text", "context_header", "language", "time_from", "time_to", "authored_by_subject"] as const;
+export const HYDRATE_SEGMENT_COLS = ["id", "native_text", "context_header", "version", "asset_id", "authored_by_subject", "start_ms", "end_ms"] as const;
+export const HYDRATE_ASSET_COLS = ["id", "source_date_text", "source_date_from", "source_date_to", "metadata_json"] as const;
+export const HYDRATE_CLAIM_COLS = ["id", "statement", "predicate", "polarity", "modality", "sensitivity", "assertion_kind"] as const;
+
+export function rowArray(alias: string, cols: readonly string[]) {
+  return sql.raw(`json_build_array(${cols.map((col) => `${alias}.${col}`).join(", ")})`);
+}
+
+export function objectsFrom<T>(cols: readonly string[], rows: unknown[][] | null | undefined): T[] {
+  return (rows ?? []).map((row) => Object.fromEntries(cols.map((col, index) => [col, row[index]])) as T);
+}
+
 async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promise<Hydration> {
   const hasHeader = await hasContextHeaderColumns(tx);
   const headerCol = hasHeader ? sql.raw("context_header") : sql.raw("null::text as context_header");
@@ -605,7 +623,14 @@ async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promi
         and review_state = 'APPROVED'
     ),
     asset_rows as (
-      select a.id, a.source_date_text, a.source_date_from, a.source_date_to, v.metadata_json
+      select a.id, a.source_date_text, a.source_date_from, a.source_date_to,
+        -- readMeta uses only these keys. The whole document also holds file names and import fields (about 230 bytes an asset).
+        jsonb_strip_nulls(jsonb_build_object(
+          'title', v.metadata_json -> 'title',
+          'authorRelation', v.metadata_json -> 'authorRelation',
+          'sourceDatePrecision', v.metadata_json -> 'sourceDatePrecision',
+          'datePrecision', v.metadata_json -> 'datePrecision'
+        )) as metadata_json
       from assets a
       left join lateral (
         select metadata_json
@@ -641,23 +666,31 @@ async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promi
         )
     )
     select json_build_object(
-      'units', coalesce((select json_agg(row_to_json(units)) from units), '[]'::json),
-      'segments', coalesce((select json_agg(row_to_json(segs)) from segs), '[]'::json),
-      'assets', coalesce((select json_agg(row_to_json(asset_rows)) from asset_rows), '[]'::json),
-      'claims', coalesce((select json_agg(row_to_json(claim_rows)) from claim_rows), '[]'::json),
-      'evidence', coalesce((select json_agg(row_to_json(evidence)) from evidence), '[]'::json),
+      'units', coalesce((select json_agg(${rowArray("u", HYDRATE_UNIT_COLS)}) from units u), '[]'::json),
+      'segments', coalesce((select json_agg(${rowArray("s", HYDRATE_SEGMENT_COLS)}) from segs s), '[]'::json),
+      'assets', coalesce((select json_agg(${rowArray("a", HYDRATE_ASSET_COLS)}) from asset_rows a), '[]'::json),
+      'claims', coalesce((select json_agg(${rowArray("c", HYDRATE_CLAIM_COLS)}) from claim_rows c), '[]'::json),
+      'evidence', coalesce((select json_agg(json_build_array(e.claim_id, e.segment_id)) from evidence e), '[]'::json),
       'conflicts', coalesce((select json_agg(row_to_json(visible_conflicts)) from visible_conflicts), '[]'::json)
     ) as payload
   `.execute(tx);
 
-  const payload = asJson<{
-    units: UnitRow[];
-    segments: SegmentRow[];
-    assets: AssetRow[];
-    claims: ClaimRow[];
-    evidence: Array<{ claim_id: string; segment_id: string }>;
+  const raw = asJson<{
+    units: unknown[][];
+    segments: unknown[][];
+    assets: unknown[][];
+    claims: unknown[][];
+    evidence: Array<[string, string]>;
     conflicts: ConflictJson[];
   }>(result.rows[0]?.payload ?? {});
+  const payload = {
+    units: objectsFrom<UnitRow>(HYDRATE_UNIT_COLS, raw.units),
+    segments: objectsFrom<SegmentRow>(HYDRATE_SEGMENT_COLS, raw.segments),
+    assets: objectsFrom<AssetRow>(HYDRATE_ASSET_COLS, raw.assets),
+    claims: objectsFrom<ClaimRow>(HYDRATE_CLAIM_COLS, raw.claims),
+    evidence: (raw.evidence ?? []).map(([claim_id, segment_id]) => ({ claim_id, segment_id })),
+    conflicts: raw.conflicts ?? [],
+  };
 
   const units = new Map<string, UnitRow>();
   for (const row of payload.units ?? []) units.set(row.id, row);

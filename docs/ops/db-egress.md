@@ -41,14 +41,23 @@ A 242-question run at the old rate is about 56 MB. Over the 62 eval runs recorde
 2. **The eval hydrated every question twice.** The adapter ran its own retrieval before `runTurn`, which retrieves again and returns its pack. The extra retrieval ran `loadHydration` (54 KB a call). It now runs only when the turn returned no pack.
 3. **Snapshot build read every prior vector back as text.** `loadPriorVectors` ran `select e.embedding::text`, so each build moved `units × 24.9 KB` out of the database (401 units is about 10 MB) only to send the same numbers back in an insert. `priorHashesQuery` now returns hashes, and `copyPriorVectorQuery` copies the vector with one `insert ... select ... returning unit_id`. `packages/memory/test/unit/snapshot-egress.test.ts` compiles both statements and fails if an embedding column returns to a select list or a `returning`.
 
-## Next candidate
+## Hydration (changed 2026-12-17)
 
-`loadHydration` is now the largest read: 54 KB per turn for a 72-unit corpus, which is about 55% of what a question moves. It returns unit text and the same segments' `native_text`, which are the same words for single-segment units. Trimming that changes what retrieval sees, so it needs an evaluation A/B first and is not part of this change.
+`loadHydration` was the largest read: 51 KB per call on a 50-unit sample, about 55% of what a question moves. Measured on a 12-question slice (`stmtcount.cjs`): hydration 61% of statement bytes (699 KB over 18 calls, 38.8 KB each after the change below), `app.retrieve_candidates` 22% (8.7 KB a call, about 92 rows), session and turn bookkeeping the rest.
+
+1. **Rows travel as arrays.** `row_to_json` repeated every column name in every row; the key names and quoting were about half the payload. Rows now travel as `json_build_array` in the column order of `HYDRATE_*_COLS` and are rebuilt into the same objects (`rowArray`, `objectsFrom`). Same data, 51 KB to 38.5 KB (24%) on the 50-unit sample. `packages/answer/test/unit/hydration-egress.test.ts` checks the compiled SQL and the rebuild.
+2. **Asset metadata is trimmed.** Hydration reads only `title`, `authorRelation` and the date precision from `asset_versions.metadata_json`; the SQL now sends only those keys (about 230 bytes an asset less).
+
+Measured per full 242-question VI pressure run (`netcount.cjs`, all bytes from `*.neon.tech`): 29.6 MB before (v13, three runs 29.5 to 29.7 MB), 26.0 and 26.5 MB after change 1 (v14, two runs), about 12% lower. The 30% target set for this work was **not met**.
+
+### Next candidate (needs an evaluation A/B, not done)
+
+Unit text and the same segments' `native_text` are the same words for single-segment units, and the pack keeps 12 units of the roughly 50 hydrated. Ranking on ids first and hydrating only the top candidates would remove most of the remaining payload, but the reject-phrase and tone-collision filters read unit text before fusion, so the order of those steps decides what retrieval sees. `PER_PATH_LIMIT = 60` is deliberate (claim-dense corpora) and was left alone.
 
 ## Checked and left alone
 
 - Retrieval candidates return `unit_id, path_name, score` and no vector (`app.retrieve_candidates`).
-- `loadHydration` does not select the embedding. It is one statement per turn (see Next candidate).
+- `loadHydration` does not select the embedding. It is one statement per retrieval (a two-part question retrieves twice).
 - Corpus load and hidden-read checks select ids and offsets only.
 - Maintenance calls (`drain_outbox`, `sweep_runtime_leases`) return counters.
 
