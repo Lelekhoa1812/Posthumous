@@ -3,13 +3,37 @@
  * which open a transaction, drop to a NOBYPASSRLS role and set the verified scope transaction-locally.
  * `withOwner` is for migrations, seeding and operator scripts only.
  */
-import { Kysely, PostgresDialect, sql, type Transaction } from "kysely";
+import {
+  DummyDriver,
+  Kysely,
+  PostgresAdapter,
+  PostgresDialect,
+  PostgresIntrospector,
+  PostgresQueryCompiler,
+  sql,
+  type RawBuilder,
+  type Transaction,
+} from "kysely";
 import pg from "pg";
 import type { DB } from "./types";
 import { resetSchemaProbeCache } from "./schema-probe";
 
 export type { DB } from "./types";
 export { sql } from "kysely";
+
+const compileOnly = new Kysely<DB>({
+  dialect: {
+    createAdapter: () => new PostgresAdapter(),
+    createDriver: () => new DummyDriver(),
+    createIntrospector: (db) => new PostgresIntrospector(db),
+    createQueryCompiler: () => new PostgresQueryCompiler(),
+  },
+});
+
+/** The SQL text a raw statement sends to the server, with `$n` placeholders. No connection is opened. Proof tests assert on it. */
+export function compileSqlText(query: RawBuilder<unknown>): string {
+  return query.compile(compileOnly).sql;
+}
 export {
   hasAcceptInvitationTableReturn,
   hasContextHeaderColumns,

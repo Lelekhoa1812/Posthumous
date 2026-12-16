@@ -146,14 +146,23 @@ export async function runStep<T>(run: Run, claim: TurnClaim, spec: StepSpec, fn:
 
   return run(async (tx) => {
     await lockFence(tx, claim);
-    const done = await tx.updateTable("turn_steps").set({ status: "DONE", output_json: JSON.stringify(json), finished_at: new Date() })
-      .where("turn_id", "=", claim.turnId).where("step_idx", "=", spec.stepIdx).where("status", "<>", "DONE")
-      .returning("output_json").executeTakeFirst();
-    if (done) return json;
+    if (await markStepDone(tx, claim.turnId, spec.stepIdx, json)) return json;
     const first = await tx.selectFrom("turn_steps").select("output_json")
       .where("turn_id", "=", claim.turnId).where("step_idx", "=", spec.stepIdx).executeTakeFirstOrThrow();
     return first.output_json as T;
   });
+}
+
+/**
+ * Store a step's output once. Returns true when this call wrote it. The statement returns the step index, never
+ * `output_json`: the caller already holds the value, and returning the document sent it back out of the database
+ * on every step of every turn.
+ */
+export async function markStepDone(tx: Tx, turnId: string, stepIdx: number, output: unknown): Promise<boolean> {
+  const done = await tx.updateTable("turn_steps").set({ status: "DONE", output_json: JSON.stringify(output), finished_at: new Date() })
+    .where("turn_id", "=", turnId).where("step_idx", "=", stepIdx).where("status", "<>", "DONE")
+    .returning("step_idx").executeTakeFirst();
+  return done !== undefined;
 }
 
 export async function failStep(run: Run, claim: TurnClaim, stepIdx: number): Promise<void> {

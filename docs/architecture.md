@@ -113,7 +113,7 @@ ADR 0006. Calls go through `@posthumous/router`. The pool acquires a key with a 
 
 The Vercel project is `posthumous` (`prj_m8dnDFtPP0X6rFH1JyuHKmnm92cO`) on team `lelekhoa1812s-projects`. The team plan is Hobby. Root directory is `apps/web`. Framework is Next.js. Node is 22.x. Fluid compute is on. Install is `cd ../.. && pnpm install --frozen-lockfile`. Git is connected to `Lelekhoa1812/Posthumous`.
 
-Region `cle1` is Cleveland, AWS `us-east-2`. Neon Postgres, Neon object storage, and Upstash sit in `us-east-2`. The Atlas cluster region was not re-checked for this document.
+Region `sin1` is Singapore, AWS `ap-southeast-1`. Neon Postgres, Neon Auth and Neon object storage sit in `ap-southeast-1` (project `posthumous`, moved there on 2026-12-16, ADR 0014). A turn runs dozens of sequential Postgres statements, so the function sits next to the database. Upstash still sits in `us-east-2` and the Atlas cluster region was not re-checked, so their calls cross regions.
 
 Hobby allows one region, 2 GB memory, 1 vCPU, and a 300 second function maximum. `vercel.ts` sets shorter limits: health 10 seconds, ready and auth 15 seconds, internal maintenance 60 seconds. The route file `maxDuration` matches the internal routes.
 

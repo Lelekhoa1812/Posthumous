@@ -8,7 +8,7 @@ import type { VercelConfig } from "@vercel/config/v1";
 export const config: VercelConfig = {
   framework: "nextjs",
   installCommand: "cd ../.. && pnpm install --frozen-lockfile",
-  regions: ["cle1"],
+  regions: ["sin1"],
   functions: {
     "src/app/api/health/**/*": { maxDuration: 10 },
     "src/app/api/ready/**/*": { maxDuration: 15 },

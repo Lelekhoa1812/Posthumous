@@ -157,7 +157,7 @@ async function insertSnapshot(
   subjectId: string,
   loaded: Loaded,
   units: CompiledUnit[],
-  vectors: number[][],
+  vectors: (number[] | null)[],
   modelId: string,
   dimensions: number,
   copy: { hits: number; misses: number },
@@ -165,7 +165,7 @@ async function insertSnapshot(
   await tx.selectFrom("subjects").select("id").where("id", "=", subjectId).forUpdate().executeTakeFirst();
   const again = await loadApproved(tx, { workspaceId: loaded.workspaceId, subjectId }, subjectId);
   if (again.fingerprint !== loaded.fingerprint) throw new MemoryError("conflict", "snapshot_stale");
-  const dimsOk = vectors.length === units.length && vectors.every((vector) => vector.length === dimensions);
+  const dimsOk = vectors.length === units.length && vectors.every((vector) => vector === null || vector.length === dimensions);
   const integrity = checkSnapshotIntegrity(units, {
     subjectId,
     segments: again.segments,
@@ -209,7 +209,7 @@ async function insertSnapshot(
     for (let i = 0; i < units.length; i++) {
       const unit = units[i]!;
       const vector = vectors[i];
-      if (!vector) throw new MemoryError("invalid", "embedding_missing");
+      if (vector === undefined) throw new MemoryError("invalid", "embedding_missing");
       const inserted = await tx
         .insertInto("retrieval_units")
         .values({
@@ -233,10 +233,16 @@ async function insertSnapshot(
         .returning("id")
         .executeTakeFirstOrThrow();
       unitIds.push(inserted.id);
-      await sql`
-        insert into unit_embeddings (workspace_id, unit_id, embedding_model_id, embedding)
-        values (${loaded.workspaceId}, ${inserted.id}, ${modelId}, cast(${vectorLiteral(vector)} as vector))
-      `.execute(tx);
+      if (vector === null) {
+        const copied = await copyPriorVectorQuery(loaded.workspaceId, subjectId, modelId, dimensions, inserted.id, unit.textSha256).execute(tx);
+        // A prior vector erased between the plan and this insert leaves no row: fail the build rather than store a unit with no vector.
+        if (copied.rows.length !== 1) throw new MemoryError("invalid", "embedding_missing");
+      } else {
+        await sql`
+          insert into unit_embeddings (workspace_id, unit_id, embedding_model_id, embedding)
+          values (${loaded.workspaceId}, ${inserted.id}, ${modelId}, cast(${vectorLiteral(vector)} as vector))
+        `.execute(tx);
+      }
       for (const segmentId of unit.sourceSegmentIds) memberSegments.add(segmentId);
       for (const claimId of unit.claimIds) memberClaims.add(claimId);
     }
@@ -314,41 +320,45 @@ async function insertSnapshot(
   };
 }
 
-function parseVector(text: string): number[] | null {
-  const body = text.trim().replace(/^\[/, "").replace(/\]$/, "");
-  if (!body) return [];
-  const values = body.split(",").map((part) => Number(part.trim()));
-  if (values.some((value) => !Number.isFinite(value))) return null;
-  return values;
+/**
+ * Egress rule: a stored embedding is 2048 numbers, about 20 KB as text. It is never selected into the client.
+ * Reuse happens inside the database (copyPriorVectorQuery). The client only learns which text hashes can be copied.
+ */
+export function priorHashesQuery(workspaceId: string, subjectId: string, modelId: string, dimensions: number, hashes: readonly string[]) {
+  return sql<{ hash: string }>`
+    select distinct encode(u.text_sha256, 'hex') as hash
+    from retrieval_units u
+    join unit_embeddings e on e.unit_id = u.id and e.embedding_model_id = ${modelId}::text
+    where u.workspace_id = ${workspaceId}::uuid
+      and u.subject_id = ${subjectId}::uuid
+      and vector_dims(e.embedding) = ${dimensions}::int
+      and u.text_sha256 in (select decode(h, 'hex') from unnest(${hashes as string[]}::text[]) as h)
+  `;
 }
 
-/** Latest vector for each text hash of this subject and embedding model. */
-async function loadPriorVectors(
-  tx: Tx,
+/** Copy the newest vector with this text hash into the new unit, server side. One row means the copy happened. */
+export function copyPriorVectorQuery(
   workspaceId: string,
   subjectId: string,
   modelId: string,
-  units: readonly CompiledUnit[],
-): Promise<Map<string, number[]>> {
-  const hashes = [...new Set(units.map((unit) => unit.textSha256))];
-  if (hashes.length === 0) return new Map();
-  const rows = await sql<{ hash: string; embedding: string }>`
-    select distinct on (u.text_sha256)
-      encode(u.text_sha256, 'hex') as hash,
-      e.embedding::text as embedding
+  dimensions: number,
+  unitId: string,
+  hash: string,
+) {
+  return sql<{ unit_id: string }>`
+    insert into unit_embeddings (workspace_id, unit_id, embedding_model_id, embedding)
+    select ${workspaceId}::uuid, ${unitId}::uuid, ${modelId}::text, e.embedding
     from retrieval_units u
-    join unit_embeddings e on e.unit_id = u.id and e.embedding_model_id = ${modelId}
+    join unit_embeddings e on e.unit_id = u.id and e.embedding_model_id = ${modelId}::text
     where u.workspace_id = ${workspaceId}::uuid
       and u.subject_id = ${subjectId}::uuid
-      and u.text_sha256 in (select decode(h, 'hex') from unnest(${hashes}::text[]) as h)
-    order by u.text_sha256, u.created_at desc
-  `.execute(tx);
-  const priors = new Map<string, number[]>();
-  for (const row of rows.rows) {
-    const values = parseVector(row.embedding);
-    if (values) priors.set(row.hash, values);
-  }
-  return priors;
+      and u.text_sha256 = decode(${hash}::text, 'hex')
+      and u.id <> ${unitId}::uuid
+      and vector_dims(e.embedding) = ${dimensions}::int
+    order by u.created_at desc
+    limit 1
+    returning unit_id
+  `;
 }
 
 /** Compile approved evidence into a new draft snapshot. Copy unchanged vectors. Embed the misses. */
@@ -366,8 +376,13 @@ export async function buildSnapshot(
     tx.selectFrom("embedding_models").select(["dimensions", "state"]).where("id", "=", modelId).executeTakeFirst(),
   );
   if (!model || model.state !== "ACTIVE") throw new MemoryError("invalid", "embedding_model");
-  const priors = await withJob(scope, (tx) => loadPriorVectors(tx, loaded.workspaceId, subjectId, modelId, units));
-  const plan = planEmbeddingCopy(units, priors, model.dimensions);
+  const hashes = [...new Set(units.map((unit) => unit.textSha256))];
+  const copyable = new Set<string>(
+    hashes.length === 0
+      ? []
+      : (await withJob(scope, (tx) => priorHashesQuery(loaded.workspaceId, subjectId, modelId, model.dimensions, hashes).execute(tx))).rows.map((row) => row.hash),
+  );
+  const plan = planEmbeddingCopy(units, copyable);
   const missAt = new Map<string, number>();
   const missTexts: string[] = [];
   for (const index of plan.missIndexes) {
@@ -387,8 +402,7 @@ export async function buildSnapshot(
     freshByHash.set(hash, vector);
   }
   const vectors = units.map((unit, index) => {
-    const copied = plan.vectors[index];
-    if (copied) return copied;
+    if (plan.copy[index]) return null;
     const vector = freshByHash.get(unit.textSha256);
     if (!vector) throw new MemoryError("invalid", "embedding_missing");
     return vector;

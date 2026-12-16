@@ -30,26 +30,24 @@ export function unitOverlapsClaims(unitClaimIds: readonly string[], claimIds: re
 export type CopyUnit = { textSha256: string };
 
 /**
- * Units whose text hash already has a vector of this model are hits.
- * A prior vector with the wrong width is a miss.
+ * Units whose text hash already has a vector of this model are hits. The vector itself never reaches the client:
+ * a hit is copied inside the database at insert time, so the plan only needs the set of hashes that can be copied.
  */
 export function planEmbeddingCopy(
   units: readonly CopyUnit[],
-  priors: ReadonlyMap<string, readonly number[]>,
-  dimensions: number,
-): { hits: number; missIndexes: number[]; vectors: (number[] | null)[] } {
-  const vectors: (number[] | null)[] = [];
+  copyable: ReadonlySet<string>,
+): { hits: number; missIndexes: number[]; copy: boolean[] } {
+  const copy: boolean[] = [];
   const missIndexes: number[] = [];
   let hits = 0;
   units.forEach((unit, index) => {
-    const prior = priors.get(unit.textSha256);
-    if (prior && prior.length === dimensions && prior.every((value) => Number.isFinite(value))) {
-      vectors.push([...prior]);
+    if (copyable.has(unit.textSha256)) {
+      copy.push(true);
       hits += 1;
     } else {
-      vectors.push(null);
+      copy.push(false);
       missIndexes.push(index);
     }
   });
-  return { hits, missIndexes, vectors };
+  return { hits, missIndexes, copy };
 }

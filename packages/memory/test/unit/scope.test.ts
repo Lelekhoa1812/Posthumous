@@ -10,20 +10,15 @@ describe("answer index scope helpers", () => {
     expect(sha256NfcHex("e\u0301")).toHaveLength(64);
   });
 
-  it("copies a prior vector only when the hash and the width match", () => {
-    const plan = planEmbeddingCopy(
-      [{ textSha256: "aa" }, { textSha256: "bb" }, { textSha256: "aa" }],
-      new Map([["aa", [0.2, 0.4]]]),
-      2,
-    );
+  it("plans a copy only for hashes the database reports as copyable", () => {
+    const plan = planEmbeddingCopy([{ textSha256: "aa" }, { textSha256: "bb" }, { textSha256: "aa" }], new Set(["aa"]));
     expect(plan.hits).toBe(2);
     expect(plan.missIndexes).toEqual([1]);
-    expect(plan.vectors[0]).toEqual([0.2, 0.4]);
-    expect(plan.vectors[1]).toBeNull();
+    expect(plan.copy).toEqual([true, false, true]);
 
-    const narrow = planEmbeddingCopy([{ textSha256: "aa" }], new Map([["aa", [1]]]), 2);
-    expect(narrow.hits).toBe(0);
-    expect(narrow.missIndexes).toEqual([0]);
+    const none = planEmbeddingCopy([{ textSha256: "aa" }], new Set());
+    expect(none.hits).toBe(0);
+    expect(none.missIndexes).toEqual([0]);
   });
 
   it("selects units whose claim ids overlap the restricted set", () => {

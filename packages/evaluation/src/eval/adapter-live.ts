@@ -213,8 +213,6 @@ async function askWithSession(
     embeddingModelId: "nim-nemotron-3.5-embed-8b-2048",
   };
   const query = extractQuery(item.question);
-  const vector = await embedQuery(item.question);
-  const evidence = await db.withActor({ accountId: viewer }, (tx) => retrieve(tx, scope, query, vector));
   const authorized = item.viewerAudience !== "none";
   const run: Run = (fn) => db.withActor({ accountId: viewer }, fn);
   const result = await runTurn(
@@ -250,7 +248,10 @@ async function askWithSession(
   );
   // Cite-check and recall against the pack the turn itself retrieved. A second retrieval here can differ (index order,
   // rerank timing), and a ref to a unit absent from it was scored as forged although the turn cited a real unit.
-  const seen = result.evidence ?? evidence;
+  // The turn returns the pack it retrieved. A separate retrieval runs only when it did not, so a normal item hydrates once, not twice.
+  const seen =
+    result.evidence ??
+    (await db.withActor({ accountId: viewer }, async (tx) => retrieve(tx, scope, query, await embedQuery(item.question))));
   const pack = seen.units.map((unit) => {
     // Each pack draft is one segment: map it by its own segment span, so recall measures the text the planner saw.
     const span = loaded.segments.get(unit.segmentId) ?? loaded.units.get(unit.unitId);
