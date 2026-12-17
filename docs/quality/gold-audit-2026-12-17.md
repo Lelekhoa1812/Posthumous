@@ -20,3 +20,12 @@ Found later and not yet decided: t-04 cites the `guided-capture.json` duplicate 
 pnd-26 cites the adjacent "A television in the hall was on, so that voice is not mine." in the same recording.
 Not gold gaps (real defects, left as misses): pnd-14 and pnd-20 (a line about another fact cited), mt-09-t2 (a sentence from
 a different letter about a different event), mt-14-t1 (weak cite).
+
+## Addendum: three more owner-approved gold changes (2026-12-17, iteration 3)
+
+- `hard-fict-vi-t-04`: support span "I started in 1988." added. Verified against the corpus offsets by `gold_edit2.py`.
+- `hard-fict-vi-pnd-26`: support span "A television in the hall was on, so that voice is not mine." added.
+- `hard-fict-vi-ut-13` (which shop was the wedding ring bought at): relabelled from ABSTAIN to PARTIAL. The only line, "Chiếc nhẫn là của mẹ.", is true and about the ring, and the reply states the gap. Same reasoning as mt-12-t4.
+  The fixture validator requires an answerable item to have a support reference and to leave `unanswerable_tempting`, and no hard category fits a partial near-miss, so the item moved to `coreference_kin` (the line turns on a kin term). That is the least wrong existing fit, not a claim that the item tests coreference. A dedicated category would need a schema and pinned-count change, which is left for the owner.
+
+Evidence for ut-13: both qwen-led relevance arms (8 s and 1.5 s) answered it with the ring line plus the gap line; the previous model chain judged the line unrelated.
