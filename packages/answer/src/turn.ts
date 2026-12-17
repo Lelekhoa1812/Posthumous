@@ -61,8 +61,11 @@ import {
 const PLAN_MS = 5_000;
 const REPAIR_MS = 4_000;
 const ENTAIL_MS = 900;
-/** The relevance check runs beside style, so this is hidden behind it unless style is faster. */
-const RELEVANCE_MS = 1_500;
+/**
+ * The relevance check runs beside style. Owner decision 2026-12-18: 8 s. At 1.5 s, about 15% of checks missed the deadline
+ * under current NIM load and failed closed, so real turns abstained (acceptance series v14e: coverage 0.61 to 0.66).
+ */
+const RELEVANCE_MS = 8_000;
 const STYLE_MS = 2_000;
 const EMBED_MS = 400;
 export const RETRIEVE_MS = 1_500;
