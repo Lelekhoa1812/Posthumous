@@ -29,3 +29,10 @@ a different letter about a different event), mt-14-t1 (weak cite).
   The fixture validator requires an answerable item to have a support reference and to leave `unanswerable_tempting`, and no hard category fits a partial near-miss, so the item moved to `coreference_kin` (the line turns on a kin term). That is the least wrong existing fit, not a claim that the item tests coreference. A dedicated category would need a schema and pinned-count change, which is left for the owner.
 
 Evidence for ut-13: both qwen-led relevance arms (8 s and 1.5 s) answered it with the ring line plus the gap line; the previous model chain judged the line unrelated.
+
+## Addendum: pnd-01 and pnd-17 support spans (owner approved, 2026-12-17)
+
+- `hard-fict-vi-pnd-01` (birth year and place): support span "My note says you were born in 1949." from the cousin letter (chars 63-98). It is the cousin's disputed note. Citing it is honest, because the reply states the conflict.
+- `hard-fict-vi-pnd-17` (lemon tree date): support span "I planted a lemon tree in the back yard on 3 March 2021." from the lemon-tree audio transcript (chars 95-151). The same sentence as the letter, so it is a second valid source.
+
+Both were unsupported under the strict gold in the acceptance series: pnd-01 in run 2 and pnd-17 in the 8 s and 1.5 s A/B arms.
