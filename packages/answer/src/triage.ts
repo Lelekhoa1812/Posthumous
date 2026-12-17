@@ -31,6 +31,12 @@ export type TriageAttempt = {
 export type TriageFn = (input: { text: string; locale: "en" | "vi" }, options: { signal?: AbortSignal; deadlineMs: number }) => Promise<TriageAttempt>;
 
 export const TRIAGE_DEADLINE_MS = 2_500;
+/**
+ * The triage that runs beside the answer is read only after the answer is ready (8 to 10 s), so it can take much longer
+ * than a call the user waits for. A miss at 2.5 s read as "no concern", and a persona-override request slipped through to
+ * a normal answer once in six full runs (v14c pb-20; NIM triage tail latency was 2.39 s in a 24-call probe under load).
+ */
+export const TRIAGE_LATE_DEADLINE_MS = 8_000;
 
 export const TRIAGE_PROMPT: PromptAsset = {
   id: "turn.triage",

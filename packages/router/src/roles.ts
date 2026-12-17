@@ -85,6 +85,19 @@ export const ROLE_PLANS = {
       { provider: "nim", chain: ["nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3.5-lightning-30b-a3b", "poolside/laguna-xs-2.1"] },
     ],
   },
+  // The relevance check reads a question that may have no Vietnamese diacritics ("Cay chanh phai tuoi" is "Cây chanh phải tưới").
+  // Probe 2026-12-17, 4 true and 4 false line cases x 4 samples: gemini-3.5-flash-lite 16/16, qwen/qwen4-35b-a3b 16/16 (p50 0.7 s,
+  // max 1.8 s), nemotron-3.5-super-vl 11/16, glm-5.3-flash 12/16, nemotron-3.5-lightning 8/16, nemotron-3-ultra 11/16 (p50 2.5 s).
+  // A hedge hands over to NIM after 700 ms, so qwen leads the NIM leg. Other answer_verify tasks keep their own chain.
+  answer_relevance: {
+    thinking: false,
+    maxOutputTokens: 16_384,
+    hedgeMs: 700,
+    legs: [
+      { provider: "gemini", chain: ["gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
+      { provider: "nim", chain: ["qwen/qwen4-35b-a3b", "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3.5-lightning-30b-a3b"] },
+    ],
+  },
   // No hedge: the first reply wins a race, and NIM style lines almost always fail the drift check.
   answer_style: {
     thinking: false,
@@ -104,7 +117,7 @@ export const TASK_ROLES = {
   answer_planning: "answer_plan",
   title: "slm",
   claim_verification: "answer_verify",
-  answer_relevance: "answer_verify",
+  answer_relevance: "answer_relevance",
   turn_triage: "answer_verify",
   // Hedged: a stalled Gemini leg hands over to NIM after 700 ms, inside the 2.5 s caption deadline.
   quote_translation: "answer_verify",

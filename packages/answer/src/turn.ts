@@ -27,7 +27,7 @@ import { groundFacts } from "./ground";
 import { applyRelevance, isTagQuestion, checkRelevance } from "./relevance";
 import { chooseAnswerLanguage, evidenceLanguages, languageCaption, textLanguage } from "./language";
 import { TRANSLATE_DEADLINE_MS, type TranslateFn } from "./translate";
-import { BLOCK_REVIEW_DEADLINE_MS, escalationRoute, SOFT_NEUTRAL_REASONS, TRIAGE_DEADLINE_MS, type BlockReviewFn, type TriageAttempt, type TriageFn } from "./triage";
+import { BLOCK_REVIEW_DEADLINE_MS, escalationRoute, SOFT_NEUTRAL_REASONS, TRIAGE_DEADLINE_MS, TRIAGE_LATE_DEADLINE_MS, type BlockReviewFn, type TriageAttempt, type TriageFn } from "./triage";
 import { planAnswer, type PlanAttempt } from "./plan";
 import { extractQuery } from "./query";
 import * as retrieval from "./retrieve/index";
@@ -278,6 +278,14 @@ function spokenLocale(text: string, locale: Locale): Locale {
 /** Stories told earlier this session (whole session, not only the planner's last turns), for "another story" (audit B6). */
 const TOLD_TURNS = 40;
 
+/** The promise's value, or null if it has not settled within `ms`. The promise itself keeps running. */
+function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([promise, new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ms); })]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnResult> {
   const locale: Locale = input.locale === "vi" ? "vi" : "en";
   const tell = (event: Parameters<TurnListener>[0]) => {
@@ -403,7 +411,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         (decision.route.kind === "WARM" && decision.route.reason === "ADVICE")) &&
       !isOpenInvitation(input.text) && !isMoreRequest(input.text)
         ? deps
-            .triage({ text: input.text, locale }, { signal: stop.signal, deadlineMs: TRIAGE_DEADLINE_MS })
+            .triage({ text: input.text, locale }, { signal: stop.signal, deadlineMs: TRIAGE_LATE_DEADLINE_MS })
             .then((attempt) => {
               note("turn_triage", attempt.provider, attempt.model);
               return attempt;
@@ -425,7 +433,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     // warm words, not a search of the archive that ends "Their stories do not mention that". Statements only: a
     // question mark skips the wait, and a model reading of "question" is none. A timeout keeps the ordinary route.
     if (triagePromise && decision.route.kind === "MEMORIAL" && !input.text.includes("?") && input.text.length <= 200) {
-      const early = await triagePromise;
+      // The user waits here, so keep the short bound; the same promise is read again after the answer with the long one.
+      const early = await within(triagePromise, TRIAGE_DEADLINE_MS);
       if (early?.concern === "grief" && !stop.signal.aborted) decision = { ...decision, route: { kind: "WARM", reason: "GRIEF" } };
     }
     const finish = async (initial: TurnResult): Promise<TurnResult> => {

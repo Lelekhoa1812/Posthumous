@@ -45,6 +45,7 @@ export const CATALOG: readonly ModelInfo[] = [
   { id: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", provider: "nim", label: "Nemotron 3 Nano Omni 30B (reasoning)" },
   { id: "poolside/laguna-xs-2.1", provider: "nim", label: "Poolside Laguna XS 2.1" },
   { id: "z-ai/glm-5.3-flash", provider: "nim", label: "GLM 5.3 Flash" },
+  { id: "qwen/qwen4-35b-a3b", provider: "nim", label: "Qwen4 35B A3B" },
   { id: "nvidia/nemotron-3.5-lightning-30b-a3b", provider: "nim", label: "Nemotron 3.5 Lightning 30B" },
   { id: "nvidia/nemotron-3.5-bolt-e4b", provider: "nim", label: "Nemotron 3.5 Bolt E4B" },
   { id: "claude-haiku-5-5", provider: "claude", label: "Claude Haiku 5.5" },

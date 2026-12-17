@@ -41,12 +41,17 @@ describe("role plans (Prophet NIM.md §2)", () => {
 
   it("answer tasks use the answer roles: Gemini first at minimal reasoning, NIM second", () => {
     expect(TASK_ROLES).toMatchObject({ answer_planning: "answer_plan", claim_verification: "answer_verify", style_composition: "answer_style" });
-    for (const role of ["answer_plan", "answer_verify", "answer_style"] as const) {
+    for (const role of ["answer_plan", "answer_verify", "answer_relevance", "answer_style"] as const) {
       expect(ROLE_PLANS[role].thinking).toBe(false);
       expect(ROLE_PLANS[role].legs[0]).toMatchObject({ provider: "gemini", reasoningEffort: "minimal" });
       expect(ROLE_PLANS[role].legs[1]!.provider).toBe("nim");
     }
     expect(ROLE_PLANS.answer_style).not.toHaveProperty("hedgeMs");
+    // Relevance keeps its own NIM chain, led by the model that reads diacritic-less Vietnamese (probe 2026-12-17).
+    expect(TASK_ROLES.answer_relevance).toBe("answer_relevance");
+    expect(ROLE_PLANS.answer_relevance.legs[1]!.chain[0]).toBe("qwen/qwen4-35b-a3b");
+    expect(ROLE_PLANS.answer_relevance.hedgeMs).toBe(ROLE_PLANS.answer_verify.hedgeMs);
+    expect(TASK_ROLES.turn_triage).toBe("answer_verify");
   });
 
   it("answers from the first provider and passes the role's thinking flag and cap", async () => {

@@ -103,6 +103,7 @@ export function productDeadlines(env: NodeJS.ProcessEnv = process.env): TurnDead
     return {
       ...(env.EVAL_PLAN_MS ? { planMs: positiveMs(env.EVAL_PLAN_MS, 2_200) } : {}),
       ...(env.EVAL_EMBED_MS ? { embedMs: positiveMs(env.EVAL_EMBED_MS, 400) } : {}),
+      ...(env.EVAL_RELEVANCE_MS ? { relevanceMs: positiveMs(env.EVAL_RELEVANCE_MS, 1_500) } : {}),
     };
   }
   const raw = Number(env.EVAL_RETRIEVE_MS ?? 8_000);
@@ -111,7 +112,8 @@ export function productDeadlines(env: NodeJS.ProcessEnv = process.env): TurnDead
     planMs: positiveMs(env.EVAL_PLAN_MS, 12_000),
     repairMs: 12_000,
     entailMs: 8_000,
-    relevanceMs: 8_000,
+    // Production gives the relevance check 1.5 s (turn.ts RELEVANCE_MS). EVAL_RELEVANCE_MS=1500 shows what that costs.
+    relevanceMs: positiveMs(env.EVAL_RELEVANCE_MS, 8_000),
     styleMs: 8_000,
     embedMs: positiveMs(env.EVAL_EMBED_MS, 8_000),
   };

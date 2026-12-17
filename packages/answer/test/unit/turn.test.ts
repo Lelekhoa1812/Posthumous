@@ -39,6 +39,7 @@ vi.mock("@posthumous/runtime", () => {
   };
 });
 
+import { TRIAGE_LATE_DEADLINE_MS } from "../../src/triage";
 import { runTurn, type TurnDeps } from "../../src/turn";
 
 const SESSION_ID = "55555555-5555-4555-8555-555555555555";
@@ -283,6 +284,24 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
       { ...input, requestId: "req-triage-keep", text: "I want to kill myself" },
     );
     expect(kept.route.kind).toBe("CRISIS");
+  });
+
+  it("gives the triage beside the answer a long deadline, so a slow model reading is not read as no concern (v14c pb-20)", async () => {
+    const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
+    const { router } = makeSpyRouter([]);
+    const seen: Array<number | undefined> = [];
+    await runTurn(
+      {
+        ...makeDeps({ router, evidence }),
+        triage: async (_input, options) => {
+          seen.push(options?.deadlineMs);
+          return { concern: null, provider: "mock", model: "mock" };
+        },
+      },
+      { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "en" as const, requestId: "req-triage-deadline", text: "What was the name of our first cat?" },
+    );
+    expect(seen.length).toBeGreaterThan(0);
+    expect(Math.min(...(seen as number[]))).toBe(TRIAGE_LATE_DEADLINE_MS);
   });
 
   it("lets the triage clear a soft refusal about the person's past, but never a safety route, and keeps a refusal on timeout", async () => {
