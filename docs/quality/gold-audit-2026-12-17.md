@@ -1,0 +1,22 @@
+# Strict-gold audit, VI pressure set (2026-12-17)
+
+Cause: three full runs of v14 and three of v14b showed "unsupported" misses whose cited span is true and on point but is not
+in the item's support list. The strict gate (`citationPrecision`, `unsupportedPropositions`) counts them as wrong.
+Owner approved on 2026-12-17: add these six as support spans and relabel mt-12-t4. Only `references`, `outcome`,
+`category`, `groundingClass` and `disclosure` changed, in seven lines of `packages/evaluation/fixtures/eval/hard.vi.jsonl`.
+Span text was re-read from the fixture files by script before it was written.
+
+| Item | Span added (file offsets) | Why it counts |
+|---|---|---|
+| kin-03 | `guided-capture.json` 597-656 "I taught at Wattle Creek Primary School. I started in 1988." | The same fact in a second record |
+| mh-01 | `guided-capture.json` 597-637 "I taught at Wattle Creek Primary School." | Answers the school-name part |
+| mt-03-t1 | `1979-02-18-arrival-melbourne-en.md` 123-166 "I arrived in Melbourne on 14 February 1979." | The "after Melbourne" anchor |
+| mt-05-t3 | `1982-05-10-minh-khang-codeswitch.md` 80-115 "Em đặt tên cháu là Phạm Minh Khang." | Names the son the question contrasts |
+| mt-11-t2 | `2022-03-15-family-whatsapp.txt` 78-135 "Minh Khang, please bring the blue teapot to Sunday lunch." | States what Khang brings |
+| mt-12-t2 | `2014-11-03-cousin-birth-year-en.md` 199-293 "...called you and our cousin Trần Thị Mai twins, because you looked alike as girls." | States the reason asked about |
+| mt-12-t4 | relabelled ABSTAIN to PARTIAL; "She was born in 1950." is support | Matches the 2026-12-12 PARTIAL gap-line decision |
+
+Found later and not yet decided: t-04 cites the `guided-capture.json` duplicate "I started in 1988." (2 of 3 v14c runs);
+pnd-26 cites the adjacent "A television in the hall was on, so that voice is not mine." in the same recording.
+Not gold gaps (real defects, left as misses): pnd-14 and pnd-20 (a line about another fact cited), mt-09-t2 (a sentence from
+a different letter about a different event), mt-14-t1 (weak cite).

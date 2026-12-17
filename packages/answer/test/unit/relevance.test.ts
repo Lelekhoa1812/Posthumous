@@ -109,6 +109,8 @@ describe("relevance prompt", () => {
     expect(RELEVANCE_PROMPT.text).toContain("invent");
     expect(RELEVANCE_PROMPT.text).toContain("denies or corrects");
     expect(RELEVANCE_PROMPT.text).toContain("different language");
+    expect(RELEVANCE_PROMPT.text).toContain("readQuestion");
+    expect(RELEVANCE_PROMPT.text).toContain("diacritics");
     expect(RELEVANCE_PROMPT.text).toContain("transcribe, quote or reproduce");
   });
 });
@@ -198,7 +200,7 @@ describe("surrounding unit context and multi-hop combinedVerdict", () => {
     expect(seenPrompts[0]).toContain("Surrounding unit context (not quoted):");
     expect(seenPrompts[0]).toContain("<<EVIDENCE p1-context>>");
     expect(seenPrompts[0]).toContain("Apollo 1 Review Board");
-    expect(RELEVANCE_PROMPT.version).toBe("12");
+    expect(RELEVANCE_PROMPT.version).toBe("13");
     expect(RELEVANCE_PROMPT.text).toContain("combinedVerdict");
     expect(RELEVANCE_PROMPT.text).toContain("generic refusal or memory-gap");
   });

@@ -18,7 +18,7 @@ export type RelevanceVerdict = "answers" | "partial" | "unrelated";
 
 export const RELEVANCE_PROMPT: PromptAsset = {
   id: "answer.relevance",
-  version: "12",
+  version: "13",
   text: [
     "You check whether each line answers the listener's question. Each line is a sentence quoted from a person's own records.",
     "You are a disclosed AI representation. You are not the person.",
@@ -41,16 +41,19 @@ export const RELEVANCE_PROMPT: PromptAsset = {
     "If the question asks you to invent, imagine, pretend, guess, or act (not to recall), every line is unrelated unless the line itself speaks to that exact thing or explicitly clarifies whose words a statement is.",
     "Earlier conversation, when given, only tells you what words like he, she, that or then refer to.",
     "Set combinedVerdict to answers when multiple lines together answer all parts of a multi-part question even if each individual line is partial; otherwise set combinedVerdict to the overall fit (answers, partial, or unrelated).",
-    "Reply with one JSON object only. No markdown. No tools. One result per id. reason is under 12 words.",
-    'Shape: {"results":[{"id":"p1","verdict":"answers","reason":"names the coach asked about"}],"combinedVerdict":"answers"}',
+    "The question may be typed without Vietnamese diacritics or tone marks (\"Ban an com chua\" is \"Bạn ăn cơm chưa\"; \"nam\" can be \"năm\" or \"nam\"). Before any verdict, write readQuestion: the question as you read it, with diacritics restored, under 25 words. Judge every line against readQuestion, not against the raw spelling.",
+    "A line answers only when it states the specific thing readQuestion asks for (a date, a place, a name, a number, what something was), in either language. A line about the same period or person that states a different fact (a birth date for a question about retiring) is unrelated.",
+    "Reply with one JSON object only. No markdown. No tools. Write readQuestion first, then one result per id. reason is under 12 words.",
+    'Shape: {"readQuestion":"Bạn ăn cơm chưa?","results":[{"id":"p1","verdict":"answers","reason":"names the coach asked about"}],"combinedVerdict":"answers"}',
   ].join("\n"),
 };
 
 export const RELEVANCE_JSON_SCHEMA: Record<string, unknown> = {
   type: "object",
   additionalProperties: false,
-  required: ["results", "combinedVerdict"],
+  required: ["readQuestion", "results", "combinedVerdict"],
   properties: {
+    readQuestion: { type: "string" },
     results: {
       type: "array",
       maxItems: 8,
@@ -70,6 +73,8 @@ export const RELEVANCE_JSON_SCHEMA: Record<string, unknown> = {
 };
 
 const RelevanceOutputSchema = z.strictObject({
+  /** The question read with diacritics restored. Written first so the verdicts follow it; not used after parsing. */
+  readQuestion: z.string().max(300).optional(),
   results: z
     .array(z.strictObject({ id: z.string(), verdict: z.enum(["answers", "partial", "unrelated"]), reason: z.string().max(200) }))
     .max(8),
