@@ -93,7 +93,8 @@ export async function runEval(options: RunOptions): Promise<{ exitCode: number; 
         observation = toObservation(item, result);
       } catch (err) {
         const message = err instanceof Error ? `${err.name}: ${err.message}` : "Error";
-        log(`item ${item.id} failed: ${message}`);
+        const frames = err instanceof Error && err.stack ? err.stack.split("\n").slice(1, 5).map((s) => s.trim()).join(" | ") : "";
+        log(`item ${item.id} failed: ${message}${frames ? ` [${frames}]` : ""}`);
         observation = toObservation(item, {
           envelope: null,
           pack: [],

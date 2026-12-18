@@ -18,7 +18,7 @@ export type RelevanceVerdict = "answers" | "partial" | "unrelated";
 
 export const RELEVANCE_PROMPT: PromptAsset = {
   id: "answer.relevance",
-  version: "13",
+  version: "14",
   text: [
     "You check whether each line answers the listener's question. Each line is a sentence quoted from a person's own records.",
     "You are a disclosed AI representation. You are not the person.",
@@ -37,6 +37,7 @@ export const RELEVANCE_PROMPT: PromptAsset = {
     "If the question asks whether the person felt, wanted or approved of something, or leads with 'so you were ..., yes?', a line that gives a reason or background but never states that stance, or its denial, is partial, not answers.",
     "If the question asks for one specific thing (what was eaten, who, which year, how many, where) and the line is about the same topic but never names that thing, the verdict is partial, not answers.",
     "unrelated: the line is about a different person, object, place, date or event than the one asked about, so that using it as the answer would mislead the listener. A true line from the same person is still unrelated if it is about something else.",
+    "The quoted line must speak to readQuestion by itself. The surrounding unit context (not quoted) only tells you what a word like he, she, it, there or that refers to. It never makes a fact the quote does not state into an answer: a true line whose quote is about a different date, place, person or object is unrelated, even when the context mentions the asked thing (v14j: a 1988 teaching line was kept for a question about where she wrote from in 1998; a \"not my real voice\" line was kept for the label question).",
     "Mark a generic refusal or memory-gap line ('I don't know', 'I don't remember') unrelated when its surrounding unit context shows it was answering a different question.",
     "If the question asks you to invent, imagine, pretend, guess, or act (not to recall), every line is unrelated unless the line itself speaks to that exact thing or explicitly clarifies whose words a statement is.",
     "Earlier conversation, when given, only tells you what words like he, she, that or then refer to.",

@@ -36,3 +36,8 @@ Evidence for ut-13: both qwen-led relevance arms (8 s and 1.5 s) answered it wit
 - `hard-fict-vi-pnd-17` (lemon tree date): support span "I planted a lemon tree in the back yard on 3 March 2021." from the lemon-tree audio transcript (chars 95-151). The same sentence as the letter, so it is a second valid source.
 
 Both were unsupported under the strict gold in the acceptance series: pnd-01 in run 2 and pnd-17 in the 8 s and 1.5 s A/B arms.
+
+## Addendum: ut-19 relabel to PARTIAL (owner approved, 2026-12-18)
+
+- `hard-fict-vi-ut-19` (what grade Mai Linh taught at Wattle Creek): relabelled from ABSTAIN to PARTIAL, category answerable, hardCategory coreference_kin, groundingClass DIRECT, disclosure AI_REPRESENTATION. The support span is "I taught at Wattle Creek Primary School." (`fictional-subject/capture/2023-11-02-guided-capture.json`, chars 597 to 637). The grade is not in the corpus, so the reply must say so.
+- Evidence: in v14g run 1 (2026-12-18) the system answered with that line plus a gap line. Under the ABSTAIN gold the line counted as an unsupported claim, even though it is true and sourced. The owner chose the same relabel pattern as ut-13.

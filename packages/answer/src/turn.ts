@@ -983,6 +983,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       suggestions,
       models,
       lines: presented.lines,
+      relevance: relevanceLabels,
       usedSignature: presented.usedSignature,
       ...(envelope.outcome === "ABSTAIN" ? { abstainAt: "verified-empty" as const } : {}),
     });
