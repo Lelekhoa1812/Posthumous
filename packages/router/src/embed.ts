@@ -16,7 +16,7 @@ import type { FetchFn, RouterDeps } from "./types";
 
 export interface EmbeddingModel {
   id: string;
-  provider: "nim";
+  provider: "nim" | "gemini";
   model: string;
   dimensions: 2048;
   requestDimensions?: number;
@@ -36,7 +36,24 @@ export const EMBEDDING_MODELS: Record<string, EmbeddingModel> = {
     dimensions: 2048,
     requestDimensions: 2048,
   },
+  // NVIDIA retired or degraded both Nemotron embed functions (HTTP 400 DEGRADED, 410 Gone), so retrieval had no vectors.
+  // Gemini embeds at 2048 dimensions natively, so it fits the same halfvec(2048) index shape. Its own vector space: a snapshot
+  // built with one model must be queried with the same one. The 2048-wide output is a truncation, so it is normalised here.
+  "gemini-embedding-001-2048": {
+    id: "gemini-embedding-001-2048",
+    provider: "gemini",
+    model: "gemini-embedding-001",
+    dimensions: 2048,
+  },
+  "gemini-embedding-2-2048": {
+    id: "gemini-embedding-2-2048",
+    provider: "gemini",
+    model: "gemini-embedding-2",
+    dimensions: 2048,
+  },
 };
+
+const GEMINI_NATIVE_BASE = "https://generativelanguage.googleapis.com/v1beta";
 
 const RERANK_URL =
   "https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-8b/reranking";
@@ -49,6 +66,17 @@ const finite = z.number().refine((n) => Number.isFinite(n));
 const embedResponseSchema = z.object({
   data: z.array(z.object({ embedding: z.array(finite) })),
 });
+
+const geminiEmbedResponseSchema = z.object({
+  embeddings: z.array(z.object({ values: z.array(finite) })),
+});
+
+function l2Normalise(vector: number[]): number[] {
+  let sum = 0;
+  for (const x of vector) sum += x * x;
+  const norm = Math.sqrt(sum);
+  return norm > 0 ? vector.map((x) => x / norm) : vector;
+}
 
 const rerankResponseSchema = z.object({
   rankings: z.array(
@@ -227,6 +255,10 @@ function chunk<T>(items: T[], size: number): T[][] {
   return out;
 }
 
+type Auth = (key: string) => Record<string, string>;
+const bearer: Auth = (key) => ({ authorization: `Bearer ${key}` });
+const googleKey: Auth = (key) => ({ "x-goog-api-key": key });
+
 async function nimPostJson(
   deps: RouterDeps,
   url: string,
@@ -235,11 +267,13 @@ async function nimPostJson(
   deadlineMs: number,
   signal: AbortSignal | undefined,
   onKeyFp: (fp: string) => void,
+  providerName: "nim" | "gemini" = "nim",
+  auth: Auth = bearer,
 ): Promise<unknown> {
   const nowFn = deps.now ?? (() => Date.now());
   const fetchFn: FetchFn = deps.fetch ?? globalThis.fetch.bind(globalThis);
   const rng = deps.rng ?? Math.random;
-  const provider = getProvider("nim");
+  const provider = getProvider(providerName);
   const keys = loadProviderKeys(provider, deps.env);
   if (!keys.length) throw new NotConfigured(`no key (${keyHint(provider)})`);
   addSecrets(keys);
@@ -278,7 +312,7 @@ async function nimPostJson(
       const res = await fetchFn(url, {
         method: "POST",
         headers: {
-          authorization: `Bearer ${key}`,
+          ...auth(key),
           accept: "application/json",
           "content-type": "application/json",
           ...provider.extraHeaders,
@@ -338,16 +372,16 @@ async function nimPostJson(
       signal?.removeEventListener("abort", onAbort);
     }
   }
-  throw new Exhausted(`nim-exhausted: ${last}`);
+  throw new Exhausted(`${providerName}-exhausted: ${last}`);
 }
 
 export async function embed(deps: RouterDeps, opts: EmbedOptions): Promise<EmbedResult> {
   const spec = EMBEDDING_MODELS[opts.modelId];
   if (!spec) throw new NotConfigured(`unknown embedding model ${opts.modelId}`);
 
-  const provider = getProvider("nim");
-  const baseURL = resolveBaseUrl(provider, deps.env);
-  if (!baseURL) throw new NotConfigured("no endpoint for nim");
+  const provider = getProvider(spec.provider);
+  const baseURL = spec.provider === "gemini" ? GEMINI_NATIVE_BASE : resolveBaseUrl(provider, deps.env);
+  if (!baseURL) throw new NotConfigured(`no endpoint for ${spec.provider}`);
 
   const nowFn = deps.now ?? (() => Date.now());
   const t0 = nowFn();
@@ -360,6 +394,33 @@ export async function embed(deps: RouterDeps, opts: EmbedOptions): Promise<Embed
   let lastFp = "";
 
   for (const batch of batches) {
+    if (spec.provider === "gemini") {
+      const taskType = opts.inputType === "query" ? "RETRIEVAL_QUERY" : "RETRIEVAL_DOCUMENT";
+      const requests = batch.map((text) => ({
+        model: `models/${spec.model}`,
+        content: { parts: [{ text }] },
+        taskType,
+        outputDimensionality: spec.dimensions,
+      }));
+      const json = await nimPostJson(
+        deps,
+        `${baseURL}/models/${spec.model}:batchEmbedContents`,
+        { requests },
+        spec.model,
+        deadlineMs,
+        opts.signal,
+        (fp) => {
+          lastFp = fp;
+        },
+        "gemini",
+        googleKey,
+      );
+      const parsedGemini = geminiEmbedResponseSchema.safeParse(json);
+      if (!parsedGemini.success) throw new SchemaViolation(redact(parsedGemini.error.message));
+      const rows = { data: parsedGemini.data.embeddings.map((row) => ({ embedding: row.values })) };
+      vectors.push(...validateEmbeddings(rows, batch.length, spec.dimensions).map(l2Normalise));
+      continue;
+    }
     const body: Record<string, unknown> = {
       model: spec.model,
       input: batch,

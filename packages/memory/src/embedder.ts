@@ -1,6 +1,7 @@
 import { embed, type EmbedOptions, type RouterDeps } from "@posthumous/router";
 
-export const DEFAULT_EMBEDDING_MODEL_ID = "nim-nemotron-3.5-embed-8b-2048";
+// NVIDIA retired/degraded both Nemotron embed functions on 2026-12-20, so the default is Gemini (2048 dims, same index shape).
+export const DEFAULT_EMBEDDING_MODEL_ID = "gemini-embedding-001-2048";
 
 export type PassageEmbedder = (inputs: string[], inputType: "passage" | "query") => Promise<number[][]>;
 

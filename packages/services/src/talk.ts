@@ -100,7 +100,7 @@ export type TurnWindowStore = {
 
 type TalkRuntime = {
   router?: Router;
-  embedQuery?: (text: string, opts: { signal?: AbortSignal; deadlineMs: number }) => Promise<number[] | null>;
+  embedQuery?: (text: string, opts: { signal?: AbortSignal; deadlineMs: number; modelId?: string }) => Promise<number[] | null>;
   retrieve?: RetrieveFn;
   loadStyle?: (tx: Tx, ref: { subjectId: string; personaVersionId: string }) => Promise<StyleProfile | null>;
   transcriber?: Transcriber;
@@ -151,14 +151,14 @@ function talkRouter(): Router {
   return sharedRouter;
 }
 
-async function embedQuery(text: string, opts: { signal?: AbortSignal; deadlineMs: number }): Promise<number[] | null> {
+async function embedQuery(text: string, opts: { signal?: AbortSignal; deadlineMs: number; modelId?: string }): Promise<number[] | null> {
   rejectMock();
   if (runtime.embedQuery) return runtime.embedQuery(text, opts);
   try {
     const result = await embed(
       { store: stateStore(), env: process.env as Record<string, string> },
       {
-        modelId: DEFAULT_EMBEDDING_MODEL_ID,
+        modelId: opts.modelId ?? DEFAULT_EMBEDDING_MODEL_ID,
         inputs: [text],
         inputType: "query",
         signal: opts.signal,
@@ -1245,7 +1245,7 @@ export async function runTalkTurn(
         let vector = queryEmbedding;
         if (skippedEmbed && vector === null) {
           skippedEmbed = false;
-          vector = await embedQuery(query.raw, { signal: opts?.signal, deadlineMs: 400 });
+          vector = await embedQuery(query.raw, { signal: opts?.signal, deadlineMs: 400, modelId: scope.embeddingModelId });
         }
         return baseRetrieve(tx, scope, query, vector, retrieveOpts);
       };

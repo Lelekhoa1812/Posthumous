@@ -262,6 +262,22 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(said).not.toContain("do not mention");
   });
 
+  it("embeds the question with the model the snapshot was built with, so a mixed estate never scores one model against another", async () => {
+    const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
+    const asked: Array<string | undefined> = [];
+    const deps = {
+      ...makeDeps({ router: makeSpyRouter([]).router, evidence }),
+      embedQuery: async (_text: string, opts: { modelId?: string }) => {
+        asked.push(opts.modelId);
+        return [0.1, 0.2];
+      },
+      plan: async () => ({ plan: null, provider: "nim", model: "test-model" }),
+    };
+    await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-model", text: "What was your first cat called?", locale: "en" });
+    expect(asked.length).toBeGreaterThan(0);
+    expect(new Set(asked)).toEqual(new Set(["embed-test"]));
+  });
+
   it("escalates an ordinary-looking question to the crisis reply when the model triage finds distress, and never lowers a route", async () => {
     const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
     const { router } = makeSpyRouter([]);

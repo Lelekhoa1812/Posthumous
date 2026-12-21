@@ -111,7 +111,8 @@ export type TurnDeadlines = {
 
 export type TurnDeps = {
   router: Router;
-  embedQuery: (text: string, opts: { signal?: AbortSignal; deadlineMs: number }) => Promise<number[] | null>;
+  /** `modelId` is the model the snapshot was embedded with: a query vector from another model scores against it without error. */
+  embedQuery: (text: string, opts: { signal?: AbortSignal; deadlineMs: number; modelId?: string }) => Promise<number[] | null>;
   retrieve?: RetrieveFn;
   run: Run;
   leases: LeaseStore;
@@ -492,7 +493,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       const warmQuery = extractQuery(warmText);
       const warmVector = await timed("embed", 2, "embed", false, async () => {
         try {
-          return (await withDeadline(limits.embed, stop.signal, (signal) => deps.embedQuery(warmText, { signal, deadlineMs: limits.embed }))) ?? null;
+          return (await withDeadline(limits.embed, stop.signal, (signal) => deps.embedQuery(warmText, { signal, deadlineMs: limits.embed, modelId: snapshot.embedding_model_id ?? undefined }))) ?? null;
         } catch {
           return null;
         }
@@ -621,7 +622,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       : timedLocal("query", () => extractQuery(lookup));
     const embedPromise = timed("embed", 2, "embed", false, async () => {
       try {
-        const vector = await withDeadline(limits.embed, stop.signal, (signal) => deps.embedQuery(lookup, { signal, deadlineMs: limits.embed }));
+        const vector = await withDeadline(limits.embed, stop.signal, (signal) => deps.embedQuery(lookup, { signal, deadlineMs: limits.embed, modelId: snapshot.embedding_model_id ?? undefined }));
         return vector ?? null;
       } catch {
         return null;
