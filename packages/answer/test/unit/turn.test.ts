@@ -85,13 +85,19 @@ function makeFakeDbRun(personaVersionId: string | null = null, historyRows: unkn
     persona_version_id: personaVersionId,
   };
   const queryBuilder = (table: string) => {
+    let skipped = 0;
     const chain = {
       select: () => chain,
       selectAll: () => chain,
       where: () => chain,
       orderBy: () => chain,
       limit: () => chain,
-      execute: async () => (table === "turns" ? historyRows : []),
+      offset: (count: number) => {
+        skipped = count;
+        return chain;
+      },
+      // The fake holds only the recent rows: the older-questions read (offset past them) finds nothing.
+      execute: async () => (table === "turns" && skipped === 0 ? historyRows : []),
       executeTakeFirst: async () => {
         if (table === "sessions") return sessionRow;
         if (table === "snapshots") return snapshotRow;
@@ -433,6 +439,88 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(smoking.route).not.toEqual({ kind: "NEUTRAL", reason: "HIGH_RISK_TOPIC" });
   });
 
+  it("shows the checked narrator answer first and her own line after it, and keeps the framed quote when the draft fails (ADR 0016 phase 3)", async () => {
+    const told = "Our first cat was a grey kitten we called Mướp.";
+    const evidence = pack([unit({ unitId: "cat", text: told })]);
+    const answerPlan = async () => ({
+      plan: { outcome: "ANSWER" as const, clipUnitId: null, propositions: [prop({ id: "p1", text: told, support: [{ unitId: "cat", quote: told }] })] },
+      provider: "nim",
+      model: "test-model",
+    });
+    const judge = () => makeSpyRouter([{ payload: { results: [{ id: "p1", verdict: "answers", reason: "names the cat" }], combinedVerdict: "answers" }, provider: "nim" }]);
+    const input = { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "en" as const, text: "What was Grandma's first cat called?" };
+    const seen: Array<{ personWord: string; quotes: number }> = [];
+    // Mock composer (tests only): returns a fixed, already-checked answer.
+    const compose = async (composeInput: { personWord: string; quotes: readonly unknown[] }) => {
+      seen.push({ personWord: composeInput.personWord, quotes: composeInput.quotes.length });
+      return { answer: { sentences: [{ text: "Grandma's first cat was a grey kitten called Mướp.", cites: ["p1"] }], unknown: null, quoteId: "p1" }, provider: "mock", model: "mock" };
+    };
+    const told1 = await runTurn({ ...makeDeps({ router: judge().router, evidence }), plan: answerPlan, compose }, { ...input, requestId: "req-compose-ok" });
+    expect(told1.envelope.outcome).toBe("ANSWER");
+    expect(told1.envelope.utterances[0]?.text).toBe("Grandma's first cat was a grey kitten called Mướp.");
+    expect(told1.envelope.utterances[0]?.evidence).toHaveLength(1);
+    expect(told1.envelope.utterances[0]?.evidence[0]?.charStart).toBeTypeOf("number");
+    expect(told1.envelope.utterances[0]?.retold).toBe(true);
+    expect(told1.envelope.utterances[1]?.retold).toBeUndefined();
+    expect(told1.envelope.utterances[1]?.text).toContain(told);
+    expect(told1.lines?.[0]).toMatchObject({ voice: "SPEAK", speakText: "Grandma's first cat was a grey kitten called Mướp." });
+    expect(seen[0]).toEqual({ personWord: "Grandma", quotes: 1 });
+    // The draft started beside the relevance judge and was used as is: one call, no second run.
+    expect(seen).toHaveLength(1);
+    expect(told1.compose).toBe("ok");
+
+    // Relevance drops one of two lines: the early draft is discarded and the narrator runs again on the line kept.
+    const other = "We lived on Smith Street.";
+    const twoLines = pack([unit({ unitId: "cat", text: told }), unit({ unitId: "street", text: other })]);
+    const twoPlan = async () => ({
+      plan: {
+        outcome: "ANSWER" as const,
+        clipUnitId: null,
+        propositions: [prop({ id: "p1", text: told, support: [{ unitId: "cat", quote: told }] }), prop({ id: "p2", text: other, support: [{ unitId: "street", quote: other }] })],
+      },
+      provider: "nim",
+      model: "test-model",
+    });
+    const dropOne = makeSpyRouter([
+      { payload: { results: [{ id: "p1", verdict: "answers", reason: "names the cat" }, { id: "p2", verdict: "unrelated", reason: "a street" }], combinedVerdict: "answers" }, provider: "nim" },
+    ]);
+    const calls: number[] = [];
+    const counting = async (composeInput: { quotes: readonly unknown[] }) => {
+      calls.push(composeInput.quotes.length);
+      return { answer: { sentences: [{ text: "Grandma's first cat was a grey kitten called Mướp.", cites: ["p1"] }], unknown: null, quoteId: null }, provider: "mock", model: "mock" };
+    };
+    const rerun = await runTurn({ ...makeDeps({ router: dropOne.router, evidence: twoLines }), plan: twoPlan, compose: counting }, { ...input, requestId: "req-compose-rerun" });
+    expect(calls).toEqual([2, 1]);
+    expect(rerun.compose).toBe("ok/late");
+    expect(rerun.envelope.utterances.map((u) => u.text).join(" ")).not.toContain("Smith Street");
+
+    // Quote first (ADR 0016 §12): her line commits on its own; the narrator comes back as an amendment appended after it.
+    const deferred = await runTurn({ ...makeDeps({ router: judge().router, evidence }), plan: answerPlan, compose, deferCompose: true }, { ...input, requestId: "req-compose-defer" });
+    expect(deferred.envelope.utterances.map((u) => u.text).join(" ")).toContain(told);
+    expect(deferred.envelope.utterances.some((u) => u.retold)).toBe(false);
+    expect(deferred.compose).toBe("deferred");
+    const outcome = await deferred.narrator;
+    expect(outcome?.code).toBe("ok");
+    const amendment = outcome?.amendment ?? null;
+    expect(amendment).not.toBeNull();
+    // Her lines keep their indices; the narrator sentence is appended, retold, and spoken.
+    expect(amendment!.envelope.utterances.slice(0, deferred.envelope.utterances.length)).toEqual(deferred.envelope.utterances);
+    expect(amendment!.envelope.utterances.at(-1)).toMatchObject({ text: "Grandma's first cat was a grey kitten called Mướp.", retold: true });
+    expect(amendment!.lines).toEqual([expect.objectContaining({ voice: "SPEAK", speakText: "Grandma's first cat was a grey kitten called Mướp." })]);
+    // A failed draft leaves nothing to add.
+    const noDraft = await runTurn(
+      { ...makeDeps({ router: judge().router, evidence }), plan: answerPlan, compose: async () => ({ answer: null, provider: "mock", model: "mock", rejected: ["new_name"] }), deferCompose: true },
+      { ...input, requestId: "req-compose-defer-fail" },
+    );
+    expect(await noDraft.narrator).toEqual({ amendment: null, code: "new_name" });
+
+    const failed = async () => ({ answer: null, provider: "mock", model: "mock", rejected: ["new_name"] });
+    const framed = await runTurn({ ...makeDeps({ router: judge().router, evidence }), plan: answerPlan, compose: failed }, { ...input, requestId: "req-compose-fail" });
+    expect(framed.envelope.outcome).toBe("ANSWER");
+    expect(framed.envelope.utterances.map((u) => u.text).join(" ")).toContain(told);
+    expect(framed.envelope.utterances[0]?.text).not.toBe("Grandma's first cat was a grey kitten called Mướp.");
+  });
+
   it("looks once more when the planner abstains on a pack that touches the question, and keeps the quick abstain when it does not (v16 recheck)", async () => {
     const told = "Our first cat was a grey kitten we called Mướp.";
     const evidence = pack([unit({ unitId: "cat", text: told })]);
@@ -499,7 +587,7 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(named.envelope.outcome).toBe("ABSTAIN");
     expect(named.envelope.utterances.map((u) => u.text)).toEqual(["Her stories don't say which school she went to."]);
     const fixed = await runTurn({ ...makeDeps({ router: makeSpyRouter([]).router, evidence }), social: gap(null) }, { ...ask, requestId: "req-gap-fixed" });
-    expect(fixed.envelope.utterances.map((u) => u.text)).toEqual(["Their stories do not mention that."]);
+    expect(fixed.envelope.utterances.map((u) => u.text)).toEqual(["Couldn't find that in their stories."]);
   });
 
   it("answers a grief statement the phrase list missed with the warm route, and leaves a question alone", async () => {
@@ -679,9 +767,9 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
   });
 
   it.each([
-    ["What else?", "en", true, "Their stories do not say more about this."],
-    ["Còn gì nữa không?", "vi", true, "Các câu chuyện không nói thêm về điều này."],
-    ["What else?", "en", false, "Their stories do not mention that."],
+    ["What else?", "en", true, "Couldn't find more about this in their stories."],
+    ["Còn gì nữa không?", "vi", true, "Không tìm thấy thêm về điều này trong các câu chuyện."],
+    ["What else?", "en", false, "Couldn't find that in their stories."],
   ] as const)("a bare %j with nothing further says the stories say no more (history: %s) (C-G20)", async (text, locale, withHistory, expected) => {
     const told = "Our first cat was a grey kitten we called Mướp.";
     const evidence = pack([unit({ unitId: "cat", text: told })]);
@@ -741,7 +829,7 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     };
     const result = await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-more-none", text: "Kể thêm đi", locale: "vi" });
     expect(planned).toBe(0);
-    expect(result.envelope.utterances.map((u) => u.text)).toEqual(["Các câu chuyện không nói thêm về điều này."]);
+    expect(result.envelope.utterances.map((u) => u.text)).toEqual(["Không tìm thấy thêm về điều này trong các câu chuyện."]);
   });
 
   it("does not repeat a story told earlier in the session, beyond the planner's last turns (audit B6)", async () => {
@@ -808,7 +896,7 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     };
     const en = await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-anything", text: "Anything else?", locale: "vi" });
     // System lines follow the room's locale; only the planning template follows the language spoken.
-    expect(en.envelope.utterances.map((u) => u.text)).toEqual(["Các câu chuyện không nói thêm về điều này."]);
+    expect(en.envelope.utterances.map((u) => u.text)).toEqual(["Không tìm thấy thêm về điều này trong các câu chuyện."]);
   });
 
   it("does not trigger stance repair on a non-tag question when relevance drops all lines", async () => {

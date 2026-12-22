@@ -33,6 +33,12 @@ export type VerifiedUtterance = {
   kind: UtteranceKind;
   claimIds: string[];
   evidence: EvidenceRef[];
+  /**
+   * A narrator sentence that retells its cited quotes instead of showing them (ADR 0016 phase 3). Set only by the
+   * answer pipeline after its server checks and entailment reading passed. Its citations keep exact offsets, but the
+   * quoted slice need not appear in this sentence.
+   */
+  retold?: true;
 };
 
 export type AnswerEnvelope = {
@@ -74,6 +80,9 @@ export function envelopeViolations(envelope: AnswerEnvelope): EnvelopeViolation[
     const base = `utterances.${index}`;
     if (GROUNDED.has(utterance.kind) && utterance.evidence.length < 1) {
       push(issues, "grounded_missing_evidence", `${base}.evidence`, "a grounded sentence needs an EvidenceRef");
+    }
+    if (utterance.retold && (!GROUNDED.has(utterance.kind) || utterance.evidence.length < 1)) {
+      push(issues, "retold_not_grounded", `${base}.retold`, "only a cited DIRECT or CORROBORATED sentence may retell its quotes");
     }
     if ((utterance.kind === "UNKNOWN" || utterance.kind === "SYSTEM") && utterance.evidence.length > 0) {
       push(issues, "bare_utterance_has_evidence", `${base}.evidence`, "UNKNOWN and SYSTEM sentences carry no evidence");
@@ -151,6 +160,7 @@ export const VerifiedUtteranceSchema = z.strictObject({
   kind: UtteranceKindSchema,
   claimIds: z.array(UuidSchema),
   evidence: z.array(EvidenceRefSchema),
+  retold: z.literal(true).optional(),
 });
 
 export const AnswerEnvelopeSchema = z

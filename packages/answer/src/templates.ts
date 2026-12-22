@@ -61,14 +61,18 @@ const NEUTRAL: Record<NeutralReason, Record<Locale, string>> = {
   },
 };
 
-/** Gap notice in the closing line. Third person, and no suggestion that other records are held back. */
+/**
+ * Gap notice in the closing line. Owner decision 2026-12-22: an absence is worded as what the search did not find, not
+ * as a fact about the archive, because retrieval can miss a story that is there. No subject, so her voice reading it
+ * never says "I", and no suggestion that other records are held back.
+ */
 export function unknownLine(locale: Locale): string {
-  return locale === "vi" ? "Các câu chuyện không nói thêm về điều này." : "Their stories do not say more about this.";
+  return locale === "vi" ? "Không tìm thấy thêm về điều này trong các câu chuyện." : "Couldn't find more about this in their stories.";
 }
 
-/** Abstain for a question the stories do not answer. It never implies a hidden or unshared record (ST-10). */
+/** Abstain for a question the stories do not answer: "not found", never "not there", and never a hidden record (ST-10). */
 export function abstainLine(locale: Locale): string {
-  return locale === "vi" ? "Các câu chuyện không nhắc đến điều đó." : "Their stories do not mention that.";
+  return locale === "vi" ? "Không tìm thấy điều đó trong các câu chuyện." : "Couldn't find that in their stories.";
 }
 
 export function stoppedLine(locale: Locale): string {

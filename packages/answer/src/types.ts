@@ -149,6 +149,14 @@ export type VerifiedProposition = {
 /** What the voice may receive. TEXT_ONLY stays on the screen. */
 export type VoiceUse = "SPEAK" | "TEXT_ONLY";
 
+/** The narrator sentences added to a committed answer: the amended envelope and the speech lines appended to its plan. */
+export type NarratorAmendment = { envelope: AnswerEnvelope; lines: OutputLine[]; label: string };
+/**
+ * How the deferred narrator ended: "ok" with its amendment, or why there is none ("none" for no draft, "aborted",
+ * "invalid" when the appended envelope failed validation, or the check codes that refused the draft). Codes only.
+ */
+export type NarratorOutcome = { amendment: NarratorAmendment | null; code: string };
+
 /** One screen line and the only string that may be sent to speech. */
 export type OutputLine = {
   text: string;
@@ -201,6 +209,14 @@ export type TurnResult = {
   lines?: OutputLine[];
   /** This answer used one signature phrase. The session keeps the history. */
   usedSignature?: boolean;
+  /** ADR 0016 §10 narrator answer: "ok", or the codes of the checks that refused the draft. Codes only, no text. */
+  compose?: string;
+  /**
+   * Quote first (ADR 0016 §12): the narrator answer still being drafted when the turn committed with her lines. It
+   * resolves to the amended envelope (her lines unchanged, the narrator sentences appended) and the narrator's speech
+   * lines, or null when there is nothing to add. The caller stores the amendment; the turn itself never waits for it.
+   */
+  narrator?: Promise<NarratorOutcome>;
   /** The ledger closed the turn before a likeness could be committed. */
   cancelled?: boolean;
   /** Stage that ended an ABSTAIN with the generic miss line: plan, grounding, relevance or empty. Label only, no content. */

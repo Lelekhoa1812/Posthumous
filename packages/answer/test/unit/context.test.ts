@@ -110,6 +110,26 @@ describe("history for the planner", () => {
     expect(text.indexOf("Units:")).toBeGreaterThan(text.indexOf("Question:"));
   });
 
+  it("remembers older turns of the session as questions only (session memory)", () => {
+    const history = [
+      { question: "Mẹ dạy ở trường Wattle Creek năm nào?", answer: [], earlier: true as const },
+      { question: "Cảm ơn mẹ.", answer: [], earlier: true as const },
+      { question: "Mẹ cưới ba năm nào?", answer: ["Mẹ cưới ba năm 1981."] },
+      { question: "Còn gì nữa không?", answer: [] },
+      { question: "Rồi sau đó?", answer: [] },
+    ];
+    const block = historyBlock(history);
+    expect(block).toContain("<<CONTEXT asked-earlier>>");
+    expect(block).toContain("- Mẹ dạy ở trường Wattle Creek năm nào?");
+    // Recent turns keep their numbering and answers; older ones carry no answer text.
+    expect(block).toContain("<<CONTEXT said-1>>\nMẹ cưới ba năm 1981.");
+    expect(block.indexOf("asked-earlier")).toBeLessThan(block.indexOf("asked-1"));
+    // With no older turns the block is unchanged.
+    expect(historyBlock(history.slice(2))).not.toContain("asked-earlier");
+    // A chain of follow-ups still anchors on the last question with its own topic.
+    expect(retrievalText("Thế còn năm đó?", history, "vi")).toContain("Mẹ cưới ba năm nào?");
+  });
+
   it("is empty with no history", () => {
     expect(historyBlock([])).toBe("");
     expect(plannerUserText("Hi", pack([]), [], "")).toMatch(/^Question:/);

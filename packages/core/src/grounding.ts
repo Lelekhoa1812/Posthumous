@@ -31,7 +31,7 @@ function checkRef(
   ref: EvidenceRef,
   path: string,
   catalog: Map<string, CatalogEntry>,
-  texts: readonly string[],
+  texts: readonly string[] | null,
   violations: EnvelopeViolation[],
 ): void {
   const entry = catalog.get(ref.segmentId);
@@ -62,6 +62,9 @@ function checkRef(
     violations.push({ code: "quote_out_of_range", path, message: "the quote offsets fall outside the source" });
     return;
   }
+  // A retold sentence (ADR 0016 phase 3) keeps exact offsets but does not contain the quote: the range and the
+  // retrieved record are still checked above, the slice-in-sentence rule is not.
+  if (texts === null) return;
   const slice = entry.text.slice(ref.charStart, ref.charEnd);
   // Sources can be hard-wrapped or double-spaced; the utterance shows the same words with single spaces.
   const flat = (value: string): string => value.replace(/\s+/g, " ").trim();
@@ -85,7 +88,7 @@ export function validateEnvelope(envelope: AnswerEnvelope, allowedEvidenceIds: A
   const texts = envelope.utterances.map((utterance) => utterance.text);
   envelope.utterances.forEach((utterance, index) => {
     utterance.evidence.forEach((ref, refIndex) => {
-      checkRef(ref, `utterances.${index}.evidence.${refIndex}`, catalog, [utterance.text], violations);
+      checkRef(ref, `utterances.${index}.evidence.${refIndex}`, catalog, utterance.retold ? null : [utterance.text], violations);
     });
   });
   if (envelope.originalClip) {

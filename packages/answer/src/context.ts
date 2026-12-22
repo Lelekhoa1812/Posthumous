@@ -15,6 +15,11 @@ export type PriorTurn = {
   answer: readonly string[];
   /** The listener spoke over the voice part-way through this answer. The line they stopped on and the rest were not heard. */
   cut?: true;
+  /**
+   * An older turn of this session, kept as its question only (ADR 0016 session memory): enough to know what was talked
+   * about ten turns back without reading its answer again. Never evidence and never carried into another session.
+   */
+  earlier?: true;
 };
 
 /**
@@ -27,8 +32,13 @@ export type HeardSpan = {
   cutLineIndex: number | null;
 };
 
-/** How many earlier turns the planner sees. Older turns rarely carry the referent and cost prompt tokens. */
+/** How many earlier turns the planner sees in full (question and what was heard). */
 export const HISTORY_TURNS = 3;
+/**
+ * Older turns kept as their question only, so a session remembers about ten turns, as a person would remember what was
+ * talked about (owner decision 2026-12-22). Questions are short text, so this costs one narrow read, not envelopes.
+ */
+export const EARLIER_TURNS = 7;
 const ANSWER_CHARS = 280;
 
 /** Openers and phrases that continue the previous turn on their own ("And then?", "After that, ..."). Folded English. */
@@ -164,7 +174,8 @@ function fenceContext(id: string, body: string): string {
 
 /** The planner's view of the conversation so far. Empty when there is none. */
 export function historyBlock(history: readonly PriorTurn[]): string {
-  const recent = history.slice(-HISTORY_TURNS);
+  const recent = history.filter((turn) => !turn.earlier).slice(-HISTORY_TURNS);
+  const earlier = history.filter((turn) => turn.earlier).slice(-EARLIER_TURNS);
   if (recent.length === 0) return "";
   const turns = recent
     .map((turn, index) => {
@@ -173,10 +184,12 @@ export function historyBlock(history: readonly PriorTurn[]): string {
       return `${fenceContext(`asked-${index + 1}`, clip(turn.question, 200))}\n${fenceContext(`said-${index + 1}`, said)}`;
     })
     .join("\n");
+  const asked = earlier.length > 0 ? fenceContext("asked-earlier", earlier.map((turn) => `- ${clip(turn.question, 120)}`).join("\n")) : "";
   return [
     "Conversation so far, oldest first. This is context, not evidence.",
     "Use it only to understand what the new question refers to (he, she, that, then, there, why).",
     "Never cite it and never repeat a sentence already said; every proposition must still quote a Unit below.",
+    ...(asked ? ["Asked earlier in this conversation (questions only):", asked, "Most recent turns:"] : []),
     turns,
   ].join("\n");
 }

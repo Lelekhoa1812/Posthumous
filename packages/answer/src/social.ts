@@ -57,13 +57,13 @@ export const SOCIAL_PROMPT: PromptAsset = {
 
 export const GAP_PROMPT: PromptAsset = {
   id: "turn.gap",
-  version: "2",
+  version: "4",
   text: [
     SHARED_RULES,
-    "The person's stories do not answer the listener's question. Write the one sentence a person would say: name, in plain words, what the question asked about, and say the stories do not tell it.",
-    "Use the topic of the question in your own short words. Examples only, never copy them (Vietnamese: 'Các câu chuyện không kể mẹ học trường tiểu học nào.'; English: 'Her stories don't say which primary school she went to.').",
-    "Never confirm or deny what the question assumes. When it asks why, how or when something happened, say the stories do not mention that thing, named as a noun phrase (Examples only, never copy them: 'Các câu chuyện không nhắc đến việc Mai Linh rời Huế.'; 'Her stories don't mention her leaving Huế.'). Use 'whether' or 'có ... hay không' only for a yes-or-no question.",
-    "Never suggest that a story exists but is hidden, private, not shared, missing, lost or not yet recorded. Say only that the stories do not tell it.",
+    "The search of the person's stories did not find an answer to the listener's question. Write the one sentence a person would say: name, in plain words, what the question asked about, and say it was not found in the stories. Never say the stories do not contain it or that it never happened: the search can miss a story.",
+    "Use the topic of the question in your own short words, with no subject before the verb (no I, we, tôi or mình). Examples only, never copy them (Vietnamese: 'Không tìm thấy trong các câu chuyện mẹ học trường tiểu học nào.'; English: 'Couldn't find in her stories which primary school she went to.').",
+    "Never confirm or deny what the question assumes. When it asks why, how or when something happened, say that thing was not found, named as a noun phrase (Examples only, never copy them: 'Không tìm thấy chuyện Mai Linh rời Huế trong các câu chuyện.'; 'Couldn't find anything in her stories about her leaving Huế.'). Use 'whether' or 'có ... hay không' only for a yes-or-no question.",
+    "Never suggest that a story exists but is hidden, private, not shared, missing, lost or not yet recorded. Say only that it was not found.",
     "If the question refers back (that, then, việc đó, hồi đó), use the earlier question in the fence earlier_question to name the topic.",
     "One sentence, at most 25 words.",
     'Reply with one JSON object only: {"line":"...","speaksAsPerson":false,"claimsAboutPerson":false}. Set speaksAsPerson or claimsAboutPerson to true if your line breaks either rule.',
@@ -143,6 +143,8 @@ export function gapLineProblems(line: string, question: string, earlierQuestion?
   // A gap line says what the stories do not tell; "không ... chưa" counts, so any negator will do (parity is for claims).
   if (negatorCount(line) === 0) problems.push("not_negative");
   if (HIDDEN_HINTS.test(fold(line))) problems.push("hidden_hint");
+  // "born in in her stories": a doubled word is a slip no person would say aloud.
+  if (/(?<![\p{L}])(\p{L}+)\s+\1(?![\p{L}])/iu.test(line)) problems.push("doubled_word");
   // Every word comes from the question (or the one before it) or the gap frame, so the line can only restate what was
   // asked, never add a detail (bench 2026-12-22: free lines added weather and past events).
   const allowed = new Set([...tokens(`${question} ${earlierQuestion ?? ""}`).map(stem), ...GAP_FRAME]);
@@ -155,8 +157,9 @@ export function gapLineProblems(line: string, question: string, earlierQuestion?
 const GAP_FRAME = new Set(
   (
     "cac cau chuyen chuyen khong ke nhac den noi ve hay co gi nao viec dieu do nay la ai nhu the khi bao gio o dau vi sao tai cua nguoi ay ro " +
+    "tim thay trong them " +
     "the her his their stories story don't dont do does not say says mention tell whether which what who where when why how she he they it was were " +
-    "did ever about any of if is are"
+    "did ever about any of if is are couldn't couldnt could find found in anything more"
   )
     .split(" ")
     .map((word) => stem(word)),
@@ -328,6 +331,13 @@ const MIRRORS: Array<{ when: RegExp; act: SocialReading["act"][]; line: Record<L
   { when: /\b(khoe lam|khoe roi|van khoe|dang khoe|rat khoe|i'?m (doing )?(well|good|fine|okay)|feeling (better|good))\b/, act: ["greeting", "news", "other"], line: { vi: "Mừng là bạn khỏe.", en: "Glad you're doing well." } },
 ];
 
+/** The listener says they are not well: wish them better, as a person would (negated, so the mirrors above stay off). */
+const NOT_WELL: { when: RegExp; act: SocialReading["act"][]; line: Record<Locale, string> } = {
+  when: /\b(khong (duoc )?khoe|chua khoe|khong on|not (doing |feeling )?(well|good|great|okay|ok)|n't (doing |feeling )?(well|good|great))\b/,
+  act: ["greeting", "news", "missing", "farewell", "memory", "love", "thanks"],
+  line: { vi: "Mong bạn sớm khỏe lại.", en: "Hope you feel better soon." },
+};
+
 const INVITES: Record<Locale, { plain: readonly string[]; person: readonly string[] }> = {
   vi: { plain: ["Bạn có muốn kể thêm không?"], person: ["Bạn có muốn kể thêm không?", "Bạn muốn nghe chuyện gì của {p}?"] },
   en: { plain: ["Would you like to say more?"], person: ["Would you like to say more?", "Is there a story of {p}'s you'd like to hear?"] },
@@ -358,7 +368,14 @@ export function renderSocialReply(reading: SocialReading, listenerText: string, 
   const said = fold(listenerText);
   const seen = new Set(earlier.map((line) => fold(line).replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim()));
   const unseen = (line: string) => !seen.has(fold(line).replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim());
-  const mirror = MIRRORS.find((item) => item.act.includes(reading.act) && item.when.test(said));
+  // A negated wish or state ("con không khỏe lắm", "con không ngủ ngon được") is not mirrored: "Mừng là bạn khỏe" to
+  // someone who is not well is the worst reply there is (audit 2026-12-22).
+  const mirror =
+    negatorCount(listenerText) === 0
+      ? MIRRORS.find((item) => item.act.includes(reading.act) && item.when.test(said))
+      : NOT_WELL.when.test(said) && reading.act !== "other"
+        ? NOT_WELL
+        : undefined;
   const bank = BANK[locale][reading.act];
   const lines = (reading.topic && bank.topic ? bank.topic : bank.plain).map((line) => fill(line, reading, locale));
   const seed = hashOf(listenerText) + earlier.length;

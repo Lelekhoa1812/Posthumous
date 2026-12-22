@@ -47,6 +47,25 @@ describe("grounding validator", () => {
     if (!result.ok) expect(result.violations.some((item) => item.code === "quote_offset_mismatch")).toBe(true);
   });
 
+  it("accepts a retold sentence whose quote is not in it, but still checks its offsets and record (ADR 0016)", () => {
+    const retold = answer("The notebook was blue and sat on a shelf.");
+    retold.utterances[0] = { ...retold.utterances[0]!, retold: true };
+    expect(validateEnvelope(retold, [{ segmentId: B, assetId: A, version: 1, text: source }]).ok).toBe(true);
+    const outside = { ...retold, utterances: [{ ...retold.utterances[0]!, evidence: [{ assetId: A, segmentId: B, version: 1, charStart: 0, charEnd: 400 }] }] };
+    const range = validateEnvelope(outside, [{ segmentId: B, assetId: A, version: 1, text: source }]);
+    expect(range.ok).toBe(false);
+    if (!range.ok) expect(range.violations.some((item) => item.code === "quote_out_of_range")).toBe(true);
+    expect(validateEnvelope(retold, [OTHER].map((id) => ({ segmentId: id, assetId: A, version: 1, text: source }))).ok).toBe(false);
+  });
+
+  it("rejects a retold marker on a sentence with no citation", () => {
+    const bad = answer();
+    bad.utterances[0] = { ...bad.utterances[0]!, kind: "SYSTEM", evidence: [], retold: true };
+    const result = validateEnvelope(bad, [{ segmentId: B, assetId: A, version: 1, text: source }]);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.violations.some((item) => item.code === "retold_not_grounded")).toBe(true);
+  });
+
   it("rejects offsets past the end of the source", () => {
     const envelope = answer("Blue");
     envelope.utterances[0]!.evidence[0]!.charEnd = 500;

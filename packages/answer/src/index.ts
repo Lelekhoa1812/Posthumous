@@ -11,7 +11,7 @@ export { unknownLine, abstainLine, refusalText, catalogTexts, catalogPairs, stop
 export { includeConflictSides, visibleConflict, disagreementSpeech, conflictSpeech, conflictUnitIds, asksSingleTruth } from "./conflict";
 export { suggestFromTitles, suggestQuestions } from "./suggest";
 export { RELEVANCE_PROMPT, checkRelevance, applyRelevance, surroundingSnippet, questionTouchesTexts, type RelevanceVerdict, type RelevanceResult } from "./relevance";
-export { answerEnvelope, refusalEnvelope, abstainEnvelope, memorialMode } from "./envelope";
+export { answerEnvelope, appendNarrator, refusalEnvelope, abstainEnvelope, memorialMode } from "./envelope";
 export { runTurn, startConversation, loadApprovedStyle, ConversationUnavailable, packCommitted, readCommitted } from "./turn";
 export type { TurnDeps, TurnInput, TurnListener, RetrieveFn, TurnDeadlines } from "./turn";
 export {
@@ -33,3 +33,4 @@ export { BLOCK_REVIEW_DEADLINE_MS, reviewBlock, TRIAGE_DEADLINE_MS, TRIAGE_LATE_
 export { TRANSLATE_DEADLINE_MS, TRANSLATE_PROMPT, translateQuote, translationFaithful, type TranslateFn } from "./translate";
 export { jevShadowConfig, startJevShadow, shadowCitations, scoreRelevance, JEV_FLAG_THRESHOLD } from "./jev-shadow";
 export { composeSocialReply, composeGapLine, socialReplyProblems, gapLineProblems, priorSystemLines, SOCIAL_PROMPT, GAP_PROMPT, type Composed } from "./social";
+export { composeAnswer, composeProblems, composeQuotes, personWordFor, COMPOSE_PROMPT, COMPOSE_CHECK_PROMPT, COMPOSE_DEADLINE_MS, COMPOSE_CHECK_DEADLINE_MS, type ComposeInput, type ComposeResult, type ComposedAnswer } from "./compose";

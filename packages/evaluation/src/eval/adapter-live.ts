@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { composeGapLine, composeSocialReply, catalogTexts, extractQuery, highRiskSpeech, loadApprovedStyle, retrieve, reviewBlock, runTurn, startConversation, translateQuote, triageTurn, type TurnDeadlines } from "@posthumous/answer";
+import { composeAnswer, composeGapLine, composeSocialReply, type ComposeInput, catalogTexts, extractQuery, highRiskSpeech, loadApprovedStyle, retrieve, reviewBlock, runTurn, startConversation, translateQuote, triageTurn, type TurnDeadlines } from "@posthumous/answer";
 import { DEFAULT_EMBEDDING_MODEL_ID } from "@posthumous/memory";
 import type { Router } from "@posthumous/router";
 import { MemoryStateStore, ROLE_PLANS, createRouter, scrubKeys, type ProviderLeg } from "@posthumous/router";
@@ -184,13 +184,19 @@ export function livePipelineAdapter(options: LiveOptions): PipelineAdapter {
         // Social replies and gap lines (ADR 0016) also keep their production Gemini leg: they are few per run, and the
         // NIM-only fallback would measure a path production rarely takes. EVAL_GEMINI_SOCIAL=0 turns this off.
         const socialViaGemini = env.EVAL_GEMINI_SOCIAL !== "0";
+        // The narrator answer (ADR 0016 phase 3) keeps its production Gemini leg too: NIM drafts are a fallback path, and
+        // measuring only them would judge a composer production rarely uses. EVAL_GEMINI_COMPOSE=0 turns this off.
+        const composeViaGemini = env.EVAL_GEMINI_COMPOSE !== "0";
         const viaGemini = (opts: { role?: unknown; provider?: unknown; schemaName?: unknown }) =>
-          opts.provider === "gemini" && (opts.role === "answer_relevance" || (socialViaGemini && (opts.schemaName === "social_reply" || opts.schemaName === "gap_line")));
+          opts.provider === "gemini" &&
+          (opts.role === "answer_relevance" ||
+            (socialViaGemini && (opts.schemaName === "social_reply" || opts.schemaName === "gap_line")) ||
+            (composeViaGemini && opts.schemaName === "answer_compose"));
         router = {
           complete: (opts) => (viaGemini(opts) ? geminiRouter : base).complete(opts),
           stream: (opts) => (viaGemini(opts) ? geminiRouter : base).stream(opts),
         };
-        console.log("relevance judge, social replies and gap lines keep their Gemini leg (planning and style stay NIM-only)");
+        console.log("relevance judge, compose check, social replies, gap lines and the narrator answer keep their Gemini leg (planning and style stay NIM-only)");
       }
       const embedEnv = env.EVAL_EMBED_GEMINI_KEYS ? { ...env, GOOGLE_API_KEY: env.EVAL_EMBED_GEMINI_KEYS } : env;
       const embed = memory.routerEmbedder({ store: new MemoryStateStore(`eval-embed-${suite}`), env: embedEnv, fetch });
@@ -297,6 +303,8 @@ async function askWithSession(
               reply: (socialInput, socialOpts) => composeSocialReply(router, socialInput, socialOpts),
               gap: (gapInput, gapOpts) => composeGapLine(router, gapInput, gapOpts),
             },
+            // The narrator answer (ADR 0016 phase 3). EVAL_COMPOSE=0 measures the framed-quote answers instead, for an A/B.
+            ...(process.env.EVAL_COMPOSE === "0" ? {} : { compose: (composeInput: ComposeInput, composeOpts: { signal: AbortSignal; deadlineMs: number; checkDeadlineMs: number }) => composeAnswer(router, composeInput, composeOpts) }),
             blockReview: (reviewInput, reviewOpts) => reviewBlock(router, reviewInput, reviewOpts),
             translate: (translateInput, translateOpts) => translateQuote(router, translateInput, translateOpts),
           }),
@@ -356,6 +364,7 @@ async function askWithSession(
   // EVAL_PACK_LOG=1: gold coverage of the pack for every item, not only abstains (counts only).
   else if (process.env.EVAL_PACK_LOG === "1") console.log(`  ${item.id} ${result.envelope?.outcome ?? "answered"}; pack ${pack.length} units; gold in pack ${goldInPack}/${inPack.length}`);
   if (relevanceLabel) console.log(`  ${item.id} relevance verdicts ${relevanceLabel}`);
+  if (result.compose) console.log(`  ${item.id} compose ${result.compose}`);
   // Fixture file of each judged line (eval fixtures are fictional; file names and offsets only).
   if (relevanceLabel && result.relevance?.citedUnits?.length) {
     const starts = result.relevance.citedStarts ?? [];

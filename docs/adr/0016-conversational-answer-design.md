@@ -79,3 +79,78 @@ Must not change: citations must be real and visible; unknown history stays unkno
   - Why not a free-written reply: the first build let the model write. On the bench it invented weather ("Buổi sáng hôm nay trời dịu mát nhỉ"), atmosphere ("Bữa trưa Chủ nhật thường rất ấm cúng") and a past event ("Cô ấy từng nhắc đến những buổi chiều hai cô cháu hay chuyện trò"), which breaks invariant 4, and no server check catches every such line. Reading plus a written bank keeps the model's judgement and removes its invention. Bench 2026-12-22: 13 of 14 turns rendered, 1.1 to 2.4 s.
 - **Gap line** (task `gap_line`, role `answer_verify`): when the stories hold no answer, one sentence names what was asked and says the stories do not tell it. Every word must come from the question, the previous question or a small frame vocabulary (one form change allowed), so the line can only restate what was asked. It sees only the question and the previous question, never the pack, so an absent story and a hidden one read the same (ST-10). The server also rejects a line that hints at a hidden, private or unshared story. A rejected or late line (2 s) keeps the fixed line.
 - **Research basis** (`.goal-loop/v15/research_notes/Natural grounded memorial conversation/`, not committed): moderate acknowledgement comforts as well as elaborate and draws less pushback (grief communication research); content-specific responses beat generic tokens (Bavelas et al. 2000); "I don't know" usually comes with what is known and a named gap (Weatherall 2011); retrieval memorial products sound robotic in the talk around the stories (one canned fallback, tone-deaf replies), not in the stories (product review); goodbyes must let the conversation end and never imply a future meeting; sample lines in prompts are labelled so the model does not copy them.
+
+## 10. Narrator answer (phase 3), built 2026-12-22
+
+**Owner decisions (2026-12-22):**
+
+- **Answer shape:** answer first, her words after. A short narrator answer in the listener's language comes first, then at most one exact line of hers, framed as hers.
+- **Voice:** her voice reads everything, including the narrator lines. This amends ADR 0011 §2; see the amendment there.
+- **Vietnamese address:** use the listener's kin word for the person (mẹ, bà, cô), or her name if the listener used none. Address the listener with no pronoun where Vietnamese allows it, and with "bạn" only when a sentence needs one.
+- **Release rule:** push when nothing regresses against full32, even if AG-4 coverage still misses 0.80.
+
+**Design** (`packages/answer/src/compose.ts`, task `answer_compose`). The narrator runs after the relevance judge, on the propositions already verified (1 to 4 of them).
+
+- **Drafting.** The model sees the question, the listener's word for the person, and the quotes. For each quote it is told whether she wrote it (`by_person`), who told it, and its source label. It returns 1 to 3 sentences, each citing the quote ids it uses, plus an optional gap sentence and the id of the one line of hers worth hearing.
+- **Server checks** (`composeProblems`): every quote is cited and every cite is real. A sentence may not add a number (a date the question supplies counts as a premise, not a record), a name, a negation (except a "no" answering a yes-or-no question), a first-person voice, a worked-out age or span, a before or after claim that the dates written in the sentence do not support, talk about the answer itself, self-attribution of her own words, or markup.
+  - **Kin collision:** the listener's kin word for her may not appear where her own line uses the same word for someone else. "Mẹ mất năm 1998" in her letter is her mother.
+  - **Unattributed account:** a sentence about her that cites only other people's lines must say whose they are.
+  - Repeated sentences are dropped rather than failing the draft.
+- **Entailment reading** (task `answer_compose_check`, the relevance judge chain: Gemini flash-lite, then qwen4 on NIM). It never uses the model that drafted. Each sentence must follow from its cited quotes, about the same person.
+- **Fallback.** Any failure, or more than 4.5 s for the draft (plus 3 s for the check), keeps the framed quotes the turn already had. A bad draft never reaches the listener.
+- **Contract.** A narrator sentence is a grounded utterance with `retold: true`. Its citations keep exact offsets and stay checked against the retrieved set, but the quoted slice need not appear in the sentence (`packages/contracts`, `packages/core/src/grounding.ts`). The contract allows `retold` only on a cited DIRECT or CORROBORATED line.
+- **Speech.** Narrator lines are spoken in her voice under the quote path's speech guards: no high-risk speech, the spoken length cap, and no listener wording carried into her voice.
+- **Routing.** Role `answer_compose`: flash-lite first, with a 2.5 s hedge to NIM nemotron. On the bench, gemini-3.5-flash timed out or ran out of free quota on 27 of 70 drafts, and every draft that arrived came from flash-lite.
+
+**Bench (`packages/evaluation/src/bench/compose-replies.ts`, 70 answered items from full32 run 1, judged by me):**
+
+| Version | Composed | Wrong answers that passed | Notes |
+|---|---|---|---|
+| v1, NIM only | 10/24 | 0 | many fallbacks |
+| v3, NIM only | 14/24 | 1 | "Mai Linh kể như vậy" ×3 got through, because the old count read items, not sentences |
+| v5, NIM only | 43/70 | 2 | the check model was the drafting model: a reversed order (card "written before she was born") and a swapped identity |
+| v7, production route | 36/70 | 1 | nephew's "I am Minh Đức" retold as hers; now blocked by the unattributed-account check |
+
+- **p50 latency:** 2.2 to 4.0 s for draft and check together.
+- **Remaining risks:**
+  - The check model still decides most identity questions. Server checks cover the classes seen so far.
+  - Named gaps describe what this answer's evidence lacks. When retrieval missed a story, they can say the stories do not tell something they do (t-10: "không kể về việc kết hôn").
+  - Each answered turn takes about 2 to 4 s longer.
+
+## 11. Later the same day: "not found" gaps, session memory, earlier narrator (2026-12-22)
+
+Owner decisions (AskUserQuestion, 2026-12-22): word an absence as "not found", build session memory next, and hide the narrator's wait by showing her line first.
+
+- **Not found, not "not there".** A named gap could state something false when retrieval missed a story (the 2026-12-22 probe said the stories never mention where she taught; they do). Gap lines, the fixed abstain line and the partial-gap line now say what the search did not find, with no subject, so her voice never says "I": "Không tìm thấy trong các câu chuyện mẹ học trường tiểu học nào." / "Couldn't find in her stories which primary school she went to." Gap prompt v4 adds the wording, and the server check refuses a doubled word ("born in in her stories"). Live bench: 7 of 7 lines passed and were honest; 6 of 7 read naturally.
+- **Session memory.** The planner sees about ten turns: the last three in full (question and what was heard) and up to seven older questions, read in one narrow query of `input_text` only (no envelopes; see the db-egress rules). Older turns are context, never evidence, and are never carried into another session. A five-turn probe kept every referent across the three conversations it ran.
+- **Narrator started earlier, not after the answer.** The narrator draft now starts beside the relevance judge and style instead of after them. Its draft is used when relevance keeps the same lines and the gap reading is unchanged; otherwise it is aborted and run once more on the final lines (`compose` label `/late`). Measured on the same ten VI items: mean turn 16.3 s against 17.0 s before. The narrator passed on 4 of 10 items in both the live run and the bench; the rest fell back to her framed quote.
+- **Quote first, narrator later.** Asked again with the cost stated, the owner chose to build it; see §12.
+- **Composer v9, check v6.** The narrator names what a pointing word refers to instead of copying it ("Việc đó ghi nhãn là Eureka"; server code `copied_deixis`), and does not turn a label, list or timetable line into something the person did ("Afternoon: counting" is not "she studied counting"). A line carried by two propositions counts as cited once, and capitalised kinds of place ("Trường Tiểu học") are not new names.
+- **Eval lease.** Eval runs no longer take their turn lease in the shared Upstash Redis (in-process lease by default, `EVAL_REDIS_LEASE=1` to opt in). Hundreds of full runs had used up the free plan's 500,000 monthly commands, which also failed production's readiness check.
+
+## 12. Quote first, narrator appended (built 2026-12-22)
+
+Owner decision (AskUserQuestion, 2026-12-22, asked twice, the second time with the cost stated): show and speak her line as soon as it is ready, and add the checked narrator answer above it when it arrives.
+
+How it works:
+
+1. In the talk room the turn runs with `deferCompose`. Her verified lines commit as the turn's answer, without waiting for the narrator. Her lines stream and play exactly as before: the audio route still speaks only committed, stored speech lines.
+2. The narrator draft (started beside the relevance judge, §11) finishes in the background. `appendNarrator` builds its sentences as retold utterances and validates the whole envelope against the pack again (invariant 4). The result is `TurnResult.narrator`, a pending amendment.
+3. The talk service waits up to 9 s for it. It then stores the amendment with one guarded UPDATE: the envelope and the speech plan are written together, only while the committed row still has exactly its original utterances. A replay or a second writer can never add the narrator twice. Every narrator line must resolve to sources this viewer may see. Any failure leaves her answer as committed.
+4. Her lines keep their indices, so audio already requested for them stays correct. The narrator sentence is appended at the next index, streamed as a `line` event, and included in the final `answer` view. Its `retold` flag puts it first on screen (`leadFirst`). The voice queue appends new speakable indices, so her voice reads the narrator sentence after her own line.
+
+What changed from §10:
+
+- On screen the answer leads with the narrator, as before. In the voice, her own line now comes first and the narrator sentence follows it.
+- The narrator's own gap line is not used in quote-first mode: the committed answer already says what was not found.
+- Evals run without `deferCompose`, so they still score the narrator inline. The amendment path is covered by unit tests (turn, envelope, web order) and needs a live talk-room check.
+
+Live check on localhost (2026-12-22, test branch, local Redis stand-in while the shared Upstash quota is out):
+
+- The first build stored nothing. A committed turn keeps `{ envelope, suggestions }`, and the guard read `output_envelope->'utterances'`, so it never matched. It failed safe: her answer stood unchanged. The write is now one statement (`narratorAmendSql`) that replaces only the nested envelope, keeps the committed suggestions, and guards on `output_envelope->'envelope'->'utterances'`. A unit test pins the compiled SQL.
+- After the fix, "Where is the lemon tree?" stored the narrator line, showed it first with its source, and her voice read her line and then the narrator line. The order held after a page reload.
+- Each amendment logs one metadata line, `talk.narrator {turnId, outcome}`, where outcome is `stored`, `timeout`, `cancelled`, `view_invalid`, `no_sources`, `not_updated`, `store_failed:<name>`, or the composer's check codes. No text.
+- A Vietnamese turn ("Mẹ ơi, cây chanh mẹ trồng ở đâu vậy?") was refused by the narrator checks and showed her line alone. One refusal was a false positive: "trước nhà" ("in front of the house") was read as "before" because the sentence also had a year. `trước`/`sau` right before a place noun is now treated as a place. The other refusal, `kin_collision`, is intended: she calls herself "mẹ" in her own letter.
+- Not verified: the narrator clip took 39 s to stream in local dev while three clips streamed at once (her line took 4.5 s). It was not reproduced in isolation, so it is not yet a finding.
+
+This is the only post-commit write to a turn's answer. It is append-only, guarded and validated. It does not add a new endpoint, and no listener text reaches the voice (ADR 0007, ADR 0011 as amended).

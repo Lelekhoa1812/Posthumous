@@ -262,6 +262,7 @@ export function buildTalkLine(
     sources: grounded ? sourcesFor(utterance.evidence, evidence) : [],
   };
   if (speech.caption) line.caption = speech.caption.slice(0, 240);
+  if (grounded && utterance.retold) line.retold = true;
   return line;
 }
 

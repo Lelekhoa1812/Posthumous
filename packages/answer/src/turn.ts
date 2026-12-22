@@ -22,24 +22,27 @@ import {
 import { boostWindowUnits, relativeRequest, resolveAnchorDate } from "./anchors";
 import { conflictUnitIds, includeConflictSides } from "./conflict";
 import { retrieveWithEmbedFallback } from "./embed-guard";
-import { answerEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
+import { answerEnvelope, appendNarrator, refusalEnvelope, abstainEnvelope } from "./envelope";
 import { groundFacts } from "./ground";
 import { applyRelevance, isTagQuestion, checkRelevance, questionTouchesTexts } from "./relevance";
 import { chooseAnswerLanguage, evidenceLanguages, languageCaption, textLanguage } from "./language";
 import { TRANSLATE_DEADLINE_MS, type TranslateFn } from "./translate";
 import { BLOCK_REVIEW_DEADLINE_MS, escalationRoute, SOFT_NEUTRAL_REASONS, socialReason, TRIAGE_DEADLINE_MS, TRIAGE_LATE_DEADLINE_MS, type BlockReviewFn, type TriageAttempt, type TriageFn } from "./triage";
 import { GAP_DEADLINE_MS, priorSystemLines, SOCIAL_DEADLINE_MS, type Composed } from "./social";
+import { COMPOSE_CHECK_DEADLINE_MS, COMPOSE_DEADLINE_MS, composeQuotes, personWordFor, type ComposeInput, type ComposeResult } from "./compose";
 import { planAnswer, type PlanAttempt } from "./plan";
 import { extractQuery } from "./query";
 import * as retrieval from "./retrieve/index";
 import { classify, isMedicineDoseRequest, isOpenInvitation } from "./safety";
 import { suggestQuestions } from "./suggest";
+import { exceedsSpokenCap, highRiskSpeech, questionReachesSpeak } from "./voice";
 import { composeStyle, presentLines, type LineSource, type StyleContext } from "./style";
 import { listenerMiss, moreQuestion, openInvitationQuestion, stoppedLine, translationCaption, unavailableLine, unknownLine } from "./templates";
-import type { AnswerPlan, EvidencePack, Locale, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope, VerifiedProposition, WarmReason } from "./types";
+import type { AnswerPlan, EvidencePack, Locale, NarratorOutcome, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope, VerifiedProposition, WarmReason } from "./types";
 import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type VerifyResult } from "./verify";
 import { withDeadline } from "./deadline";
 import {
+  EARLIER_TURNS,
   HISTORY_TURNS,
   historyBlock,
   isContextDependent,
@@ -144,6 +147,16 @@ export type TurnDeps = {
     reply: (input: { text: string; reason: WarmReason; locale: Locale; earlierReplies: readonly string[] }, options: { signal: AbortSignal; deadlineMs: number }) => Promise<Composed>;
     gap: (input: { question: string; earlierQuestion: string | null; locale: Locale }, options: { signal: AbortSignal; deadlineMs: number }) => Promise<Composed>;
   };
+  /**
+   * The narrator answer (ADR 0016 phase 3): drafted, server-checked and entailment-read. Absent, or a null answer: the
+   * turn shows the framed quotes it already had.
+   */
+  compose?: (input: ComposeInput, options: { signal: AbortSignal; deadlineMs: number; checkDeadlineMs: number }) => Promise<ComposeResult>;
+  /**
+   * Quote first (owner decision 2026-12-22, ADR 0016 §12): commit her lines without waiting for the narrator, and
+   * return the narrator answer as a pending amendment (TurnResult.narrator). Off: the turn waits and leads with it.
+   */
+  deferCompose?: boolean;
   /** Labelled translation of a quote kept in the language it was written in. Absent: the "shown as written" note stays. */
   translate?: TranslateFn;
   /** Strict second reading of a credential-word block; the block clears only when this and the triage both read a past-tense question. */
@@ -406,7 +419,32 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       )
       .then((rows) => [...rows].reverse())
       .catch(() => []);
-    const historyPromise: Promise<PriorTurn[]> = historyRowsPromise.then((rows) => priorTurnsFrom(rows, input.heard));
+    // Older turns as questions only (ADR 0016 session memory): one narrow read of short text, no envelopes.
+    const earlierPromise: Promise<PriorTurn[]> = deps
+      .run((tx) =>
+        tx
+          .selectFrom("turns")
+          .select(["input_text"])
+          .where("session_id", "=", input.sessionId)
+          .where("seq", "<", accepted.turn.seq)
+          .where("state", "=", "COMMITTED")
+          .where("policy_epoch", "=", accepted.turn.policy_epoch)
+          .orderBy("seq", "desc")
+          .offset(HISTORY_TURNS)
+          .limit(EARLIER_TURNS)
+          .execute(),
+      )
+      .then((rows) =>
+        [...rows]
+          .reverse()
+          .flatMap((row) => (row.input_text?.trim() ? [{ question: row.input_text.trim(), answer: [] as string[], earlier: true as const }] : [])),
+      )
+      .catch(() => []);
+    const historyPromise: Promise<PriorTurn[]> = Promise.all([earlierPromise, historyRowsPromise]).then(([earlier, rows]) => {
+      const recent = priorTurnsFrom(rows, input.heard);
+      // Older turns only matter in front of a full recent window; with fewer rows there is nothing older.
+      return recent.length >= HISTORY_TURNS ? [...earlier, ...recent] : recent;
+    });
     const { snapshot, subjectName } = await deps.run(async (tx) => {
       const [snap, subject] = await Promise.all([
         tx.selectFrom("snapshots").select(["id", "status", "embedding_model_id", "persona_version_id"]).where("id", "=", session.snapshot_id).executeTakeFirst(),
@@ -909,6 +947,37 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         failureName: outcome.failureName ?? null,
       };
     });
+    // The narrator answer needs only the checked propositions, so it starts now, beside the relevance judge and style,
+    // instead of after them (ADR 0016 section 10: about 2 to 4 s of wait). It is used only if relevance keeps the same
+    // lines and the gap reading is unchanged; otherwise it is aborted and run again on the final lines. No ledger step:
+    // a second ledger write racing the style step on the same turn row fails the turn (see the relevance judge above).
+    const startCompose = (props: VerifiedProposition[], gapFlag: boolean): SpeculativeCompose | null => {
+      if (!deps.compose || stop.signal.aborted || props.length === 0 || props.length > 4) return null;
+      const abort = new AbortController();
+      const onStop = () => abort.abort();
+      stop.signal.addEventListener("abort", onStop, { once: true });
+      const earlierQuestion = history.at(-1)?.question ?? null;
+      const personWord = personWordFor(question, earlierQuestion, subjectName);
+      const result = deps
+        .compose(
+          {
+            question,
+            earlierQuestion,
+            // The narrator speaks the listener's language; a quote kept in its own language keeps its own caption.
+            locale,
+            personWord,
+            knownNames: [subjectName ?? "", personWord],
+            gap: gapFlag,
+            quotes: composeQuotes(props, sources),
+          },
+          { signal: abort.signal, deadlineMs: COMPOSE_DEADLINE_MS, checkDeadlineMs: COMPOSE_CHECK_DEADLINE_MS },
+        )
+        .catch(() => null)
+        .finally(() => stop.signal.removeEventListener("abort", onStop));
+      return { propositions: props, gap: gapFlag, abort, result };
+    };
+    const earlyGap = grounded.gap || plan.outcome === "PARTIAL" || verified.checks.some((check) => check.gap) || droppedFactIn(verified.checks);
+    const speculative = clipUnitIdFor(grounded, plan) === null ? startCompose(verified.propositions, earlyGap) : null;
     let styled = await runStyle(verified.propositions, 9);
     note("style_composition", styled.provider, styled.model);
     const judged = await relevancePromise;
@@ -992,16 +1061,85 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     verified = { ...verified, propositions: relevant.kept };
     const byId = new Map(styled.lines.map((line) => [line.id, line.text]));
     const presented = presentLines(verified.propositions, ctx, verified.propositions.map((prop) => byId.get(prop.id) ?? prop.text));
+    const droppedFact = droppedFactIn(verified.checks);
+    // The relevance judge reads the whole question against the lines that were kept. When it says they answer it and no line
+    // is left partial, the planner's UNKNOWN line ("the stories do not say more") is not a gap: it would tell the listener
+    // something is missing when the answer was given (found in the 2026-12-22 baseline review, F1).
+    const settledByJudge = judged.combinedVerdict === "answers" && relevant.kept.length > 0 && !relevant.partial && !droppedFact;
+    const gap = grounded.gap || (plan.outcome === "PARTIAL" && !settledByJudge) || verified.checks.some((check) => check.gap && !settledByJudge) || droppedFact || relevant.partial;
+    const clipUnitId = clipUnitIdFor(grounded, plan);
+    // The narrator answer comes first, then at most one of her own lines (owner decision 2026-12-22). It is skipped for
+    // a playback, for a visible disagreement (the framed sides already show both accounts) and when it cannot be checked.
+    let composedLines: Array<{ text: string; kind: "DIRECT" | "CORROBORATED"; claimIds: string[]; evidence: VerifiedProposition["evidence"]; paraphrase?: boolean }> | null = null;
+    let composedGap: string | null = null;
+    let composeLabel: string | null = null;
+    /** Story unit behind each presented line when the narrator answered (undefined for its own sentences). */
+    let composedUnits: Array<string | undefined> | null = null;
+    const conflictUnits = ctx.conflictUnitIds ?? new Set<string>();
+    const hasConflict = verified.propositions.some((prop) => prop.evidence.some((item) => conflictUnits.has(item.unitId)));
+    const canCompose = clipUnitId === null && !hasConflict;
+    const reuse = speculative !== null && canCompose && speculative.gap === gap && sameLines(speculative.propositions, verified.propositions);
+    if (speculative && !reuse) speculative.abort.abort();
+    const pending = !canCompose || stop.signal.aborted ? null : reuse ? speculative : startCompose(verified.propositions, gap);
+    // The narrator's sentences as answer lines and as screen and speech lines, with the quote path's speech guards.
+    const leadOf = (answer: NonNullable<ComposeResult["answer"]>) => {
+      const propById = new Map(verified.propositions.map((prop) => [prop.id, prop]));
+      const lead = answer.sentences.map((sentence) => {
+        const props = sentence.cites.map((id) => propById.get(id)!);
+        return {
+          text: sentence.text,
+          kind: props.every((prop) => prop.kind === "DIRECT") ? ("DIRECT" as const) : ("CORROBORATED" as const),
+          claimIds: [...new Set(props.flatMap((prop) => prop.claimIds))],
+          evidence: props.flatMap((prop) => prop.evidence),
+          paraphrase: true,
+        };
+      });
+      // Her voice reads the narrator lines too (owner decision 2026-12-22, amending ADR 0011 section 2): they are
+      // server strings that passed the checks above, never text the listener supplied. The quote path's speech
+      // guards still apply: no high-risk speech, the spoken length cap, and no listener wording carried into her voice.
+      const quoteTexts = verified.propositions.flatMap((prop) => prop.evidence.map((item) => item.quote));
+      const speakable = (text: string) => !highRiskSpeech(text) && !exceedsSpokenCap(text) && !questionReachesSpeak(text, question, quoteTexts);
+      const output = lead.map((line) =>
+        speakable(line.text)
+          ? { text: line.text, voice: "SPEAK" as const, speakText: line.text, caption: null, relation: null }
+          : { text: line.text, voice: "TEXT_ONLY" as const, speakText: null, caption: null, relation: null },
+      );
+      return { lead, output };
+    };
+    /** Quote first: the narrator still drafting when her lines commit (ADR 0016 §12). */
+    let narratorPending: SpeculativeCompose | null = null;
+    if (pending && deps.deferCompose) {
+      narratorPending = pending;
+      composeLabel = `deferred${reuse ? "" : "/late"}`;
+    } else if (pending) {
+      // Only the time the turn still waits for the narrator counts; the rest ran beside relevance and style.
+      const composed = await timedLocal("style", () => pending.result);
+      note("answer_compose", composed?.provider ?? null, composed?.model ?? null);
+      // Codes only, never text (invariant 7): which check refused the draft, and "/late" when it had to run again.
+      composeLabel = `${composed?.answer ? "ok" : (composed?.rejected ?? ["call"]).join(",")}${reuse ? "" : "/late"}`;
+      if (composed?.answer && !stop.signal.aborted) {
+        const { lead, output } = leadOf(composed.answer);
+        const quoteIndex = composed.answer.quoteId ? verified.propositions.findIndex((prop) => prop.id === composed.answer!.quoteId) : -1;
+        const contentLines = presented.lines.filter((line) => !line.bridge);
+        const quoteLine = quoteIndex >= 0 ? contentLines[quoteIndex] : undefined;
+        const quoteProp = quoteIndex >= 0 ? verified.propositions[quoteIndex] : undefined;
+        composedLines = [...lead, ...(quoteLine && quoteProp ? [{ ...quoteProp, text: quoteLine.text }] : [])];
+        composedGap = composed.answer.unknown;
+        presented.lines = [...output, ...(quoteLine ? [quoteLine] : [])];
+        composedUnits = [...lead.map(() => undefined), ...(quoteLine && quoteProp ? [quoteProp.evidence[0]?.unitId] : [])];
+        presented.usedSignature = false;
+      }
+    }
     // A quote kept in its own language gets a checked, labelled translation under it when one comes back in time.
     if (deps.translate && !stop.signal.aborted) {
       const label = translationCaption(locale);
       const translateFn = deps.translate;
       // Content lines (not bridges) follow the verified propositions in order, so each can name the story it came from.
       let content = -1;
-      const contextFor = presented.lines.map((line) => {
+      const contextFor = presented.lines.map((line, index) => {
         if (line.bridge) return undefined;
         content += 1;
-        const unitId = verified.propositions[content]?.evidence[0]?.unitId;
+        const unitId = composedUnits ? composedUnits[index] : verified.propositions[content]?.evidence[0]?.unitId;
         return pack.units.find((unit) => unit.unitId === unitId)?.text;
       });
       await Promise.all(
@@ -1016,31 +1154,46 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         }),
       );
     }
-    const languageLine = languageCaption(locale, answerLanguage.inListenerLanguage);
+    const languageLine = composedLines ? null : languageCaption(locale, answerLanguage.inListenerLanguage);
     if (languageLine && presented.lines[0] && !presented.lines[0].bridge) {
       presented.lines[0] = { ...presented.lines[0], caption: presented.lines[0].caption ?? languageLine };
     }
     const content = presented.lines.filter((line) => !line.bridge);
-    const lines = verified.propositions.map((prop, index) => ({ ...prop, text: content[index]?.text ?? prop.text }));
-    const droppedFact = verified.checks.some(
-      (check) => !check.accepted && !check.gap && check.failures.some((code) => code !== "TOO_MANY" && code !== "TOO_LONG"),
-    );
-    // The relevance judge reads the whole question against the lines that were kept. When it says they answer it and no line
-    // is left partial, the planner's UNKNOWN line ("the stories do not say more") is not a gap: it would tell the listener
-    // something is missing when the answer was given (found in the 2026-12-22 baseline review, F1).
-    const settledByJudge = judged.combinedVerdict === "answers" && relevant.kept.length > 0 && !relevant.partial && !droppedFact;
-    const gap = grounded.gap || (plan.outcome === "PARTIAL" && !settledByJudge) || verified.checks.some((check) => check.gap && !settledByJudge) || droppedFact || relevant.partial;
+    const lines = composedLines
+      ? composedLines.map((line, index) => (line.paraphrase ? line : { ...line, text: content[index]?.text ?? line.text }))
+      : verified.propositions.map((prop, index) => ({ ...prop, text: content[index]?.text ?? prop.text }));
     const envelope = answerEnvelope({
       ...base,
       requestedMode: session.effective_mode,
-      locale: answerLanguage.locale,
+      locale: composedLines ? locale : answerLanguage.locale,
       pack,
       lines,
       gap: gap && lines.length > 0,
-      clipUnitId: grounded.clipUnitId ?? (plan.outcome === "ORIGINAL_PLAYBACK" ? plan.clipUnitId : null),
+      ...(composedGap ? { gapText: composedGap } : {}),
+      clipUnitId,
       highRisk: decision.highRisk,
       textClip: grounded.textClip,
     });
+    // Quote first: her lines commit now; the narrator sentences are added after them once drafted and checked. Her
+    // lines keep their indices, so audio already requested for them stays right. The narrator's own gap line is not
+    // used: the committed answer already says what was not found.
+    let narrator: Promise<NarratorOutcome> | null = null;
+    if (narratorPending) {
+      const draft = narratorPending;
+      if (envelope.outcome === "ANSWER" || envelope.outcome === "PARTIAL") {
+        narrator = draft.result
+          .then((composed): NarratorOutcome => {
+            if (stop.signal.aborted) return { amendment: null, code: "aborted" };
+            if (!composed?.answer) return { amendment: null, code: composed?.rejected?.length ? composed.rejected.join(",") : "none" };
+            const { lead, output } = leadOf(composed.answer);
+            const amended = appendNarrator(envelope, pack, lead);
+            return amended ? { amendment: { envelope: amended, lines: output, label: "ok" }, code: "ok" } : { amendment: null, code: "invalid" };
+          })
+          .catch((): NarratorOutcome => ({ amendment: null, code: "error" }));
+      } else {
+        draft.abort.abort();
+      }
+    }
     // After an answer, offer what else this pack holds (never the memory just quoted), so the talk can go on.
     const cited = new Set(envelope.utterances.flatMap((item) => item.evidence.map((ref) => ref.segmentId)));
     const suggestions =
@@ -1057,6 +1210,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       models,
       lines: presented.lines,
       relevance: relevanceLabels,
+      ...(composeLabel ? { compose: composeLabel } : {}),
+      ...(narrator ? { narrator } : {}),
       usedSignature: presented.usedSignature,
       ...(envelope.outcome === "ABSTAIN" ? { abstainAt: "verified-empty" as const } : {}),
     });
@@ -1066,3 +1221,25 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
   }
 }
 
+
+/** A narrator draft started before the relevance judge answered, with the lines and gap reading it was asked about. */
+type SpeculativeCompose = {
+  propositions: readonly VerifiedProposition[];
+  gap: boolean;
+  abort: AbortController;
+  result: Promise<ComposeResult | null>;
+};
+
+/** A check that dropped a fact for a reason other than length leaves the answer short of what was asked. */
+function droppedFactIn(checks: VerifyResult["checks"]): boolean {
+  return checks.some((check) => !check.accepted && !check.gap && check.failures.some((code) => code !== "TOO_MANY" && code !== "TOO_LONG"));
+}
+
+function clipUnitIdFor(grounded: { clipUnitId?: string | null }, plan: AnswerPlan): string | null {
+  return grounded.clipUnitId ?? (plan.outcome === "ORIGINAL_PLAYBACK" ? (plan.clipUnitId ?? null) : null);
+}
+
+/** The same propositions in the same order: the draft's cites and quote choice still point at the right lines. */
+function sameLines(a: readonly VerifiedProposition[], b: readonly VerifiedProposition[]): boolean {
+  return a.length === b.length && a.every((prop, index) => prop.id === b[index]?.id && prop.text === b[index]?.text);
+}

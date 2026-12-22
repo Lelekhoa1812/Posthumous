@@ -28,6 +28,8 @@ export const TalkLineSchema = z.strictObject({
   kind: UtteranceKindSchema,
   caption: z.string().min(1).max(240).optional(),
   sources: z.array(TalkSourceSchema).max(4),
+  /** A narrator sentence that retells the cited lines (ADR 0016 §10). The room shows it first, above her own words. */
+  retold: z.literal(true).optional(),
 });
 export type TalkLine = z.infer<typeof TalkLineSchema>;
 

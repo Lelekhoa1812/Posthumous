@@ -2,7 +2,7 @@
  * Bench for ADR 0016 social replies and gap lines: calls the composers directly on fixture-style turns and prints each
  * reply, the server's rejection reasons and the latency. Live model calls (free tier); the listener texts are fictional.
  *
- *   pnpm -s tsx src/bench/social-replies.ts [--samples 2] [--deadline 2500]
+ *   pnpm -s tsx src/bench/social-replies.ts [--samples 2] [--deadline 2500] [--gaps-only]
  */
 import { MemoryStateStore, createRouter } from "@posthumous/router";
 import { composeGapLine, composeSocialReply } from "@posthumous/answer";
@@ -43,7 +43,7 @@ async function main(): Promise<void> {
   const router = createRouter({ store: new MemoryStateStore("bench-social"), env: process.env as Record<string, string>, fetch });
   let passed = 0;
   let total = 0;
-  for (const item of SOCIAL) {
+  for (const item of args.includes("--gaps-only") ? [] : SOCIAL) {
     for (let i = 0; i < samples; i++) {
       const start = Date.now();
       const out = await composeSocialReply(router, { ...item, locale: /[\u00C0-\u1EF9]/u.test(item.text) ? "vi" : "en" }, { deadlineMs });

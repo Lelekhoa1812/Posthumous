@@ -13,6 +13,7 @@ import type {
 import { Monogram } from "@/components/app/monogram";
 import { TALK_TERMINAL_CODES, talkCopy, type TalkLocale } from "@/lib/i18n/talk";
 import { exchangesFromRestored, type Exchange } from "@/lib/talk/restored-exchanges";
+import { leadFirst } from "@/lib/talk/lead-first";
 import { talkLatency } from "@/lib/talk/latency";
 import { createConversationMetricsTracker } from "@/lib/talk/conversation-metrics";
 import type { TurnEndReason } from "@/lib/talk/endpoint";
@@ -2812,7 +2813,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         {exchanges.map((item) => (
           <div className={styles.exchange} key={item.requestId}>
             <p className={styles.asked}>{item.asked}</p>
-            {item.lines.map((line, index) => (
+            {leadFirst(item.lines).map(({ line, index }) => (
               <div className={isPlaying(item.requestId, index) ? `${styles.line} ${styles.playing}` : styles.line} key={`${index}-${line.kind}`}>
                 <p className={styles.words} data-quiet={isQuiet(line, item.safety) ? "true" : undefined}>
                   {line.text}

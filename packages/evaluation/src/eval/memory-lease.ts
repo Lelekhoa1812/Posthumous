@@ -3,7 +3,7 @@ import { LeaseStore } from "@posthumous/runtime";
 /**
  * Named eval mock: an in-process stand-in for the Redis lease store, for eval runs that must not hold the shared Redis
  * credentials (for example a disposable sandbox). One eval process asks one turn at a time, so a Map is a faithful lock here.
- * Used only when EVAL_MEMORY_LEASE=1; production code never imports this file.
+ * The default for eval runs (see evalLeases); production code never imports this file.
  */
 export class MemoryLeaseRedis {
   private readonly values = new Map<string, { value: string; expires: number }>();
@@ -29,8 +29,14 @@ export class MemoryLeaseRedis {
   }
 }
 
-/** The lease store an eval run uses: Redis from the environment, or the in-process mock when EVAL_MEMORY_LEASE=1. */
+/**
+ * The lease store an eval run uses: the in-process mock by default, or the shared Redis when EVAL_REDIS_LEASE=1.
+ * Evals used the shared Upstash database by default until 2026-12-22, when hundreds of full runs (a set, renewals and a
+ * release per turn) took the free plan past its 500,000-command monthly limit and production readiness and rate
+ * limits started failing. An eval process asks one turn at a time, so the mock is a faithful lock; opt into Redis only
+ * to test the lease itself. EVAL_MEMORY_LEASE=1 is still accepted and means the default.
+ */
 export function evalLeases(prefix: string, env: NodeJS.ProcessEnv = process.env): LeaseStore {
-  if (env.EVAL_MEMORY_LEASE === "1") return new LeaseStore(new MemoryLeaseRedis() as never, `${prefix}:`);
-  return LeaseStore.fromEnv(prefix);
+  if (env.EVAL_REDIS_LEASE === "1") return LeaseStore.fromEnv(prefix);
+  return new LeaseStore(new MemoryLeaseRedis() as never, `${prefix}:`);
 }

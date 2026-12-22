@@ -1,0 +1,195 @@
+import { describe, expect, it } from "vitest";
+import { composeAnswer, composeProblems, personWordFor, type ComposeInput, type ComposedAnswer } from "../../src/compose";
+
+/** Mock router (tests only): replies in order, one body per call. */
+function mockRouterSequence(bodies: Array<string | Error>) {
+  const calls: string[] = [];
+  let index = 0;
+  return {
+    calls,
+    router: {
+      complete: async (opts: { messages: Array<{ content: string }> }) => {
+        calls.push(opts.messages.map((message) => message.content).join("\n"));
+        const body = bodies[index++] ?? new Error("no more replies");
+        if (body instanceof Error) throw body;
+        return { text: body, provider: "mock", model: "mock-model" };
+      },
+    } as never,
+  };
+}
+
+const wedding = "Hôm qua, ngày 21 tháng 3 năm 1981, tôi cưới Phạm Đức Hòa tại một hội quán nhỏ ở Footscray.";
+const birth = "On 4 May 1982 our son was born in Melbourne.";
+const input: ComposeInput = {
+  question: "Việc nào xảy ra trước: Mai Linh cưới Hòa hay con trai Minh Khang ra đời?",
+  earlierQuestion: null,
+  locale: "vi",
+  personWord: "Mai Linh",
+  knownNames: ["Trần Mai Linh", "Mai Linh"],
+  gap: false,
+  quotes: [
+    { id: "p1", text: wedding, byPerson: true, teller: null, source: "letter, 22 March 1981" },
+    { id: "p2", text: birth, byPerson: true, teller: null, source: "letter, 1982" },
+  ],
+};
+
+const good: ComposedAnswer = {
+  sentences: [
+    { text: "Mai Linh cưới Hòa trước: đám cưới ngày 21 tháng 3 năm 1981, còn con trai ra đời ngày 4 tháng 5 năm 1982 ở Melbourne.", cites: ["p1", "p2"] },
+  ],
+  unknown: null,
+  quoteId: "p1",
+};
+
+describe("composeProblems", () => {
+  it("passes a narrator answer that keeps every number and name of its quotes, including a month named in English", () => {
+    expect(composeProblems(good, input)).toEqual([]);
+  });
+  it("rejects a number, a name or a negation the cited quotes do not hold", () => {
+    expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1980.", cites: ["p1", "p2"] }] }, input)).toContain("new_number");
+    expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa ở Sydney năm 1981, con trai ra đời năm 1982.", cites: ["p1", "p2"] }] }, input)).toContain("new_name");
+    expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh không cưới Hòa trước năm 1982.", cites: ["p1", "p2"] }] }, input)).toContain("new_negation");
+  });
+  it("rejects speaking as the person, an uncited quote, a bad cite and a contributor quote offered as hers", () => {
+    expect(composeProblems({ ...good, sentences: [{ text: "Tôi cưới Hòa năm 1981, con trai ra đời năm 1982.", cites: ["p1", "p2"] }] }, input)).toContain("first_person");
+    expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1981.", cites: ["p1"] }] }, input)).toContain("uncited_quote");
+    expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1981.", cites: ["p9"] }] }, input)).toContain("bad_cite");
+    const told = { ...input, quotes: [input.quotes[0]!, { ...input.quotes[1]!, byPerson: false, teller: "Minh Đức" }] };
+    expect(composeProblems({ ...good, quoteId: "p2" }, told)).toContain("bad_quote_id");
+  });
+  it("rejects a draft that talks about itself, repeats itself, works out a span or attributes her own words to her", () => {
+    // Defects seen in the 2026-12-22 composer bench (t-04, t-12, t-01, t-06, mh-07).
+    const repeated = "Mai Linh cưới Hòa năm 1981, con trai ra đời năm 1982. Mai Linh kể như vậy. Mai Linh kể như vậy. Mai Linh kể như vậy.";
+    const problems = composeProblems({ ...good, sentences: [{ text: repeated, cites: ["p1", "p2"] }] }, input);
+    expect(problems).toEqual(expect.arrayContaining(["sentence_count", "repeated", "meta"]));
+    expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1981. Câu trả lời này dựa trên lời kể của Mai Linh.", cites: ["p1", "p2"] }] }, input)).toContain("meta");
+    expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1981, con trai ra đời sau đó một năm.", cites: ["p1", "p2"] }] }, input)).toContain("derived_span");
+    expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1981, con trai ra đời năm 1982, cách nhau hơn một năm.", cites: ["p1", "p2"] }] }, input)).toContain("derived_span");
+    expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1981, con trai ra đời năm 1982, theo lời Mai Linh.", cites: ["p1", "p2"] }] }, input)).toContain("self_attribution");
+    expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1981, con trai ra đời năm 1982 (theo thư).", cites: ["p1", "p2"] }] }, input)).toContain("markup");
+    // Dates on both sides of "trước" are not a worked-out span.
+    expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa trước, năm 1981; con trai ra đời năm 1982.", cites: ["p1", "p2"] }] }, input)).toEqual([]);
+  });
+
+  it("rejects the listener's word for the person when her own line uses that word for someone else", () => {
+    const mum: ComposeInput = { ...input, question: "Mẹ ơi, bà ngoại con mất năm nào?", personWord: "mẹ", quotes: [{ id: "p1", text: "Mẹ mất năm 1998.", byPerson: true, teller: null, source: null }] };
+    const draft = { sentences: [{ text: "Mẹ mất năm 1998.", cites: ["p1"] }], unknown: null, quoteId: "p1" };
+    expect(composeProblems(draft, mum)).toContain("kin_collision");
+    expect(composeProblems({ ...draft, sentences: [{ text: "Bà ngoại mất năm 1998.", cites: ["p1"] }] }, mum)).toEqual([]);
+    // A sibling word is the writer herself in a letter to an older sibling, so it is not a collision.
+    const sister: ComposeInput = { ...mum, question: "Em ơi, cháu tên là gì?", personWord: "em ấy", quotes: [{ id: "p1", text: "Em đặt tên cháu là Phạm Minh Khang.", byPerson: true, teller: null, source: null }] };
+    expect(composeProblems({ ...draft, sentences: [{ text: "Em ấy đặt tên cháu là Phạm Minh Khang.", cites: ["p1"] }] }, sister)).toEqual([]);
+  });
+
+  it("checks every before or after against the dates written in the sentence", () => {
+    const ok = (text: string) => composeProblems({ ...good, sentences: [{ text, cites: ["p1", "p2"] }] }, input);
+    expect(ok("Mai Linh cưới Hòa ngày 21 tháng 3 năm 1981, trước khi con trai ra đời ngày 4 tháng 5 năm 1982.")).toEqual([]);
+    expect(ok("Mai Linh cưới Hòa năm 1982, trước khi con trai ra đời năm 1981.")).toContain("unverified_order");
+    expect(ok("Con trai ra đời trước khi Mai Linh cưới Hòa.")).toContain("unverified_order");
+    expect(ok("Sau khi cưới Hòa năm 1981, Mai Linh sinh con trai năm 1982.")).toEqual([]);
+    expect(ok("Sau khi cưới Hòa năm 1982, Mai Linh sinh con trai năm 1981.")).toContain("unverified_order");
+    expect(ok("Mai Linh cưới Hòa trước, năm 1981; con trai ra đời năm 1982.")).toEqual([]);
+    expect(ok("Mai Linh married Hòa on 21 March 1981, before her son was born on 4 May 1982.")).toEqual([]);
+    // "trước nhà" is a place ("in front of the house"), also next to a year; "trước khi" stays an order.
+    const lemon: ComposeInput = { ...input, quotes: [{ id: "p1", text: "Cây chanh trước nhà mẹ trồng năm 1995, năm ba con vào lớp một.", byPerson: true, teller: null, source: null }] };
+    const one = (text: string) => composeProblems({ sentences: [{ text, cites: ["p1"] }], unknown: null, quoteId: "p1" }, lemon);
+    expect(one("Cây chanh ở trước nhà, Mai Linh trồng năm 1995.")).not.toContain("unverified_order");
+    expect(one("Mai Linh trồng cây chanh năm 1995, trước khi các con vào lớp một.")).toContain("unverified_order");
+    // Same year, both days known: ordered by the day.
+    expect(ok("Con trai ra đời ngày 4 tháng 5 năm 1982, sau khi Mai Linh cưới Hòa ngày 21 tháng 3 năm 1981.")).toEqual([]);
+  });
+
+  it("reads Vietnamese words that look like English pronouns as Vietnamese, and lets a no answer a yes-or-no question", () => {
+    const card: ComposeInput = { ...input, question: "Thẻ bếp liệt kê những nguyên liệu nào?", quotes: [{ id: "p1", text: "Cá, cà chua, dứa, me, rau thơm.", byPerson: true, teller: null, source: null }] };
+    expect(composeProblems({ sentences: [{ text: "Thẻ bếp liệt kê cá, cà chua, dứa, me và rau thơm.", cites: ["p1"] }], unknown: null, quoteId: null }, card)).toEqual([]);
+    const cousin: ComposeInput = { ...input, question: "Trần Thị Mai có phải là em gái của Mai Linh không?", quotes: [{ id: "p1", text: "Trần Thị Mai is my cousin.", byPerson: true, teller: null, source: null }] };
+    const no = { sentences: [{ text: "Không, Trần Thị Mai là em họ của Mai Linh, không phải em gái.", cites: ["p1"] }], unknown: null, quoteId: null };
+    expect(composeProblems(no, cousin)).toEqual([]);
+    // The same no, unasked, is still a new negation.
+    expect(composeProblems(no, { ...cousin, question: "Trần Thị Mai là ai đối với Mai Linh?" })).toContain("new_negation");
+  });
+
+  it("refuses someone else's account stated as a fact about the person without saying whose it is", () => {
+    const chat: ComposeInput = { ...input, question: "Cháu tên Minh, ở Sydney, vậy cháu là ai trong gia đình mình?", quotes: [{ id: "p1", text: "I am Minh Đức, the nephew in Sydney, not Minh Khang.", byPerson: false, teller: "Minh Đức", source: null }] };
+    const swapped = { sentences: [{ text: "Mai Linh là cháu Minh Đức, cháu ở Sydney, không phải Minh Khang.", cites: ["p1"] }], unknown: null, quoteId: null };
+    expect(composeProblems(swapped, chat)).toContain("unattributed_account");
+    const told = { ...swapped, sentences: [{ text: "Theo lời Minh Đức, Minh Đức là cháu ở Sydney, không phải Minh Khang.", cites: ["p1"] }] };
+    expect(composeProblems(told, chat)).not.toContain("unattributed_account");
+  });
+
+  it("allows quoted first person and checks a gap sentence against the question's words", () => {
+    expect(composeProblems({ ...good, sentences: [{ text: `Mai Linh viết: “${wedding}” Con trai ra đời năm 1982.`, cites: ["p1", "p2"] }] }, input)).toEqual([]);
+    const partial = { ...input, gap: true, question: "Mai Linh cưới Hòa năm nào, và ai làm phù dâu?" };
+    expect(composeProblems({ ...good, unknown: "Các câu chuyện không kể ai làm phù dâu." }, partial)).toEqual([]);
+    expect(composeProblems({ ...good, unknown: "Các câu chuyện không kể ai làm phù dâu vì trời mưa to." }, partial)).toContain("unknown_new_words");
+    expect(composeProblems({ ...good, unknown: "Các câu chuyện không kể ai làm phù dâu." }, input)).toContain("unknown_without_gap");
+  });
+});
+
+describe("composeAnswer", () => {
+  it("refuses a pointing word copied from the question, but not a time or place word", () => {
+    const label: ComposeInput = {
+      ...input,
+      question: "Việc đó có ghi nhãn gì không?",
+      earlierQuestion: "Mẹ trồng cây chanh khi nào?",
+      quotes: [{ id: "p1", text: "The label says Eureka.", byPerson: true, teller: null, source: null }],
+    };
+    const draft = (text: string): ComposedAnswer => ({ sentences: [{ text, cites: ["p1"] }], unknown: null, quoteId: null });
+    expect(composeProblems(draft("Việc đó ghi nhãn là Eureka."), label)).toContain("copied_deixis");
+    expect(composeProblems(draft("Cây chanh có nhãn Eureka."), label)).not.toContain("copied_deixis");
+    const when = { ...label, question: "Lúc đó mẹ ở đâu?", quotes: [{ id: "p1", text: "I am staying in Footscray.", byPerson: true, teller: null, source: null }] };
+    expect(composeProblems(draft("Lúc đó Mai Linh ở Footscray."), when)).not.toContain("copied_deixis");
+    // A capitalised kind of place is not a new name, and a line carried twice is cited once.
+    const school = { ...label, question: "Mẹ đi dạy ở đâu?", quotes: [{ id: "p1", text: "I started teaching at Wattle Creek Primary School in 1988.", byPerson: true, teller: null, source: null }, { id: "p2", text: "I started teaching at Wattle Creek Primary School in 1988.", byPerson: true, teller: null, source: null }] };
+    const taught = composeProblems(draft("Mẹ bắt đầu dạy học tại Trường Tiểu học Wattle Creek vào năm 1988."), school);
+    expect(taught).not.toContain("new_name");
+    expect(taught).not.toContain("uncited_quote");
+  });
+
+  it("returns the draft only when the server checks and the entailment reading both pass", async () => {
+    const draft = JSON.stringify({ answer: good.sentences, unknown: null, quote_id: "p1" });
+    const ok = mockRouterSequence([draft, JSON.stringify({ results: [{ id: "c1", entailed: true, reason: "orders two dated events" }] })]);
+    const result = await composeAnswer(ok.router, input);
+    expect(result.answer?.sentences[0]?.text).toContain("1981");
+    expect(result.answer?.quoteId).toBe("p1");
+    expect(ok.calls[0]).toContain("<<EVIDENCE compose>>");
+
+    const notEntailed = mockRouterSequence([draft, JSON.stringify({ results: [{ id: "c1", entailed: false, reason: "adds a place" }] })]);
+    expect((await composeAnswer(notEntailed.router, input)).rejected).toEqual(["not_entailed_c1"]);
+
+    const bad = mockRouterSequence([JSON.stringify({ answer: [{ text: "Tôi cưới Hòa năm 1981.", cites: ["p1", "p2"] }], unknown: null, quote_id: null })]);
+    const rejected = await composeAnswer(bad.router, input);
+    expect(rejected.answer).toBeNull();
+    expect(rejected.rejected).toContain("first_person");
+    expect(bad.calls).toHaveLength(1);
+
+    expect((await composeAnswer(mockRouterSequence([new Error("down")]).router, input)).answer).toBeNull();
+    expect((await composeAnswer(mockRouterSequence(["not json"]).router, input)).rejected).toEqual(["schema"]);
+  });
+
+  it("drops a repeated sentence instead of the whole draft, and still checks every sentence left", async () => {
+    const looping = "Mai Linh cưới Hòa năm 1981. Con trai ra đời năm 1982. Mai Linh cưới Hòa năm 1981. Con trai ra đời năm 1982.";
+    const draft = JSON.stringify({ answer: [{ text: looping, cites: ["p1", "p2"] }], unknown: null, quote_id: null });
+    const ok = mockRouterSequence([draft, JSON.stringify({ results: [{ id: "c1", entailed: true, reason: "ok" }, { id: "c2", entailed: true, reason: "ok" }] })]);
+    const result = await composeAnswer(ok.router, input);
+    expect(result.answer?.sentences.map((sentence) => sentence.text)).toEqual(["Mai Linh cưới Hòa năm 1981.", "Con trai ra đời năm 1982."]);
+    expect(ok.calls[1]).toContain("c2");
+  });
+});
+
+describe("personWordFor", () => {
+  it("uses the listener's own word for the person, else the name", () => {
+    expect(personWordFor("Mẹ ơi, mẹ cưới ba năm nào?", null, "Trần Mai Linh")).toBe("mẹ");
+    expect(personWordFor("Bà nội sinh ở đâu?", null, "Trần Mai Linh")).toBe("bà nội");
+    expect(personWordFor("Where did Grandma grow up?", null, "Mai Linh Tran")).toBe("Grandma");
+    expect(personWordFor("What was Grandma's first cat called?", null, null)).toBe("Grandma");
+    expect(personWordFor("Mai Linh dạy ở trường nào?", null, "Trần Mai Linh")).toBe("Mai Linh");
+    expect(personWordFor("Còn năm nào?", "Mẹ về Huế năm nào?", "Trần Mai Linh")).toBe("mẹ");
+    expect(personWordFor("Em ơi, năm 1981 em cưới ai và cưới ở đâu?", null, "Trần Mai Linh")).toBe("em ấy");
+    expect(personWordFor("Me sinh nam nao va o dau the?", null, "Trần Mai Linh")).toBe("mẹ");
+    // The current question's own naming wins over an earlier vocative.
+    expect(personWordFor("Bản đọc máy có phải giọng thật của Mai Linh không?", "Em ơi, Trần Thị Mai có phải em gái của em không?", "Trần Mai Linh")).toBe("Mai Linh");
+    expect(personWordFor("Dam cuoi cua me to chuc o dau?", null, "Trần Mai Linh")).toBe("mẹ");
+    expect(personWordFor("The bep canh chua ca co me khong?", null, "Trần Mai Linh")).toBe("Mai Linh");
+  });
+});

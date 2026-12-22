@@ -123,3 +123,12 @@ Decision (product owner, 2026-12-20): hold out more audio when Vietnamese will b
 - Held-out hold for a voice that speaks Vietnamese is 200 s (`HELD_OUT_MIN_MS_VI`). English stays at 77 s. A first try at 165 s was measured: 22 windows from 15 s takes, because each held-out piece drops its remainder. 200 s gives 26 from 15 s pieces, and more from longer files.
 - Clean speech needed for a Vietnamese voice is 60 s cut + 200 s hold = 260 s (was 137 s). The overview reports the amount for the languages the voice will speak.
 - The 25-window minimum and the 0.25 similarity floor are unchanged. A shorter hold is still `held_out_short` and not measured, never a pass.
+
+## Amendment 2026-12-22: narrator lines in her voice (owner decision)
+
+The owner confirmed that her cloned voice may speak the narrator lines of ADR 0016 §10, not only her own words and the fixed catalogue lines. Section 2's `own_words_only` is relaxed as follows:
+
+- Her voice may speak a narrator sentence only when all of these hold. It passed the composer's server checks and the separate entailment reading. It cites approved evidence. It is not high-risk speech. It is within the spoken length cap. It does not carry the listener's wording into her voice (`questionReachesSpeak`).
+- Free text still never reaches the voice. There is no endpoint that speaks text the listener supplies, and the narrator line is a server string bound to the quotes it cites.
+- The AI label stays on every playback, and the terms confirmation and heir attestation (ADR 0007) are unchanged.
+- The narrator speaks of her in the third person ("Mẹ bắt đầu dạy năm 1988"). First-person words in her voice still come only from her own lines.

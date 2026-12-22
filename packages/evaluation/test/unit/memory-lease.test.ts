@@ -14,6 +14,8 @@ describe("memory lease mock (eval only)", () => {
   });
 
   it("falls back to the environment store when the switch is off", () => {
-    expect(() => evalLeases("t", {} as NodeJS.ProcessEnv)).toThrow(/UPSTASH/);
+    expect(() => evalLeases("t", { EVAL_REDIS_LEASE: "1" } as NodeJS.ProcessEnv)).toThrow(/UPSTASH/);
+    // The default never touches the shared Redis.
+    expect(evalLeases("t", {} as NodeJS.ProcessEnv)).toBeDefined();
   });
 });

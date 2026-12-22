@@ -7,7 +7,7 @@ import {
   planAnswer,
   reviewBlock,
   translateQuote, triageTurn,
-  composeSocialReply, composeGapLine,
+  composeSocialReply, composeGapLine, composeAnswer,
   readCommitted,
   relativeRequest,
   retrieve,
@@ -19,6 +19,7 @@ import {
   suggestFromTitles,
   jevShadowConfig,
   startJevShadow,
+  type NarratorOutcome,
 } from "@posthumous/answer";
 import {
   TALK_RESTORE_LIMIT,
@@ -1116,6 +1117,90 @@ async function speechPlanFor(
   return stored ? { plan: stored, persisted: true } : { plan: { locale, lines: [] }, persisted: false };
 }
 
+/**
+ * The one post-commit write to a turn's answer (ADR 0016 §12). A committed turn stores { envelope, suggestions }; this
+ * replaces only the nested envelope (suggestions stay as committed) and the speech plan, and only while the stored
+ * envelope still has exactly the utterances it was committed with, so a replay or a second writer never appends twice.
+ */
+export function narratorAmendSql(input: {
+  turnId: string;
+  sessionId: string;
+  utteranceCount: number;
+  envelope: AnswerEnvelope;
+  speech: StoredSpeech;
+}) {
+  return sql`update turns
+    set output_envelope = jsonb_set(output_envelope, '{envelope}', ${JSON.stringify(input.envelope)}::jsonb),
+        speech = ${JSON.stringify(input.speech)}::jsonb
+    where id = ${input.turnId}
+      and session_id = ${input.sessionId}
+      and state = 'COMMITTED'
+      and jsonb_array_length(output_envelope->'envelope'->'utterances') = ${input.utteranceCount}`;
+}
+
+/** How long a talk turn keeps its stream open for the narrator sentence after her lines are out. */
+const NARRATOR_WAIT_MS = 9_000;
+
+/**
+ * Stores the narrator amendment of a committed answer (ADR 0016 §12) and returns the amended view, or null.
+ * The update is a single append: it applies only while the stored answer still has exactly its original utterances, so
+ * a replay or a second writer never adds the narrator twice. Every narrator line must resolve to visible sources.
+ */
+async function amendWithNarrator(input: {
+  actor: ServiceActor;
+  sessionId: string;
+  narrator: Promise<NarratorOutcome>;
+  original: AnswerEnvelope;
+  plan: StoredSpeech;
+  signal: AbortSignal | undefined;
+  build: (envelope: AnswerEnvelope, speech: TalkSpeechLine[]) => ReturnType<typeof TalkAnswerViewSchema.safeParse>;
+}): Promise<TalkAnswerView | null> {
+  // One metadata line per answered turn: the turn id and an outcome code. Never text (invariant 7).
+  const report = (code: string) => console.info("talk.narrator", JSON.stringify({ turnId: input.original.turnId, outcome: code }));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const outcome = await Promise.race([
+    input.narrator.catch((): NarratorOutcome => ({ amendment: null, code: "error" })),
+    new Promise<NarratorOutcome>((resolve) => {
+      timer = setTimeout(() => resolve({ amendment: null, code: "timeout" }), NARRATOR_WAIT_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
+  const amendment = outcome.amendment;
+  if (!amendment || input.signal?.aborted) {
+    report(input.signal?.aborted ? "cancelled" : outcome.code);
+    return null;
+  }
+  const added = amendment.lines.map((line): TalkSpeechLine => ({ text: line.text, voice: line.voice, speakText: line.speakText, caption: line.caption }));
+  const speech: StoredSpeech = { locale: input.plan.locale, lines: [...input.plan.lines, ...added] };
+  const view = input.build(amendment.envelope, speech.lines);
+  if (!view.success) {
+    report("view_invalid");
+    return null;
+  }
+  // Each narrator line must show its sources to this viewer, as her own lines must (invariant 4).
+  const fresh = view.data.lines.slice(input.original.utterances.length);
+  if (fresh.length === 0 || fresh.some((line) => line.sources.length === 0)) {
+    report("no_sources");
+    return null;
+  }
+  try {
+    const updated = await withActor(input.actor, (tx) =>
+      narratorAmendSql({
+        turnId: input.original.turnId,
+        sessionId: input.sessionId,
+        utteranceCount: input.original.utterances.length,
+        envelope: amendment.envelope,
+        speech,
+      }).execute(tx),
+    );
+    const stored = Number(updated.numAffectedRows ?? 0) === 1;
+    report(stored ? "stored" : "not_updated");
+    return stored ? view.data : null;
+  } catch (error) {
+    report(`store_failed:${error instanceof Error ? error.name : "unknown"}`);
+    return null;
+  }
+}
+
 async function storeSpeech(actor: ServiceActor, sessionId: string, turnId: string, plan: StoredSpeech): Promise<void> {
   const updated = await withActor(actor, (tx) =>
     tx
@@ -1285,6 +1370,10 @@ export async function runTalkTurn(
           reply: (socialInput, socialOpts) => composeSocialReply(router, socialInput, socialOpts),
           gap: (gapInput, gapOpts) => composeGapLine(router, gapInput, gapOpts),
         },
+        compose: (composeInput, composeOpts) => composeAnswer(router, composeInput, composeOpts),
+        // Quote first (owner decision 2026-12-22, ADR 0016 §12): her lines are shown and spoken as soon as they are
+        // ready; the narrator sentence is stored and sent after them when it has been drafted and checked.
+        deferCompose: true,
         translate: (translateInput, translateOpts) => translateQuote(router, translateInput, translateOpts),
         blockReview: (reviewInput, reviewOpts) => reviewBlock(router, reviewInput, reviewOpts),
         embedQuery: turnEmbedQuery,
@@ -1452,6 +1541,39 @@ export async function runTalkTurn(
         const line = parsed.data.lines[index]!;
         if (!isLineStreamable(line, speechResult.persisted)) continue;
         emitLine(parsed.data.turnId, index, line);
+      }
+    }
+    // Quote first: her lines are out. When the narrator sentence comes back checked, it is stored once, appended after
+    // her lines (their indices and audio unchanged), and sent as the next line. Any failure leaves her answer as it is.
+    if (result.narrator && speechResult.persisted && parsed.data.safety !== "CRISIS" && !opts?.signal?.aborted) {
+      const amendedView = await amendWithNarrator({
+        actor,
+        sessionId: session.id,
+        narrator: result.narrator,
+        original: result.envelope,
+        plan: speechResult.plan,
+        signal: opts?.signal,
+        build: (envelope, speech) =>
+          TalkAnswerViewSchema.safeParse({
+            ...toTalkView({
+              envelope,
+              speech,
+              evidence,
+              suggestions: result.suggestions,
+              visibleUnitIds,
+              locale: speechResult.plan.locale,
+              safety: "NONE",
+              ...(originalClip ? { originalClip } : {}),
+            }),
+            warm,
+          }),
+      });
+      if (amendedView) {
+        for (let index = parsed.data.lines.length; index < amendedView.lines.length; index += 1) {
+          const line = amendedView.lines[index]!;
+          if (hasListeners && isLineStreamable(line, true)) emitLine(amendedView.turnId, index, line);
+        }
+        return amendedView;
       }
     }
     return parsed.data;

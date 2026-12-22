@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkedReading, composeGapLine, composeSocialReply, gapLineProblems, priorSystemLines, renderSocialReply, socialReplyProblems } from "../../src/social";
+import type { SocialReading } from "../../src/social";
 import { socialReason, triageTurn } from "../../src/triage";
 
 /** A router that replies with a fixed body (a test double; production rejects mock adapters). */
@@ -43,6 +44,10 @@ describe("gapLineProblems", () => {
   it("passes a line that names what the stories do not tell", () => {
     expect(gapLineProblems("Các câu chuyện không kể mẹ học trường tiểu học nào ở Huế.", "Mẹ học trường tiểu học nào ở Huế?")).toEqual([]);
     expect(gapLineProblems("Her stories don't say when she learned to drive.", "When did she learn to drive?")).toEqual([]);
+    // "Not found" wording (owner decision 2026-12-22) passes; a doubled word does not.
+    expect(gapLineProblems("Không tìm thấy trong các câu chuyện mẹ học trường tiểu học nào ở Huế.", "Mẹ học trường tiểu học nào ở Huế?")).toEqual([]);
+    expect(gapLineProblems("Couldn't find in her stories which hospital she was born in.", "Which hospital was she born in?")).toEqual([]);
+    expect(gapLineProblems("Couldn't find which hospital she was born in in her stories.", "Which hospital was she born in?")).toContain("doubled_word");
     expect(gapLineProblems("Her stories don't say whether she ever drove a red car.", "When did she learn to drive?")).toContain("new_words");
   });
   it("rejects a hint that a story exists but is hidden (ST-10)", () => {
@@ -87,6 +92,9 @@ describe("composeSocialReply", () => {
     expect(second?.split(/(?<=\.) /)[0]).not.toBe(first?.split(/(?<=\.) /)[0]);
     expect(renderSocialReply({ act: "other", person: "", topic: "" }, "hmm", "en", [])).toBeNull();
     expect(renderSocialReply({ act: "greeting", person: "em", topic: "" }, "Chào em, hôm nay chị khỏe lắm.", "vi", [])).toMatch(/^Mừng là bạn khỏe\./);
+    expect(renderSocialReply({ act: "news", person: "mẹ", topic: "" }, "Mẹ ơi, con không khỏe lắm.", "vi", [])).toMatch(/^Mong bạn sớm khỏe lại\./);
+    expect(renderSocialReply({ act: "farewell", person: "mẹ", topic: "" }, "Mẹ ơi, con không ngủ ngon được.", "vi", [])).not.toMatch(/ngủ ngon/);
+    expect(renderSocialReply({ act: "news", person: "Mum", topic: "" }, "I'm not doing well, Mum.", "en", [])).toMatch(/^Hope you feel better soon\./);
   });
   it("never asks twice running and every bank line passes the server checks", () => {
     const asked = renderSocialReply({ act: "missing", person: "mẹ", topic: "" }, "Con nhớ mẹ quá.", "vi", ["Bạn có muốn kể thêm không?"]);
@@ -98,6 +106,22 @@ describe("composeSocialReply", () => {
           expect(line && socialReplyProblems(line, text)).toEqual([]);
         }
       }
+    }
+  });
+  it("every mirrored line passes the server checks", () => {
+    const cases: Array<[SocialReading["act"], string, "vi" | "en"]> = [
+      ["farewell", "Chúc mẹ ngủ ngon nhé.", "vi"], ["farewell", "Good night Dad.", "en"],
+      ["farewell", "Chúc mẹ một ngày tốt lành.", "vi"], ["farewell", "Have a nice day, Grandma.", "en"],
+      ["greeting", "Chào buổi sáng mẹ.", "vi"], ["greeting", "Good morning Grandma.", "en"],
+      ["greeting", "Chào buổi tối mẹ.", "vi"], ["greeting", "Good evening Mum.", "en"],
+      ["farewell", "Tạm biệt mẹ, con đi học đây.", "vi"], ["farewell", "Bye Mum, off to school.", "en"],
+      ["greeting", "Chào em, hôm nay chị khỏe lắm.", "vi"], ["greeting", "Hi Mum, I'm doing well.", "en"],
+      ["news", "Mẹ ơi, con không khỏe lắm.", "vi"], ["news", "I'm not feeling well, Mum.", "en"],
+    ];
+    for (const [act, text, locale] of cases) {
+      const line = renderSocialReply({ act, person: "", topic: "" }, text, locale, []);
+      expect(line, text).not.toBeNull();
+      expect(socialReplyProblems(line!, text), `${text} -> ${line}`).toEqual([]);
     }
   });
   it("falls back on an error or bad JSON", async () => {

@@ -107,6 +107,18 @@ export const ROLE_PLANS = {
       { provider: "nim", chain: ["nvidia/nemotron-3.5-super-vl-120b-a12b"] },
     ],
   },
+  // ADR 0016 phase 3 narrator answer. Flash-lite leads: in the 2026-12-22 bench gemini-3.5-flash timed out or ran out of
+  // free quota on 27 of 70 drafts at 4.5 s, and every draft that arrived came from flash-lite. NIM takes over after 2.5 s;
+  // its drafts are weaker, so the separate compose check (answer_relevance chain) reads every draft from either leg.
+  answer_compose: {
+    thinking: false,
+    maxOutputTokens: 16_384,
+    hedgeMs: 2_500,
+    legs: [
+      { provider: "gemini", chain: ["gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
+      { provider: "nim", chain: ["nvidia/nemotron-3.5-super-vl-120b-a12b"] },
+    ],
+  },
 } as const satisfies Record<string, RolePlan>;
 
 export type RoleName = keyof typeof ROLE_PLANS;
@@ -127,6 +139,11 @@ export const TASK_ROLES = {
   // answer_style timed out 7 of 14 at 2.5 s).
   social_reply: "answer_verify",
   gap_line: "answer_verify",
+  // ADR 0016 phase 3: the narrator answer is written prose, so it uses the style model. Its check reads it with the
+  // judge chain that measured best (qwen4 leads the NIM leg), never the model that wrote it: in the 2026-12-22 bench the
+  // NIM composer's own model passed two false sentences (a reversed order, a swapped person) out of 43.
+  answer_compose: "answer_compose",
+  answer_compose_check: "answer_relevance",
 } as const satisfies Record<string, RoleName>;
 
 export type TaskName = keyof typeof TASK_ROLES;

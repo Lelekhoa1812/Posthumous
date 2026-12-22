@@ -41,11 +41,13 @@ function refFor(pack: EvidencePack, evidence: VerifiedProposition["evidence"][nu
   return ref;
 }
 
-function groundedUtterance(pack: EvidencePack, line: { text: string; kind: "DIRECT" | "CORROBORATED"; claimIds: string[]; evidence: VerifiedProposition["evidence"] }): VerifiedUtterance | null {
+function groundedUtterance(pack: EvidencePack, line: AnswerLine): VerifiedUtterance | null {
   if (!line.text.trim()) return null;
   const evidence: EvidenceRef[] = [];
   for (const item of line.evidence) {
-    if (!line.text.includes(item.quote)) return null;
+    // A quote line shows its quote. A narrator line retells it instead and cites it; turn.ts sets paraphrase only after
+    // the composer's server checks and entailment reading passed (ADR 0016 phase 3).
+    if (!line.paraphrase && !line.text.includes(item.quote)) return null;
     const ref = refFor(pack, item, true);
     if (!ref) return null;
     evidence.push(ref);
@@ -56,6 +58,7 @@ function groundedUtterance(pack: EvidencePack, line: { text: string; kind: "DIRE
     kind: line.kind,
     claimIds: line.claimIds.filter(isUuid),
     evidence,
+    ...(line.paraphrase ? { retold: true as const } : {}),
   };
 }
 
@@ -125,6 +128,23 @@ function seal(envelope: AnswerEnvelope, pack: EvidencePack, locale: Locale, gapT
   return abstainEnvelope({ turnId: envelope.turnId, snapshotId: envelope.snapshotId, policyEpoch: envelope.policyEpoch, locale });
 }
 
+/**
+ * Quote first (ADR 0016 §12): a committed answer gets its checked narrator sentences appended after the lines already
+ * shown, so every earlier index, and the audio it names, stays the same. The whole envelope is validated again against
+ * the pack. Null when the answer is not an answer, a narrator line is not grounded, or validation fails: the committed
+ * answer then stands as it is.
+ */
+export function appendNarrator(envelope: AnswerEnvelope, pack: EvidencePack, lines: readonly AnswerLine[]): AnswerEnvelope | null {
+  if (envelope.outcome !== "ANSWER" && envelope.outcome !== "PARTIAL") return null;
+  const added = lines.map((line) => (line.paraphrase ? groundedUtterance(pack, line) : null));
+  if (added.length === 0 || added.some((item) => item === null)) return null;
+  const amended: AnswerEnvelope = { ...envelope, utterances: [...envelope.utterances, ...(added as VerifiedUtterance[])] };
+  return validateEnvelope(amended, catalog(pack)).ok ? amended : null;
+}
+
+/** One line of an answer: a framed quote, or (paraphrase) a checked narrator sentence that cites its quotes. */
+export type AnswerLine = { text: string; kind: "DIRECT" | "CORROBORATED"; claimIds: string[]; evidence: VerifiedProposition["evidence"]; paraphrase?: boolean };
+
 export function answerEnvelope(input: {
   turnId: string;
   snapshotId: string;
@@ -132,8 +152,10 @@ export function answerEnvelope(input: {
   requestedMode: string;
   locale: Locale;
   pack: EvidencePack;
-  lines: Array<{ text: string; kind: "DIRECT" | "CORROBORATED"; claimIds: string[]; evidence: VerifiedProposition["evidence"] }>;
+  lines: AnswerLine[];
   gap: boolean;
+  /** The composer's own sentence for what the stories do not tell, already checked. Absent: the fixed line. */
+  gapText?: string;
   clipUnitId: string | null;
   highRisk: boolean;
   /** A written original with no audio times. The caption does not quote the note. */
@@ -194,7 +216,7 @@ export function answerEnvelope(input: {
   }
   if (spoken.length === 0) return abstainEnvelope({ ...base, locale: input.locale });
   const conflict = visibleConflict(input.pack, input.lines);
-  const closing = conflict ? disagreementSpeech(input.locale, conflict.relation) : input.gap ? unknownLine(input.locale) : null;
+  const closing = conflict ? disagreementSpeech(input.locale, conflict.relation) : input.gap ? (input.gapText ?? unknownLine(input.locale)) : null;
   if (closing) {
     return seal(
       {
