@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { answerEnvelope } from "../../src/envelope";
-import { conflictSpeech, disagreementSpeech, includeConflictSides } from "../../src/conflict";
+import { conflictSpeech, disagreementSpeech, dropRepeatedLines, includeConflictSides } from "../../src/conflict";
 import { quoteCaption } from "../../src/language";
 import { presentLines } from "../../src/style";
 import { catalogTexts, shownAsWritten, translationCaption, unknownLine } from "../../src/templates";
@@ -174,5 +174,28 @@ describe("a conflict is shown only for a single-truth question (P3-6)", () => {
     const planned = [proposition("hers", SUBJECT, "DIRECT", CLAIM_SUBJECT, SEG)];
     const shown = quotesOf(includeConflictSides(evidence, planned, "Which birth year is the single truth, 1948 or 1949?"));
     expect(shown).toEqual([SUBJECT, COUSIN]);
+  });
+});
+
+describe("dropRepeatedLines", () => {
+  const line = (id: string, text: string, kind: VerifiedProposition["kind"] = "DIRECT"): VerifiedProposition => ({
+    id, text, kind, claimIds: [], directQuote: true,
+    evidence: [{ unitId: id, segmentId: SEG, assetId: ASSET, version: 1, charStart: 0, charEnd: text.length, quote: text }],
+  });
+  const ids = (...lines: VerifiedProposition[]) => dropRepeatedLines(lines).map((item) => item.id);
+  const planted = "I planted a lemon tree in the back yard on 3 March 2021.";
+
+  it("says a sentence once when a recording and a letter both hold it, and keeps the fuller one", () => {
+    expect(ids(line("audio", planted), line("letter", `${planted} The label says Eureka.`))).toEqual(["letter"]);
+    expect(ids(line("a", planted), line("b", planted.toUpperCase()))).toEqual(["a"]);
+  });
+
+  it("keeps lines that differ in a word, a number or only share part of a word", () => {
+    expect(ids(line("a", planted), line("b", planted.replace("2021", "2020")))).toEqual(["a", "b"]);
+    expect(ids(line("a", "I like art."), line("b", "I like artichokes."))).toEqual(["a", "b"]);
+  });
+
+  it("never drops her own words for someone else's quote of them", () => {
+    expect(ids(line("hers", planted), line("son", `Mum said: ${planted}`, "CORROBORATED"))).toEqual(["hers", "son"]);
   });
 });

@@ -203,3 +203,15 @@ listener wrote in, else the room's. Two faults broke this in the live room: any 
 "Vietnamese" ("What did Mum do in Đà Lạt?"), and a narrator asked for English could still write Vietnamese when the word
 for her was "Bà Linh". Names no longer count, the request names the language in full, and a draft in the wrong language is
 refused. Bench `compose-language.ts` (12 drafts): 10 right before, with 2 wrong ones shown; 12 right after.
+
+**Vietnamese typed without accents (measured 2026-12-22, not changed).** Models misread some of these questions the same way
+every time. For "Me nghi day vao ngay nao?" (when did Mum stop teaching) Gemini refused the right retirement date 5 times
+in 5; for "Cay chanh phai tuoi vao ngay nao?" (which day is the lemon tree watered) the NIM backup accepted the planting
+date 6 in 6. All were right with accents (`relevance-dates.ts`). Restoring the accents first, with a server check that only
+accents were added, was built and dropped: the four usable models got 37 to 78% of 48 questions fully right, and wrong
+readings such as "được Việt Nam nào" for "được viết năm nào" would have misled every later step. Over ten full runs
+unaccented questions score about as well as accented ones (22 to 26 of 29, against 71 to 88 of 99).
+
+**The same sentence twice (fixed 2026-12-22).** A sentence kept in both a recording and a letter could be shown twice in one
+answer. A line that another line already says word for word is now dropped; her own words never give way to someone else
+quoting them.

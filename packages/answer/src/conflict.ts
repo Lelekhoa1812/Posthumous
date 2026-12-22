@@ -135,3 +135,17 @@ export function includeConflictSides(pack: EvidencePack, props: readonly Verifie
   }
   return subjectFirst(next);
 }
+
+const plainWords = (text: string) => ` ${fold(text).replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+
+/**
+ * Drops a line that another line already says word for word. The same sentence is often kept twice in the record (a
+ * recording and the letter it was read from), and a person does not say it twice. Only the contained line goes, so no
+ * fact is lost, and only within one kind: her own words never give way to someone else quoting them.
+ */
+export function dropRepeatedLines(props: readonly VerifiedProposition[]): VerifiedProposition[] {
+  const words = props.map((prop) => plainWords(prop.text));
+  return props.filter((prop, index) => !props.some((other, at) =>
+    at !== index && other.kind === prop.kind && words[index]!.trim() !== "" && words[at]!.includes(words[index]!) && (words[at] !== words[index] || at < index),
+  ));
+}

@@ -20,7 +20,7 @@ import {
   type Run,
 } from "@posthumous/runtime";
 import { boostWindowUnits, relativeRequest, resolveAnchorDate } from "./anchors";
-import { conflictUnitIds, includeConflictSides } from "./conflict";
+import { conflictUnitIds, dropRepeatedLines, includeConflictSides } from "./conflict";
 import { retrieveWithEmbedFallback } from "./embed-guard";
 import { answerEnvelope, appendNarrator, clarifyEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
 import { groundFacts } from "./ground";
@@ -963,7 +963,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     if (grounded.abstain) {
       return await finish({ envelope: abstainEnvelope({ ...base, locale, text: await gapText("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, abstainAt: "grounding" });
     }
-    verified = { ...verified, propositions: grounded.propositions };
+    verified = { ...verified, propositions: dropRepeatedLines(grounded.propositions) };
     if (grounded.textClip && grounded.clipUnitId && verified.propositions.length === 0) {
       const envelope = answerEnvelope({
         ...base,
@@ -1087,7 +1087,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       const regrounded = groundFacts({ question: question, pack, propositions: verified.propositions });
       if (regrounded.abstain) return;
       grounded = regrounded;
-      verified = { ...verified, propositions: regrounded.propositions };
+      verified = { ...verified, propositions: dropRepeatedLines(regrounded.propositions) };
       if (verified.propositions.length === 0) return;
       const retryStart = deps.clock.now();
       const retryOutcome = await checkRelevance(
