@@ -36,7 +36,7 @@ import {
   runClaimExtraction,
   type PassageEmbedder,
 } from "@posthumous/memory";
-import { createRouter, RedisStateStore, type Router } from "@posthumous/router";
+import { createRouter, liveStateStore, type Router, type RouterStateStore } from "@posthumous/router";
 import { redisKeyNamespace } from "@posthumous/store-scope";
 import { requireAbac } from "./abac-context";
 import { ServiceError } from "./errors";
@@ -66,7 +66,7 @@ type StoriesRuntime = { router?: Router; embed?: PassageEmbedder };
 
 let runtime: StoriesRuntime = {};
 let sharedRouter: Router | null = null;
-let sharedStore: RedisStateStore | null = null;
+let sharedStore: RouterStateStore | null = null;
 
 /** Tests inject a named fake. Production leaves this unset. */
 export function configureStoriesRuntimeForTests(next: StoriesRuntime): void {
@@ -81,8 +81,8 @@ function rejectInjected(): void {
   }
 }
 
-function stateStore(): RedisStateStore {
-  sharedStore ??= new RedisStateStore(redisKeyNamespace());
+function stateStore(): RouterStateStore {
+  sharedStore ??= liveStateStore(redisKeyNamespace());
   return sharedStore;
 }
 

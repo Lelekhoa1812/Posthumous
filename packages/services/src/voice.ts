@@ -60,7 +60,7 @@ import {
   MIN_CLONE_SPEECH_MS,
   MIN_SAMPLE_SPEECH_MS,
   PHONE_MIN_SAMPLE_RATE,
-  RedisKeyStateStore,
+  liveKeyStateStore,
   SENTENCE_GAP_MS,
   STREAM_INITIAL_MAX_GAIN_DB,
   STREAM_INITIAL_MIN_GAIN_DB,
@@ -248,7 +248,7 @@ function assertNoTestOverridesInProduction(): void {
 function stateStore(): KeyStateStore {
   assertNoTestOverridesInProduction();
   if (runtime.state) return runtime.state;
-  sharedState ??= new RedisKeyStateStore(redisKeyNamespace());
+  sharedState ??= liveKeyStateStore(redisKeyNamespace());
   return sharedState;
 }
 

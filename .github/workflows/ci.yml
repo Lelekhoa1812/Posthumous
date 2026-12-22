@@ -100,8 +100,22 @@ jobs:
     timeout-minutes: 30
     env:
       NEON_POSTGRES_URL_TEST: ${{ secrets.NEON_POSTGRES_URL_TEST }}
-      UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
-      UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+      # A throwaway Redis behind an Upstash-compatible REST proxy, so CI never spends production's Upstash quota.
+      UPSTASH_REDIS_REST_URL: http://127.0.0.1:8079
+      UPSTASH_REDIS_REST_TOKEN: ci-only
+    services:
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+      redis-http:
+        image: hiett/serverless-redis-http@sha256:5b0bb9239fce53abf87b2018a7a0deb9ec7bd900c5360738fe5fbeeb426f9150
+        env:
+          SRH_MODE: env
+          SRH_TOKEN: ci-only
+          SRH_CONNECTION_STRING: redis://redis:6379
+        ports:
+          - 127.0.0.1:8079:80
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

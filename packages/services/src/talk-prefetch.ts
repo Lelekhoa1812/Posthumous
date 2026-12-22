@@ -22,7 +22,7 @@ import {
 import { UuidSchema } from "@posthumous/contracts";
 import { withActor, type Tx } from "@posthumous/db";
 import { DEFAULT_EMBEDDING_MODEL_ID, type StyleProfile } from "@posthumous/memory";
-import { RedisStateStore, embed } from "@posthumous/router";
+import { embed, liveStateStore, type RouterStateStore } from "@posthumous/router";
 import { redisKeyNamespace } from "@posthumous/store-scope";
 import { z } from "zod";
 import { ServiceError } from "./errors";
@@ -100,7 +100,7 @@ export type TalkPrefetchTestRuntime = {
 const prefetchCache = new Map<string, PrefetchedTalkContext>();
 
 let testRuntime: TalkPrefetchTestRuntime = {};
-let sharedRouterStore: RedisStateStore | null = null;
+let sharedRouterStore: RouterStateStore | null = null;
 
 function isTestEnv(): boolean {
   return Boolean(process.env.VITEST) && process.env.NODE_ENV !== "production";
@@ -194,8 +194,8 @@ function storePrefetchEntry(key: string, entry: PrefetchedTalkContext, nowMs: nu
   prefetchCache.set(key, entry);
 }
 
-function routerStateStore(): RedisStateStore {
-  sharedRouterStore ??= new RedisStateStore(redisKeyNamespace());
+function routerStateStore(): RouterStateStore {
+  sharedRouterStore ??= liveStateStore(redisKeyNamespace());
   return sharedRouterStore;
 }
 

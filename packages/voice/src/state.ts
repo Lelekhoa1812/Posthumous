@@ -125,3 +125,80 @@ export class RedisKeyStateStore implements KeyStateStore {
     } while (cursor !== 0);
   }
 }
+
+/** After Redis refuses a command, this long passes before it is asked again. */
+const REDIS_RETRY_MS = 30_000;
+
+/**
+ * Shared voice-key state, with this server's own memory standing in while Redis refuses (quota spent, outage, timeout).
+ * Cooling and slot counts only save quota and time, so losing the shared view for a while is better than losing her voice.
+ */
+export class FallbackKeyStateStore implements KeyStateStore {
+  private downUntil = 0;
+  /** Slots taken in memory, by key: their release must go back to memory, or the slot would leak. */
+  private localSlots = new Map<string, number>();
+
+  constructor(
+    private readonly primary: KeyStateStore,
+    private readonly now: () => number = Date.now,
+    private readonly local: KeyStateStore = new MemoryKeyStateStore(now),
+  ) {}
+
+  private async via<T>(shared: () => Promise<T>, own: () => Promise<T>): Promise<T> {
+    if (this.now() < this.downUntil) return own();
+    try {
+      return await shared();
+    } catch (err) {
+      this.downUntil = this.now() + REDIS_RETRY_MS;
+      console.error("redis_fallback", { store: "voice_keys", name: err instanceof Error ? err.name : "unknown" });
+      return own();
+    }
+  }
+
+  coolUntil(provider: SpeechProvider, fp: string, scope: KeyScope): Promise<number> {
+    return this.via(() => this.primary.coolUntil(provider, fp, scope), () => this.local.coolUntil(provider, fp, scope));
+  }
+
+  cool(provider: SpeechProvider, fp: string, scope: KeyScope, untilMs: number): Promise<void> {
+    return this.via(() => this.primary.cool(provider, fp, scope, untilMs), () => this.local.cool(provider, fp, scope, untilMs));
+  }
+
+  acquire(provider: SpeechProvider, fp: string, maxInflight: number): Promise<boolean> {
+    return this.via(
+      () => this.primary.acquire(provider, fp, maxInflight),
+      async () => {
+        const ok = await this.local.acquire(provider, fp, maxInflight);
+        const k = `${provider}:${fp}`;
+        if (ok) this.localSlots.set(k, (this.localSlots.get(k) ?? 0) + 1);
+        return ok;
+      },
+    );
+  }
+
+  async release(provider: SpeechProvider, fp: string): Promise<void> {
+    const k = `${provider}:${fp}`;
+    const held = this.localSlots.get(k) ?? 0;
+    if (held > 0) {
+      this.localSlots.set(k, held - 1);
+      return this.local.release(provider, fp);
+    }
+    // A slot Redis could not take back expires there on its own.
+    return this.via(() => this.primary.release(provider, fp), async () => undefined);
+  }
+
+  getFact(provider: SpeechProvider, fp: string, name: string): Promise<number | null> {
+    return this.via(() => this.primary.getFact(provider, fp, name), () => this.local.getFact(provider, fp, name));
+  }
+
+  setFact(provider: SpeechProvider, fp: string, name: string, value: number, ttlSeconds: number): Promise<void> {
+    return this.via(
+      () => this.primary.setFact(provider, fp, name, value, ttlSeconds),
+      () => this.local.setFact(provider, fp, name, value, ttlSeconds),
+    );
+  }
+}
+
+/** The state store live requests use: shared Redis, with this server's memory while Redis refuses. */
+export function liveKeyStateStore(namespace: string): KeyStateStore {
+  return new FallbackKeyStateStore(new RedisKeyStateStore(namespace));
+}

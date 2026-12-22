@@ -19,6 +19,7 @@ export { rateCooldown, classifyHttp, BAD_KEY } from "./classify";
 export { Exhausted, NotConfigured, SchemaViolation, RouterError, AllBusy } from "./errors";
 export { MemoryStateStore } from "./state/memory";
 export { RedisStateStore } from "./state/redis";
+export { FallbackStateStore, REDIS_RETRY_MS, liveStateStore } from "./state/fallback";
 export type { RouterStateStore, AcquireResult } from "./state/types";
 export { checkKey, listConfiguredProviders } from "./probe";
 export { buildBody } from "./buildBody";

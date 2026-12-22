@@ -1,7 +1,7 @@
 import { withActor } from "@posthumous/db";
 import { redisKeyNamespace } from "@posthumous/store-scope";
 import {
-  RedisKeyStateStore,
+  liveKeyStateStore,
   VoiceError,
   createTranscriber,
   type FetchLike,
@@ -79,7 +79,7 @@ export function configureTalkTranscribeForTests(next: TalkTranscribeTestRuntime 
 
 function keyStateStore(): KeyStateStore {
   if (testRuntime.state) return testRuntime.state;
-  sharedKeys ??= new RedisKeyStateStore(redisKeyNamespace());
+  sharedKeys ??= liveKeyStateStore(redisKeyNamespace());
   return sharedKeys;
 }
 

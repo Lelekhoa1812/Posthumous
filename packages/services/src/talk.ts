@@ -50,7 +50,7 @@ import {
 import { z } from "zod";
 import { sql, withActor, type Tx } from "@posthumous/db";
 import { DEFAULT_EMBEDDING_MODEL_ID, type StyleProfile } from "@posthumous/memory";
-import { RedisStateStore, createRouter, embed, type Router } from "@posthumous/router";
+import { createRouter, embed, liveStateStore, type Router, type RouterStateStore } from "@posthumous/router";
 import {
   AccessRevoked,
   LeaseHeld,
@@ -65,7 +65,8 @@ import {
 } from "@posthumous/runtime";
 import { redisKeyNamespace } from "@posthumous/store-scope";
 import {
-  RedisKeyStateStore,
+  liveKeyStateStore,
+  type KeyStateStore,
   VoiceError,
   createTranscriber,
   type Transcriber,
@@ -114,9 +115,9 @@ type TalkRuntime = {
 
 let runtime: TalkRuntime = {};
 let sharedRouter: Router | null = null;
-let sharedStore: RedisStateStore | null = null;
+let sharedStore: RouterStateStore | null = null;
 let sharedLeases: LeaseStore | null = null;
-let sharedKeys: RedisKeyStateStore | null = null;
+let sharedKeys: KeyStateStore | null = null;
 
 /** Tests inject a named fake router. Production rejects mock adapters (Invariant 8). */
 export function configureTalkRuntimeForTests(next: TalkRuntime): void {
@@ -142,8 +143,8 @@ function rejectMock(): void {
   }
 }
 
-function stateStore(): RedisStateStore {
-  sharedStore ??= new RedisStateStore(redisKeyNamespace());
+function stateStore(): RouterStateStore {
+  sharedStore ??= liveStateStore(redisKeyNamespace());
   return sharedStore;
 }
 
@@ -1663,7 +1664,7 @@ export async function readTalkSource(
 }
 
 function voiceDeps(actor: ServiceActor, workspaceId: string): VoiceDeps {
-  sharedKeys ??= new RedisKeyStateStore(redisKeyNamespace());
+  sharedKeys ??= liveKeyStateStore(redisKeyNamespace());
   const usage: UsageSink = {
     async record(event: UsageEvent) {
       await withActor(actor, (tx) =>

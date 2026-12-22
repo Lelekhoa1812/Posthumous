@@ -1299,7 +1299,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     });
   } finally {
     clearInterval(timer);
-    await deps.leases.release(claim.lease);
+    // The answer is already saved; a lease Redis cannot take back expires there on its own.
+    await deps.leases.release(claim.lease).catch(() => undefined);
   }
 }
 

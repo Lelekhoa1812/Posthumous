@@ -1,6 +1,6 @@
 export { VoiceError, isVoiceError, type VoiceErrorCode } from "./errors";
 export { loadSpeechKeys, envPrefix, memorialSlots, isMemorialSlot, type SpeechKey, type SpeechProvider } from "./keys";
-export { MemoryKeyStateStore, RedisKeyStateStore, type KeyStateStore, type KeyScope } from "./state";
+export { FallbackKeyStateStore, MemoryKeyStateStore, RedisKeyStateStore, liveKeyStateStore, type KeyStateStore, type KeyScope } from "./state";
 export { classify, type FetchLike } from "./http";
 export {
   runPooled,

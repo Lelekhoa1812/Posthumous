@@ -4,7 +4,11 @@ import { Redis } from "@upstash/redis";
 const RENEW = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end`;
 const RELEASE = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end`;
 
-export type Lease = { key: string; token: string; ttlMs: number };
+export type Lease = {
+  key: string; token: string; ttlMs: number;
+  /** Set when Redis refused: nothing is held there, and the Postgres fence alone guards the turn. */
+  fenceOnly?: true;
+};
 
 const REDIS_TIMEOUT_MS = 2_000;
 
@@ -60,10 +64,12 @@ export class LeaseStore {
   }
 
   async renew(lease: Lease): Promise<boolean> {
+    if (lease.fenceOnly) return true;
     return Number(await this.redis.eval(RENEW, [lease.key], [lease.token, String(lease.ttlMs)])) === 1;
   }
 
   async release(lease: Lease): Promise<boolean> {
+    if (lease.fenceOnly) return true;
     return Number(await this.redis.eval(RELEASE, [lease.key], [lease.token])) === 1;
   }
 }

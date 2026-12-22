@@ -70,14 +70,37 @@ export async function acceptTurn(tx: Tx, input: { sessionId: string; requestId: 
   return { turn, replay: false as const };
 }
 
+const CLAIM_TTL_MS = 60_000;
+
 export type TurnClaim = { turnId: string; fence: number; lease: Lease };
 
+/**
+ * The turn lease, or a fence-only stand-in when Redis itself fails (quota spent, outage). Null means another worker holds it.
+ * The lease only saves duplicate work; the Postgres fence is what stops a stale worker writing, so a turn can go on without Redis.
+ */
+async function leaseOrFence(leases: LeaseStore, turnId: string, ttlMs: number): Promise<Lease | null> {
+  try {
+    return await leases.acquire(`turn:${turnId}`, ttlMs);
+  } catch (err) {
+    console.error("redis_fallback", { store: "turn_lease", name: err instanceof Error ? err.name : "unknown" });
+    return { key: `turn:${turnId}`, token: "", ttlMs, fenceOnly: true };
+  }
+}
+
+/** True while the ledger shows a step of this turn within `ttlMs`: without Redis, this is the sign that a worker has it. */
+const recentStep = (turnId: string, ttlMs: number) => sql<boolean>`exists (
+  select 1 from turn_steps s where s.turn_id = ${turnId}
+    and greatest(s.started_at, coalesce(s.finished_at, s.started_at)) > now() - ${ttlMs}::int * interval '1 millisecond')`;
+
 /** Take the turn lease and advance the fence. Only the holder of the newest fence can write. */
-export async function claimTurn(run: Run, leases: LeaseStore, turnId: string, ttlMs = 60_000): Promise<TurnClaim> {
-  const lease = await leases.acquire(`turn:${turnId}`, ttlMs);
+export async function claimTurn(run: Run, leases: LeaseStore, turnId: string, ttlMs = CLAIM_TTL_MS): Promise<TurnClaim> {
+  const lease = await leaseOrFence(leases, turnId, ttlMs);
   if (!lease) throw new LeaseHeld("turn is being processed by another worker");
   let row: { fence: number | string | bigint } | undefined;
   try {
+    if (lease.fenceOnly && (await run((tx) => tx.selectNoFrom(recentStep(turnId, ttlMs).as("busy")).executeTakeFirstOrThrow())).busy) {
+      throw new LeaseHeld("turn is being processed by another worker");
+    }
     row = await run((tx) => tx.updateTable("turns").set({ fence: sql`fence + 1` })
       .where("id", "=", turnId).where("state", "=", "PROCESSING").returning("fence").executeTakeFirst());
   } catch (err) {
@@ -85,7 +108,7 @@ export async function claimTurn(run: Run, leases: LeaseStore, turnId: string, tt
     throw err;
   }
   if (!row) {
-    await leases.release(lease);
+    await leases.release(lease).catch(() => undefined);
     throw new TurnNotProcessing("turn is not processing");
   }
   return { turnId, fence: Number(row.fence), lease };
@@ -249,8 +272,12 @@ export async function cancelTurn(run: Run, leases: LeaseStore, turnId: string): 
   const flagged = await run((tx) => tx.updateTable("turns").set({ cancel_requested: true })
     .where("id", "=", turnId).where("state", "=", "PROCESSING").returning("id").executeTakeFirst());
   if (!flagged) return "not_processing";
-  const lease = await leases.acquire(`turn:${turnId}`, 10_000);
+  const lease = await leaseOrFence(leases, turnId, 10_000);
   if (!lease) return "cancelling";
+  // Without Redis, a recent step means a worker has the turn; it sees the flag at its next check.
+  if (lease.fenceOnly && (await run((tx) => tx.selectNoFrom(recentStep(turnId, CLAIM_TTL_MS).as("busy")).executeTakeFirstOrThrow())).busy) {
+    return "cancelling";
+  }
   try {
     await run(async (tx) => {
       await tx.updateTable("turns").set({ state: "CANCELLED", error_code: "cancelled", fence: sql`fence + 1` })
@@ -259,7 +286,7 @@ export async function cancelTurn(run: Run, leases: LeaseStore, turnId: string): 
         .where("turn_id", "=", turnId).where("status", "=", "STARTED").execute();
     });
   } finally {
-    await leases.release(lease);
+    await leases.release(lease).catch(() => undefined);
   }
   return "cancelled";
 }

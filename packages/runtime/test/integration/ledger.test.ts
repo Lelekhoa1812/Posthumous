@@ -210,3 +210,53 @@ describe("cancel", () => {
     await leases.release(claim.lease);
   });
 });
+
+describe("turns while Redis refuses every command", () => {
+  /** Named test double: Upstash once its monthly quota is spent. */
+  const refuse = async () => { throw new Error("ERR max requests limit exceeded"); };
+  const down = new rt.LeaseStore({ set: refuse, eval: refuse } as never, "down:");
+  const step = { stepIdx: 1, task: "plan", idempotent: true, config: { v: 1 } };
+
+  it("claims, runs and commits on the Postgres fence alone", async () => {
+    const s = await newSession();
+    const t = await newTurn(s.id);
+    const claim = await rt.claimTurn(asOwner, down, t.id);
+    expect(await rt.runStep(asOwner, claim, step, async () => ({ ok: true }))).toEqual({ ok: true });
+    const done = await rt.commitTurn(asOwner, claim, { envelope: {}, responseClass: "ANSWER", evidenceManifest: [], events: [{ kind: "answer", payload: {} }] });
+    expect(done.status).toBe("committed");
+    await expect(down.release(claim.lease)).resolves.toBe(true);
+  });
+
+  it("refuses a second worker while the first one's step is recent", async () => {
+    const s = await newSession();
+    const t = await newTurn(s.id);
+    const claim = await rt.claimTurn(asOwner, down, t.id);
+    await rt.runStep(asOwner, claim, step, async () => ({ ok: true }));
+    await expect(rt.claimTurn(asOwner, down, t.id)).rejects.toBeInstanceOf(rt.LeaseHeld);
+    expect(Number((await turnRow(t.id)).fence)).toBe(claim.fence);
+  });
+
+  it("lets a new worker take a turn whose last step is old, and the old one can write nothing", async () => {
+    const s = await newSession();
+    const t = await newTurn(s.id);
+    const old = await rt.claimTurn(asOwner, down, t.id);
+    await rt.runStep(asOwner, old, step, async () => ({ ok: true }));
+    await withOwner((tx) => tx.updateTable("turn_steps")
+      .set({ started_at: new Date(Date.now() - 120_000), finished_at: new Date(Date.now() - 120_000) }).where("turn_id", "=", t.id).execute());
+    const next = await rt.claimTurn(asOwner, down, t.id);
+    expect(next.fence).toBe(old.fence + 1);
+    await expect(rt.runStep(asOwner, old, { ...step, stepIdx: 2 }, async () => ({}))).rejects.toBeInstanceOf(rt.LeaseLost);
+  });
+
+  it("flags a running turn for cancelling, and closes one nobody is working on", async () => {
+    const s = await newSession();
+    const running = await newTurn(s.id);
+    const claim = await rt.claimTurn(asOwner, down, running.id);
+    await rt.runStep(asOwner, claim, step, async () => ({ ok: true }));
+    expect(await rt.cancelTurn(asOwner, down, running.id)).toBe("cancelling");
+    await expect(rt.runStep(asOwner, claim, { ...step, stepIdx: 2 }, async () => ({}))).rejects.toBeInstanceOf(rt.TurnCancelled);
+    const idle = await newTurn(s.id);
+    expect(await rt.cancelTurn(asOwner, down, idle.id)).toBe("cancelled");
+    expect((await turnRow(idle.id)).state).toBe("CANCELLED");
+  });
+});
