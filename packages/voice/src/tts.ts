@@ -172,12 +172,20 @@ const WS_FALLBACK_CODES = new Set<VoiceErrorCode>([
   "capability",
 ]);
 
+/**
+ * Off unless asked for. Measured 2026-12-22 on the live service: the socket never sent audio and every uncached clip
+ * waited out its 30 s deadline before HTTP answered in 567 ms. Fish's live endpoint speaks MessagePack in both directions
+ * and `fish-ws.ts` still sends JSON and reads binary frames as raw PCM, so it must not be the default until it is ported
+ * and checked against the real service.
+ */
 function isLiveWsEnabled(env: Record<string, string | undefined>, preferWebSocket?: boolean): boolean {
-  if (preferWebSocket === false) return false;
+  if (preferWebSocket !== undefined) return preferWebSocket;
   const flag = env.FISH_AUDIO_LIVE_WS?.trim().toLowerCase();
-  if (flag === "0" || flag === "false" || flag === "off") return false;
-  return true;
+  return flag === "1" || flag === "true" || flag === "on";
 }
+
+/** How long the socket may stay silent before the HTTP stream takes over. A listener must never wait out a dead socket. */
+const WS_FIRST_AUDIO_MS = 3_000;
 
 function normaliseLiveChunks(chunks: readonly (SpeechChunk | string)[]): SpeechChunk[] {
   const out: SpeechChunk[] = [];
@@ -298,6 +306,7 @@ export async function synthesiseSpokenPcmLive(
         normalize,
         normalizeLoudness,
         ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+        firstAudioMs: WS_FIRST_AUDIO_MS,
         pool: wsPool,
         maxInflight: settings.fishMaxInflight,
         signal: opts.signal,

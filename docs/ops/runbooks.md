@@ -186,13 +186,12 @@ Pool variables: `GEMINI_API_KEY`, `GEMINI_API_KEY_1`…`6`, `NVIDIA_NIM_API_KEY_
   - Response returns metadata counts only: `{"interrupted":0,"purged":0,"orphansRemoved":0,"held":0}`.
   - Repeated `held > 0` indicates speech provider outage, invalid `FISH_AUDIO_API_KEY_*` / ElevenLabs credentials, or Redis (`vx:{namespace}:...`) errors. Remember Fish Audio slot `9` is reserved for Preview only ([`docs/ops/preview-isolation.md`](./preview-isolation.md)).
 
-### Fish Audio Live WebSocket Fallback (`FISH_AUDIO_LIVE_WS=0`)
+### Fish Audio Live WebSocket (`FISH_AUDIO_LIVE_WS`, off by default)
 
-- [`packages/voice/src/tts.ts`](../../packages/voice/src/tts.ts) attempts Fish Live WebSocket streaming by default and falls back per-request to HTTP PCM streaming.
-- If Fish Live WebSocket exhibits handshake timeouts or mid-stream disconnects across requests:
-  1. Set `FISH_AUDIO_LIVE_WS=0` in Vercel Environment Variables for the affected environment.
-  2. Redeploy so synthesis goes directly over HTTP PCM streaming without taking voice offline.
-  3. Remove or set `FISH_AUDIO_LIVE_WS=1` once Fish WS stability is confirmed (`pnpm probe:fish-paid`).
+- [`packages/voice/src/tts.ts`](../../packages/voice/src/tts.ts) streams over HTTP PCM. The Live WebSocket is tried only when `FISH_AUDIO_LIVE_WS=1`.
+- Why it is off: on 2026-12-22 the socket sent no audio on the live service, so each uncached clip waited 30 s before HTTP answered in 567 ms. Fish documents MessagePack frames in both directions; `fish-ws.ts` sends JSON and reads binary frames as raw PCM.
+- When it is on, a socket that stays silent for 3 s falls back to HTTP for that clip.
+- Before turning it on: port `fish-ws.ts` to MessagePack and check it against the live service (`pnpm probe:fish-paid`).
 
 ### ADR 0007 Provenance & Flag Verification
 

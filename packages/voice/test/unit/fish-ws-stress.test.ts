@@ -532,7 +532,7 @@ describe("Stress 4: mid-stream WS drop after first PCM byte never falls back to 
     };
 
     const res = await synthesiseSpokenPcmLive({
-      deps: { state, usage, env, fetchImpl: mockForbiddenHttpFetch, webSocketImpl: MockStressWsCtor },
+      deps: { state, usage, env: { ...env, FISH_AUDIO_LIVE_WS: "1" }, fetchImpl: mockForbiddenHttpFetch, webSocketImpl: MockStressWsCtor },
       ref,
       chunks: ["First clause,", "second clause,", "third clause."],
     });
@@ -584,7 +584,7 @@ describe("Stress 5: AbortSignal firing immediately closes WS without hanging", (
     };
 
     const err = await synthesiseSpokenPcmLive({
-      deps: { state, usage, env, fetchImpl: mockForbiddenHttpFetch, webSocketImpl: MockStressWsCtor },
+      deps: { state, usage, env: { ...env, FISH_AUDIO_LIVE_WS: "1" }, fetchImpl: mockForbiddenHttpFetch, webSocketImpl: MockStressWsCtor },
       ref,
       chunks: ["Stalled sentence awaiting audio."],
       timeoutMs: 10_000,

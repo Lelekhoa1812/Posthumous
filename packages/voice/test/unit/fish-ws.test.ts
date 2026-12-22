@@ -481,7 +481,7 @@ describe("synthesiseSpokenPcmLive (WS-first with pre-first-byte HTTP fallback)",
     expect(chunks.length).toBe(3);
 
     const res = await synthesiseSpokenPcmLive({
-      deps: { state, usage, env, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
+      deps: { state, usage, env: { ...env, FISH_AUDIO_LIVE_WS: "1" }, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
       ref,
       chunks,
       normalize: false,
@@ -580,7 +580,7 @@ describe("synthesiseSpokenPcmLive (WS-first with pre-first-byte HTTP fallback)",
     expect(chunks.length).toBe(2);
 
     const res = await synthesiseSpokenPcmLive({
-      deps: { state, usage, env, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
+      deps: { state, usage, env: { ...env, FISH_AUDIO_LIVE_WS: "1" }, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
       ref,
       chunks,
       normalize: false,
@@ -601,6 +601,34 @@ describe("synthesiseSpokenPcmLive (WS-first with pre-first-byte HTTP fallback)",
     expect(frames[1]!.every((b) => b === 0)).toBe(true);
     expect(Array.from(frames[2]!)).toEqual([50, 60, 70, 80]);
     expect(usage.events.every((e) => e.status === "OK")).toBe(true);
+  });
+
+  it("gives a silent socket 3 seconds, then speaks over HTTP instead of waiting out the 30-second deadline", async () => {
+    const env = { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "1,2", FISH_AUDIO_LIVE_WS: "1" };
+    const key = loadSpeechKeys("fish_audio", env)[0]!;
+    const ref: VoiceRef = { provider: "fish_audio", keyFp: key.fp, voiceId: "voice-silent-1" };
+    // The socket is created and never says anything, as the live service did on 2026-12-22.
+    MockFishWebSocket.onCreate = () => undefined;
+    let httpCalls = 0;
+    const mockFetch: FetchLike = async () => {
+      httpCalls += 1;
+      return pcmResponse(new Uint8Array([1, 2, 3, 4]));
+    };
+    vi.useFakeTimers();
+    try {
+      const pending = synthesiseSpokenPcmLive({
+        deps: { state: new MemoryKeyStateStore(), usage: mockUsageSink(), env, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
+        ref,
+        chunks: ["Hello."],
+      });
+      await vi.advanceTimersByTimeAsync(2_900);
+      expect(httpCalls).toBe(0);
+      await vi.advanceTimersByTimeAsync(200);
+      expect((await pending).transport).toBe("http");
+      expect(httpCalls).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does NOT fall back to HTTP after PCM bytes have already been yielded (avoids audio corruption)", async () => {
@@ -627,7 +655,7 @@ describe("synthesiseSpokenPcmLive (WS-first with pre-first-byte HTTP fallback)",
     };
 
     const res = await synthesiseSpokenPcmLive({
-      deps: { state, usage, env, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
+      deps: { state, usage, env: { ...env, FISH_AUDIO_LIVE_WS: "1" }, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
       ref,
       chunks: ["Opening clause,", "second clause."],
     });
@@ -652,7 +680,7 @@ describe("synthesiseSpokenPcmLive (WS-first with pre-first-byte HTTP fallback)",
     expect(usage.events).toEqual([expect.objectContaining({ status: "ERROR", units: 0 })]);
   });
 
-  it("does not fall back on auth errors or production mock rejection, and respects FISH_AUDIO_LIVE_WS=0", async () => {
+  it("does not fall back on auth errors or production mock rejection, and stays on HTTP unless FISH_AUDIO_LIVE_WS=1", async () => {
     const env = { ...TEST_ENV, FISH_AUDIO_MEMORIAL_KEY_INDEXES: "1,2" };
     const key = loadSpeechKeys("fish_audio", env)[0]!;
     const ref: VoiceRef = { provider: "fish_audio", keyFp: key.fp, voiceId: "voice-guard" };
@@ -671,7 +699,7 @@ describe("synthesiseSpokenPcmLive (WS-first with pre-first-byte HTTP fallback)",
     };
     await expect(
       synthesiseSpokenPcmLive({
-        deps: { state, usage, env, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
+        deps: { state, usage, env: { ...env, FISH_AUDIO_LIVE_WS: "1" }, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
         ref,
         chunks: ["Hello."],
       }),
@@ -684,7 +712,7 @@ describe("synthesiseSpokenPcmLive (WS-first with pre-first-byte HTTP fallback)",
     vi.stubEnv("NODE_ENV", "production");
     await expect(
       synthesiseSpokenPcmLive({
-        deps: { state: freshState, usage: mockUsageSink(), env, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
+        deps: { state: freshState, usage: mockUsageSink(), env: { ...env, FISH_AUDIO_LIVE_WS: "1" }, fetchImpl: mockFetch, webSocketImpl: MockWsCtor },
         ref,
         chunks: ["Hello."],
       }),
@@ -692,13 +720,13 @@ describe("synthesiseSpokenPcmLive (WS-first with pre-first-byte HTTP fallback)",
     expect(httpCalls).toBe(0);
     vi.unstubAllEnvs();
 
-    // FISH_AUDIO_LIVE_WS=0 bypasses WebSocket and uses HTTP directly.
+    // With no flag the socket is not tried: it never produced audio on the live service (2026-12-22).
     MockFishWebSocket.instances = [];
     const res = await synthesiseSpokenPcmLive({
       deps: {
         state: new MemoryKeyStateStore(),
         usage: mockUsageSink(),
-        env: { ...env, FISH_AUDIO_LIVE_WS: "0" },
+        env,
         fetchImpl: mockFetch,
         webSocketImpl: MockWsCtor,
       },

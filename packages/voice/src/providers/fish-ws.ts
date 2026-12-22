@@ -74,6 +74,8 @@ export interface FishTtsLiveWsOptions {
   temperature?: number;
   topP?: number;
   /** Connection and stream deadline in milliseconds; defaults to `30000`. */
+  /** Deadline for the first audio byte only, when shorter than `timeoutMs`. */
+  firstAudioMs?: number;
   timeoutMs?: number;
   /** Optional key-pool dependencies for cooling, inflight limits and usage metering. */
   pool?: PoolDeps;
@@ -621,6 +623,13 @@ export async function fishTtsLiveWs(options: FishTtsLiveWsOptions): Promise<Fish
     }
   }, timeoutMs);
   unrefTimer(deadlineTimer);
+  const firstAudioTimer =
+    options.firstAudioMs !== undefined && options.firstAudioMs < timeoutMs
+      ? setTimeout(() => {
+          if (!firstAudioSeen) fail(new VoiceError("timeout", "fish ws stream timed out before the first audio byte", { retryable: true }));
+        }, options.firstAudioMs)
+      : null;
+  if (firstAudioTimer) unrefTimer(firstAudioTimer);
 
   // If the WebSocket implementation opened synchronously before listener registration, start immediately.
   if (ws.readyState === WS_OPEN) {
@@ -638,6 +647,7 @@ export async function fishTtsLiveWs(options: FishTtsLiveWsOptions): Promise<Fish
   while (frames.length === 0 && !ended && !aborted) {
     await waitNext();
   }
+  if (firstAudioTimer) clearTimeout(firstAudioTimer);
 
   if (frames.length === 0) {
     clearTimeout(deadlineTimer);
