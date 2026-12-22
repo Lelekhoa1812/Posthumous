@@ -146,7 +146,10 @@ const KIN_EN = ["grandma", "grandpa", "granny", "gran", "nana", "nan", "mum", "m
  * name. "Mẹ ơi, mẹ cưới ba năm nào?" gives "mẹ"; "Mai Linh dạy ở trường nào?" gives the name, as the listener used it.
  */
 export function personWordFor(question: string, earlierQuestion: string | null, subjectName: string | null): string {
-  const shortName = subjectName ? subjectName.trim().split(/\s+/).slice(-2).join(" ") : "";
+  // A note in brackets is a label for the keeper, not part of the name anyone says: "Bà Linh (QA)", "Lan (Mẹ)". Left in,
+  // every sentence that named her was refused as markup (live check 2026-12-22).
+  const said = (subjectName ?? "").replace(/\s*[([（【][^)\]）】]*[)\]）】]\s*/gu, " ").trim();
+  const shortName = said ? said.split(/\s+/).slice(-2).join(" ") : "";
   // The current question wins: "Bản đọc ... có phải giọng thật của Mai Linh không?" after "Em ơi, ..." names her by
   // name, so the narrator does too. The earlier question only fills in when this one names her in no way.
   for (const text of [question, earlierQuestion ?? ""]) {
@@ -535,7 +538,8 @@ export async function composeAnswer(
   }
 }
 
-async function checkComposed(
+/** The entailment reading of a drafted narrator sentence. Shared with the ask-back offer (clarify.ts). */
+export async function checkComposed(
   router: Router,
   draft: ComposedAnswer,
   input: ComposeInput,

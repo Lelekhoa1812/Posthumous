@@ -29,6 +29,20 @@ describe("answer envelope", () => {
     expect(parsed.success).toBe(true);
   });
 
+  it("accepts asking back only as one checked sentence that cites two different stories", () => {
+    const other = { ...ref, segmentId: D };
+    const offer = { text: "She told of Huế and of Đà Lạt. Which one?", kind: "DIRECT" as const, claimIds: [], evidence: [ref, other], retold: true as const };
+    const ask = (utterances: AnswerEnvelope["utterances"], patch: Partial<AnswerEnvelope> = {}) =>
+      AnswerEnvelopeSchema.safeParse(envelope({ mode: "MEMORIAL_TEXT", disclosure: "AI_REPRESENTATION", outcome: "CLARIFY", utterances, ...patch })).success;
+    expect(ask([offer])).toBe(true);
+    // One story twice, no citation, an unchecked sentence, extra lines, or a refusal label are all refused.
+    expect(ask([{ ...offer, evidence: [ref, { ...ref, charEnd: 9 }] }])).toBe(false);
+    expect(ask([{ text: "Which one?", kind: "SYSTEM", claimIds: [], evidence: [] }])).toBe(false);
+    expect(ask([{ text: offer.text, kind: "DIRECT", claimIds: [], evidence: [ref, other] }])).toBe(false);
+    expect(ask([offer, unknown])).toBe(false);
+    expect(ask([offer], { mode: "NEUTRAL", disclosure: "SYSTEM" })).toBe(false);
+  });
+
   it("accepts a partial answer with an unknown gap", () => {
     expect(
       AnswerEnvelopeSchema.safeParse(

@@ -22,13 +22,14 @@ import {
 import { boostWindowUnits, relativeRequest, resolveAnchorDate } from "./anchors";
 import { conflictUnitIds, includeConflictSides } from "./conflict";
 import { retrieveWithEmbedFallback } from "./embed-guard";
-import { answerEnvelope, appendNarrator, refusalEnvelope, abstainEnvelope } from "./envelope";
+import { answerEnvelope, appendNarrator, clarifyEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
 import { groundFacts } from "./ground";
 import { applyRelevance, isTagQuestion, checkRelevance, questionTouchesTexts } from "./relevance";
 import { chooseAnswerLanguage, evidenceLanguages, languageCaption, textLanguage } from "./language";
 import { TRANSLATE_DEADLINE_MS, type TranslateFn } from "./translate";
 import { BLOCK_REVIEW_DEADLINE_MS, escalationRoute, SOFT_NEUTRAL_REASONS, socialReason, TRIAGE_DEADLINE_MS, TRIAGE_LATE_DEADLINE_MS, type BlockReviewFn, type TriageAttempt, type TriageFn } from "./triage";
 import { GAP_DEADLINE_MS, priorSystemLines, SOCIAL_DEADLINE_MS, type Composed } from "./social";
+import { CLARIFY_DEADLINE_MS, clarifyChoice, type ClarifyInput, type ClarifyResult } from "./clarify";
 import { COMPOSE_CHECK_DEADLINE_MS, COMPOSE_DEADLINE_MS, composeQuotes, personWordFor, type ComposeInput, type ComposeResult } from "./compose";
 import { planAnswer, type PlanAttempt } from "./plan";
 import { extractQuery } from "./query";
@@ -47,6 +48,7 @@ import {
   historyBlock,
   isContextDependent,
   mergeToldSpans,
+  outcomeOf,
   priorSegmentIdsFrom,
   toldSegmentIds,
   toldSpansFrom,
@@ -152,6 +154,8 @@ export type TurnDeps = {
    * turn shows the framed quotes it already had.
    */
   compose?: (input: ComposeInput, options: { signal: AbortSignal; deadlineMs: number; checkDeadlineMs: number }) => Promise<ComposeResult>;
+  /** Asks which story is meant when a question fits two about equally well (ADR 0016 §13). Absent: never asks. */
+  clarify?: (input: ClarifyInput, options: { signal: AbortSignal; deadlineMs: number; checkDeadlineMs: number }) => Promise<ClarifyResult>;
   /**
    * Quote first (owner decision 2026-12-22, ADR 0016 §12): commit her lines without waiting for the narrator, and
    * return the narrator answer as a pending amendment (TurnResult.narrator). Off: the turn waits and leads with it.
@@ -793,12 +797,63 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     if (stop.signal.aborted) return await finish(stopped());
     const profile = await timedLocal("authorize", () => profilePromise);
     if (stop.signal.aborted) return await finish(stopped());
+    const sources = new Map<string, LineSource>(pack.units.map((unit) => [unit.unitId, {
+      relation: unit.contributorRelation,
+      title: unit.sourceTitle,
+      sourceDateText: unit.sourceDateText,
+      timeFrom: unit.timeFrom,
+      sourceKind: unit.sourceKind ?? (unit.startMs != null ? "recording" : "letter"),
+      authoredBySubject: unit.authoredBySubject,
+    }]));
+    // Asking back (ADR 0016 §13): beside the planner, a reading of whether this question fits two stories equally well.
+    // Never twice in a row and never straight after "not found": the listener is owed an answer, not another question.
+    const before = outcomeOf(historyRows.at(-1));
+    const askPersonWord = personWordFor(question, history.at(-1)?.question ?? null, subjectName);
+    const clarifyPromise =
+      deps.clarify && !rewritten && !decision.highRisk && before !== "CLARIFY" && before !== "ABSTAIN" && !isTagQuestion(question)
+        ? deps
+            .clarify(
+              { question, context: historyBlock(history), pack, sources, personWord: askPersonWord, knownNames: [subjectName ?? "", askPersonWord], locale: askLocale },
+              { signal: stop.signal, deadlineMs: CLARIFY_DEADLINE_MS, checkDeadlineMs: COMPOSE_CHECK_DEADLINE_MS },
+            )
+            .catch(() => null)
+        : null;
     const first = await timed("plan", 5, "answer_planning", false, () =>
       deps.plan
         ? deps.plan({ question: question, pack, context }, { signal: stop.signal, deadlineMs: limits.plan })
         : planAnswer(deps.router, { question: question, pack, context }, { signal: stop.signal, deadlineMs: limits.plan }),
     );
     note("answer_planning", first.provider, first.model);
+    let clarifyLabel: string | null = null;
+    const clarified = clarifyPromise ? await clarifyPromise : null;
+    if (clarified) {
+      note("answer_clarify", clarified.provider, clarified.model);
+      clarifyLabel = clarified.code;
+    }
+    if (clarified?.ask && !stop.signal.aborted) {
+      const text = clarified.ask.offer;
+      const props = clarified.ask.propositions;
+      const envelope = clarifyEnvelope({
+        ...base,
+        requestedMode: session.effective_mode,
+        pack,
+        line: { text, kind: "DIRECT", claimIds: [...new Set(props.flatMap((prop) => prop.claimIds))], evidence: props.flatMap((prop) => prop.evidence) },
+      });
+      if (envelope) {
+        // Read in her voice like any narrator sentence (ADR 0011 amendment), under the same speech guards.
+        const quotes = props.flatMap((prop) => prop.evidence.map((item) => item.quote));
+        const speak = !highRiskSpeech(text) && !exceedsSpokenCap(text) && !questionReachesSpeak(text, question, quotes);
+        return await finish({
+          envelope,
+          route: decision.route,
+          timings,
+          suggestions: clarified.ask.labels.map((label, index) => ({ text: clarifyChoice(label, askLocale), unitId: props[index]!.evidence[0]!.unitId })),
+          models,
+          lines: [{ text, voice: speak ? "SPEAK" : "TEXT_ONLY", speakText: speak ? text : null, caption: null, relation: null }],
+          clarify: clarified.code,
+        });
+      }
+    }
     let plan: AnswerPlan | null = first.plan;
     let planProvider: string | null = first.provider;
     if (!plan) {
@@ -894,14 +949,6 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       keeperLanguages: input.keeperLanguages ?? [],
       evidenceLanguages: evidenceLanguages(pack, profile?.locale ?? null, profile?.codeSwitching?.languages ?? []),
     });
-    const sources = new Map<string, LineSource>(pack.units.map((unit) => [unit.unitId, {
-      relation: unit.contributorRelation,
-      title: unit.sourceTitle,
-      sourceDateText: unit.sourceDateText,
-      timeFrom: unit.timeFrom,
-      sourceKind: unit.sourceKind ?? (unit.startMs != null ? "recording" : "letter"),
-      authoredBySubject: unit.authoredBySubject,
-    }]));
     const ctx: StyleContext = {
       profile,
       listenerScope: input.viewerScope ?? null,
@@ -1211,6 +1258,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       lines: presented.lines,
       relevance: relevanceLabels,
       ...(composeLabel ? { compose: composeLabel } : {}),
+      ...(clarifyLabel ? { clarify: clarifyLabel } : {}),
       ...(narrator ? { narrator } : {}),
       usedSignature: presented.usedSignature,
       ...(envelope.outcome === "ABSTAIN" ? { abstainAt: "verified-empty" as const } : {}),

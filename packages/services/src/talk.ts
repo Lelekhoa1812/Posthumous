@@ -7,7 +7,7 @@ import {
   planAnswer,
   reviewBlock,
   translateQuote, triageTurn,
-  composeSocialReply, composeGapLine, composeAnswer,
+  composeSocialReply, composeGapLine, composeAnswer, clarifyQuestion,
   readCommitted,
   relativeRequest,
   retrieve,
@@ -1371,6 +1371,7 @@ export async function runTalkTurn(
           gap: (gapInput, gapOpts) => composeGapLine(router, gapInput, gapOpts),
         },
         compose: (composeInput, composeOpts) => composeAnswer(router, composeInput, composeOpts),
+        clarify: (clarifyInput, clarifyOpts) => clarifyQuestion(router, clarifyInput, clarifyOpts),
         // Quote first (owner decision 2026-12-22, ADR 0016 §12): her lines are shown and spoken as soon as they are
         // ready; the narrator sentence is stored and sent after them when it has been drafted and checked.
         deferCompose: true,

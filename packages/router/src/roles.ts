@@ -144,6 +144,8 @@ export const TASK_ROLES = {
   // NIM composer's own model passed two false sentences (a reversed order, a swapped person) out of 43.
   answer_compose: "answer_compose",
   answer_compose_check: "answer_relevance",
+  // Asking back is a judgement about the question first: the judge chain measured better at it than the composer (2026-12-22).
+  answer_clarify: "answer_relevance",
 } as const satisfies Record<string, RoleName>;
 
 export type TaskName = keyof typeof TASK_ROLES;

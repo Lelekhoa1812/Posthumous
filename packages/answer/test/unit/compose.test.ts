@@ -181,6 +181,9 @@ describe("personWordFor", () => {
   it("uses the listener's own word for the person, else the name", () => {
     expect(personWordFor("Mẹ ơi, mẹ cưới ba năm nào?", null, "Trần Mai Linh")).toBe("mẹ");
     expect(personWordFor("Bà nội sinh ở đâu?", null, "Trần Mai Linh")).toBe("bà nội");
+    // A keeper's note in brackets is not said: it used to refuse every sentence that named her as markup.
+    expect(personWordFor("Who did she plant the tree for?", null, "Bà Linh (QA)")).toBe("Bà Linh");
+    expect(personWordFor("Where did she live?", null, "Nguyễn Thị Lan (Mẹ)")).toBe("Thị Lan");
     expect(personWordFor("Where did Grandma grow up?", null, "Mai Linh Tran")).toBe("Grandma");
     expect(personWordFor("What was Grandma's first cat called?", null, null)).toBe("Grandma");
     expect(personWordFor("Mai Linh dạy ở trường nào?", null, "Trần Mai Linh")).toBe("Mai Linh");

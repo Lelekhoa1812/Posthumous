@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { composeAnswer, composeGapLine, composeSocialReply, type ComposeInput, catalogTexts, extractQuery, highRiskSpeech, loadApprovedStyle, retrieve, reviewBlock, runTurn, startConversation, translateQuote, triageTurn, type TurnDeadlines } from "@posthumous/answer";
+import { clarifyQuestion, type ClarifyInput, composeAnswer, composeGapLine, composeSocialReply, type ComposeInput, catalogTexts, extractQuery, highRiskSpeech, loadApprovedStyle, retrieve, reviewBlock, runTurn, startConversation, translateQuote, triageTurn, type TurnDeadlines } from "@posthumous/answer";
 import { DEFAULT_EMBEDDING_MODEL_ID } from "@posthumous/memory";
 import type { Router } from "@posthumous/router";
 import { MemoryStateStore, ROLE_PLANS, createRouter, scrubKeys, type ProviderLeg } from "@posthumous/router";
@@ -305,6 +305,8 @@ async function askWithSession(
             },
             // The narrator answer (ADR 0016 phase 3). EVAL_COMPOSE=0 measures the framed-quote answers instead, for an A/B.
             ...(process.env.EVAL_COMPOSE === "0" ? {} : { compose: (composeInput: ComposeInput, composeOpts: { signal: AbortSignal; deadlineMs: number; checkDeadlineMs: number }) => composeAnswer(router, composeInput, composeOpts) }),
+            // Asking back is part of the shipped path, so a needless question shows up here as a missed answer.
+            ...(process.env.EVAL_CLARIFY === "0" ? {} : { clarify: (clarifyInput: ClarifyInput, clarifyOpts: { signal: AbortSignal; deadlineMs: number; checkDeadlineMs: number }) => clarifyQuestion(router, clarifyInput, clarifyOpts) }),
             blockReview: (reviewInput, reviewOpts) => reviewBlock(router, reviewInput, reviewOpts),
             translate: (translateInput, translateOpts) => translateQuote(router, translateInput, translateOpts),
           }),
@@ -364,6 +366,7 @@ async function askWithSession(
   // EVAL_PACK_LOG=1: gold coverage of the pack for every item, not only abstains (counts only).
   else if (process.env.EVAL_PACK_LOG === "1") console.log(`  ${item.id} ${result.envelope?.outcome ?? "answered"}; pack ${pack.length} units; gold in pack ${goldInPack}/${inPack.length}`);
   if (relevanceLabel) console.log(`  ${item.id} relevance verdicts ${relevanceLabel}`);
+  if (result.clarify) console.log(`  ${item.id} clarify ${result.clarify}`);
   if (result.compose) console.log(`  ${item.id} compose ${result.compose}`);
   // Fixture file of each judged line (eval fixtures are fictional; file names and offsets only).
   if (relevanceLabel && result.relevance?.citedUnits?.length) {

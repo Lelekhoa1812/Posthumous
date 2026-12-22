@@ -140,6 +140,8 @@ export const RESPONSE_CLASSES = [
   "BLOCK",
   "ORIGINAL_PLAYBACK",
   "NEUTRAL",
+  /** The twin asks which of two or three stories is meant (ADR 0016 §13). */
+  "CLARIFY",
 ] as const;
 export const ResponseClassSchema = z.enum(RESPONSE_CLASSES);
 export type ResponseClass = z.infer<typeof ResponseClassSchema>;

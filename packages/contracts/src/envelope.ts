@@ -130,6 +130,23 @@ export function envelopeViolations(envelope: AnswerEnvelope): EnvelopeViolation[
     return issues;
   }
 
+  // Asking back names stories, so it is a claim about them: one checked sentence that cites each story it offers.
+  if (envelope.outcome === "CLARIFY") {
+    if (envelope.disclosure !== "AI_REPRESENTATION") {
+      push(issues, "disclosure_mismatch", "disclosure", "a generated question uses the AI_REPRESENTATION label");
+    }
+    if (!GENERATED_MODES.has(envelope.mode)) {
+      push(issues, "mode_outcome_mismatch", "mode", "CLARIFY uses a generated mode");
+    }
+    const offer = envelope.utterances[0];
+    if (envelope.utterances.length !== 1 || !offer?.retold || !GROUNDED.has(offer.kind)) {
+      push(issues, "clarify_shape", "utterances", "CLARIFY is one checked sentence that cites the stories it offers");
+    } else if (new Set(offer.evidence.map((ref) => ref.segmentId)).size < 2) {
+      push(issues, "clarify_options", "utterances.0.evidence", "CLARIFY cites at least two different stories");
+    }
+    return issues;
+  }
+
   if (envelope.outcome === "ANSWER" || envelope.outcome === "PARTIAL") {
     if (envelope.disclosure !== "AI_REPRESENTATION") {
       push(issues, "disclosure_mismatch", "disclosure", "a generated answer uses the AI_REPRESENTATION label");

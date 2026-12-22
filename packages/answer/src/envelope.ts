@@ -142,6 +142,25 @@ export function appendNarrator(envelope: AnswerEnvelope, pack: EvidencePack, lin
   return validateEnvelope(amended, catalog(pack)).ok ? amended : null;
 }
 
+/**
+ * Asking back: one sentence that names the stories and asks which is meant, citing each. Null when it does not validate
+ * against the pack, and the turn then answers as usual.
+ */
+export function clarifyEnvelope(input: { turnId: string; snapshotId: string; policyEpoch: number; requestedMode: string; pack: EvidencePack; line: AnswerLine }): AnswerEnvelope | null {
+  const said = groundedUtterance(input.pack, { ...input.line, paraphrase: true });
+  if (!said) return null;
+  const envelope: AnswerEnvelope = {
+    turnId: input.turnId,
+    snapshotId: input.snapshotId,
+    policyEpoch: input.policyEpoch,
+    mode: memorialMode(input.requestedMode),
+    disclosure: "AI_REPRESENTATION",
+    outcome: "CLARIFY",
+    utterances: [said],
+  };
+  return validateEnvelope(envelope, catalog(input.pack)).ok ? envelope : null;
+}
+
 /** One line of an answer: a framed quote, or (paraphrase) a checked narrator sentence that cites its quotes. */
 export type AnswerLine = { text: string; kind: "DIRECT" | "CORROBORATED"; claimIds: string[]; evidence: VerifiedProposition["evidence"]; paraphrase?: boolean };
 

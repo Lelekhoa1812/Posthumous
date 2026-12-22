@@ -180,7 +180,7 @@ export type CommitResult =
 
 /** Commit the verified result. Generation, cancellation and live epoch are checked in the same transaction. */
 export async function commitTurn(run: Run, claim: TurnClaim, result: {
-  envelope: unknown; responseClass: "ANSWER" | "PARTIAL" | "ABSTAIN" | "BLOCK" | "ORIGINAL_PLAYBACK" | "NEUTRAL";
+  envelope: unknown; responseClass: "ANSWER" | "PARTIAL" | "ABSTAIN" | "BLOCK" | "ORIGINAL_PLAYBACK" | "NEUTRAL" | "CLARIFY";
   evidenceManifest: unknown[]; stageTimings?: Record<string, number>; events: SessionEvent[];
   outbox?: { eventType: string; payload: Record<string, unknown> }[];
 }): Promise<CommitResult> {

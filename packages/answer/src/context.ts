@@ -20,6 +20,8 @@ export type PriorTurn = {
    * about ten turns back without reading its answer again. Never evidence and never carried into another session.
    */
   earlier?: true;
+  /** This turn asked the listener which story they meant (outcome CLARIFY); answer holds that question. */
+  askedBack?: true;
 };
 
 /**
@@ -40,6 +42,8 @@ export const HISTORY_TURNS = 3;
  */
 export const EARLIER_TURNS = 7;
 const ANSWER_CHARS = 280;
+/** Longest reply read as a choice between the stories just offered. Vietnamese counts syllables, so it runs longer. */
+const CHOICE_WORDS = 9;
 
 /** Openers and phrases that continue the previous turn on their own ("And then?", "After that, ..."). Folded English. */
 const EN_CONTINUE = /^(and|then|so|but|also|ok so|okay so)\b|\b(after that|before that|what about|how about|and then|what then|then what|what else|who else|where else|anything else|tell me more|more about that|why not|how come|what happened next|go on|keep going|continue|tell me another|elaborate|more details)\b|^(why|really|how)$/;
@@ -114,7 +118,11 @@ function namesSomeone(text: string): boolean {
 export function isContextDependent(text: string, locale: Locale, history?: readonly PriorTurn[]): boolean {
   const folded = fold(text).replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim();
   if (!folded) return false;
-  if (history?.at(-1)?.cut === true) return true;
+  const last = history?.at(-1);
+  if (last?.cut === true) return true;
+  // "The first one", "Huế", "cả hai" after being asked which story: a short reply is the choice. A longer one that
+  // stands alone is a new question and is read by the rules below.
+  if (last?.askedBack && folded.split(" ").length <= CHOICE_WORDS) return true;
   const named = namesSomeone(text);
   // English questions often carry Vietnamese names ("Thu Hà"), so the rules follow the turn locale, and Vietnamese
   // rules also run on any text with Vietnamese letters.
@@ -137,6 +145,8 @@ function anchorText(history: readonly PriorTurn[], locale: Locale): string | nul
   for (let index = history.length - 1; index >= 0; index -= 1) {
     const turn = history[index];
     if (!turn) continue;
+    // The offered stories are the topic of a choice between them, with the question they were offered for.
+    if (turn.askedBack && index === history.length - 1) return `${turn.question} ${clip(turn.answer.join(" "), ANSWER_CHARS)}`;
     if (isMoreRequest(turn.question) || isContextDependent(turn.question, locale)) continue;
     if (isOpenInvitation(turn.question)) {
       if (turn.answer.length > 0) return clip(turn.answer.join(" "), ANSWER_CHARS);
@@ -206,6 +216,12 @@ export function priorTurnsFrom(rows: readonly PriorTurnRow[], heard?: HeardSpan 
   for (const row of rows) {
     const question = row.input_text?.trim();
     if (!question) continue;
+    // Spoken over or not, the choices stay on screen, and talking over them is usually the answer.
+    const asked = clarifyText(row.output_envelope);
+    if (asked) {
+      out.push({ question, answer: [asked], askedBack: true });
+      continue;
+    }
     if (heard && row.request_id != null && row.request_id === heard.turnRequestId) {
       out.push({ question, ...heardAnswer(row.output_envelope, heard) });
       continue;
@@ -213,6 +229,25 @@ export function priorTurnsFrom(rows: readonly PriorTurnRow[], heard?: HeardSpan 
     out.push({ question, answer: shownAnswer(row.output_envelope) });
   }
   return out;
+}
+
+function envelopeOf(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  return (record.envelope && typeof record.envelope === "object" ? record.envelope : record) as Record<string, unknown>;
+}
+
+/** The outcome of a stored turn, or null when the row is malformed. */
+export function outcomeOf(row: PriorTurnRow | undefined): string | null {
+  const outcome = envelopeOf(row?.output_envelope)?.outcome;
+  return typeof outcome === "string" ? outcome : null;
+}
+
+function clarifyText(raw: unknown): string | null {
+  const envelope = envelopeOf(raw);
+  if (envelope?.outcome !== "CLARIFY" || !Array.isArray(envelope.utterances)) return null;
+  const text = (envelope.utterances[0] as Record<string, unknown> | undefined)?.text;
+  return typeof text === "string" && text ? text : null;
 }
 
 /** The envelope's envelope record, or null when the outcome was not an answer the listener was shown. */

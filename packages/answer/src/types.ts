@@ -211,6 +211,8 @@ export type TurnResult = {
   usedSignature?: boolean;
   /** ADR 0016 §10 narrator answer: "ok", or the codes of the checks that refused the draft. Codes only, no text. */
   compose?: string;
+  /** Ask-back reading: ask, clear, or the check that refused the question. Codes only, never text. */
+  clarify?: string;
   /**
    * Quote first (ADR 0016 §12): the narrator answer still being drafted when the turn committed with her lines. It
    * resolves to the amended envelope (her lines unchanged, the narrator sentences appended) and the narrator's speech

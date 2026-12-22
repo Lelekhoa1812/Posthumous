@@ -732,6 +732,7 @@ describe("streamTalkLinePcm: streaming PCM with provenance, loudness and gates",
     const wsEnv = {
       FISH_AUDIO_API_KEY_1: "fish-test-live-ws-key-1",
       FISH_AUDIO_MEMORIAL_KEY_INDEXES: "1",
+      FISH_AUDIO_LIVE_WS: "1",
     };
     const key = loadSpeechKeys("fish_audio", wsEnv)[0]!;
     const longSpoken =
@@ -842,6 +843,7 @@ describe("streamTalkLinePcm: streaming PCM with provenance, loudness and gates",
     const wsEnv = {
       FISH_AUDIO_API_KEY_1: "fish-test-fallback-key-1",
       FISH_AUDIO_MEMORIAL_KEY_INDEXES: "1",
+      FISH_AUDIO_LIVE_WS: "1",
     };
     const key = loadSpeechKeys("fish_audio", wsEnv)[0]!;
     fake.rows.replicas = [{ ...replicaRow, opaque_provider_ref: `fish_audio:${key.fp}:voice_ws_fallback` }];
@@ -968,6 +970,7 @@ describe("streamTalkLinePcm: streaming PCM with provenance, loudness and gates",
     const wsEnv = {
       FISH_AUDIO_API_KEY_1: "fish-test-full-line-ws-key-1",
       FISH_AUDIO_MEMORIAL_KEY_INDEXES: "1",
+      FISH_AUDIO_LIVE_WS: "1",
     };
     const key = loadSpeechKeys("fish_audio", wsEnv)[0]!;
     const expectedChunks = splitSpeechChunks(spokenText(SPOKEN, "en"));

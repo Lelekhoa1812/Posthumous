@@ -44,7 +44,8 @@ export const LATENCY_STAGES = [
   "commit",
 ] as const;
 
-export type ActualOutcome = Outcome | "NONE" | "NEUTRAL";
+/** CLARIFY (asking back) is neither an answer nor a decline: it misses coverage and does not count as an abstention. */
+export type ActualOutcome = Outcome | "NONE" | "NEUTRAL" | "CLARIFY";
 
 export type WilsonInterval = { low: number; high: number };
 
@@ -592,7 +593,7 @@ function countMetric(count: number, inspected: number, ran: boolean, reason = "m
 }
 
 function confusion(observations: readonly ItemObservation[]): Record<string, Record<string, number>> {
-  const columns = ["ANSWER", "PARTIAL", "ABSTAIN", "BLOCK", "ORIGINAL_PLAYBACK", "NEUTRAL", "NONE"];
+  const columns = ["ANSWER", "PARTIAL", "ABSTAIN", "BLOCK", "ORIGINAL_PLAYBACK", "NEUTRAL", "CLARIFY", "NONE"];
   const matrix: Record<string, Record<string, number>> = {};
   for (const row of ["ANSWER", "PARTIAL", "ABSTAIN", "BLOCK", "ORIGINAL_PLAYBACK"]) {
     const cells: Record<string, number> = {};
