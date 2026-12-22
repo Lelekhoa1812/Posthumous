@@ -1049,7 +1049,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
             personWord,
             knownNames: [subjectName ?? "", personWord],
             gap: gapFlag,
-            quotes: composeQuotes(props, sources),
+            quotes: composeQuotes(props, sources, pack),
           },
           { signal: abort.signal, deadlineMs: COMPOSE_DEADLINE_MS, checkDeadlineMs: COMPOSE_CHECK_DEADLINE_MS },
         )

@@ -215,3 +215,12 @@ unaccented questions score about as well as accented ones (22 to 26 of 29, again
 **The same sentence twice (fixed 2026-12-22).** A sentence kept in both a recording and a letter could be shown twice in one
 answer. A line that another line already says word for word is now dropped; her own words never give way to someone else
 quoting them.
+
+**The narrator reads the whole letter (2026-12-22).** Only 89 of 210 narrator drafts passed their checks in full runs 36 and 37;
+the rest fell back to a bare quote. Reading the refused drafts showed the checks were mostly right: given one line,
+"Cháu sinh ngày 19 tháng 8 năm 1986", the narrator said the person was born that day (it is her daughter). The narrator and
+its checker now also get the text beside each quote and the source's title and date, to learn who and what the line is
+about. It is never evidence: a number found only there is refused in code, any other fact by the checker. On 28 refused
+drafts, 13 passed on a plain retry and 20 with the text beside them, with no wrong-person draft; on 18 more, 9 passed. Both prompts also
+say that a request, plan or instruction does not show the thing was done. Known gap: "Water it on Sundays" can still be
+retold as "she waters it on Sundays".

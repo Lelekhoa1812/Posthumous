@@ -191,7 +191,7 @@ export async function clarifyQuestion(
       personWord: input.personWord,
       knownNames: input.knownNames,
       gap: false,
-      quotes: composeQuotes(verified.propositions, input.sources),
+      quotes: composeQuotes(verified.propositions, input.sources, input.pack),
     };
     const problems = composeProblems(draft, compose);
     if (problems.length > 0) return no(problems.join(","), offer);

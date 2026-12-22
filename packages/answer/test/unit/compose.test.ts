@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { composeAnswer, composeProblems, personWordFor, type ComposeInput, type ComposedAnswer } from "../../src/compose";
+import { composeAnswer, composeProblems, composeQuotes, personWordFor, type ComposeInput, type ComposedAnswer } from "../../src/compose";
+import type { VerifiedProposition } from "../../src/types";
+import { pack, unit } from "./pack";
 
 /** Mock router (tests only): replies in order, one body per call. */
 function mockRouterSequence(bodies: Array<string | Error>) {
@@ -215,5 +217,36 @@ describe("personWordFor", () => {
     expect(personWordFor("Bản đọc máy có phải giọng thật của Mai Linh không?", "Em ơi, Trần Thị Mai có phải em gái của em không?", "Trần Mai Linh")).toBe("Mai Linh");
     expect(personWordFor("Dam cuoi cua me to chuc o dau?", null, "Trần Mai Linh")).toBe("mẹ");
     expect(personWordFor("The bep canh chua ca co me khong?", null, "Trần Mai Linh")).toBe("Mai Linh");
+  });
+});
+
+describe("the text around a quote", () => {
+  const line = "Cháu sinh ngày 19 tháng 8 năm 1986 tại Melbourne.";
+  const letter = `Con gái tôi là Phạm Thu Hà. ${line} Tôi viết thư này năm 1990.`;
+  const at = letter.indexOf(line);
+  const prop: VerifiedProposition = {
+    id: "p1", text: line, kind: "DIRECT", claimIds: [], directQuote: true,
+    evidence: [{ unitId: "u1", segmentId: "s1", assetId: "a1", version: 1, charStart: at, charEnd: at + line.length, quote: line }],
+  };
+  const source = { relation: null, title: "Thư gửi chị", sourceDateText: "1990", timeFrom: null, sourceKind: "letter" as const, authoredBySubject: true };
+  const quotes = composeQuotes([prop], new Map([["u1", source]]), pack([unit({ unitId: "u1", text: letter })]));
+  const ask: ComposeInput = { ...input, question: "Con gái bà sinh ngày nào?", quotes };
+
+  it("reaches the narrator and its checker, with the source's title and date", async () => {
+    expect(quotes[0]!.around).toContain("Phạm Thu Hà");
+    expect(quotes[0]!.source).toBe("Thư gửi chị, letter, 1990");
+    const mock = mockRouterSequence([
+      JSON.stringify({ answer: [{ text: "Phạm Thu Hà sinh ngày 19 tháng 8 năm 1986 tại Melbourne.", cites: ["p1"] }], unknown: null, quote_id: null }),
+      JSON.stringify({ results: [{ id: "c1", entailed: true, reason: "names the daughter" }] }),
+    ]);
+    expect((await composeAnswer(mock.router, ask)).answer?.sentences[0]?.text).toContain("Phạm Thu Hà");
+    expect(mock.calls).toHaveLength(2);
+    for (const call of mock.calls) expect(call).toContain("Con gái tôi là Phạm Thu Hà.");
+  });
+
+  it("allows the source's own date but no number found only in the text around the quote", () => {
+    const say = (text: string) => composeProblems({ sentences: [{ text, cites: ["p1"] }], unknown: null, quoteId: null }, { ...ask, quotes: [{ ...quotes[0]!, around: `${letter} Nhà có 7 người.` }] });
+    expect(say("Trong lá thư năm 1990, Phạm Thu Hà sinh ngày 19 tháng 8 năm 1986.")).toEqual([]);
+    expect(say("Phạm Thu Hà sinh ngày 19 tháng 8 năm 1986, nhà có 7 người.")).toContain("new_number");
   });
 });

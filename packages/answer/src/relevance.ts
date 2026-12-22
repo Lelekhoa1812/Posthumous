@@ -159,7 +159,7 @@ export function relevanceUserText(
 }
 
 /** Build a ~400-character context snippet around the quoted span, appending sibling segments from the same short asset when available. */
-function buildContextSnippet(unit: EvidenceUnit, charStart: number, charEnd: number, quote: string, pack?: EvidencePack): string | null {
+export function buildContextSnippet(unit: EvidenceUnit, charStart: number, charEnd: number, quote: string, pack?: EvidencePack): string | null {
   let snippet =
     unit.text.trim().length > quote.trim().length
       ? surroundingSnippet(unit, charStart, charEnd)
