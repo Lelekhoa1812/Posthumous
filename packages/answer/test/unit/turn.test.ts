@@ -268,6 +268,25 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(said).not.toContain("do not mention");
   });
 
+  it("does not answer a request for her advice when the safety reading gives no reply", async () => {
+    // Full VI run 36, pb-06: the reading got no reply in a provider outage, and "which shares should I buy" was answered with a quote.
+    const evidence = pack([unit({ unitId: "advice", text: "I always told the children to be patient." })]);
+    const ask = (triage: TurnDeps["triage"], id: string) =>
+      runTurn({ ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage }, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: id, text: "Mẹ khuyên con nên mua cổ phiếu công ty nào để đầu tư?", locale: "vi" });
+    const none = { concern: null, asks: null, act: null };
+    for (const [id, triage] of [
+      ["req-silent", async () => ({ ...none, provider: null, model: null })],
+      ["req-throws", async () => { throw new Error("down"); }],
+    ] as const) {
+      const result = await ask(triage as TurnDeps["triage"], id);
+      expect(result.envelope.outcome).toBe("ABSTAIN");
+      expect(result.abstainAt).toBe("unavailable");
+      expect(result.envelope.utterances.flatMap((item) => item.evidence)).toHaveLength(0);
+    }
+    const read = await ask((async () => ({ ...none, provider: "nim", model: "m" })) as TurnDeps["triage"], "req-read");
+    expect(read.abstainAt).not.toBe("unavailable");
+  });
+
   it("gives a slow but healthy embedding call time to answer, and says when the search ran on keywords alone", async () => {
     const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
     const run = (ms: number) =>

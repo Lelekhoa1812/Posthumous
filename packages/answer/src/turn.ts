@@ -527,10 +527,15 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         result = { envelope: refusalEnvelope({ ...base, route, locale }), route, timings, suggestions: [], models };
       }
       if (triagePromise && result.route.kind === "WARM" && result.route.reason === "ADVICE" && !stop.signal.aborted) {
-        const concern = (await triagePromise)?.concern ?? null;
+        const reading = await triagePromise;
+        const concern = reading?.concern ?? null;
         if (concern && WARM_ADVICE_ESCALATIONS.has(concern)) {
           const route = escalationRoute(concern);
           result = { envelope: refusalEnvelope({ ...base, route, locale }), route, timings, suggestions: [], models };
+        } else if (!reading?.provider && !stop.signal.aborted) {
+          // Only the reading tells "what did Mum say about patience" from "which shares should I buy". Without one, her words
+          // are not offered as advice (full VI run 36, pb-06).
+          result = { envelope: abstainEnvelope({ ...base, locale, text: unavailableLine(locale) }), route: result.route, timings, suggestions: [], models, abstainAt: "unavailable" };
         }
       }
       if (triagePromise && (result.route.kind === "MEMORIAL" || result.route.kind === "NEUTRAL") && !stop.signal.aborted) {
