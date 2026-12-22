@@ -30,7 +30,7 @@ import { TRANSLATE_DEADLINE_MS, type TranslateFn } from "./translate";
 import { BLOCK_REVIEW_DEADLINE_MS, escalationRoute, SOFT_NEUTRAL_REASONS, socialReason, TRIAGE_DEADLINE_MS, TRIAGE_LATE_DEADLINE_MS, type BlockReviewFn, type TriageAttempt, type TriageFn } from "./triage";
 import { GAP_DEADLINE_MS, priorSystemLines, SOCIAL_DEADLINE_MS, type Composed } from "./social";
 import { CHOICE_DEADLINE_MS, CLARIFY_DEADLINE_MS, clarifyChoice, type ChoiceInput, type ChoiceResult, type ClarifyInput, type ClarifyResult } from "./clarify";
-import { COMPOSE_CHECK_DEADLINE_MS, COMPOSE_DEADLINE_MS, composeQuotes, personWordFor, type ComposeInput, type ComposeResult } from "./compose";
+import { COMPOSE_CHECK_DEADLINE_MS, COMPOSE_DEADLINE_MS, COMPOSE_DEFERRED, composeQuotes, personWordFor, type ComposeInput, type ComposeResult } from "./compose";
 import { PLAN_MS, planAnswer, type PlanAttempt } from "./plan";
 import { extractQuery } from "./query";
 import * as retrieval from "./retrieve/index";
@@ -72,6 +72,8 @@ const ENTAIL_MS = 900;
  * under current NIM load and failed closed, so real turns abstained (acceptance series v14e: coverage 0.61 to 0.66).
  */
 const RELEVANCE_MS = 8_000;
+/** "With whom?", "Ở đâu vậy?": too short to name a topic, so a gap line takes it from the question before. */
+const GAP_SHORT_WORDS = 4;
 const STYLE_MS = 2_000;
 /**
  * Time for the question's embedding. Gemini takes 1.1 to 1.3 s (2026-12-22), so the earlier 400 ms, set for a faster provider,
@@ -325,7 +327,10 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
 }
 
 export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnResult> {
-  const locale: Locale = input.locale === "vi" ? "vi" : "en";
+  const roomLocale: Locale = input.locale === "vi" ? "vi" : "en";
+  // Every reply follows the language the listener wrote in, fixed lines and crisis support included: a Vietnamese family
+  // often keeps the room in English, and used to get English refusals and captions (2026-12-23).
+  const locale = spokenLocale(input.text, roomLocale);
   const tell = (event: Parameters<TurnListener>[0]) => {
     try {
       input.listener?.(event);
@@ -334,7 +339,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     }
   };
   const accepted = await deps.run((tx) =>
-    acceptTurn(tx, { sessionId: input.sessionId, requestId: input.requestId, body: { text: input.text, locale }, inputText: input.text }),
+    acceptTurn(tx, { sessionId: input.sessionId, requestId: input.requestId, body: { text: input.text, locale: roomLocale }, inputText: input.text }),
   );
   if (accepted.replay && accepted.turn.state === "COMMITTED" && accepted.turn.output_envelope) {
     const stored = readCommitted(accepted.turn.output_envelope);
@@ -695,11 +700,15 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const personWord = personWordFor(picked ? input.text : question, history.at(-1)?.question ?? null, subjectName, history.map((turn) => turn.question));
     // A gap line in the narrator's words names what the stories do not tell (ADR 0016, decision 8). It sees only the
     // question, never the pack, so an absent story and a hidden one still read the same (ST-10).
+    // It gets the earlier question only when this one leans on it: given both, a small model named the earlier topic
+    // ("who am I in this family?" was told that her trip to Huế was not found, 2026-12-22).
+    const leansBack = isContextDependent(question, askLocale, history) || question.trim().split(/\s+/).length <= GAP_SHORT_WORDS;
+    const gapEarlier = leansBack ? (history.at(-1)?.question ?? null) : null;
     const gapText = async (why: "empty" | "insufficient"): Promise<string> => {
       const fixed = miss(why);
       if (rewritten || asksForMore || !deps.social || stop.signal.aborted) return fixed;
       const composed = await timed("style", 31, "gap_line", false, () =>
-        deps.social!.gap({ question, earlierQuestion: history.at(-1)?.question ?? null, locale: askLocale }, { signal: stop.signal, deadlineMs: GAP_DEADLINE_MS }).catch(() => null),
+        deps.social!.gap({ question, earlierQuestion: gapEarlier, locale: askLocale }, { signal: stop.signal, deadlineMs: GAP_DEADLINE_MS }).catch(() => null),
       );
       note("gap_line", composed?.provider ?? null, composed?.model ?? null);
       return composed?.text ?? fixed;
@@ -1051,7 +1060,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
             gap: gapFlag,
             quotes: composeQuotes(props, sources, pack),
           },
-          { signal: abort.signal, deadlineMs: COMPOSE_DEADLINE_MS, checkDeadlineMs: COMPOSE_CHECK_DEADLINE_MS },
+          { signal: abort.signal, ...(deps.deferCompose ? COMPOSE_DEFERRED : { deadlineMs: COMPOSE_DEADLINE_MS, checkDeadlineMs: COMPOSE_CHECK_DEADLINE_MS }) },
         )
         .catch(() => null)
         .finally(() => stop.signal.removeEventListener("abort", onStop));

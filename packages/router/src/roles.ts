@@ -89,13 +89,18 @@ export const ROLE_PLANS = {
   // Probe 2026-12-17, 4 true and 4 false line cases x 4 samples: gemini-3.5-flash-lite 16/16, qwen/qwen4-35b-a3b 16/16 (p50 0.7 s,
   // max 1.8 s), nemotron-3.5-super-vl 11/16, glm-5.3-flash 12/16, nemotron-3.5-lightning 8/16, nemotron-3-ultra 11/16 (p50 2.5 s).
   // A hedge hands over to NIM after 700 ms, so qwen leads the NIM leg. Other answer_verify tasks keep their own chain.
+  // qwen sometimes stalls past the 8 s limit, and a turn with no verdict tells the listener the search failed. Its stand-in
+  // was nemotron, which kept 24 of 39 lines that answer another question (bench relevance-models, 2026-12-22); GLM kept 4,
+  // qwen 1. GLM is slow, so it starts soon after qwen instead of waiting for it to fail.
   answer_relevance: {
     thinking: false,
     maxOutputTokens: 16_384,
     hedgeMs: 700,
+    rescueMs: 600,
     legs: [
       { provider: "gemini", chain: ["gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
-      { provider: "nim", chain: ["qwen/qwen4-35b-a3b", "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3.5-lightning-30b-a3b"] },
+      { provider: "nim", chain: ["qwen/qwen4-35b-a3b"] },
+      { provider: "nim", chain: ["z-ai/glm-5.3-flash"] },
     ],
   },
   // No hedge: the first reply wins a race, and NIM style lines almost always fail the drift check.
@@ -108,15 +113,31 @@ export const ROLE_PLANS = {
     ],
   },
   // ADR 0016 phase 3 narrator answer. Flash-lite leads: in the 2026-12-22 bench gemini-3.5-flash timed out or ran out of
-  // free quota on 27 of 70 drafts at 4.5 s, and every draft that arrived came from flash-lite. NIM takes over after 2.5 s;
-  // its drafts are weaker, so the separate compose check (answer_relevance chain) reads every draft from either leg.
+  // free quota on 27 of 70 drafts at 4.5 s, and every draft that arrived came from flash-lite. NIM takes over after 2.5 s.
+  // Same evening, 22 real answers without Gemini: qwen4 drafts passed 16, nemotron 11, and qwen's read more like a person;
+  // qwen is slower and sometimes stalls, so nemotron starts as the rescue and the caller holds its draft for qwen's.
   answer_compose: {
     thinking: false,
     maxOutputTokens: 16_384,
     hedgeMs: 2_500,
+    rescueMs: 1_500,
     legs: [
       { provider: "gemini", chain: ["gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
+      { provider: "nim", chain: ["qwen/qwen4-35b-a3b"] },
       { provider: "nim", chain: ["nvidia/nemotron-3.5-super-vl-120b-a12b"] },
+    ],
+  },
+  // The second reading of a narrator draft. GLM stands in when qwen stalls, which used to cost the whole draft. Not
+  // nemotron: it passed "every Sunday she watered it" from "Water it on Sundays" (bench compose-check, 2026-12-22).
+  answer_compose_check: {
+    thinking: false,
+    maxOutputTokens: 16_384,
+    hedgeMs: 700,
+    rescueMs: 600,
+    legs: [
+      { provider: "gemini", chain: ["gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
+      { provider: "nim", chain: ["qwen/qwen4-35b-a3b"] },
+      { provider: "nim", chain: ["z-ai/glm-5.3-flash"] },
     ],
   },
 } as const satisfies Record<string, RolePlan>;
@@ -143,7 +164,7 @@ export const TASK_ROLES = {
   // judge chain that measured best (qwen4 leads the NIM leg), never the model that wrote it: in the 2026-12-22 bench the
   // NIM composer's own model passed two false sentences (a reversed order, a swapped person) out of 43.
   answer_compose: "answer_compose",
-  answer_compose_check: "answer_relevance",
+  answer_compose_check: "answer_compose_check",
   // Asking back is a judgement about the question first: the judge chain measured better at it than the composer (2026-12-22).
   answer_clarify: "answer_relevance",
 } as const satisfies Record<string, RoleName>;

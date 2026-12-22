@@ -34,4 +34,4 @@ export { TRANSLATE_DEADLINE_MS, TRANSLATE_PROMPT, translateQuote, translationFai
 export { jevShadowConfig, startJevShadow, shadowCitations, scoreRelevance, JEV_FLAG_THRESHOLD } from "./jev-shadow";
 export { composeSocialReply, composeGapLine, socialReplyProblems, gapLineProblems, priorSystemLines, SOCIAL_PROMPT, GAP_PROMPT, type Composed } from "./social";
 export { clarifyQuestion, clarifyChoice, readChoice, CLARIFY_PROMPT, CLARIFY_DEADLINE_MS, type ChoiceInput, type ClarifyInput, type ClarifyResult } from "./clarify";
-export { composeAnswer, composeProblems, composeQuotes, personWordFor, COMPOSE_PROMPT, COMPOSE_CHECK_PROMPT, COMPOSE_DEADLINE_MS, COMPOSE_CHECK_DEADLINE_MS, type ComposeInput, type ComposeResult, type ComposedAnswer } from "./compose";
+export { checkComposed, composeAnswer, composeProblems, composeQuotes, personWordFor, COMPOSE_PROMPT, COMPOSE_CHECK_PROMPT, COMPOSE_DEADLINE_MS, COMPOSE_CHECK_DEADLINE_MS, COMPOSE_DEFERRED, type ComposeInput, type ComposeQuote, type ComposeResult, type ComposedAnswer } from "./compose";

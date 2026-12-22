@@ -121,6 +121,12 @@ function sentences(text: string): Array<{ start: number; end: number }> {
 }
 
 /**
+ * A letter's greeting joined to its first sentence. Its loving word greets whoever the letter was for: "Các con thương,
+ * mẹ sinh năm 1948 ở Huế" answered "I miss you so much" on 2026-12-23. Only what follows the greeting can make a line warm.
+ */
+const SALUTATION = /^\s*(?:(?:my |our )?(?:dear|dearest|darling|beloved)(?![\p{L}])[^,.!?]{0,40}|[^,.!?]{1,40}\s(?:thương|yêu|mến|quý|thương mến|thương yêu|thân mến|thân yêu)(?:\s(?:của mẹ|của ba|của bố|của bà|của ông|nhớ))?)\s*,\s*/iu;
+
+/**
  * The best affectionate sentence the person wrote or said, or null.
  * Only subject-authored evidence counts: a contributor's story is never the person's own words.
  */
@@ -156,7 +162,8 @@ export function pickWarmQuote(
       if (/[,:;\u2014\u2013-]\s*$/u.test(quote)) continue;
       const folded = fold(quote);
       if (countLexicon(quote, folded, AVOID) > 0) continue;
-      const feel = countLexicon(quote, folded, affect, true);
+      const said = quote.normalize("NFC").replace(SALUTATION, "");
+      const feel = countLexicon(said, fold(said), affect, true);
       if (feel === 0) continue;
       const toListener = relationWords ? countLexicon(quote, folded, relationWords) : 0;
       const language = unit.language === "vi" || unit.language === "en" ? unit.language : null;

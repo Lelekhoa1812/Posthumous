@@ -224,3 +224,27 @@ about. It is never evidence: a number found only there is refused in code, any o
 drafts, 13 passed on a plain retry and 20 with the text beside them, with no wrong-person draft; on 18 more, 9 passed. Both prompts also
 say that a request, plan or instruction does not show the thing was done. Known gap: "Water it on Sundays" can still be
 retold as "she waters it on Sundays".
+
+## 14. Follow-ups and warmth on NIM alone (2026-12-23)
+
+Owner decision (AskUserQuestion, 2026-12-22): the live site and the tests keep sharing the free Gemini keys, and test runs
+use NIM only. Evals drop Gemini by default (`EVAL_DROP_PROVIDERS=none` keeps it, `EVAL_GEMINI_ANSWERS=1` gives the answer
+steps their Gemini legs); only query embeddings still use it. The live site falls back to NIM when Gemini runs out, so the
+NIM legs are what a listener often hears. Found by talking in the local room, each measured with the bench named:
+
+| Found | Cause | Change |
+| --- | --- | --- |
+| "Lúc đó mẹ đi với ai?" got the last answer again | "không đi với ai" from "một mình" was refused in code as a new negation | The second reading decides. `compose-check.ts`: no invented negation passed on any of three models (qwen answered only part of that run). `compose-followups.ts`: 12 of 12 follow-ups answered the new point |
+| One reply told the same thing three times | The narrator restated part of its own sentence | A sentence that adds no word to another is left out |
+| 3 of 12 good plans ended as "could not be searched" | qwen stalled for the judge's whole 8 s | GLM starts 0.6 s after qwen. No verdict: 12 of 79 before, 1 of 79 after (`relevance-models.ts`) |
+| The judge's old stand-in, nemotron, kept 24 of 39 lines that answer another question | Never measured on wrong lines | Removed there and from the narrator check (it passed "she watered it every Sunday" from "Water it on Sundays"). It still drafts as a backup writer |
+| "Con là ai trong nhà này hả mẹ?" got the AI notice 8 times in 8 | Triage read any "who" as "who are you" | A question about the listener is about the family. `triage-listener.ts`: 79 of 112 right before, 112 after; the notice still answers every question about the voice |
+| Then it was told her trip to Huế was not found | The "not found" writer always saw the earlier question | It sees it only when the new question leans on it |
+| Vietnamese questions got English refusals and captions in an English room | Fixed lines followed the room | Every reply follows the language the listener wrote in, crisis support included. This replaces audit B2's rule that system lines follow the room |
+| "Con nhớ mẹ quá." got "Các con thương, mẹ sinh năm 1948 ở Huế." | The greeting's "thương" made a birth date look like a warm line | Only what follows the greeting can make a line warm |
+
+"Write as if she did it" requests are read by the model as ordinary about half the time, so an order that opens the message
+is now matched in words first. All 121 answerable Vietnamese questions still pass triage without being escalated.
+
+**Known gaps.** The narrator's check on NIM still refuses some fair lines (13 of 39 in the last run) and can pass
+"every Sunday". "Who am I in this family?" gets a plain "not found" line. No full Vietnamese series has run on this version.

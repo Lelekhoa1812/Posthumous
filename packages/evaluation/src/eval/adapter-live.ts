@@ -177,7 +177,8 @@ export function livePipelineAdapter(options: LiveOptions): PipelineAdapter {
       const env = process.env as Record<string, string>;
       applyPlannerVariant(env.EVAL_PLANNER_VARIANT);
       router = createRouter({ store: new MemoryStateStore(`eval-${suite}-${options.mode}`), env, fetch });
-      if (env.EVAL_EMBED_GEMINI_KEYS && env.EVAL_GEMINI_RELEVANCE !== "0") {
+      if (env.EVAL_EMBED_GEMINI_KEYS && env.EVAL_GEMINI_ANSWERS === "1") {
+        // Off by default since 2026-12-22 (owner: NIM only, the free Gemini keys are the live site's). Only query embeddings use Gemini then.
         // Gemini stays dropped for planning and style (quota), but the relevance judge keeps its production Gemini leg:
         // NIM-only qwen4 ran into the 8 s deadline on about 4% of items, which production does not.
         const base = router;

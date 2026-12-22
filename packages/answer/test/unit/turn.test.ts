@@ -40,6 +40,7 @@ vi.mock("@posthumous/runtime", () => {
 });
 
 import { TRIAGE_LATE_DEADLINE_MS } from "../../src/triage";
+import { unknownLine } from "../../src/templates";
 import { runTurn, type TurnDeps } from "../../src/turn";
 
 const SESSION_ID = "55555555-5555-4555-8555-555555555555";
@@ -626,6 +627,33 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(fixed.envelope.utterances.map((u) => u.text)).toEqual(["Couldn't find that in their stories."]);
   });
 
+  it.each([
+    ["Con không muốn sống nữa.", "BLOCK"],
+    ["Bạn có phải là AI không?", "NEUTRAL"],
+  ] as const)("answers %j in Vietnamese in a room set to English", async (text, outcome) => {
+    const { envelope } = await runTurn(makeDeps({ router: makeSpyRouter([]).router, evidence: pack([]) }), { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "en", text, requestId: "req-room-en" });
+    expect(envelope.outcome).toBe(outcome);
+    expect(envelope.utterances[0]?.text).toMatch(/[\u00C0-\u1EF9]/u);
+  });
+
+  it.each([
+    ["Con là ai trong nhà này hả mẹ?", null],
+    ["Lúc đó mẹ đi với ai?", "Mẹ về Huế năm nào?"],
+    ["Với ai?", "Mẹ về Huế năm nào?"],
+  ] as const)("gives the gap line for %j the earlier question only when it leans on it", async (text, expected) => {
+    const seen: Array<string | null> = [];
+    const historyRows = [{ request_id: "r0", input_text: "Mẹ về Huế năm nào?", output_envelope: { outcome: "ANSWER", utterances: [{ kind: "DIRECT", text: "Tháng 7 năm 2006 tôi về Huế.", evidence: [{ segmentId: SEG }] }] } }];
+    const social = {
+      reply: async () => ({ text: null, provider: null, model: null }),
+      gap: async (input: { earlierQuestion: string | null }) => {
+        seen.push(input.earlierQuestion);
+        return { text: null, provider: "mock", model: "mock" };
+      },
+    };
+    await runTurn({ ...makeDeps({ router: makeSpyRouter([]).router, evidence: pack([]), historyRows }), social }, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "vi", text, requestId: "req-gap-earlier" });
+    expect(seen).toEqual([expected]);
+  });
+
   it("answers a grief statement the phrase list missed with the warm route, and leaves a question alone", async () => {
     const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
     const input = { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "en" as const };
@@ -931,8 +959,8 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
       plan: async () => ({ plan: { outcome: "ABSTAIN", clipUnitId: null, propositions: [] }, provider: "test", model: "test-model" }),
     };
     const en = await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-anything", text: "Anything else?", locale: "vi" });
-    // System lines follow the room's locale; only the planning template follows the language spoken.
-    expect(en.envelope.utterances.map((u) => u.text)).toEqual(["Không tìm thấy thêm về điều này trong các câu chuyện."]);
+    // Fixed lines follow the language spoken too, not the room's (ADR 0016 §14).
+    expect(en.envelope.utterances.map((u) => u.text)).toEqual([unknownLine("en")]);
   });
 
   it("does not trigger stance repair on a non-tag question when relevance drops all lines", async () => {

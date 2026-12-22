@@ -3,13 +3,13 @@
  * quotes from the fictional fixtures, and calls the composer directly. Prints the narrator answer, the quote kept,
  * the rejection reasons and the latency. Live model calls (free tier); fixtures are fictional.
  *
- *   npx tsx src/bench/compose-replies.ts <trace.jsonl> [--limit 25] [--ids a,b] [--gemini 0]
+ *   npx tsx src/bench/compose-replies.ts <trace.jsonl> [--limit 25] [--ids a,b] [--model qwen/qwen4-35b-a3b] [--roomy]
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MemoryStateStore, createRouter } from "@posthumous/router";
-import { composeAnswer, personWordFor, type ComposeInput } from "@posthumous/answer";
+import { MemoryStateStore, ROLE_PLANS, createRouter } from "@posthumous/router";
+import { COMPOSE_DEFERRED, composeAnswer, personWordFor, type ComposeInput } from "@posthumous/answer";
 import { loadDotEnv } from "../eval/env";
 
 loadDotEnv();
@@ -21,6 +21,8 @@ const flag = (name: string, fallback: string) => {
 const tracePath = args[0];
 if (!tracePath) throw new Error("usage: compose-replies.ts <trace.jsonl> [--limit N] [--ids a,b]");
 const limit = Number(flag("limit", "25"));
+const model = flag("model", "");
+if (model) (ROLE_PLANS.answer_compose as unknown as { legs: unknown[] }).legs = [{ provider: "nim", chain: [model] }];
 const ids = flag("ids", "").split(",").filter(Boolean);
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, "../../fixtures");
@@ -62,7 +64,7 @@ async function main(): Promise<void> {
       if (!ref?.file) return [];
       const text = fileText(ref.file).slice(ref.charStart, ref.charEnd).replace(/\s+/g, " ").trim();
       const chat = /chat|whatsapp/i.test(ref.file);
-      return [{ id: `p${index + 1}`, text, byPerson: prop.kind === "DIRECT" && !chat, teller: chat ? "family chat" : null, source: ref.file.split("/").pop() ?? null }];
+      return [{ id: `p${index + 1}`, text, byPerson: prop.kind === "DIRECT" && !chat, teller: chat ? "family chat" : null, source: ref.file.split("/").pop() ?? null, around: fileText(ref.file).slice(Math.max(0, ref.charStart! - 200), ref.charEnd! + 200) }];
     });
     if (quotes.length === 0) continue;
     const input: ComposeInput = {
@@ -76,7 +78,7 @@ async function main(): Promise<void> {
       quotes,
     };
     const start = Date.now();
-    const out = await composeAnswer(router, input);
+    const out = await composeAnswer(router, input, args.includes("--roomy") ? { deadlineMs: 15_000, checkDeadlineMs: 15_000 } : COMPOSE_DEFERRED);
     const ms = Date.now() - start;
     latencies.push(ms);
     if (out.answer) passed += 1;

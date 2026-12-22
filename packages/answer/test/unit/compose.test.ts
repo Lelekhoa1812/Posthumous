@@ -47,10 +47,9 @@ describe("composeProblems", () => {
   it("passes a narrator answer that keeps every number and name of its quotes, including a month named in English", () => {
     expect(composeProblems(good, input)).toEqual([]);
   });
-  it("rejects a number, a name or a negation the cited quotes do not hold", () => {
+  it("rejects a number or a name the cited quotes do not hold", () => {
     expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1980.", cites: ["p1", "p2"] }] }, input)).toContain("new_number");
     expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa ở Sydney năm 1981, con trai ra đời năm 1982.", cites: ["p1", "p2"] }] }, input)).toContain("new_name");
-    expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh không cưới Hòa trước năm 1982.", cites: ["p1", "p2"] }] }, input)).toContain("new_negation");
   });
   it("rejects speaking as the person, an uncited quote, a bad cite and a contributor quote offered as hers", () => {
     expect(composeProblems({ ...good, sentences: [{ text: "Tôi cưới Hòa năm 1981, con trai ra đời năm 1982.", cites: ["p1", "p2"] }] }, input)).toContain("first_person");
@@ -105,14 +104,13 @@ describe("composeProblems", () => {
     expect(ok("Con trai ra đời ngày 4 tháng 5 năm 1982, sau khi Mai Linh cưới Hòa ngày 21 tháng 3 năm 1981.")).toEqual([]);
   });
 
-  it("reads Vietnamese words that look like English pronouns as Vietnamese, and lets a no answer a yes-or-no question", () => {
+  it("reads Vietnamese words that look like English pronouns as Vietnamese, and leaves a no the quote implies to the second reading", () => {
     const card: ComposeInput = { ...input, question: "Thẻ bếp liệt kê những nguyên liệu nào?", quotes: [{ id: "p1", text: "Cá, cà chua, dứa, me, rau thơm.", byPerson: true, teller: null, source: null }] };
     expect(composeProblems({ sentences: [{ text: "Thẻ bếp liệt kê cá, cà chua, dứa, me và rau thơm.", cites: ["p1"] }], unknown: null, quoteId: null }, card)).toEqual([]);
     const cousin: ComposeInput = { ...input, question: "Trần Thị Mai có phải là em gái của Mai Linh không?", quotes: [{ id: "p1", text: "Trần Thị Mai is my cousin.", byPerson: true, teller: null, source: null }] };
     const no = { sentences: [{ text: "Không, Trần Thị Mai là em họ của Mai Linh, không phải em gái.", cites: ["p1"] }], unknown: null, quoteId: null };
     expect(composeProblems(no, cousin)).toEqual([]);
-    // The same no, unasked, is still a new negation.
-    expect(composeProblems(no, { ...cousin, question: "Trần Thị Mai là ai đối với Mai Linh?" })).toContain("new_negation");
+    expect(composeProblems(no, { ...cousin, question: "Trần Thị Mai là ai đối với Mai Linh?" })).toEqual([]);
   });
 
   it("refuses someone else's account stated as a fact about the person without saying whose it is", () => {
@@ -248,5 +246,32 @@ describe("the text around a quote", () => {
     const say = (text: string) => composeProblems({ sentences: [{ text, cites: ["p1"] }], unknown: null, quoteId: null }, { ...ask, quotes: [{ ...quotes[0]!, around: `${letter} Nhà có 7 người.` }] });
     expect(say("Trong lá thư năm 1990, Phạm Thu Hà sinh ngày 19 tháng 8 năm 1986.")).toEqual([]);
     expect(say("Phạm Thu Hà sinh ngày 19 tháng 8 năm 1986, nhà có 7 người.")).toContain("new_number");
+  });
+});
+
+describe("a negation the quote does not spell out", () => {
+  const alone: ComposeInput = { ...input, question: "Lúc đó mẹ đi với ai?", personWord: "mẹ", quotes: [{ id: "p1", text: "Tháng 7 năm 2006 tôi về Huế một mình.", byPerson: true, teller: null, source: null }] };
+  const draft = (text: string) => JSON.stringify({ answer: [{ text, cites: ["p1"] }], unknown: null, quote_id: null });
+  const verdict = (entailed: boolean) => JSON.stringify({ results: [{ id: "c1", entailed, reason: "x" }] });
+
+  it("is told when the second reading finds it in the quote", async () => {
+    const mock = mockRouterSequence([draft("Mẹ về Huế một mình, không đi với ai cả."), verdict(true)]);
+    expect((await composeAnswer(mock.router, alone)).answer?.sentences[0]?.text).toBe("Mẹ về Huế một mình, không đi với ai cả.");
+  });
+
+  it("is refused when the second reading does not, or gives no reply", async () => {
+    const invented = mockRouterSequence([draft("Mẹ không về Huế lần nào khác."), verdict(false)]);
+    expect((await composeAnswer(invented.router, alone)).answer).toBeNull();
+    const silent = mockRouterSequence([draft("Mẹ không về Huế lần nào khác."), new Error("down")]);
+    expect((await composeAnswer(silent.router, alone)).answer).toBeNull();
+  });
+
+  it("does not say the same thing again in fewer words", async () => {
+    const lines = ["Mẹ về Huế một mình vào tháng 7 năm 2006.", "Mẹ không đi với ai.", "Mẹ về Huế tháng 7 năm 2006."];
+    const mock = mockRouterSequence([
+      JSON.stringify({ answer: lines.map((text) => ({ text, cites: ["p1"] })), unknown: null, quote_id: null }),
+      JSON.stringify({ results: [{ id: "c1", entailed: true, reason: "x" }, { id: "c2", entailed: true, reason: "x" }] }),
+    ]);
+    expect((await composeAnswer(mock.router, alone)).answer?.sentences.map((item) => item.text)).toEqual(lines.slice(0, 2));
   });
 });

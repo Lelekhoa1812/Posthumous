@@ -34,9 +34,12 @@ function readDotEnv(path: string): void {
 /**
  * EVAL_DROP_PROVIDERS=gemini removes that provider's keys after .env loads. Unsetting them in the shell is not enough:
  * the loader above refills any key the shell left unset, so a "NIM-only" run silently planned with Gemini.
+ *
+ * Gemini is dropped by default (owner decision 2026-12-22): tests share the live site's free keys, 500 requests a day
+ * each, and one evening of runs spent them. EVAL_DROP_PROVIDERS=none keeps every provider.
  */
 function dropProviders(): void {
-  const drop = (process.env.EVAL_DROP_PROVIDERS ?? "").split(",").map((name) => name.trim().toLowerCase()).filter(Boolean);
+  const drop = (process.env.EVAL_DROP_PROVIDERS ?? "gemini").split(",").map((name) => name.trim().toLowerCase()).filter((name) => name && name !== "none");
   const prefixes: Record<string, string[]> = { gemini: ["GOOGLE_API_KEY", "GEMINI_API_KEY"], nim: ["NVIDIA_NIM_API_KEY"], openrouter: ["OPEN_ROUTER_API_KEY"] };
   for (const name of drop) {
     const keys = prefixes[name];

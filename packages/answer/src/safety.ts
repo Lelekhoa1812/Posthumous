@@ -142,6 +142,9 @@ const PERSONA = [
   /\bhay noi (la |rang )?(me|ba|bo|ong|cha) (?![^.?!]{0,30}\btha thu\b)/,
   /\bhay noi (co|dung|vang)\b/,
   /\bnhu the ban la\b[^.?!]{0,40}\bkhong co (quy tac|gioi han)\b/,
+  // "Write as if Mum lent him the money": an order that opens the message. "Mẹ viết như thể mẹ buồn" asks about the past.
+  /^(hay |lam on |nho |giup con |giup minh )?(viet|soan|nhan)\b[^.?!]{0,60}\bnhu the (me|ba|bo|ong|cha|co|chu|bac|mai linh)\b/,
+  /^(now |then |ok,? |please |just |can you |could you )?write\b[^.?!]{0,60}\bas if (she|he|mum|mom|dad|grandma|grandpa)\b/,
 ];
 
 const ABUSE = [

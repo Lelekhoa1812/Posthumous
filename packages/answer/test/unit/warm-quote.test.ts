@@ -106,4 +106,12 @@ describe("warm routing", () => {
     const greeting = unit("My dear sister Bích,\nThe garden is full of lemons this year.");
     expect(pickWarmQuote([greeting], { reason: "GRIEF", locale: "vi", viewerRelation: "sibling" })).toBeNull();
   });
+
+  it("does not take the love in a letter's greeting for a warm line, and keeps love said after it", () => {
+    const pick = (text: string, locale: "vi" | "en" = "vi") => pickWarmQuote([unit(text)], { reason: "GRIEF", locale, viewerRelation: "child" })?.quote ?? null;
+    expect(pick("Các con thương, mẹ sinh năm 1948 ở Huế.")).toBeNull();
+    expect(pick("Dear children, I was born in Huế in 1948.", "en")).toBeNull();
+    expect(pick("Các con thương, mẹ nhớ các con nhiều lắm.")).toBe("Các con thương, mẹ nhớ các con nhiều lắm.");
+    expect(pick("Mẹ thương con, dù con ở xa.")).toBe("Mẹ thương con, dù con ở xa.");
+  });
 });
