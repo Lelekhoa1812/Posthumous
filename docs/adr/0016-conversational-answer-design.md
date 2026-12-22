@@ -251,11 +251,12 @@ is now matched in words first. All 121 answerable Vietnamese questions still pas
 
 ## 15. Where the wait goes (2026-12-23)
 
-The "about 25 s to the first line" seen in the local room was mostly distance. A laptop in Australia is 100 to 190 ms from
-the test database in Singapore, and a turn makes about 50 trips one after another. `bench/turn-timeline.ts` times every
+The "about 25 s to the first line" seen in the local room was mostly distance. A laptop in Australia is 100 to 230 ms from
+the test database in Singapore, and a turn in the room makes over 100 trips one after another (about 50 of them in the
+pipeline itself; the rest sign the listener in, check access and store the turn). `bench/turn-timeline.ts` times every
 query and model call and removes the moments when only the database was working. Twelve Vietnamese questions on NIM alone:
 median 16.7 s in total, **6.9 s without the distance**. The live site runs beside its database (a whole new connection takes
-50 to 70 ms there, so a trip is 10 ms at most), so its first line should be saved in about 6 to 7 s on NIM. This is an
+50 to 70 ms there, so a trip is 10 ms at most), so its first line should arrive in about 7 to 8 s on NIM, sooner while Gemini has quota. This is an
 estimate: no one had talked on the live site when it was made. Her voice and the narrator's line come after that.
 
 What is left is mostly two model calls that must follow each other: the plan (2 to 5 s) and the check that it answers the
