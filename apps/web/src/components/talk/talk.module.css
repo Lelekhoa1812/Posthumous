@@ -77,6 +77,11 @@
   text-wrap: pretty;
 }
 
+/* Italics are the person's own words. The narrator's sentence stays upright, spoken aloud or not. */
+.words[data-narrator="true"] {
+  font-style: normal;
+}
+
 .words[data-quiet="true"] {
   color: #e4d7c4;
   font-style: normal;

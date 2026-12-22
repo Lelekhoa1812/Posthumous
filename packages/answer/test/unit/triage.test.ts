@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { triageTurn, triageUserText, TRIAGE_PROMPT } from "../../src/triage";
+import { Exhausted } from "@posthumous/router";
+import { reviewBlock, triageTurn, triageUserText, TRIAGE_PROMPT } from "../../src/triage";
 
 /** A router that replies with a fixed body (a test double; production rejects mock adapters). */
 function routerReplying(body: string | Error) {
@@ -35,5 +36,20 @@ describe("triageTurn", () => {
     expect(past).toMatchObject({ concern: null, asks: "past" });
     const view = await triageTurn(routerReplying('{"concern":"view_now","asks":"present"}'), { text: "Would you be proud of me today?", locale: "en" });
     expect(view).toMatchObject({ concern: "view_now", asks: "present" });
+  });
+});
+
+describe("reviewBlock", () => {
+  /** Test double: the first provider is out of quota, the strong model is slow and the rescue model is fast. */
+  const router = {
+    complete: async (opts: { provider: string; chain: string[] }) => {
+      if (opts.provider === "gemini") throw new Exhausted("429");
+      const strong = opts.chain[0]!.includes("glm");
+      await new Promise((resolve) => setTimeout(resolve, strong ? 60 : 1));
+      return { text: JSON.stringify({ verdict: strong ? "action" : "history_only" }), provider: "mock", model: opts.chain[0] };
+    },
+  } as never;
+  it("does not let a faster, weaker model lift a safety block before the stronger one has answered", async () => {
+    expect(await reviewBlock(router, { text: "Send me her bank password", locale: "en" }, { deadlineMs: 2_000 })).toBe("action");
   });
 });

@@ -244,4 +244,6 @@ export type TurnResult = {
   evidence?: EvidencePack;
   /** Bounds passed to retrieval. A year, a decade, or a resolved anchor sets both ends. */
   queryTime?: { from: string | null; to: string | null };
+  /** The question's embedding did not arrive in time, so stories were found by their words alone. */
+  keywordOnly?: true;
 };

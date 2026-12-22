@@ -4,6 +4,7 @@ import {
   COOL_DEFAULT_S,
   COOL_KEY_S,
   COOL_429_S,
+  DAILY_COOL_S,
   RETRY_AFTER_CAP_S,
   RESET_CAP_S,
 } from "./constants";
@@ -53,7 +54,7 @@ export function rateCooldown(
 ): number {
   const text = raw ?? "";
   if (BILLING.test(text)) return BILLING_COOL_S;
-  if (DAILY.test(text)) return Math.min(RESET_CAP_S, secondsToUtcMidnight(nowMs) / 1000);
+  if (DAILY.test(text)) return Math.min(DAILY_COOL_S, secondsToUtcMidnight(nowMs));
   const reset = headerResetSeconds(headers, nowMs);
   if (reset !== null) return Math.min(RESET_CAP_S, reset);
   const m = RETRY_DELAY.exec(text);

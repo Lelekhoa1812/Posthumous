@@ -243,6 +243,20 @@ export function outcomeOf(row: PriorTurnRow | undefined): string | null {
   return typeof outcome === "string" ? outcome : null;
 }
 
+/** The question the last turn asked back (outcome CLARIFY), or null when it did not ask one. */
+export function askedBackText(row: PriorTurnRow | undefined): string | null {
+  return clarifyText(row?.output_envelope);
+}
+
+/** The question the last turn asked back and the choices it offered, in order, or null when it did not ask one. */
+export function offeredChoices(row: PriorTurnRow | undefined): { offer: string; choices: string[] } | null {
+  const offer = askedBackText(row);
+  const stored = (row?.output_envelope as { suggestions?: unknown } | null | undefined)?.suggestions;
+  if (!offer || !Array.isArray(stored)) return null;
+  const choices = stored.map((item) => (item as { text?: unknown } | null)?.text).filter((text): text is string => typeof text === "string" && text !== "");
+  return choices.length >= 2 ? { offer, choices } : null;
+}
+
 function clarifyText(raw: unknown): string | null {
   const envelope = envelopeOf(raw);
   if (envelope?.outcome !== "CLARIFY" || !Array.isArray(envelope.utterances)) return null;

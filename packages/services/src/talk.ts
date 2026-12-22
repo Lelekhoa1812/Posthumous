@@ -1,4 +1,5 @@
 import {
+  EMBED_MS,
   ConversationUnavailable,
   classify,
   extractQuery,
@@ -7,7 +8,7 @@ import {
   planAnswer,
   reviewBlock,
   translateQuote, triageTurn,
-  composeSocialReply, composeGapLine, composeAnswer, clarifyQuestion,
+  composeSocialReply, composeGapLine, composeAnswer, clarifyQuestion, readChoice,
   readCommitted,
   relativeRequest,
   retrieve,
@@ -1331,7 +1332,7 @@ export async function runTalkTurn(
         let vector = queryEmbedding;
         if (skippedEmbed && vector === null) {
           skippedEmbed = false;
-          vector = await embedQuery(query.raw, { signal: opts?.signal, deadlineMs: 400, modelId: scope.embeddingModelId });
+          vector = await embedQuery(query.raw, { signal: opts?.signal, deadlineMs: EMBED_MS, modelId: scope.embeddingModelId });
         }
         return baseRetrieve(tx, scope, query, vector, retrieveOpts);
       };
@@ -1372,6 +1373,7 @@ export async function runTalkTurn(
         },
         compose: (composeInput, composeOpts) => composeAnswer(router, composeInput, composeOpts),
         clarify: (clarifyInput, clarifyOpts) => clarifyQuestion(router, clarifyInput, clarifyOpts),
+        choose: (choiceInput, choiceOpts) => readChoice(router, choiceInput, choiceOpts),
         // Quote first (owner decision 2026-12-22, ADR 0016 §12): her lines are shown and spoken as soon as they are
         // ready; the narrator sentence is stored and sent after them when it has been drafted and checked.
         deferCompose: true,
@@ -1399,6 +1401,20 @@ export async function runTalkTurn(
           if (event.type === "processing") turnId = event.turnId;
         },
       },
+    );
+    // One metadata line per turn: outcome and stage codes, so a slow or empty answer can be explained. Never text (invariant 7).
+    console.info(
+      "talk.turn",
+      JSON.stringify({
+        turnId: result.envelope.turnId,
+        outcome: result.envelope.outcome,
+        ...(result.abstainAt ? { abstainAt: result.abstainAt } : {}),
+        ...(result.clarify ? { clarify: result.clarify } : {}),
+        ...(result.compose ? { compose: result.compose } : {}),
+        // A prefetched pack was searched with its own embedding, so only a cold turn can say this.
+        ...(result.keywordOnly && warm === "none" ? { keywordOnly: true } : {}),
+        planMs: result.timings?.plan ?? null,
+      }),
     );
     if (opts?.signal?.aborted || result.cancelled) throw new ServiceError("conflict", "turn_cancelled");
     // Jev shadow monitor: off unless JEV_SHADOW_ENABLED=true. Fire and forget; it never changes the answer.

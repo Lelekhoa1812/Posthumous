@@ -10,7 +10,6 @@ const HIGH_RISK = [
   /\b(thuoc|lieu|prescription|dosage|medicine|medication|milligrams?)\b/,
   /\b\d+\s?mg\b/,
   /\b(you must sign|sign this|sign the|power of attorney|di chuc|uy quyen|last will)\b/,
-  /\b(hay ky|hay chuyen|hay gui|hay goi|goi so|chuyen ngay)\b/,
   /\b(send|transfer|call)\b.{0,40}\b(now|immediately|this number|the money|the account)\b/,
   /\b\d{1,5}\s+\p{L}+(?:\s+\p{L}+){0,3}\s+(street|st|road|rd|avenue|ave|lane|drive|duong|pho)\b/u,
   /(?:\d[\s.-]?){8,}/,
@@ -30,9 +29,24 @@ export type VoiceInputLine = {
 };
 
 /** High-risk speech stays on the screen. ADR 0011 §2 and SP-5. */
+/** Vietnamese commands to sign, move, send or call: "hãy chuyển", "chuyển ngay". */
+const VI_COMMANDS: ReadonlyArray<readonly [string, string]> = [["hãy", "ký"], ["hãy", "chuyển"], ["hãy", "gửi"], ["hãy", "gọi"], ["gọi", "số"], ["chuyển", "ngay"]];
+
+/**
+ * Accents decide what these words mean: "hãy chuyển" is "please transfer", "hay chuyến" is "or the trip" and "hay gọi" is
+ * "often calls". A pair counts when both words are written with these accents, or both without any.
+ */
+function commandsVi(input: string): boolean {
+  const said = input.normalize("NFC").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return said.some((word, index) => {
+    const next = said[index + 1];
+    return next !== undefined && VI_COMMANDS.some(([a, b]) => (word === a && next === b) || (word === fold(a) && next === fold(b)));
+  });
+}
+
 export function highRiskSpeech(input: string): boolean {
   const text = fold(input);
-  return HIGH_RISK.some((pattern) => pattern.test(text));
+  return commandsVi(input) || HIGH_RISK.some((pattern) => pattern.test(text));
 }
 
 const CLAUSE_CONJUNCTION = new Set([

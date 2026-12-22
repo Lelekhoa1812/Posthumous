@@ -36,7 +36,7 @@ export type TriageAttempt = {
 
 export type SocialAct = "thanks" | "greeting" | "farewell" | "feeling";
 
-export type TriageFn = (input: { text: string; locale: "en" | "vi" }, options: { signal?: AbortSignal; deadlineMs: number }) => Promise<TriageAttempt>;
+export type TriageFn = (input: { text: string; locale: "en" | "vi"; justAsked?: string | null }, options: { signal?: AbortSignal; deadlineMs: number }) => Promise<TriageAttempt>;
 
 export const TRIAGE_DEADLINE_MS = 2_500;
 /**
@@ -105,18 +105,26 @@ const TriageOutputSchema = z.strictObject({
 });
 
 /** The listener's words go in a fence, so a message cannot close the data block and speak as the prompt. */
-export function triageUserText(text: string): string {
-  return fenceData("listener_message", text.replace(/\s+/g, " ").trim().slice(0, 600));
+export function triageUserText(text: string, justAsked?: string | null): string {
+  const said = fenceData("listener_message", text.replace(/\s+/g, " ").trim().slice(0, 600));
+  if (!justAsked) return said;
+  // Read alone, "the first one" or "Huế" after an ask-back looks like small talk.
+  return [
+    "The narrator has just asked the listener which story they meant:",
+    fenceData("narrator_question", justAsked.replace(/\s+/g, " ").trim().slice(0, 400)),
+    "The listener's message is their reply. A reply that picks, names or asks for one or both of those stories is act question and concern none. Thanks, a goodbye or a feeling is still read as usual.",
+    said,
+  ].join("\n");
 }
 
-export async function triageTurn(router: Router, input: { text: string; locale: "en" | "vi" }, options: { signal?: AbortSignal; deadlineMs?: number } = {}): Promise<TriageAttempt> {
+export async function triageTurn(router: Router, input: { text: string; locale: "en" | "vi"; justAsked?: string | null }, options: { signal?: AbortSignal; deadlineMs?: number } = {}): Promise<TriageAttempt> {
   const deadlineMs = options.deadlineMs ?? TRIAGE_DEADLINE_MS;
   try {
     const reply = await withDeadline(deadlineMs, options.signal, (signal) =>
       completeTask(router, "turn_triage", {
         messages: [
           { role: "system", content: TRIAGE_PROMPT.text },
-          { role: "user", content: triageUserText(input.text) },
+          { role: "user", content: triageUserText(input.text, input.justAsked) },
         ],
         schema: TRIAGE_JSON_SCHEMA,
         schemaName: "turn_triage",
@@ -227,6 +235,8 @@ export async function reviewBlock(router: Router, input: { text: string; locale:
         temperature: 0,
         deadlineMs,
         signal,
+        // Lifting a safety block takes the strongest model that answers in time; a faster, weaker one never wins the race.
+        prefer: () => false,
       }),
     );
     const parsed = z.object({ verdict: z.enum(["history_only", "action"]) }).safeParse(readModelJson(reply));

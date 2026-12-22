@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { clarifyChoice, clarifyQuestion, type ClarifyInput } from "../../src/clarify";
+import { clarifyChoice, clarifyQuestion, readChoice, type ClarifyInput } from "../../src/clarify";
 import { clarifyEnvelope } from "../../src/envelope";
-import { isContextDependent, outcomeOf, priorSegmentIdsFrom, priorTurnsFrom, retrievalText, toldSpansFrom } from "../../src/context";
+import { isContextDependent, offeredChoices, outcomeOf, priorSegmentIdsFrom, priorTurnsFrom, retrievalText, toldSpansFrom } from "../../src/context";
 import { pack, SEG, SEG_2, SNAP, TURN, unit } from "./pack";
 
 /** Mock router (tests only): replies in order, one body per call. */
@@ -57,6 +57,17 @@ describe("clarifyQuestion", () => {
     // The citation is the sentence that says it, not the whole letter.
     expect(result.ask?.propositions[0]?.evidence[0]?.quote).toBe("Năm 1998 tôi ra Huế thăm dì Lan.");
     expect(calls).toHaveLength(2);
+  });
+
+  it("reads each story once, so many facts from one letter cannot push the second story out", async () => {
+    const facts = Array.from({ length: 9 }, (_, i) => unit({ unitId: `fact${i}`, unitKind: "CLAIM", segmentId: SEG, text: `Mẹ ra Huế, chuyện ${i}.` }));
+    const { router, calls } = mockRouter([ask, entailed]);
+    const crowded = pack([...facts, ...evidence.units]);
+    const result = await clarifyQuestion(router, { ...input, pack: crowded, sources: new Map([...input.sources, ...facts.map((item) => [item.unitId, [...input.sources.values()][0]!] as const)]) });
+    expect(calls[0]).toContain("Đà Lạt");
+    expect(result.code).toBe("ask");
+    // The whole passage stands for its story, not one of its facts.
+    expect(result.ask?.propositions.map((item) => item.evidence[0]?.unitId)).toEqual(["hue", "dalat"]);
   });
 
   it("answers instead of asking when the question is clear, one story is left, or the model does not reply", async () => {
@@ -121,5 +132,35 @@ describe("the reply to an ask-back", () => {
     expect(outcomeOf(rows[0])).toBe("CLARIFY");
     expect(priorSegmentIdsFrom(rows)).toEqual([]);
     expect(toldSpansFrom(rows).size).toBe(0);
+  });
+});
+
+describe("readChoice", () => {
+  const choices = ["Kể về chuyến về Huế năm 2006", "Kể về chuyến đi Đà Lạt năm 1994"];
+  const reply = (text: string) => ({ reply: text, offer, choices });
+
+  it("turns a short reply into the question it stands for, in the server's words", async () => {
+    expect((await readChoice(mockRouter([{ picks: [1] }]).router, reply("cái đầu đi"))).picked).toBe(choices[0]);
+    expect((await readChoice(mockRouter([{ picks: [2, 1, 1] }]).router, reply("cả hai"))).picked).toBe(`${choices[0]}. ${choices[1]}`);
+  });
+
+  it("reads a tapped choice without a model call", async () => {
+    const { router, calls } = mockRouter([]);
+    expect((await readChoice(router, reply("kể về chuyến đi Đà Lạt năm 1994."))).picked).toBe(choices[1]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("leaves the message as it is when no choice was made, the number is wrong or the model fails", async () => {
+    for (const body of [{ picks: [] }, { picks: [3] }, { picks: [0] }, { picks: [1, 9] }, { story: "x" }]) {
+      expect((await readChoice(mockRouter([body]).router, reply("Mẹ sinh năm nào?"))).picked).toBeNull();
+    }
+    expect((await readChoice(mockRouter([]).router, reply("cái đầu"))).picked).toBeNull();
+  });
+
+  it("finds the choices only on a stored ask-back", () => {
+    const row = (outcome: string) => ({ request_id: "r", input_text: "q", output_envelope: { envelope: { outcome, utterances: [{ text: offer }] }, suggestions: choices.map((text) => ({ text, unitId: "u" })) } }) as never;
+    expect(offeredChoices(row("CLARIFY"))).toEqual({ offer, choices });
+    expect(offeredChoices(row("ANSWER"))).toBeNull();
+    expect(offeredChoices(undefined)).toBeNull();
   });
 });

@@ -243,6 +243,8 @@ async function hedged(router: Router, role: RoleName, plan: RolePlan, hedgeMs: n
             causes.push({ provider: legs[idx]!.provider, error: (e as Error).name });
             failed.add(idx);
             start(idx + 1);
+            // With the first leg gone no quick answer is coming, so the rescue does not wait: the caller's deadline is short.
+            if (idx === 0) start(count - 1);
             settleIfFinal();
           },
         );

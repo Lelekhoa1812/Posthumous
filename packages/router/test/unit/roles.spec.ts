@@ -248,6 +248,18 @@ describe("hedged answer roles", () => {
       expect(r.provider).toBe("lightning");
     });
 
+    it("starts the rescue with the second leg when the first leg has failed, not after the rescue wait", async () => {
+      const ac = new AbortController();
+      const { router } = delayedRouter({
+        gemini: { ms: 1, result: new Exhausted("429") },
+        [GLM]: { ms: 500, result: reply("glm") },
+        [LIGHT]: { ms: 5, result: reply("lightning") },
+      });
+      setTimeout(() => ac.abort(), 80);
+      const r = await completeRole(router, "answer_plan", { ...preferFirst, signal: ac.signal }, rescuePlan(1_000, 5_000));
+      expect(r.provider).toBe("lightning");
+    });
+
     it("takes the rescue reply at once when the legs above it have failed", async () => {
       const t0 = Date.now();
       const { router, started } = delayedRouter({

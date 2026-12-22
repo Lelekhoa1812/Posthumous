@@ -52,7 +52,9 @@ describe("router deadlineMs and AbortSignal honouring", () => {
 
     expect(reply.provider).toBe("nim");
     expect(reply.text).toBe('{"from":"nim"}');
-    expect(hitProviders).toEqual(["nim"]);
+    // The second leg and the rescue start together; the second leg's reply still wins.
+    expect(hitProviders).toEqual(["nim", "nim"]);
+    expect(reply.model).toBe("z-ai/glm-5.3-flash");
     // The property is "no sleep or cooldown wait" (leg-0 cooldown is 30 s). A 100 ms wall-clock bound flaked on shared
     // CI runners (112 and 124 ms on 351283d and b8e5c44). 1 s still rules out any wait on the cooldown.
     expect(elapsed).toBeLessThan(1_000);
@@ -81,7 +83,8 @@ describe("router deadlineMs and AbortSignal honouring", () => {
     const elapsed = Date.now() - t0;
 
     expect(reply.provider).toBe("nim");
-    expect(hitProviders).toEqual(["gemini", "nim"]);
+    // Two NIM calls: the second leg, and the rescue beside it now that the first leg is gone.
+    expect(hitProviders).toEqual(["gemini", "nim", "nim"]);
     expect(elapsed).toBeLessThan(1_000);
   });
 

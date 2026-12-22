@@ -145,7 +145,7 @@ const KIN_EN = ["grandma", "grandpa", "granny", "gran", "nana", "nan", "mum", "m
  * The listener's own word for the person: the first kin word in their question (or the earlier one), else the person's
  * name. "Mẹ ơi, mẹ cưới ba năm nào?" gives "mẹ"; "Mai Linh dạy ở trường nào?" gives the name, as the listener used it.
  */
-export function personWordFor(question: string, earlierQuestion: string | null, subjectName: string | null): string {
+export function personWordFor(question: string, earlierQuestion: string | null, subjectName: string | null, conversation: readonly string[] = []): string {
   // A note in brackets is a label for the keeper, not part of the name anyone says: "Bà Linh (QA)", "Lan (Mẹ)". Left in,
   // every sentence that named her was refused as markup (live check 2026-12-22).
   const said = (subjectName ?? "").replace(/\s*[([（【][^)\]）】]*[)\]）】]\s*/gu, " ").trim();
@@ -157,6 +157,12 @@ export function personWordFor(question: string, earlierQuestion: string | null, 
     if (word) return word;
     if (shortName && fold(text).includes(fold(shortName))) return shortName;
   }
+  // Nobody stops calling their mother "mẹ" because the last message was "the first one": the word used most in this
+  // conversation holds, the latest on a tie, so one question about another relative does not rename her.
+  const used = conversation.map(kinWordIn).filter((word): word is string => word !== null);
+  const count = (word: string) => used.filter((item) => item === word).length;
+  const usual = used.reduce<string | null>((best, word) => (best === null || count(word) >= count(best) ? word : best), null);
+  if (usual) return usual;
   // Family call a person by their given name, not their full name: "Mai Linh", not "Trần Mai Linh".
   return shortName;
 }
@@ -228,7 +234,8 @@ function sentenceNumbers(text: string): string[] {
   return numbers;
 }
 
-const FIRST_PERSON_VI = /(?<![\p{L}])(tôi|mình|tớ|tao)(?![\p{L}])/iu;
+// "một mình" (alone), "tự mình" and "chính mình" (oneself) are said of anyone, so they are not a first person.
+const FIRST_PERSON_VI = /(?<![\p{L}])(tôi|(?<!(?<![\p{L}])(?:một|tự|chính)\s+)mình|tớ|tao)(?![\p{L}])/iu;
 // English pronouns: "me" is also tamarind and "my" a Vietnamese syllable in names, so a Vietnamese sentence is checked
 // for the capitalised "I" forms only.
 const FIRST_PERSON_EN = /(?<![\p{L}])(i|me|my|mine|myself|i'm|i've|i'd|i'll)(?![\p{L}'’])/iu;

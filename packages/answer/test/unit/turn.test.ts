@@ -268,6 +268,23 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(said).not.toContain("do not mention");
   });
 
+  it("gives a slow but healthy embedding call time to answer, and says when the search ran on keywords alone", async () => {
+    const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
+    const run = (ms: number) =>
+      runTurn({
+        ...makeDeps({ router: makeSpyRouter([]).router, evidence }),
+        plan: async () => ({ plan: null, provider: "nim", model: "test-model" }),
+        embedQuery: async (_text: string, opts: { signal?: AbortSignal }) =>
+          new Promise<number[] | null>((resolve, reject) => {
+            const timer = setTimeout(() => resolve([0.1, 0.2]), ms);
+            opts.signal?.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("aborted")); });
+          }),
+      }, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: `req-embed-${ms}`, text: "What was your first cat called?", locale: "en" });
+    // Gemini query embeddings took 1.1 to 1.3 s (2026-12-22); a 400 ms limit left live turns with keyword search only.
+    expect((await run(1_300)).keywordOnly).toBeUndefined();
+    expect((await run(60_000)).keywordOnly).toBe(true);
+  });
+
   it("embeds the question with the model the snapshot was built with, so a mixed estate never scores one model against another", async () => {
     const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
     const asked: Array<string | undefined> = [];

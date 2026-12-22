@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  EMBED_MS,
   HISTORY_TURNS,
   classify,
   extractQuery,
@@ -39,8 +40,6 @@ export const TALK_PREFETCH_MIN_WORDS = 3;
 
 /** Maximum character length accepted for speculative retrieval input. */
 export const TALK_PREFETCH_MAX_CHARS = 500;
-
-const EMBED_DEADLINE_MS = 400;
 
 export const TalkPrefetchRequestSchema = z.strictObject({
   text: z.string().trim().min(1).max(TALK_PREFETCH_MAX_CHARS),
@@ -392,7 +391,7 @@ export async function prefetchTalkContext(
   const packPromise: Promise<EvidencePack | null> = (async () => {
     const embedding = await embedPrefetchQuery(lookupRaw, {
       signal: opts?.signal,
-      deadlineMs: EMBED_DEADLINE_MS,
+      deadlineMs: EMBED_MS,
       modelId: authContext.embeddingModelId,
     });
     if (opts?.signal?.aborted) return null;

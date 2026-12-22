@@ -16,11 +16,12 @@ describe("spec §5.1", () => {
     expect(wait).toBe(3600);
   });
 
-  it("spec-5.1-16: daily quota cools until UTC midnight", () => {
-    const now = Date.UTC(2026, 0, 1, 12, 0, 0);
-    const wait = rateCooldown(null, "free-models-per-day", {}, now);
-    expect(wait).toBeGreaterThan(0);
-    expect(wait).toBeLessThanOrEqual(86400);
+  it("spec-5.1-16: a spent daily quota cools for an hour at a time, or until UTC midnight when that is sooner", () => {
+    expect(rateCooldown(null, "free-models-per-day", {}, Date.UTC(2026, 0, 1, 12, 0, 0))).toBe(3600);
+    expect(rateCooldown(null, "free-models-per-day", {}, Date.UTC(2026, 0, 1, 23, 50, 0))).toBe(600);
+    // Google sends a short retryDelay with its daily refusal; the daily quota decides.
+    const google = '{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier","retryDelay":"31s"}';
+    expect(rateCooldown(null, google, {}, Date.UTC(2026, 0, 1, 12, 0, 0))).toBe(3600);
   });
 
   it("spec-5.1-17: Google retryDelay drives cooldown", () => {

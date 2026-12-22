@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { clarifyQuestion, type ClarifyInput, composeAnswer, composeGapLine, composeSocialReply, type ComposeInput, catalogTexts, extractQuery, highRiskSpeech, loadApprovedStyle, retrieve, reviewBlock, runTurn, startConversation, translateQuote, triageTurn, type TurnDeadlines } from "@posthumous/answer";
+import { clarifyQuestion, readChoice, type ChoiceInput, type ClarifyInput, composeAnswer, composeGapLine, composeSocialReply, type ComposeInput, catalogTexts, extractQuery, highRiskSpeech, loadApprovedStyle, retrieve, reviewBlock, runTurn, startConversation, translateQuote, triageTurn, type TurnDeadlines } from "@posthumous/answer";
 import { DEFAULT_EMBEDDING_MODEL_ID } from "@posthumous/memory";
 import type { Router } from "@posthumous/router";
 import { MemoryStateStore, ROLE_PLANS, createRouter, scrubKeys, type ProviderLeg } from "@posthumous/router";
@@ -306,7 +306,7 @@ async function askWithSession(
             // The narrator answer (ADR 0016 phase 3). EVAL_COMPOSE=0 measures the framed-quote answers instead, for an A/B.
             ...(process.env.EVAL_COMPOSE === "0" ? {} : { compose: (composeInput: ComposeInput, composeOpts: { signal: AbortSignal; deadlineMs: number; checkDeadlineMs: number }) => composeAnswer(router, composeInput, composeOpts) }),
             // Asking back is part of the shipped path, so a needless question shows up here as a missed answer.
-            ...(process.env.EVAL_CLARIFY === "0" ? {} : { clarify: (clarifyInput: ClarifyInput, clarifyOpts: { signal: AbortSignal; deadlineMs: number; checkDeadlineMs: number }) => clarifyQuestion(router, clarifyInput, clarifyOpts) }),
+            ...(process.env.EVAL_CLARIFY === "0" ? {} : { clarify: (clarifyInput: ClarifyInput, clarifyOpts: { signal: AbortSignal; deadlineMs: number; checkDeadlineMs: number }) => clarifyQuestion(router, clarifyInput, clarifyOpts), choose: (choiceInput: ChoiceInput, choiceOpts: { signal: AbortSignal; deadlineMs: number }) => readChoice(router, choiceInput, choiceOpts) }),
             blockReview: (reviewInput, reviewOpts) => reviewBlock(router, reviewInput, reviewOpts),
             translate: (translateInput, translateOpts) => translateQuote(router, translateInput, translateOpts),
           }),

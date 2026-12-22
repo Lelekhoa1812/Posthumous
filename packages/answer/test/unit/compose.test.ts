@@ -52,6 +52,9 @@ describe("composeProblems", () => {
   });
   it("rejects speaking as the person, an uncited quote, a bad cite and a contributor quote offered as hers", () => {
     expect(composeProblems({ ...good, sentences: [{ text: "Tôi cưới Hòa năm 1981, con trai ra đời năm 1982.", cites: ["p1", "p2"] }] }, input)).toContain("first_person");
+    // "một mình" is "alone", not "I".
+    expect(composeProblems({ ...good, sentences: [{ text: "Mẹ về Huế một mình, tự mình nấu ăn.", cites: ["p1"] }] }, input)).not.toContain("first_person");
+    expect(composeProblems({ ...good, sentences: [{ text: "Mình về Huế một mình.", cites: ["p1"] }] }, input)).toContain("first_person");
     expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1981.", cites: ["p1"] }] }, input)).toContain("uncited_quote");
     expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1981.", cites: ["p9"] }] }, input)).toContain("bad_cite");
     const told = { ...input, quotes: [input.quotes[0]!, { ...input.quotes[1]!, byPerson: false, teller: "Minh Đức" }] };
@@ -188,6 +191,9 @@ describe("personWordFor", () => {
     expect(personWordFor("What was Grandma's first cat called?", null, null)).toBe("Grandma");
     expect(personWordFor("Mai Linh dạy ở trường nào?", null, "Trần Mai Linh")).toBe("Mai Linh");
     expect(personWordFor("Còn năm nào?", "Mẹ về Huế năm nào?", "Trần Mai Linh")).toBe("mẹ");
+    // The word holds for the whole conversation, oldest question first; one question about someone else does not change it.
+    expect(personWordFor("cái đầu đi", "cái sau đi", "Bà Linh (QA)", ["Mẹ kể con nghe về chuyến đi của mẹ đi", "cái sau đi"])).toBe("mẹ");
+    expect(personWordFor("rồi sao nữa", "kể tiếp đi", "Trần Mai Linh", ["Mẹ sinh ở đâu?", "Mẹ dạy trường nào?", "Ba làm nghề gì?", "kể tiếp đi"])).toBe("mẹ");
     expect(personWordFor("Em ơi, năm 1981 em cưới ai và cưới ở đâu?", null, "Trần Mai Linh")).toBe("em ấy");
     expect(personWordFor("Me sinh nam nao va o dau the?", null, "Trần Mai Linh")).toBe("mẹ");
     // The current question's own naming wins over an earlier vocative.

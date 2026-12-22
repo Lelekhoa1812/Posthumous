@@ -154,3 +154,40 @@ Live check on localhost (2026-12-22, test branch, local Redis stand-in while the
 - Not verified: the narrator clip took 39 s to stream in local dev while three clips streamed at once (her line took 4.5 s). It was not reproduced in isolation, so it is not yet a finding.
 
 This is the only post-commit write to a turn's answer. It is append-only, guarded and validated. It does not add a new endpoint, and no listener text reaches the voice (ADR 0007, ADR 0011 as amended).
+
+## 13. Asking back (CLARIFY), built 2026-12-22
+
+Owner decision: ask back when a question is ambiguous, and learn the form from how people do it. The research brief is
+`research_notes/clarification-in-conversation.md`. People rarely ask "what do you mean?" when they half understand; they
+offer the candidates ("the Huế trip, or the Đà Lạt one?"), once, and then act on whatever short answer comes back.
+
+**When.** Only when the listener wants something told, two or three different stories fit about equally well, and telling
+one would leave out the other. Never for a fact, a list, a high-risk question, "tell me more", or straight after another
+ask-back or a "not found". A timeout or a failed check means: answer, do not ask.
+
+**How.** Beside the planner, a model returns only which stories compete and a short label for each. The server picks the
+sentence each label rests on, builds the question, and holds it to the same quote, wording and entailment checks as an
+answer. The outcome is `CLARIFY`: one sentence citing at least two stories, spoken like any narrator line, with a tappable
+choice per story. Migration 0057 adds the response class.
+
+**The reply.** "Cái đầu đi", "Huế" or "cả hai" is mapped by a small model reading to the numbered choices the server
+offered. The model returns numbers only; the turn then answers the server's own question for that story. A reply that is not
+a choice is handled as a new message. The intent reading (thanks, goodbye, distress) is told what was just asked.
+
+**Found by talking to it live, none of which the evals could show:**
+
+| Defect | Cause | Fix |
+|---|---|---|
+| Two trips on record, one never found | Live turns gave the question's embedding 400 ms; Gemini takes 1.1 to 1.3 s, so live search ran on keywords alone. Evals allow 8 s. | One shared limit of 2.5 s, and a log flag when search ran on keywords |
+| The question was not spoken | The scam guard ignores accents: "hay chuyến" (or the trip) matched "hãy chuyển" (please transfer) | The guard reads accents |
+| "Cái đầu đi" was taken as a goodbye | The intent model saw the reply without the question | It is given the question |
+| "một mình" (alone) refused as first person | "mình" is also "I" | "một / tự / chính mình" are allowed |
+| Narrator sentences looked like her own words | Every spoken line was set in italics | Italics are for her words only |
+| "Bà Linh" to someone who says "mẹ" | The kin word was read from the last message only | It holds for the conversation |
+| "Could not be searched just now" during a provider outage | A key out of its daily quota was retried every 43 to 83 s (units bug), and the backup planner started 2 s late | Hourly retry; the backup starts as soon as the first provider fails |
+
+Live benches (invented stories): ask or answer 16/16, intent of a reply 16/16, choice of story 14/14.
+
+**Known limits.** Straight after an answer that told both stories, "the second one" is asked back rather than understood.
+The Vietnamese wording has not been read by a native speaker. The evals still give the planner 12 s and the embedding 8 s,
+more than a live turn has (5 s and 2.5 s), so they overstate how well a slow day goes.

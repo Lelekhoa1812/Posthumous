@@ -54,6 +54,11 @@ describe("voice eligibility", () => {
     }
   });
 
+  it("tells a Vietnamese command from everyday words that differ only by accent", () => {
+    for (const text of ["Con hãy chuyển cho họ.", "Hay chuyen cho ho", "Con hãy ký vào đây.", "Gọi số này nhé.", "Chuyển ngay đi con."]) expect(highRiskSpeech(text)).toBe(true);
+    for (const text of ["Bạn muốn nghe về chuyến đi Đà Lạt hè năm 1994 hay chuyến về Huế tháng 7 năm 2006?", "Mẹ hay gọi cho bà mỗi tối.", "Chuyến ngày 3 tháng 5."]) expect(highRiskSpeech(text)).toBe(false);
+  });
+
   it("keeps contributor lines TEXT_ONLY on screen and speaks at most one catalogue bridge (ADR 0011 §2)", () => {
     const story = `Your aunt wrote: "My note says you were born in 1949."`;
     const risky = "The account number is 99912345.";

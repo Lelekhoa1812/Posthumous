@@ -2815,7 +2815,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             <p className={styles.asked}>{item.asked}</p>
             {leadFirst(item.lines).map(({ line, index }) => (
               <div className={isPlaying(item.requestId, index) ? `${styles.line} ${styles.playing}` : styles.line} key={`${index}-${line.kind}`}>
-                <p className={styles.words} data-quiet={isQuiet(line, item.safety) ? "true" : undefined}>
+                <p className={styles.words} data-quiet={isQuiet(line, item.safety) ? "true" : undefined} data-narrator={line.retold ? "true" : undefined}>
                   {line.text}
                 </p>
                 {line.caption ? <p className={styles.caption}>{line.caption}</p> : null}

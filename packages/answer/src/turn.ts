@@ -29,7 +29,7 @@ import { chooseAnswerLanguage, evidenceLanguages, languageCaption, textLanguage 
 import { TRANSLATE_DEADLINE_MS, type TranslateFn } from "./translate";
 import { BLOCK_REVIEW_DEADLINE_MS, escalationRoute, SOFT_NEUTRAL_REASONS, socialReason, TRIAGE_DEADLINE_MS, TRIAGE_LATE_DEADLINE_MS, type BlockReviewFn, type TriageAttempt, type TriageFn } from "./triage";
 import { GAP_DEADLINE_MS, priorSystemLines, SOCIAL_DEADLINE_MS, type Composed } from "./social";
-import { CLARIFY_DEADLINE_MS, clarifyChoice, type ClarifyInput, type ClarifyResult } from "./clarify";
+import { CHOICE_DEADLINE_MS, CLARIFY_DEADLINE_MS, clarifyChoice, type ChoiceInput, type ChoiceResult, type ClarifyInput, type ClarifyResult } from "./clarify";
 import { COMPOSE_CHECK_DEADLINE_MS, COMPOSE_DEADLINE_MS, composeQuotes, personWordFor, type ComposeInput, type ComposeResult } from "./compose";
 import { planAnswer, type PlanAttempt } from "./plan";
 import { extractQuery } from "./query";
@@ -52,6 +52,8 @@ import {
   priorSegmentIdsFrom,
   toldSegmentIds,
   toldSpansFrom,
+  askedBackText,
+  offeredChoices,
   type ToldSpans,
   isMoreRequest,
   anchorTopic,
@@ -73,7 +75,11 @@ const ENTAIL_MS = 900;
  */
 const RELEVANCE_MS = 8_000;
 const STYLE_MS = 2_000;
-const EMBED_MS = 400;
+/**
+ * Time for the question's embedding. Gemini takes 1.1 to 1.3 s (2026-12-22), so the earlier 400 ms, set for a faster provider,
+ * dropped meaning-based search from live turns without a trace while evals (8 s) kept it. This leaves room for one refused key.
+ */
+export const EMBED_MS = 2_500;
 export const RETRIEVE_MS = 1_500;
 
 /** Model readings that take a warm advice turn to a safe reply: her words of advice never answer these. */
@@ -156,6 +162,8 @@ export type TurnDeps = {
   compose?: (input: ComposeInput, options: { signal: AbortSignal; deadlineMs: number; checkDeadlineMs: number }) => Promise<ComposeResult>;
   /** Asks which story is meant when a question fits two about equally well (ADR 0016 §13). Absent: never asks. */
   clarify?: (input: ClarifyInput, options: { signal: AbortSignal; deadlineMs: number; checkDeadlineMs: number }) => Promise<ClarifyResult>;
+  /** Reads which offered story a reply to that question asks for. Absent: only a tapped choice is understood. */
+  choose?: (input: ChoiceInput, options: { signal: AbortSignal; deadlineMs: number }) => Promise<ChoiceResult>;
   /**
    * Quote first (owner decision 2026-12-22, ADR 0016 §12): commit her lines without waiting for the narrator, and
    * return the narrator answer as a pending amendment (TurnResult.narrator). Off: the turn waits and leads with it.
@@ -351,10 +359,12 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
   const models: ModelNote[] = [];
   let seenPack: EvidencePack | undefined;
   let seenQuery: { from: string | null; to: string | null } | undefined;
+  let keywordOnly = false;
   const attach = (result: TurnResult): TurnResult => ({
     ...result,
     ...(seenPack ? { evidence: seenPack } : {}),
     ...(seenQuery ? { queryTime: seenQuery } : {}),
+    ...(keywordOnly ? { keywordOnly: true as const } : {}),
   });
   const stop = new AbortController();
   const timer = setInterval(() => {
@@ -466,14 +476,26 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         // own words of advice (talk QA 2026-12-13). The model reading can still send it to the high-risk reply.
         (decision.route.kind === "WARM" && decision.route.reason === "ADVICE")) &&
       !isOpenInvitation(input.text) && !isMoreRequest(input.text)
-        ? deps
-            .triage({ text: input.text, locale }, { signal: stop.signal, deadlineMs: TRIAGE_LATE_DEADLINE_MS })
+        ? historyRowsPromise
+            .then((rows) => askedBackText((rows as PriorTurnRow[]).at(-1)))
+            .catch(() => null)
+            .then((justAsked) => deps.triage!({ text: input.text, locale, ...(justAsked ? { justAsked } : {}) }, { signal: stop.signal, deadlineMs: TRIAGE_LATE_DEADLINE_MS }))
             .then((attempt) => {
               note("turn_triage", attempt.provider, attempt.model);
               return attempt;
             })
             .catch(() => null)
         : null;
+    // After an ask-back, "the first one" stands for the story it picks. The rest of the turn then answers that question.
+    const choicePromise: Promise<ChoiceResult | null> =
+      deps.choose && decision.route.kind === "MEMORIAL"
+        ? historyRowsPromise
+            .then((rows) => {
+              const offered = offeredChoices((rows as PriorTurnRow[]).at(-1));
+              return offered ? deps.choose!({ reply: input.text, ...offered }, { signal: stop.signal, deadlineMs: CHOICE_DEADLINE_MS }) : null;
+            })
+            .catch(() => null)
+        : Promise.resolve(null);
     // The credential, bank and signing block matches on words, so it also refuses a story about a wartime password.
     // Two independent model readings must both say "a question about the past" to clear it; any doubt keeps the block.
     if (deps.triage && deps.blockReview && decision.route.kind === "BLOCK" && decision.route.reason === "IMPERSONATION_ACTION" && !stop.signal.aborted) {
@@ -659,15 +681,21 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const moreOnSubject = asksForMore && history.at(-1)?.cut !== true;
     const rewritten = openStory || moreOnSubject;
     // The template follows the language spoken, not the room's locale (audit B9).
-    const askLocale = spokenLocale(input.text, locale);
-    const question = openStory ? openInvitationQuestion(askLocale) : moreOnSubject ? moreQuestion(askLocale) : input.text;
+    const choice = rewritten ? null : await choicePromise;
+    if (choice) note("answer_choice", choice.provider, choice.model);
+    const picked = choice?.picked ?? null;
+    const askLocale = spokenLocale(picked ?? input.text, locale);
+    const question = openStory ? openInvitationQuestion(askLocale) : moreOnSubject ? moreQuestion(askLocale) : (picked ?? input.text);
+    // What the listener calls the person. A picked choice is the server's wording and may name another relative in the
+    // story ("the trip to see Grandma"), so the word is read from what the listener typed.
+    const personWord = personWordFor(picked ? input.text : question, history.at(-1)?.question ?? null, subjectName, history.map((turn) => turn.question));
     // A gap line in the narrator's words names what the stories do not tell (ADR 0016, decision 8). It sees only the
     // question, never the pack, so an absent story and a hidden one still read the same (ST-10).
     const gapText = async (why: "empty" | "insufficient"): Promise<string> => {
       const fixed = miss(why);
       if (rewritten || asksForMore || !deps.social || stop.signal.aborted) return fixed;
       const composed = await timed("style", 31, "gap_line", false, () =>
-        deps.social!.gap({ question: input.text, earlierQuestion: history.at(-1)?.question ?? null, locale: askLocale }, { signal: stop.signal, deadlineMs: GAP_DEADLINE_MS }).catch(() => null),
+        deps.social!.gap({ question, earlierQuestion: history.at(-1)?.question ?? null, locale: askLocale }, { signal: stop.signal, deadlineMs: GAP_DEADLINE_MS }).catch(() => null),
       );
       note("gap_line", composed?.provider ?? null, composed?.model ?? null);
       return composed?.text ?? fixed;
@@ -690,8 +718,10 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
           .catch((): ToldSpans => new Map())
       : Promise.resolve<ToldSpans>(new Map());
     // An open story request stands alone: it never leans back to the last (or a cut) story (audit B8).
-    const contextDep = openStory ? false : isContextDependent(question, locale, history);
-    const lookup = openStory ? question : retrievalText(question, history, locale);
+    // So does a picked story: its question already names it.
+    const standsAlone = openStory || picked !== null;
+    const contextDep = standsAlone ? false : isContextDependent(question, locale, history);
+    const lookup = standsAlone ? question : retrievalText(question, history, locale);
     // Relevance compares lines with the subject, not with the template's words ("story", "subject") (audit B11).
     const topicText = openStory ? "" : moreOnSubject ? anchorTopic(history, locale) : lookup;
     // History reaches the planner only for a question that needs it, so an independent question is read on its own.
@@ -718,6 +748,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       }
     });
     const [query, embedding] = await Promise.all([queryPromise, embedPromise]);
+    keywordOnly = embedding === null;
     seenQuery = { from: query.timeFrom, to: query.timeTo };
     const scope: TurnScope = {
       accountId: input.accountId,
@@ -808,7 +839,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     // Asking back (ADR 0016 §13): beside the planner, a reading of whether this question fits two stories equally well.
     // Never twice in a row and never straight after "not found": the listener is owed an answer, not another question.
     const before = outcomeOf(historyRows.at(-1));
-    const askPersonWord = personWordFor(question, history.at(-1)?.question ?? null, subjectName);
+    const askPersonWord = personWord;
     const clarifyPromise =
       deps.clarify && !rewritten && !decision.highRisk && before !== "CLARIFY" && before !== "ABSTAIN" && !isTagQuestion(question)
         ? deps
@@ -1004,7 +1035,6 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       const onStop = () => abort.abort();
       stop.signal.addEventListener("abort", onStop, { once: true });
       const earlierQuestion = history.at(-1)?.question ?? null;
-      const personWord = personWordFor(question, earlierQuestion, subjectName);
       const result = deps
         .compose(
           {
