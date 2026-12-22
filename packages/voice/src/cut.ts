@@ -10,6 +10,22 @@ export const CUT_MAX_MS = 120_000;
  * so the length-matched floor has enough windows for probe lines up to about 3 s.
  */
 export const HELD_OUT_MIN_MS = 77_000;
+/**
+ * Vietnamese probe lines run about 4 to 7.5 s, not the 3 s the 77 s hold was sized for. Windows are cut without overlap, and the
+ * remainder of each held-out piece is dropped, so 77 s gave only 11 windows of the longest line, under the 25 the floor needs, and
+ * the speaker check could never be measured. A 165 s hold gave 22 windows from 15 s takes (two windows lost to remainders per piece).
+ * 200 s gives 26 from 15 s pieces, and more from longer files. The floor and the 25-window minimum are unchanged (owner decision,
+ * 2026-12-20; the exact length was set from the measured window count).
+ */
+export const HELD_OUT_MIN_MS_VI = 200_000;
+/** Held-out audio the speaker check needs for the languages a voice will speak. */
+export function heldOutMinMsFor(languages: readonly string[]): number {
+  return languages.includes("vi") ? HELD_OUT_MIN_MS_VI : HELD_OUT_MIN_MS;
+}
+/** Clean speech needed to build a voice that speaks these languages: the training cut plus the held-out hold. */
+export function minCloneSpeechMsFor(languages: readonly string[]): number {
+  return CUT_MIN_MS + heldOutMinMsFor(languages);
+}
 export const SPEAKER_WINDOW_MS = 2_000;
 /** A take shorter than one speaker window cannot be checked. */
 export const MIN_SAMPLE_SPEECH_MS = SPEAKER_WINDOW_MS;
@@ -293,6 +309,7 @@ interface TakenSpan {
 function allocateCut(
   sorted: readonly CutCandidate[],
   ranges: ReadonlyMap<string, Range[]>,
+  heldOutMinMs: number,
 ): { cut: TakenSpan[]; held: TakenSpan[]; cutMs: number; heldMs: number; heldSource: HeldOutSource } {
   const cut: TakenSpan[] = [];
   const held: TakenSpan[] = [];
@@ -322,14 +339,14 @@ function allocateCut(
 
   const holdFrom = (accept: (candidate: CutCandidate) => boolean) => {
     for (const candidate of sorted) {
-      if (heldMs >= HELD_OUT_MIN_MS - 0.5) break;
+      if (heldMs >= heldOutMinMs - 0.5) break;
       if (!candidate.clean || !accept(candidate)) continue;
       for (const range of free(candidate)) {
-        const take = Math.min(range.endMs - range.startMs, HELD_OUT_MIN_MS - heldMs);
+        const take = Math.min(range.endMs - range.startMs, heldOutMinMs - heldMs);
         if (take < 1) continue;
         record(held, candidate, range.startMs, range.startMs + take);
         heldMs += take;
-        if (heldMs >= HELD_OUT_MIN_MS - 0.5) break;
+        if (heldMs >= heldOutMinMs - 0.5) break;
       }
     }
   };
@@ -361,7 +378,7 @@ function allocateCut(
 }
 
 /**
- * Propose 60–120 s of one speaker, and up to 77 s of held-out audio for the speaker check.
+ * Propose 60–120 s of one speaker, and up to `options.heldOutMinMs` (77 s by default) of held-out audio for the speaker check.
  * Wideband and clean audio come first, then higher SNR.
  * With a verifier, each 2 s window under the same-speaker floor is left out of the cut and out of the held-out audio.
  * Only the person's own speech is used (`subjectRanges`). Without a verifier the cut is unverified.
@@ -370,6 +387,7 @@ function allocateCut(
 export async function selectCleanCut(
   candidates: readonly CutCandidate[],
   verifier?: SpeakerVerifier,
+  options: { heldOutMinMs?: number } = {},
 ): Promise<CleanCut | null> {
   const sorted = [...candidates].filter((c) => c.samples.length > 0 && c.sampleRate > 0).sort(rank);
   if (sorted.length === 0) return null;
@@ -392,7 +410,7 @@ export async function selectCleanCut(
     );
   }
 
-  const allocated = allocateCut(sorted, ranges);
+  const allocated = allocateCut(sorted, ranges, options.heldOutMinMs ?? HELD_OUT_MIN_MS);
   const chosen = allocated.cut;
   const total = allocated.cutMs;
   if (total < CUT_MIN_MS) return null;

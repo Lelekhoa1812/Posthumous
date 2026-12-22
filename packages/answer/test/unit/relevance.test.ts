@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Reply, Router } from "@posthumous/router";
-import { applyRelevance, checkRelevance, RELEVANCE_PROMPT, relevanceUserText, surroundingSnippet } from "../../src/relevance";
+import { applyRelevance, checkRelevance, questionTouchesTexts, RELEVANCE_PROMPT, relevanceUserText, surroundingSnippet } from "../../src/relevance";
 import { verifyPlan } from "../../src/verify";
 import { fakeRouter } from "./fake-router";
 import { pack, prop, unit } from "./pack";
@@ -83,6 +83,47 @@ describe("relevance check (mocked router in tests only)", () => {
   });
 });
 
+describe("relevance failure class (diagnostic only)", () => {
+  const ask = { question: "q", context: "" };
+  it("names why the judge gave no verdict, without provider text", async () => {
+    const props = verified(["p1", "cat", cat]);
+    const thrown = await checkRelevance(fakeRouter([new Error("secret provider text")]), { ...ask, propositions: props });
+    expect(thrown.failure).toBe("error");
+    expect(JSON.stringify(thrown)).not.toContain("secret");
+    const mismatch = await checkRelevance(fakeRouter([{ results: [{ id: "p1", verdict: "maybe", reason: "?" }] }]), { ...ask, propositions: props });
+    expect(mismatch.failure).toBe("schema");
+    const hung = { complete: () => new Promise<Reply>(() => undefined), async *stream() { /* unused */ } } as unknown as Router;
+    const slow = await checkRelevance(hung, { ...ask, propositions: props }, { deadlineMs: 20 });
+    expect(slow.verdicts).toBeNull();
+    expect(slow.failure).toBe("deadline");
+    // The router throws RouterError("aborted") when our own deadline aborts its signal; that is the deadline, not a bug.
+    const aborted = Object.assign(new Error("aborted"), { name: "RouterError" });
+    const own = await checkRelevance(fakeRouter([aborted]), { ...ask, propositions: props });
+    expect(own.failure).toBe("deadline");
+    const odd = Object.assign(new Error("boom"), { name: "TypeError" });
+    const other = await checkRelevance(fakeRouter([odd]), { ...ask, propositions: props });
+    expect(other.failure).toBe("error");
+    expect(other.failureName).toBe("TypeError");
+    for (const [name, label] of [["AllBusy", "busy"], ["RoleExhausted", "exhausted"], ["Exhausted", "exhausted"]] as const) {
+      const err = Object.assign(new Error("every key is cooling"), { name });
+      const out = await checkRelevance(fakeRouter([err]), { ...ask, propositions: props });
+      expect(out.failure, name).toBe(label);
+    }
+  });
+
+  it("finds a shared topic word through missing diacritics, and none when the question touches nothing", () => {
+    expect(questionTouchesTexts("Cay chanh phai tuoi vao ngay nao?", ["Cây chanh này tôi trồng năm 2021."])).toBe(true);
+    expect(questionTouchesTexts("What was her favourite colour?", [cat])).toBe(false);
+    expect(questionTouchesTexts("", [cat])).toBe(false);
+  });
+
+  it("leaves failure unset when verdicts arrive", async () => {
+    const props = verified(["p1", "cat", cat]);
+    const ok = await checkRelevance(fakeRouter([{ results: [{ id: "p1", verdict: "answers", reason: "ok" }] }]), { ...ask, propositions: props });
+    expect(ok.failure).toBeUndefined();
+  });
+});
+
 describe("relevance fallback when the check is unavailable", () => {
   it("drops a sibling line that shares no topic word while another line does", () => {
     const props = verified(["p1", "cat", cat], ["p2", "daughter", daughter]);
@@ -112,6 +153,8 @@ describe("relevance prompt", () => {
     expect(RELEVANCE_PROMPT.text).toContain("readQuestion");
     expect(RELEVANCE_PROMPT.text).toContain("diacritics");
     expect(RELEVANCE_PROMPT.text).toContain("transcribe, quote or reproduce");
+    expect(RELEVANCE_PROMPT.text).toContain("what someone said, brought, cooked, bought or did");
+    expect(RELEVANCE_PROMPT.text).toContain("Leniency never turns a line that states a different fact into an answer");
   });
 });
 
@@ -200,7 +243,7 @@ describe("surrounding unit context and multi-hop combinedVerdict", () => {
     expect(seenPrompts[0]).toContain("Surrounding unit context (not quoted):");
     expect(seenPrompts[0]).toContain("<<EVIDENCE p1-context>>");
     expect(seenPrompts[0]).toContain("Apollo 1 Review Board");
-    expect(RELEVANCE_PROMPT.version).toBe("13");
+    expect(RELEVANCE_PROMPT.version).toBe("18");
     expect(RELEVANCE_PROMPT.text).toContain("combinedVerdict");
     expect(RELEVANCE_PROMPT.text).toContain("generic refusal or memory-gap");
   });

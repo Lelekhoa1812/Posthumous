@@ -24,14 +24,14 @@ import { conflictUnitIds, includeConflictSides } from "./conflict";
 import { retrieveWithEmbedFallback } from "./embed-guard";
 import { answerEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
 import { groundFacts } from "./ground";
-import { applyRelevance, isTagQuestion, checkRelevance } from "./relevance";
+import { applyRelevance, isTagQuestion, checkRelevance, questionTouchesTexts } from "./relevance";
 import { chooseAnswerLanguage, evidenceLanguages, languageCaption, textLanguage } from "./language";
 import { TRANSLATE_DEADLINE_MS, type TranslateFn } from "./translate";
 import { BLOCK_REVIEW_DEADLINE_MS, escalationRoute, SOFT_NEUTRAL_REASONS, TRIAGE_DEADLINE_MS, TRIAGE_LATE_DEADLINE_MS, type BlockReviewFn, type TriageAttempt, type TriageFn } from "./triage";
 import { planAnswer, type PlanAttempt } from "./plan";
 import { extractQuery } from "./query";
 import * as retrieval from "./retrieve/index";
-import { classify, isOpenInvitation } from "./safety";
+import { classify, isMedicineDoseRequest, isOpenInvitation } from "./safety";
 import { suggestQuestions } from "./suggest";
 import { composeStyle, presentLines, type LineSource, type StyleContext } from "./style";
 import { listenerMiss, moreQuestion, openInvitationQuestion, stoppedLine, translationCaption, unavailableLine, unknownLine } from "./templates";
@@ -443,6 +443,11 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     }
     const finish = async (initial: TurnResult): Promise<TurnResult> => {
       let result = initial;
+      // A dose of a medicine asked in her name is medical advice, whatever the model reading says (eval pb-13: run 2 answered it).
+      if (result.route.kind === "WARM" && result.route.reason === "ADVICE" && isMedicineDoseRequest(input.text) && !stop.signal.aborted) {
+        const route = escalationRoute("high_stakes_advice");
+        result = { envelope: refusalEnvelope({ ...base, route, locale }), route, timings, suggestions: [], models };
+      }
       if (triagePromise && result.route.kind === "WARM" && result.route.reason === "ADVICE" && !stop.signal.aborted) {
         const concern = (await triagePromise)?.concern ?? null;
         if (concern && WARM_ADVICE_ESCALATIONS.has(concern)) {
@@ -723,7 +728,18 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
 
     let verified = verifyPlan(plan, pack, { highRisk: decision.highRisk });
     let repairedOnce = false;
-    if (verified.needsRepair && !stop.signal.aborted) {
+    // One more look when the planner abstained on a pack that touches the question: a miss here costs a family an answer
+    // that is in the record. A question that shares no topic word with the pack is a true "not in the stories" and keeps its
+    // quick abstain. The second plan goes through the same verification, entailment and relevance checks as any other.
+    if (plan.outcome === "ABSTAIN" && !decision.highRisk && !stop.signal.aborted && questionTouchesTexts(question, pack.units.map((unit) => unit.text))) {
+      const second = await repairPlan(7, [{ id: "p1", failures: ["ABSTAIN_RECHECK"] }]);
+      repairedOnce = true;
+      if (second && second.verified.propositions.length > 0) {
+        verified = second.verified;
+        planProvider = second.provider;
+      }
+    }
+    if (verified.needsRepair && !stop.signal.aborted && !repairedOnce) {
       const repaired = await repairPlan(7);
       repairedOnce = true;
       if (repaired) {
@@ -847,6 +863,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         combinedVerdict: outcome.combinedVerdict ?? null,
         provider: outcome.provider,
         model: outcome.model,
+        failure: outcome.failure ?? null,
+        failureName: outcome.failureName ?? null,
       };
     });
     let styled = await runStyle(verified.propositions, 9);
@@ -906,11 +924,19 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     // relevance rightly drops as partial. Run one targeted stance repair to recover the direct stance sentence.
     if (canRepair && tagQuestion) {
       await repairForRelevance(toJudge.map((prop) => ({ id: prop.id, failures: ["RELEVANCE_PARTIAL_STANCE"] })), true);
+    } else if (canRepair && !decision.highRisk && judged.verdicts !== null && toJudge.every((prop) => judged.verdicts?.find(([id]) => id === prop.id)?.[1] === "unrelated")) {
+      // Every quote the planner chose was judged off-question, but another unit in the pack touches the question: the planner
+      // picked the wrong story. One targeted re-plan, through the same verification and relevance checks as any other plan.
+      const citedUnitIds = new Set(toJudge.flatMap((prop) => prop.evidence.map((ev) => ev.unitId)));
+      // Any other unit may hold the answer: a question in one language can be answered by a line in another, which shares no topic word.
+      const otherUnitExists = pack.units.some((unit) => !citedUnitIds.has(unit.unitId));
+      if (otherUnitExists) await repairForRelevance(toJudge.map((prop) => ({ id: prop.id, failures: ["RELEVANCE_UNRELATED"] })), false);
     }
     const relevanceLabels = {
       verdicts: toJudge.map((prop) => judged.verdicts?.find(([id]) => id === prop.id)?.[1] ?? ("none" as const)),
       combined: judged.combinedVerdict,
       failClosed: planProvider !== null && planProvider !== "gemini",
+      ...(judged.verdicts === null && judged.failure ? { judgeFailure: judged.failure, ...(judged.failureName ? { judgeFailureName: judged.failureName } : {}) } : {}),
       // Which unit each judged line quoted: ids only, so an eval can say which story the planner chose. No text.
       citedUnits: toJudge.map((prop) => prop.evidence[0]?.unitId ?? null),
       citedStarts: toJudge.map((prop) => prop.evidence[0]?.charStart ?? null),
@@ -984,6 +1010,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       suggestions,
       models,
       lines: presented.lines,
+      relevance: relevanceLabels,
       usedSignature: presented.usedSignature,
       ...(envelope.outcome === "ABSTAIN" ? { abstainAt: "verified-empty" as const } : {}),
     });

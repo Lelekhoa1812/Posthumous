@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CUT_MAX_MS, CUT_MIN_MS, HELD_OUT_MIN_MS, cutRefusal, needsSubjectChoice, referenceClean, selectCleanCut, subjectRanges, type CutCandidate } from "../../src/cut";
+import { CUT_MAX_MS, CUT_MIN_MS, HELD_OUT_MIN_MS, HELD_OUT_MIN_MS_VI, cutRefusal, heldOutMinMsFor, minCloneSpeechMsFor, needsSubjectChoice, referenceClean, selectCleanCut, subjectRanges, type CutCandidate } from "../../src/cut";
 import type { SpeakerVerifier } from "../../src/speaker";
 
 function tone(ms: number, rate: number, hz: number, amp: number, dc = 0): Float32Array {
@@ -224,5 +224,35 @@ describe("subject speaker (critique V3-2)", () => {
       { startMs: 0, endMs: 50_000 },
       { startMs: 51_500, endMs: 80_000 },
     ]);
+  });
+});
+
+describe("language-aware held-out hold", () => {
+  it("asks for the longer hold only when Vietnamese will be spoken", () => {
+    expect(heldOutMinMsFor(["en"])).toBe(HELD_OUT_MIN_MS);
+    expect(heldOutMinMsFor(["vi"])).toBe(HELD_OUT_MIN_MS_VI);
+    expect(heldOutMinMsFor(["en", "vi"])).toBe(HELD_OUT_MIN_MS_VI);
+    expect(minCloneSpeechMsFor(["vi"])).toBe(CUT_MIN_MS + HELD_OUT_MIN_MS_VI);
+  });
+
+  it("sizes the Vietnamese hold so 25 windows of the longest probe line fit, even from short takes", () => {
+    // Windows are cut without overlap and each piece drops its remainder (heldOutWindowsOfLength).
+    const longestProbeMs = 7_500;
+    const windowsFrom = (pieceMs: number, holdMs: number) => Math.floor(holdMs / pieceMs) * Math.floor(pieceMs / longestProbeMs);
+    expect(windowsFrom(15_000, HELD_OUT_MIN_MS_VI)).toBeGreaterThanOrEqual(25);
+    // The 77 s hold could never reach 25, and 165 s gave 22 in the local test on 15 s takes.
+    expect(windowsFrom(15_000, HELD_OUT_MIN_MS)).toBeLessThan(25);
+    expect(windowsFrom(15_000, 165_000)).toBeLessThan(25);
+  });
+
+  it("holds out the Vietnamese amount from enough clean audio, and reports a shorter hold", async () => {
+    const enough = await selectCleanCut([clip("a", 130_000, 16_000, 20), clip("b", 130_000, 16_000, 20)], undefined, {
+      heldOutMinMs: HELD_OUT_MIN_MS_VI,
+    });
+    expect(enough!.heldOutMs).toBeGreaterThanOrEqual(HELD_OUT_MIN_MS_VI);
+    const short = await selectCleanCut([clip("a", 130_000, 16_000, 20), clip("b", 60_000, 16_000, 20)], undefined, {
+      heldOutMinMs: HELD_OUT_MIN_MS_VI,
+    });
+    expect(short!.heldOutMs).toBeLessThan(HELD_OUT_MIN_MS_VI);
   });
 });
