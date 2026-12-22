@@ -722,12 +722,22 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     // ("who am I in this family?" was told that her trip to Huế was not found, 2026-12-22).
     const leansBack = isContextDependent(question, askLocale, history) || question.trim().split(/\s+/).length <= GAP_SHORT_WORDS;
     const gapEarlier = leansBack ? (history.at(-1)?.question ?? null) : null;
+    const writeGap = () =>
+      deps.social!.gap({ question, earlierQuestion: gapEarlier, locale: askLocale }, { signal: stop.signal, deadlineMs: GAP_DEADLINE_MS }).catch(() => null);
+    /**
+     * The "not found" line, written beside the second look at the stories: it needs only the question, and a turn that
+     * ends this way used to wait for a plan, a second plan and this line one after another (talk room, 2026-12-23).
+     * Not a ledger step, because the second plan is writing its own at the same time (see the relevance judge below).
+     */
+    let gapDraft: ReturnType<typeof writeGap> | null = null;
+    const draftGap = () => {
+      if (!rewritten && !asksForMore && deps.social && !stop.signal.aborted) gapDraft ??= writeGap();
+    };
     const gapText = async (why: "empty" | "insufficient"): Promise<string> => {
       const fixed = miss(why);
       if (rewritten || asksForMore || !deps.social || stop.signal.aborted) return fixed;
-      const composed = await timed("style", 31, "gap_line", false, () =>
-        deps.social!.gap({ question, earlierQuestion: gapEarlier, locale: askLocale }, { signal: stop.signal, deadlineMs: GAP_DEADLINE_MS }).catch(() => null),
-      );
+      const early = gapDraft;
+      const composed = early ? await timedLocal("style", () => early) : await timed("style", 31, "gap_line", false, writeGap);
       note("gap_line", composed?.provider ?? null, composed?.model ?? null);
       return composed?.text ?? fixed;
     };
@@ -930,6 +940,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     // that is in the record. A question that shares no topic word with the pack is a true "not in the stories" and keeps its
     // quick abstain. The second plan goes through the same verification, entailment and relevance checks as any other.
     if (plan.outcome === "ABSTAIN" && !decision.highRisk && !stop.signal.aborted && questionTouchesTexts(question, pack.units.map((unit) => unit.text))) {
+      draftGap();
       const second = await repairPlan(7, [{ id: "p1", failures: ["ABSTAIN_RECHECK"] }]);
       repairedOnce = true;
       if (second && second.verified.propositions.length > 0) {
@@ -1120,6 +1131,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     // plan, and judge it again. Shared by the two cases below; at most one repair runs per turn.
     let afterRepair: NonNullable<TurnResult["relevance"]>["afterRepair"];
     async function repairForRelevance(failures: Array<{ id: string; failures: string[] }>, dropPartial: boolean) {
+      draftGap();
       const repaired = await repairPlan(7, failures);
       repairedOnce = true;
       afterRepair = "no-plan";

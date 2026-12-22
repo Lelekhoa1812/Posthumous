@@ -316,6 +316,35 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(looked).toEqual(["tell me what the first cat was called"]);
   });
 
+  it("writes the not-found line during the second look at the stories, once, not after it (2026-12-23)", async () => {
+    const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
+    const spy = makeSpyRouter([{ payload: { outcome: "ABSTAIN", clipUnitId: null, propositions: [] }, provider: "nim" }]);
+    const order: string[] = [];
+    const router = {
+      ...spy.router,
+      complete: async (opts: Parameters<typeof spy.router.complete>[0]) => {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        order.push("second plan");
+        return spy.router.complete(opts);
+      },
+    };
+    const line = "Couldn't find in the stories who chose the cat.";
+    const result = await runTurn(
+      {
+        ...makeDeps({ router, evidence }),
+        plan: async () => ({ plan: { outcome: "ABSTAIN", clipUnitId: null, propositions: [] }, provider: "nim", model: "test-model" }),
+        social: {
+          reply: async () => ({ text: null, provider: null, model: null }),
+          gap: async () => { order.push("line"); return { text: line, provider: "mock", model: "mock" }; },
+        },
+      },
+      { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-gap-beside", text: "Who chose the first cat?", locale: "en" },
+    );
+    expect(order).toEqual(["line", "second plan"]);
+    expect(result.envelope.outcome).toBe("ABSTAIN");
+    expect(result.envelope.utterances[0]?.text).toBe(line);
+  });
+
   it("asks whether to stop one check at a time, so slow checks do not crowd out the turn (2026-12-23)", async () => {
     const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
     const deps = makeDeps({ router: makeSpyRouter([]).router, evidence });

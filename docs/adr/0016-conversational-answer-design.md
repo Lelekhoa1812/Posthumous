@@ -265,6 +265,7 @@ question (1 to 1.6 s).
 | --- | --- |
 | Her quote's translation starts beside the relevance check | Added 0.5 to 0.7 s after the check on most turns before; often nothing now |
 | The "has the listener stopped me" check never overlaps itself | A turn makes about 180 queries from a laptop, 330 before. Slow checks had held most of the connection pool |
+| The "not found" line is written during the second look at the stories | It ran after two plans in a row (up to 2 s more); "not found" replies were the slowest of all |
 | The search is prepared while a message without "?" is checked for small talk | Spoken questions often have no "?"; saves the 0.6 s the search vector takes |
 
 Side by side on ten questions the time without distance did not change measurably (median 6.3 s for both): the gain is about
