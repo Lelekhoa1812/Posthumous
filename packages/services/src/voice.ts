@@ -55,7 +55,8 @@ import {
   AI_DISCLOSURE,
   CLAUSE_GAP_MS,
   FISH_PCM_DEFAULT_SAMPLE_RATE,
-  HELD_OUT_MIN_MS,
+  heldOutMinMsFor,
+  minCloneSpeechMsFor,
   MIN_CLONE_SPEECH_MS,
   MIN_SAMPLE_SPEECH_MS,
   PHONE_MIN_SAMPLE_RATE,
@@ -513,7 +514,7 @@ export async function getVoiceOverview(actor: ServiceActor, input: SubjectVoiceR
     if (!bundle) throw new ServiceError("not_found", "subject_not_found");
     const subject = await tx
       .selectFrom("subjects")
-      .select(["lifecycle_state", "deceased_attested_at"])
+      .select(["lifecycle_state", "deceased_attested_at", "locale"])
       .where("id", "=", validated.subjectId)
       .executeTakeFirstOrThrow();
     const replicas = await tx
@@ -550,7 +551,8 @@ export async function getVoiceOverview(actor: ServiceActor, input: SubjectVoiceR
       replicas: replicas.map(toReplicaDto),
       samples: samples.map(toSampleDto),
       acceptedSpeechMs,
-      minCloneSpeechMs: MIN_CLONE_SPEECH_MS,
+      // The amount depends on the languages the voice will speak: Vietnamese needs a longer held-out hold.
+      minCloneSpeechMs: minCloneSpeechMsFor(spokenLanguagesFor("multi", subject.locale, samples.map((s) => s.transcript_language))),
       recommendedCloneSpeechMs: RECOMMENDED_CLONE_SPEECH_MS,
       minSampleSpeechMs: MIN_SAMPLE_SPEECH_MS,
       requestId,
@@ -1090,8 +1092,9 @@ export async function createVoiceReplica(
       const active = (row.metrics as { metrics?: SampleMetrics } | null)?.metrics?.activeSpeechMs ?? 0;
       return sum + Math.round(active);
     }, 0);
-    if (speechMs < MIN_CLONE_SPEECH_MS) throw new ServiceError("conflict", "not_enough_speech");
-    return { kind: "ok" as const, workspaceId, consentVersion: consent.version, locale: subject.locale, samples };
+    const spoken = spokenLanguagesFor(validated.language, subject.locale, samples.map((row) => row.transcript_language));
+    if (speechMs < minCloneSpeechMsFor(spoken)) throw new ServiceError("conflict", "not_enough_speech");
+    return { kind: "ok" as const, workspaceId, consentVersion: consent.version, locale: subject.locale, samples, spoken };
   }).catch(rethrowService);
   if (prep.kind === "replay") {
     return { ...prep.replay, requestId: prep.replay.requestId ?? requestId };
@@ -1099,7 +1102,7 @@ export async function createVoiceReplica(
 
   const deps = voiceDeps(actor, prep.workspaceId);
   const candidates = await cutCandidatesFor(prep.samples);
-  const cut = await selectCleanCut(candidates, deps.speaker);
+  const cut = await selectCleanCut(candidates, deps.speaker, { heldOutMinMs: heldOutMinMsFor(prep.spoken) });
   // A recording with two voices and no chosen person is left out (critique V3-2); say so instead of "too short".
   if (!cut) throw new ServiceError("conflict", cutRefusal(candidates) ?? "cut_too_short");
 
@@ -1207,7 +1210,7 @@ export async function createVoiceReplica(
     return result;
   }
 
-  const spoken = spokenLanguagesFor(validated.language, prep.locale, prep.samples.map((row) => row.transcript_language));
+  const spoken = prep.spoken;
   // The speaker reference is the training cut the clone was built from. Held-out audio is scored against it and is never part of it.
   const referenceAudio = trainingReferenceWavs(cut.samples, cut.sampleRate);
   const heldOutAudio = cut.heldOut.map((piece) => encodeWav(piece.samples, piece.sampleRate));
@@ -1217,7 +1220,7 @@ export async function createVoiceReplica(
       bandLimited: cut.bandLimited,
       referenceAudio,
       heldOutAudio,
-      heldOutShort: cut.heldOutMs < HELD_OUT_MIN_MS,
+      heldOutShort: cut.heldOutMs < heldOutMinMsFor(spoken),
       cut: {
         verification: cut.verification,
         spans: cut.spans,
@@ -1489,7 +1492,12 @@ async function productionFishModelProbe(deps: VoiceDeps, input: FishModelProbeIn
  * Rebuilds the reference cut from the accepted samples. It must hash to the cut the replica was built with, or the
  * likeness rule would measure different audio. Returns null when it cannot be rebuilt; activation then keeps the paid default.
  */
-async function loadActivationReference(actor: ServiceActor, subjectId: string, expectedSha: string): Promise<FishProbeReference | null> {
+async function loadActivationReference(
+  actor: ServiceActor,
+  subjectId: string,
+  expectedSha: string,
+  languages: readonly string[],
+): Promise<FishProbeReference | null> {
   const rows = await withActor(actor, (tx) =>
     tx
       .selectFrom("voice_samples")
@@ -1502,13 +1510,13 @@ async function loadActivationReference(actor: ServiceActor, subjectId: string, e
   assertNoTestOverridesInProduction();
   const speaker = runtime.speaker ?? (await ensureSpeakerVerifier());
   if (!speaker) return null;
-  const cut = await selectCleanCut(await cutCandidatesFor(rows), speaker);
+  const cut = await selectCleanCut(await cutCandidatesFor(rows), speaker, { heldOutMinMs: heldOutMinMsFor(languages) });
   if (!cut || cut.sha256 !== expectedSha) return null;
   return {
     referenceAudio: trainingReferenceWavs(cut.samples, cut.sampleRate),
     heldOutAudio: cut.heldOut.map((piece) => encodeWav(piece.samples, piece.sampleRate)),
     bandLimited: cut.bandLimited,
-    heldOutShort: cut.heldOutMs < HELD_OUT_MIN_MS,
+    heldOutShort: cut.heldOutMs < heldOutMinMsFor(languages),
   };
 }
 
@@ -1539,7 +1547,7 @@ async function chooseActivationFishModel(
   // Refuse before any paid probe when a deceased person's voice has no heir attestation (ADR 0007 amendment, mission X2).
   await withActor(actor, (tx) => requireCurrentHeirAttestation(tx, replica.subject_id)).catch(rethrowService);
   assertNoTestOverridesInProduction();
-  const reference = await loadActivationReference(actor, replica.subject_id, quality.data.cut.sha256);
+  const reference = await loadActivationReference(actor, replica.subject_id, quality.data.cut.sha256, languages);
   if (!reference) return null;
   const deps = voiceDeps(actor, replica.workspace_id);
   const probe: FishModelProbeRunner = runtime.fishModelProbe ?? ((probeInput) => productionFishModelProbe(deps, probeInput));

@@ -41,6 +41,13 @@ function dropProviders(): void {
   for (const name of drop) {
     const keys = prefixes[name];
     if (!keys) throw new Error(`EVAL_DROP_PROVIDERS: unknown provider ${name}`);
+    // Retrieval embeddings run on Gemini (the NIM embed models are gone), so dropping Gemini for chat must not drop it for vectors.
+    if (name === "gemini") {
+      const kept = Object.entries(process.env)
+        .filter(([key, value]) => value && keys.some((prefix) => key === prefix || key.startsWith(`${prefix}_`)))
+        .map(([, value]) => value as string);
+      if (kept.length) process.env.EVAL_EMBED_GEMINI_KEYS = [...new Set(kept)].join(",");
+    }
     for (const key of Object.keys(process.env)) {
       if (keys.some((prefix) => key === prefix || key.startsWith(`${prefix}_`))) delete process.env[key];
     }

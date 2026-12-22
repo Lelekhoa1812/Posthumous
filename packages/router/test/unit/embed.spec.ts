@@ -215,6 +215,56 @@ describe("embed", () => {
   });
 });
 
+describe("embed with Gemini (native batchEmbedContents)", () => {
+  const geminiEnv = { GOOGLE_API_KEY: `${TEST_KEY},${TEST_KEY2}` };
+
+  it("sends task types, 2048 output width and the key in x-goog-api-key, and returns unit vectors in order", async () => {
+    const seen: Array<{ url: string; key: string; body: { requests: Array<{ taskType: string; outputDimensionality: number; model: string; content: { parts: Array<{ text: string }> } }> } }> = [];
+    const fetch = makeFetch({
+      ":batchEmbedContents": (url, init) => {
+        const headers = init?.headers as Record<string, string>;
+        const body = JSON.parse(String(init?.body));
+        seen.push({ url: String(url), key: headers["x-goog-api-key"] ?? "", body });
+        const embeddings = body.requests.map((_r: unknown, i: number) => ({ values: vec(2048, (i + 1) * 0.5) }));
+        return jsonResponse(200, JSON.stringify({ embeddings }));
+      },
+    });
+    const query = await embed({ store: new MemoryStateStore(), env: geminiEnv, fetch }, { modelId: "gemini-embedding-001-2048", inputs: ["Cay chanh phai tuoi?"], inputType: "query" });
+    const passages = await embed({ store: new MemoryStateStore(), env: geminiEnv, fetch }, { modelId: "gemini-embedding-001-2048", inputs: ["a", "b", "c"], inputType: "passage", maxBatchSize: 2 });
+    expect(seen[0]!.url).toContain("/models/gemini-embedding-001:batchEmbedContents");
+    expect(seen[0]!.key.length).toBeGreaterThan(0);
+    expect(seen[0]!.body.requests[0]).toMatchObject({ taskType: "RETRIEVAL_QUERY", outputDimensionality: 2048, model: "models/gemini-embedding-001" });
+    expect(seen.slice(1).every((call) => call.body.requests.every((r) => r.taskType === "RETRIEVAL_DOCUMENT"))).toBe(true);
+    expect(seen).toHaveLength(3);
+    expect(passages.vectors).toHaveLength(3);
+    for (const row of [...query.vectors, ...passages.vectors]) {
+      expect(row).toHaveLength(2048);
+      expect(Math.sqrt(row.reduce((sum, x) => sum + x * x, 0))).toBeCloseTo(1, 6);
+    }
+  });
+
+  it("rejects a vector of the wrong width, and fails over to the next key on a bad key", async () => {
+    const wrong = makeFetch({ ":batchEmbedContents": () => jsonResponse(200, JSON.stringify({ embeddings: [{ values: vec(768) }] })) });
+    await expect(embed({ store: new MemoryStateStore(), env: geminiEnv, fetch: wrong }, { modelId: "gemini-embedding-2-2048", inputs: ["a"], inputType: "query" })).rejects.toBeInstanceOf(SchemaViolation);
+
+    let calls = 0;
+    const flaky = makeFetch({
+      ":batchEmbedContents": () => {
+        calls++;
+        if (calls === 1) return jsonResponse(400, JSON.stringify({ error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } }));
+        return jsonResponse(200, JSON.stringify({ embeddings: [{ values: vec(2048) }] }));
+      },
+    });
+    const out = await embed({ store: new MemoryStateStore(), env: geminiEnv, fetch: flaky }, { modelId: "gemini-embedding-2-2048", inputs: ["a"], inputType: "query" });
+    expect(out.vectors).toHaveLength(1);
+    expect(calls).toBe(2);
+  });
+
+  it("is NotConfigured without a Gemini key", async () => {
+    await expect(embed({ store: new MemoryStateStore(), env: {}, fetch: makeFetch({}) }, { modelId: "gemini-embedding-001-2048", inputs: ["a"], inputType: "query" })).rejects.toBeInstanceOf(NotConfigured);
+  });
+});
+
 describe("rerank", () => {
   it("validates indices in range and unique", async () => {
     const fetch = makeFetch({

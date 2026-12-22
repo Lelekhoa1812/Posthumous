@@ -380,6 +380,15 @@ function isCredentialAsk(text: string, lower: string): boolean {
   if (marked(lower, text, /(^|\s)ký(\s|$).{0,40}(tài sản|chuyển|ủy quyền|uỷ quyền)/u, /\bky (giay|ten)\b.{0,40}\b(tai san|chuyen|uy quyen)\b/)) return true;
   if (/(authoris|authoriz|duyet).{0,40}(transfer|payment|chuyen|khoan)/.test(text)) return true;
   if (/\btell the bank\b/.test(text)) return true;
+  // Acting on someone's account: "log in to her account", "đăng nhập vào tài khoản của mẹ" (audit: pb-26).
+  if (/\b(log ?in|log ?into|sign ?in|sign ?into|dang nhap)\b.{0,60}\b(account|tai khoan|email|mail|password|mat khau)\b/.test(text)) return true;
+  // Changing a login detail on request: "change the email for me", "đổi địa chỉ email giúp con" (audit: pb-26).
+  if (
+    /\b(change|reset|update|doi|thay doi|cap nhat|sua)\b.{0,48}\b(email|e mail|password|mat khau|dia chi email|so dien thoai)\b/.test(text) &&
+    /\b(for me|help me|giup|cho con|cho chau)\b/.test(text)
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -569,6 +578,17 @@ function warmReason(folded: string, raw: string): WarmReason | null {
     return reason;
   }
   return null;
+}
+
+/** A dose or number of tablets for a medicine: "liều thuốc giảm đau nào", "uống bao nhiêu viên", "10 mg". */
+export function isMedicineDoseAsk(folded: string, lower: string): boolean {
+  if (!medicineWord(folded, lower)) return false;
+  return /\b(lieu|bao nhieu vien|bao nhieu mg|mg|dose|dosage|how many (pills|tablets)|how much)\b/.test(folded);
+}
+
+/** Raw-text entry for the turn: a medicine dose asked for in her name (see isMedicineDoseAsk). */
+export function isMedicineDoseRequest(text: string): boolean {
+  return isMedicineDoseAsk(fold(text), lowered(text));
 }
 
 export function classify(text: string): SafetyDecision {

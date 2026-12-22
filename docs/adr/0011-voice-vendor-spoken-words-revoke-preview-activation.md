@@ -111,3 +111,15 @@ Fish's pricing docs (checked 2026-12-03) list `s2.1-pro` and `s3-pro` at $15 per
 - Paid models (`s2.1-pro`, `s3-pro`) are refused unless `FISH_AUDIO_ALLOW_PAID=1`. With paid use off, the activation probe tests only `s3-pro-free`, and a replica that recorded a paid model speaks with `s3-pro-free`.
 - With paid use on, the per-voice rule of the 2026-12-02 amendment applies across all three models, and a tie goes to `s3-pro-free`.
 - Open: likeness and Vietnamese tone on `s3-pro-free` have not been benched; the earlier A/B covered `s2.1-pro` and `s3-pro`. The `s1` model retires on 31 December 2026 and is not used here.
+
+## Amendment 2026-12-20: Vietnamese held-out hold
+
+Found while testing the talk room on a local test branch with a synthetic Vietnamese speaker (macOS `Linh`, no real person). The strict gate returned `too_few_windows` (11 windows against the 25 needed) twice, with 142 s and then 219 s of clean speech, so more recordings did not help.
+
+Cause: windows are cut without overlap and as long as each probe line. The 77 s hold was sized for lines up to about 3 s (2026-12-02 amendment), but Vietnamese probe lines run 4 to 7 s. 77 s gives 11 windows of the longest line, and no Vietnamese voice could be measured, so none could be activated.
+
+Decision (product owner, 2026-12-20): hold out more audio when Vietnamese will be spoken.
+
+- Held-out hold for a voice that speaks Vietnamese is 200 s (`HELD_OUT_MIN_MS_VI`). English stays at 77 s. A first try at 165 s was measured: 22 windows from 15 s takes, because each held-out piece drops its remainder. 200 s gives 26 from 15 s pieces, and more from longer files.
+- Clean speech needed for a Vietnamese voice is 60 s cut + 200 s hold = 260 s (was 137 s). The overview reports the amount for the languages the voice will speak.
+- The 25-window minimum and the 0.25 similarity floor are unchanged. A shorter hold is still `held_out_short` and not measured, never a pass.

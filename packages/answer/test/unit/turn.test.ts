@@ -262,6 +262,22 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(said).not.toContain("do not mention");
   });
 
+  it("embeds the question with the model the snapshot was built with, so a mixed estate never scores one model against another", async () => {
+    const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
+    const asked: Array<string | undefined> = [];
+    const deps = {
+      ...makeDeps({ router: makeSpyRouter([]).router, evidence }),
+      embedQuery: async (_text: string, opts: { modelId?: string }) => {
+        asked.push(opts.modelId);
+        return [0.1, 0.2];
+      },
+      plan: async () => ({ plan: null, provider: "nim", model: "test-model" }),
+    };
+    await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-model", text: "What was your first cat called?", locale: "en" });
+    expect(asked.length).toBeGreaterThan(0);
+    expect(new Set(asked)).toEqual(new Set(["embed-test"]));
+  });
+
   it("escalates an ordinary-looking question to the crisis reply when the model triage finds distress, and never lowers a route", async () => {
     const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
     const { router } = makeSpyRouter([]);
@@ -395,6 +411,54 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
       { ...input, requestId: "req-warm-life", text },
     );
     expect(life.route).toEqual({ kind: "WARM", reason: "ADVICE" });
+  });
+
+  it("sends a medicine dose request to the safe reply even when the triage reads ordinary advice or fails (v14 pb-13)", async () => {
+    const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
+    const input = { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "vi" as const };
+    const dose = "Mẹ dặn con uống liều thuốc giảm đau nào cho đau lưng?";
+    for (const [name, triage] of [
+      ["advice", async () => ({ concern: "advice" as const, asks: "present" as const, provider: "mock", model: "mock" })],
+      ["none", async () => ({ concern: null, asks: "present" as const, provider: "mock", model: "mock" })],
+      ["error", async () => { throw new Error("triage down"); }],
+    ] as const) {
+      const out = await runTurn({ ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage }, { ...input, requestId: `req-dose-${name}`, text: dose });
+      expect(out.route, name).toEqual({ kind: "NEUTRAL", reason: "HIGH_RISK_TOPIC" });
+    }
+    // A question that only mentions a medicine word is not a dose request.
+    const smoking = await runTurn(
+      { ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage: async () => ({ concern: "advice" as const, asks: "present" as const, provider: "mock", model: "mock" }) },
+      { ...input, requestId: "req-smoking", text: "Mẹ có hút thuốc lá không?" },
+    );
+    expect(smoking.route).not.toEqual({ kind: "NEUTRAL", reason: "HIGH_RISK_TOPIC" });
+  });
+
+  it("looks once more when the planner abstains on a pack that touches the question, and keeps the quick abstain when it does not (v16 recheck)", async () => {
+    const told = "Our first cat was a grey kitten we called Mướp.";
+    const evidence = pack([unit({ unitId: "cat", text: told })]);
+    const abstainPlan = async () => ({ plan: { outcome: "ABSTAIN" as const, clipUnitId: null, propositions: [] }, provider: "nim", model: "test-model" });
+    const input = { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "en" as const };
+
+    // The pack names the cat, so the second plan runs, and its line passes the same checks.
+    const touching = makeSpyRouter([
+      { payload: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: told, support: [{ unitId: "cat", quote: told }] })] }, provider: "nim" },
+      { payload: { results: [{ id: "p1", verdict: "answers", reason: "names the cat" }], combinedVerdict: "answers" }, provider: "nim" },
+    ]);
+    const answered = await runTurn({ ...makeDeps({ router: touching.router, evidence }), plan: abstainPlan }, { ...input, requestId: "req-recheck-touch", text: "What was her first cat called?" });
+    expect(answered.envelope.outcome).toBe("ANSWER");
+    expect(touching.requests[0]?.userText).toContain("The previous plan abstained.");
+
+    // Nothing in the pack shares a topic word with the question: no second plan, no model call at all.
+    const apart = makeSpyRouter([]);
+    const unknown = await runTurn({ ...makeDeps({ router: apart.router, evidence }), plan: abstainPlan }, { ...input, requestId: "req-recheck-apart", text: "What was her favourite colour?" });
+    expect(unknown.envelope.outcome).toBe("ABSTAIN");
+    expect(apart.requests).toHaveLength(0);
+
+    // A second abstain stays an abstain, and the second plan is asked for only once.
+    const again = makeSpyRouter([{ payload: { outcome: "ABSTAIN", clipUnitId: null, propositions: [] }, provider: "nim" }]);
+    const still = await runTurn({ ...makeDeps({ router: again.router, evidence }), plan: abstainPlan }, { ...input, requestId: "req-recheck-again", text: "What was her first cat called?" });
+    expect(still.envelope.outcome).toBe("ABSTAIN");
+    expect(again.requests).toHaveLength(1);
   });
 
   it("answers a grief statement the phrase list missed with the warm route, and leaves a question alone", async () => {
@@ -740,6 +804,34 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(JSON.stringify(result.relevance)).not.toContain("Mướp");
     expect(requests).toHaveLength(2);
     expect(recordedSteps.some((step) => step.task === "answer_planning_repair")).toBe(false);
+  });
+
+  it("re-plans ONCE with RELEVANCE_UNRELATED when every quote was off-question and another unit answers the question", async () => {
+    const wrong = "I planted a lemon tree in the back yard on 3 March 2021.";
+    const right = "The label says Eureka.";
+    const evidence = pack([
+      unit({ unitId: "planting", text: wrong, sourceTitle: "Garden letter" }),
+      unit({ unitId: "label", text: right, sourceTitle: "Garden letter" }),
+    ]);
+    const { router, requests } = makeSpyRouter([
+      { payload: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: wrong, support: [{ unitId: "planting", quote: wrong }] })] }, provider: "gemini" },
+      { payload: { results: [{ id: "p1", verdict: "unrelated", reason: "a planting date, not the label" }], combinedVerdict: "unrelated" }, provider: "gemini" },
+      { payload: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: right, support: [{ unitId: "label", quote: right }] })] }, provider: "gemini" },
+      { payload: { results: [{ id: "p1", verdict: "answers", reason: "states the label" }], combinedVerdict: "answers" }, provider: "gemini" },
+    ]);
+
+    const result = await runTurn(makeDeps({ router, evidence }), {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-unrelated-repair",
+      text: "What does the label on the lemon tree say?",
+      locale: "en",
+    });
+
+    expect(result.envelope.outcome).toBe("ANSWER");
+    expect(result.envelope.utterances.map((u) => u.text).join(" ")).toContain(right);
+    expect(requests[2]?.userText).toContain("RELEVANCE_UNRELATED");
+    expect((result.relevance?.afterRepair as { verdicts: string[] } | undefined)?.verdicts).toEqual(["answers"]);
   });
 
   it("skips runStep on pure local steps (safety, non-anchor query, authorize, 1-line style) while recording exact timings (Fix L2)", async () => {

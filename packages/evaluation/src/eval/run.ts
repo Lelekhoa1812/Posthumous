@@ -77,7 +77,9 @@ export async function runEval(options: RunOptions): Promise<{ exitCode: number; 
   if (options.limit != null) items = items.slice(0, options.limit);
 
   const prepared = await options.adapter.prepare(options.suite);
-  const judgeRouter = options.judgeRouter ?? options.adapter.router?.();
+  // EVAL_SKIP_JUDGE=1 skips the after-the-fact proposition judge and the calibration set. No hard gate reads them, and on the free tier they
+  // can hold the process for an hour after the last item. The report and trace are then complete as soon as the items finish.
+  const judgeRouter = process.env.EVAL_SKIP_JUDGE === "1" ? undefined : (options.judgeRouter ?? options.adapter.router?.());
   const observations: ItemObservation[] = [];
   const log = options.log ?? (() => undefined);
   mkdirSync(options.outDir, { recursive: true });

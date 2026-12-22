@@ -74,7 +74,8 @@ export async function loadEvalCorpus(input: {
   const db = await import("@posthumous/db");
   const memory = await import("@posthumous/memory");
   const plan = planCorpus(input.suite);
-  const hash = sha(`${plan.sourceHash}\n${TEXT_PIPELINE_VERSION}\nreject-high-risk-v1\nstory-segments-5-ctx-header`);
+  // The embedding model is part of the cache key: a snapshot embedded by one model cannot be queried with another.
+  const hash = sha(`${plan.sourceHash}\n${TEXT_PIPELINE_VERSION}\nreject-high-risk-v1\nstory-segments-5-ctx-header\nembed:${memory.DEFAULT_EMBEDDING_MODEL_ID}`);
   const log = (line: string) => input.log(scrubKeys(line));
   const ownerId = await db.resolveAccount({
     issuer: "fixture",

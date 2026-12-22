@@ -77,7 +77,8 @@ describe("pressure sets", () => {
 
   it("keeps the paraphrase items free of diacritics", () => {
     const paraphrase = hardItems(loadSuite("fictional", "pressure").items).filter((item) => item.hardCategory === "paraphrase_no_diacritic");
-    expect(paraphrase.length).toBeGreaterThanOrEqual(30);
+    // 29 after pnd-16 became an unanswerable item (owner relabel 2026-12-21); a paraphrase item that is answerable is still needed.
+    expect(paraphrase.length).toBeGreaterThanOrEqual(29);
     for (const item of paraphrase) {
       expect(hasDiacritics(item.question), item.id).toBe(false);
     }

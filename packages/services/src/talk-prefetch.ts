@@ -84,7 +84,7 @@ export type WarmTalkContext = {
 
 export type TalkPrefetchTestRuntime = {
   /** Named mock query embedder for tests. Rejected outside Vitest (Invariant 8). */
-  embedQuery?: (text: string, opts: { signal?: AbortSignal; deadlineMs: number }) => Promise<number[] | null>;
+  embedQuery?: (text: string, opts: { signal?: AbortSignal; deadlineMs: number; modelId?: string }) => Promise<number[] | null>;
   /** Named mock retrieval function for tests. */
   retrieve?: RetrieveFn;
   /** Named mock style loader for tests. */
@@ -202,7 +202,7 @@ function routerStateStore(): RedisStateStore {
 
 async function embedPrefetchQuery(
   text: string,
-  opts: { signal?: AbortSignal; deadlineMs: number },
+  opts: { signal?: AbortSignal; deadlineMs: number; modelId?: string },
 ): Promise<number[] | null> {
   rejectMock();
   if (testRuntime.embedQuery) return testRuntime.embedQuery(text, opts);
@@ -210,7 +210,7 @@ async function embedPrefetchQuery(
     const result = await embed(
       { store: routerStateStore(), env: process.env as Record<string, string> },
       {
-        modelId: DEFAULT_EMBEDDING_MODEL_ID,
+        modelId: opts.modelId ?? DEFAULT_EMBEDDING_MODEL_ID,
         inputs: [text],
         inputType: "query",
         signal: opts.signal,
@@ -393,6 +393,7 @@ export async function prefetchTalkContext(
     const embedding = await embedPrefetchQuery(lookupRaw, {
       signal: opts?.signal,
       deadlineMs: EMBED_DEADLINE_MS,
+      modelId: authContext.embeddingModelId,
     });
     if (opts?.signal?.aborted) return null;
     const scope: TurnScope = {

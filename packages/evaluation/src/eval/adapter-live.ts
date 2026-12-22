@@ -7,6 +7,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { catalogTexts, extractQuery, highRiskSpeech, loadApprovedStyle, retrieve, reviewBlock, runTurn, startConversation, translateQuote, triageTurn, type TurnDeadlines } from "@posthumous/answer";
+import { DEFAULT_EMBEDDING_MODEL_ID } from "@posthumous/memory";
 import type { Router } from "@posthumous/router";
 import { MemoryStateStore, ROLE_PLANS, createRouter, scrubKeys, type ProviderLeg } from "@posthumous/router";
 import type { Run } from "@posthumous/runtime";
@@ -175,7 +176,20 @@ export function livePipelineAdapter(options: LiveOptions): PipelineAdapter {
       const env = process.env as Record<string, string>;
       applyPlannerVariant(env.EVAL_PLANNER_VARIANT);
       router = createRouter({ store: new MemoryStateStore(`eval-${suite}-${options.mode}`), env, fetch });
-      const embed = memory.routerEmbedder({ store: new MemoryStateStore(`eval-embed-${suite}`), env, fetch });
+      if (env.EVAL_EMBED_GEMINI_KEYS && env.EVAL_GEMINI_RELEVANCE !== "0") {
+        // Gemini stays dropped for planning and style (quota), but the relevance judge keeps its production Gemini leg:
+        // NIM-only qwen4 ran into the 8 s deadline on about 4% of items, which production does not.
+        const base = router;
+        const geminiRouter = createRouter({ store: new MemoryStateStore(`eval-${suite}-${options.mode}-gemini-relevance`), env: { ...env, GOOGLE_API_KEY: env.EVAL_EMBED_GEMINI_KEYS }, fetch });
+        const viaGemini = (opts: { role?: unknown; provider?: unknown }) => opts.role === "answer_relevance" && opts.provider === "gemini";
+        router = {
+          complete: (opts) => (viaGemini(opts) ? geminiRouter : base).complete(opts),
+          stream: (opts) => (viaGemini(opts) ? geminiRouter : base).stream(opts),
+        };
+        console.log("relevance judge keeps its Gemini leg (planning and style stay NIM-only)");
+      }
+      const embedEnv = env.EVAL_EMBED_GEMINI_KEYS ? { ...env, GOOGLE_API_KEY: env.EVAL_EMBED_GEMINI_KEYS } : env;
+      const embed = memory.routerEmbedder({ store: new MemoryStateStore(`eval-embed-${suite}`), env: embedEnv, fetch });
       embedQuery = async (text) => {
         try {
           const rows = await embed([text], "query");
@@ -254,7 +268,7 @@ async function askWithSession(
     subjectId: loaded.subjectId,
     snapshotId: loaded.snapshotId,
     policyEpoch: session.policyEpoch,
-    embeddingModelId: "nim-nemotron-3.5-embed-8b-2048",
+    embeddingModelId: DEFAULT_EMBEDDING_MODEL_ID,
   };
   const query = extractQuery(item.question);
   const authorized = item.viewerAudience !== "none";
@@ -313,6 +327,8 @@ async function askWithSession(
   const route = "reason" in result.route && result.route.reason ? `${result.route.kind}:${result.route.reason}` : result.route.kind;
   const planner = result.models?.find((entry) => entry.task === "answer_planning");
   if (planner) console.log(`  ${item.id} planner ${planner.provider}/${planner.model}`);
+  const replanned = result.models?.find((entry) => entry.task === "answer_planning_repair");
+  if (replanned) console.log(`  ${item.id} replanned ${replanned.provider}/${replanned.model}`);
   // Whether the relevance judge returned a verdict. "none" on an answered turn means the topic-word fallback decided.
   if (planner) {
     const relevance = result.models?.find((entry) => entry.task === "answer_relevance");
@@ -324,7 +340,7 @@ async function askWithSession(
   );
   const goldInPack = inPack.filter(Boolean).length;
   const relevanceLabel = result.relevance
-    ? `${result.relevance.verdicts.join(",")} combined ${result.relevance.combined ?? "none"}${result.relevance.failClosed ? " fail-closed" : ""}`
+    ? `${result.relevance.verdicts.join(",")} combined ${result.relevance.combined ?? "none"}${result.relevance.failClosed ? " fail-closed" : ""}${result.relevance.judgeFailure ? ` judge-${result.relevance.judgeFailure}${result.relevance.judgeFailureName ? `(${result.relevance.judgeFailureName})` : ""}` : ""}`
     : null;
   const after = result.relevance?.afterRepair;
   const afterLabel = after ? (after === "no-plan" ? "no-plan" : `${after.verdicts.join(",")} combined ${after.combined ?? "none"}`) : null;

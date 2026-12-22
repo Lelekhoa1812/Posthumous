@@ -210,6 +210,9 @@ export type TurnResult = {
     verdicts: Array<"answers" | "partial" | "unrelated" | "none">;
     combined: string | null;
     failClosed: boolean;
+    /** Why the judge gave no verdict, when it gave none: a class only, never provider text. */
+    judgeFailure?: "deadline" | "schema" | "busy" | "exhausted" | "error";
+    judgeFailureName?: string;
     /** Unit id quoted by each judged line, in verdict order. Ids only. */
     citedUnits?: Array<string | null>;
     /** Offset of each judged line's quote inside its segment, in verdict order. */
