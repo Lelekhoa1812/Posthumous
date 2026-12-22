@@ -284,6 +284,23 @@ describe("hedged answer roles", () => {
       expect((await ask(40, 5)).from).toBe("glm");
     });
 
+    it("keeps waiting past the hold for a better leg when the held reply says so, and still uses it at the deadline", async () => {
+      const ask = async (glmMs: number) => {
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), 400);
+        const { router } = delayedRouter({
+          gemini: { ms: 1, result: new Exhausted("429") },
+          [GLM]: { ms: glmMs, result: reply("glm") },
+          [LIGHT]: { ms: 5, result: reply("lightning") },
+        });
+        const r = await completeRole(router, "answer_plan", { ...preferFirst, holdMs: 60, holdOn: (held) => held.provider === "lightning", signal: ac.signal }, rescuePlan(1_000, 5_000));
+        clearTimeout(timer);
+        return r.provider;
+      };
+      expect(await ask(200)).toBe("glm");
+      expect(await ask(3_000)).toBe("lightning");
+    });
+
     it("takes the rescue reply at once when the legs above it have failed", async () => {
       const t0 = Date.now();
       const { router, started } = delayedRouter({

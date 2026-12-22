@@ -39,7 +39,7 @@ export const OVERLOAD_MAX_S = 300;
 export const OVERLOAD_WINDOW_S = 600;
 export const RESET_CAP_S = 86400;
 export const BILLING_COOL_S = 3600;
-/** Providers reset daily quotas at different hours (Google at midnight Pacific), so a spent key is tried again hourly, not at one assumed time. */
+/** Providers reset daily quotas at different hours so a spent key is tried again hourly, and at midnight UTC and Pacific (Google). */
 export const DAILY_COOL_S = 3600;
 export const DEPLETED_WAIT_S = 3600;
 export const MAX_TRUNCATION_RETRIES = 2;

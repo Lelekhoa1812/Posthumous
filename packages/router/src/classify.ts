@@ -16,6 +16,14 @@ const BILLING = /enforced_spend_limit|insufficient_quota|billing|spend[ _]limit/
 export const BAD_KEY = /valid api key|api[_ ]key[_ ]?(not valid|invalid)|API_KEY_INVALID/i;
 const RETRY_DELAY = /"retryDelay"\s*:\s*"([0-9.]+)s"/;
 
+const PACIFIC_CLOCK = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hourCycle: "h23", hour: "numeric", minute: "numeric", second: "numeric" });
+
+/** Google's daily quotas start again at midnight Pacific. */
+export function secondsToPacificMidnight(nowMs: number): number {
+  const part = Object.fromEntries(PACIFIC_CLOCK.formatToParts(nowMs).map((item) => [item.type, Number(item.value)]));
+  return 86_400 - (part.hour! * 3600 + part.minute! * 60 + part.second!);
+}
+
 export function secondsToUtcMidnight(nowMs: number): number {
   const sec = nowMs / 1000;
   return 86400 - (sec % 86400);
@@ -54,7 +62,7 @@ export function rateCooldown(
 ): number {
   const text = raw ?? "";
   if (BILLING.test(text)) return BILLING_COOL_S;
-  if (DAILY.test(text)) return Math.min(DAILY_COOL_S, secondsToUtcMidnight(nowMs));
+  if (DAILY.test(text)) return Math.min(DAILY_COOL_S, secondsToUtcMidnight(nowMs), secondsToPacificMidnight(nowMs));
   const reset = headerResetSeconds(headers, nowMs);
   if (reset !== null) return Math.min(RESET_CAP_S, reset);
   const m = RETRY_DELAY.exec(text);

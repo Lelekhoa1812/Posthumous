@@ -1,4 +1,4 @@
-import { completeTask, type Router } from "@posthumous/router";
+import { completeTask, type Reply, type Router } from "@posthumous/router";
 import { AnswerPlanSchema, type AnswerPlan, type EvidencePack } from "./types";
 import { PLANNER_PROMPT, PLAN_JSON_SCHEMA, plannerUserText } from "./prompts";
 import { readModelJson } from "./model-json";
@@ -50,6 +50,16 @@ export function coercePlan(value: unknown): unknown {
   };
 }
 
+/** An abstaining or unreadable plan. Runs inside the router's timers, so it must not throw. */
+function findsNothing(reply: Reply): boolean {
+  try {
+    const parsed = AnswerPlanSchema.safeParse(coercePlan(readModelJson(reply)));
+    return !parsed.success || parsed.data.outcome === "ABSTAIN";
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Planner budget, live and in the evals. Owner decision 2026-12-22 (was 5 s, 2026-12-04): with Gemini out of quota and GLM
  * timing out, two of four plans missed 5 s and the turn said the stories could not be searched.
@@ -81,6 +91,9 @@ export async function planAnswer(
       // from 5 to 14 of about 70 and cost three abstention items).
       prefer: () => false,
       holdMs: PLAN_HOLD_MS,
+      // "Nothing in the stories" from the backup is not taken early. Live check 2026-12-22: it abstained every time on a
+      // question the first model answered 13 times of 13.
+      holdOn: findsNothing,
     }));
     const parsed = AnswerPlanSchema.safeParse(coercePlan(readModelJson(reply)));
     return { plan: parsed.success ? parsed.data : null, provider: reply.provider, model: reply.model };

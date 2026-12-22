@@ -162,6 +162,8 @@ export type RoleCallOptions = Omit<CompleteOptions, "chain" | "provider" | "thin
    * later one is used on arrival. Without it a held reply waits for the whole deadline.
    */
   holdMs?: number;
+  /** A held reply this returns true for is not released by holdMs: it waits for a better leg until the deadline. */
+  holdOn?: (reply: Reply) => boolean;
 };
 
 export class RoleExhausted extends RouterError {
@@ -178,7 +180,7 @@ function failsOver(e: unknown): boolean {
 type Cause = { provider: string; error: string };
 
 function callLeg(router: Router, role: RoleName, plan: RolePlan, leg: ProviderLeg, opts: RoleCallOptions, signal: AbortSignal | undefined): Promise<Reply> {
-  const { prefer: _prefer, holdMs: _holdMs, ...callOpts } = opts;
+  const { prefer: _prefer, holdMs: _holdMs, holdOn: _holdOn, ...callOpts } = opts;
   return router.complete({
     ...callOpts,
     role,
@@ -232,7 +234,7 @@ async function hedged(router: Router, role: RoleName, plan: RolePlan, hedgeMs: n
         callLeg(router, role, plan, legs[idx]!, opts, controllers[idx]!.signal).then(
           (reply) => {
             pending--;
-            if (idx > 0 && !holdOver && opts.prefer && !opts.prefer(reply)) {
+            if (idx > 0 && opts.prefer && !opts.prefer(reply) && !(holdOver && !opts.holdOn?.(reply))) {
               if (!held || idx < held.idx) held = { reply, idx };
               settleIfFinal();
               return;
@@ -261,7 +263,7 @@ async function hedged(router: Router, role: RoleName, plan: RolePlan, hedgeMs: n
       if (opts.holdMs !== undefined) {
         timers.push(setTimeout(() => {
           holdOver = true;
-          if (held) finish(() => resolve(held!.reply));
+          if (held && !opts.holdOn?.(held.reply)) finish(() => resolve(held!.reply));
         }, opts.holdMs));
       }
     });

@@ -193,7 +193,10 @@ The Vietnamese wording has not been read by a native speaker. The evals give the
 plan 12 s, more than a live turn has (2.5 s and 4 s), so they overstate how well a slow day goes.
 
 **Planner limit (owner decision 2026-12-22).** 8 s, live and in the evals; it was 5 s live and 12 s in the evals. A backup
-model's plan waits at most 5 s for the better model, so the extra 3 s is spent only by a turn that has no plan at all.
+model's plan waits at most 5 s for the better model. The extra 3 s is spent by a turn that has no plan at all, or whose only
+plan is the backup saying "nothing found": in the live check the backup abstained every time on a question the first model
+answered 13 times of 13. In the last three eval runs 30 to 60% of planning steps ended within 5 s and 55 to 88% within 8 s
+(repair and second tries included).
 
 **Language of the reply (fixed 2026-12-22).** The narrator, the "not found" lines and the ask-backs use the language the
 listener wrote in, else the room's. Two faults broke this in the live room: any accented letter made a question
