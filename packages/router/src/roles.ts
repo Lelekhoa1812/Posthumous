@@ -122,6 +122,11 @@ export const TASK_ROLES = {
   // Hedged: a stalled Gemini leg hands over to NIM after 700 ms, inside the 2.5 s caption deadline.
   quote_translation: "answer_verify",
   style_composition: "answer_style",
+  // ADR 0016: social replies and named gaps. Short, checked by the server, with a fixed line when rejected or late.
+  // Hedged: a reading of the turn, not a written reply, so the fast flash-lite leg with a NIM hand-over fits (bench 2026-12-22:
+  // answer_style timed out 7 of 14 at 2.5 s).
+  social_reply: "answer_verify",
+  gap_line: "answer_verify",
 } as const satisfies Record<string, RoleName>;
 
 export type TaskName = keyof typeof TASK_ROLES;

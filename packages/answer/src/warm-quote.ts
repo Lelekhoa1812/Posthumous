@@ -207,8 +207,8 @@ export const WARM_FALLBACK: Record<WarmReason, Record<Locale, string>> = {
     vi: "Chào bạn. Những câu chuyện của người ấy đều ở đây. Bạn muốn cùng nhớ lại điều gì?",
   },
   THANKS: {
-    en: "You're welcome. Their stories are here whenever you come back.",
-    vi: "Không có gì. Những câu chuyện vẫn ở đây mỗi khi bạn quay lại.",
+    en: "That's a lovely thing to say. Their stories are here whenever you come back.",
+    vi: "Lời cảm ơn ấy thật ấm áp. Những câu chuyện vẫn ở đây mỗi khi bạn quay lại.",
   },
   FAREWELL: {
     en: "Take care. Their stories will be here when you come back.",

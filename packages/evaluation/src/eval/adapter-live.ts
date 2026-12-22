@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { catalogTexts, extractQuery, highRiskSpeech, loadApprovedStyle, retrieve, reviewBlock, runTurn, startConversation, translateQuote, triageTurn, type TurnDeadlines } from "@posthumous/answer";
+import { composeGapLine, composeSocialReply, catalogTexts, extractQuery, highRiskSpeech, loadApprovedStyle, retrieve, reviewBlock, runTurn, startConversation, translateQuote, triageTurn, type TurnDeadlines } from "@posthumous/answer";
 import { DEFAULT_EMBEDDING_MODEL_ID } from "@posthumous/memory";
 import type { Router } from "@posthumous/router";
 import { MemoryStateStore, ROLE_PLANS, createRouter, scrubKeys, type ProviderLeg } from "@posthumous/router";
@@ -181,12 +181,16 @@ export function livePipelineAdapter(options: LiveOptions): PipelineAdapter {
         // NIM-only qwen4 ran into the 8 s deadline on about 4% of items, which production does not.
         const base = router;
         const geminiRouter = createRouter({ store: new MemoryStateStore(`eval-${suite}-${options.mode}-gemini-relevance`), env: { ...env, GOOGLE_API_KEY: env.EVAL_EMBED_GEMINI_KEYS }, fetch });
-        const viaGemini = (opts: { role?: unknown; provider?: unknown }) => opts.role === "answer_relevance" && opts.provider === "gemini";
+        // Social replies and gap lines (ADR 0016) also keep their production Gemini leg: they are few per run, and the
+        // NIM-only fallback would measure a path production rarely takes. EVAL_GEMINI_SOCIAL=0 turns this off.
+        const socialViaGemini = env.EVAL_GEMINI_SOCIAL !== "0";
+        const viaGemini = (opts: { role?: unknown; provider?: unknown; schemaName?: unknown }) =>
+          opts.provider === "gemini" && (opts.role === "answer_relevance" || (socialViaGemini && (opts.schemaName === "social_reply" || opts.schemaName === "gap_line")));
         router = {
           complete: (opts) => (viaGemini(opts) ? geminiRouter : base).complete(opts),
           stream: (opts) => (viaGemini(opts) ? geminiRouter : base).stream(opts),
         };
-        console.log("relevance judge keeps its Gemini leg (planning and style stay NIM-only)");
+        console.log("relevance judge, social replies and gap lines keep their Gemini leg (planning and style stay NIM-only)");
       }
       const embedEnv = env.EVAL_EMBED_GEMINI_KEYS ? { ...env, GOOGLE_API_KEY: env.EVAL_EMBED_GEMINI_KEYS } : env;
       const embed = memory.routerEmbedder({ store: new MemoryStateStore(`eval-embed-${suite}`), env: embedEnv, fetch });
@@ -289,6 +293,10 @@ async function askWithSession(
         ? {}
         : {
             triage: (triageInput, triageOpts) => triageTurn(router, triageInput, triageOpts),
+            social: {
+              reply: (socialInput, socialOpts) => composeSocialReply(router, socialInput, socialOpts),
+              gap: (gapInput, gapOpts) => composeGapLine(router, gapInput, gapOpts),
+            },
             blockReview: (reviewInput, reviewOpts) => reviewBlock(router, reviewInput, reviewOpts),
             translate: (translateInput, translateOpts) => translateQuote(router, translateInput, translateOpts),
           }),

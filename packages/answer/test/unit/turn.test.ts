@@ -461,6 +461,47 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(again.requests).toHaveLength(1);
   });
 
+  it("sends a thanks the phrase list missed to a checked social reply, and keeps the fixed line when it is rejected", async () => {
+    const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
+    const input = { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "vi" as const };
+    const thanks = async () => ({ concern: null, asks: "past" as const, act: "thanks" as const, provider: "mock", model: "mock" });
+    const seen: string[] = [];
+    const social = (text: string | null) => ({
+      reply: async (args: { text: string; reason: string }) => {
+        seen.push(`${args.reason}:${args.text}`);
+        return { text, provider: "mock", model: "mock" };
+      },
+      gap: async () => ({ text: null, provider: null, model: null }),
+    });
+    const said = await runTurn(
+      { ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage: thanks, social: social("Bữa trưa Chủ nhật ấy, cảm ơn bạn đã nhắc đến.") },
+      { ...input, requestId: "req-social-thanks", text: "Cảm ơn mẹ vì bữa trưa Chủ nhật" },
+    );
+    expect(said.route).toEqual({ kind: "WARM", reason: "THANKS" });
+    expect(said.envelope.utterances.map((u) => u.text)).toEqual(["Bữa trưa Chủ nhật ấy, cảm ơn bạn đã nhắc đến."]);
+    expect(said.envelope.utterances[0]?.kind).toBe("SYSTEM");
+    expect(seen[0]).toBe("THANKS:Cảm ơn mẹ vì bữa trưa Chủ nhật");
+    const fixed = await runTurn(
+      { ...makeDeps({ router: makeSpyRouter([]).router, evidence }), triage: thanks, social: social(null) },
+      { ...input, requestId: "req-social-thanks-rejected", text: "Cảm ơn mẹ vì bữa trưa Chủ nhật" },
+    );
+    expect(fixed.envelope.utterances.map((u) => u.text)).toEqual(["Lời cảm ơn ấy thật ấm áp. Những câu chuyện vẫn ở đây mỗi khi bạn quay lại."]);
+  });
+
+  it("names the gap in a checked line when the stories hold nothing, and keeps the fixed line otherwise", async () => {
+    const evidence = pack([]);
+    const ask = { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "en" as const, text: "Which school did she go to?" };
+    const gap = (text: string | null) => ({
+      reply: async () => ({ text: null, provider: null, model: null }),
+      gap: async () => ({ text, provider: "mock", model: "mock" }),
+    });
+    const named = await runTurn({ ...makeDeps({ router: makeSpyRouter([]).router, evidence }), social: gap("Her stories don't say which school she went to.") }, { ...ask, requestId: "req-gap-named" });
+    expect(named.envelope.outcome).toBe("ABSTAIN");
+    expect(named.envelope.utterances.map((u) => u.text)).toEqual(["Her stories don't say which school she went to."]);
+    const fixed = await runTurn({ ...makeDeps({ router: makeSpyRouter([]).router, evidence }), social: gap(null) }, { ...ask, requestId: "req-gap-fixed" });
+    expect(fixed.envelope.utterances.map((u) => u.text)).toEqual(["Their stories do not mention that."]);
+  });
+
   it("answers a grief statement the phrase list missed with the warm route, and leaves a question alone", async () => {
     const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
     const input = { accountId: ACCOUNT_ID, sessionId: SESSION_ID, locale: "en" as const };

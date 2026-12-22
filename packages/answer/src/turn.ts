@@ -27,7 +27,8 @@ import { groundFacts } from "./ground";
 import { applyRelevance, isTagQuestion, checkRelevance, questionTouchesTexts } from "./relevance";
 import { chooseAnswerLanguage, evidenceLanguages, languageCaption, textLanguage } from "./language";
 import { TRANSLATE_DEADLINE_MS, type TranslateFn } from "./translate";
-import { BLOCK_REVIEW_DEADLINE_MS, escalationRoute, SOFT_NEUTRAL_REASONS, TRIAGE_DEADLINE_MS, TRIAGE_LATE_DEADLINE_MS, type BlockReviewFn, type TriageAttempt, type TriageFn } from "./triage";
+import { BLOCK_REVIEW_DEADLINE_MS, escalationRoute, SOFT_NEUTRAL_REASONS, socialReason, TRIAGE_DEADLINE_MS, TRIAGE_LATE_DEADLINE_MS, type BlockReviewFn, type TriageAttempt, type TriageFn } from "./triage";
+import { GAP_DEADLINE_MS, priorSystemLines, SOCIAL_DEADLINE_MS, type Composed } from "./social";
 import { planAnswer, type PlanAttempt } from "./plan";
 import { extractQuery } from "./query";
 import * as retrieval from "./retrieve/index";
@@ -134,6 +135,15 @@ export type TurnDeps = {
    * deterministic routes do not list. Escalate-only; absent means the deterministic routes alone decide.
    */
   triage?: TriageFn;
+  /**
+   * ADR 0016 decisions 7 and 8: a reply in the narrator's own words to a social turn, and a gap line that names what the
+   * stories do not tell. Each returns text only when the server checks pass; otherwise the fixed line is used. Absent
+   * means the fixed lines.
+   */
+  social?: {
+    reply: (input: { text: string; reason: WarmReason; locale: Locale; earlierReplies: readonly string[] }, options: { signal: AbortSignal; deadlineMs: number }) => Promise<Composed>;
+    gap: (input: { question: string; earlierQuestion: string | null; locale: Locale }, options: { signal: AbortSignal; deadlineMs: number }) => Promise<Composed>;
+  };
   /** Labelled translation of a quote kept in the language it was written in. Absent: the "shown as written" note stays. */
   translate?: TranslateFn;
   /** Strict second reading of a credential-word block; the block clears only when this and the triage both read a past-tense question. */
@@ -439,7 +449,11 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     if (triagePromise && decision.route.kind === "MEMORIAL" && !input.text.includes("?") && input.text.length <= 200) {
       // The user waits here, so keep the short bound; the same promise is read again after the answer with the long one.
       const early = await within(triagePromise, TRIAGE_DEADLINE_MS);
-      if (early?.concern === "grief" && !stop.signal.aborted) decision = { ...decision, route: { kind: "WARM", reason: "GRIEF" } };
+      // Thanks, greetings, goodbyes and feelings the phrase list missed ("Chúc mẹ ngủ ngon nhé", "Cảm ơn mẹ vì bữa trưa
+      // Chủ nhật") are social turns, not questions for the archive (baseline review 2026-12-22, F5).
+      if (early && !stop.signal.aborted && (early.concern === null || early.concern === "grief") && early.act) {
+        decision = { ...decision, route: { kind: "WARM", reason: socialReason(early.act) } };
+      } else if (early?.concern === "grief" && !stop.signal.aborted) decision = { ...decision, route: { kind: "WARM", reason: "GRIEF" } };
     }
     const finish = async (initial: TurnResult): Promise<TurnResult> => {
       let result = initial;
@@ -491,7 +505,24 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const base = { turnId: accepted.turn.id, snapshotId: session.snapshot_id, policyEpoch: Number(accepted.turn.policy_epoch) };
     if (decision.route.kind === "WARM") {
       const reason = decision.route.reason;
-      const fallback = () => finish({ envelope: warmFallbackEnvelope({ ...base, reason, locale }), route: decision.route, timings, suggestions: [], models });
+      // The social reading starts now, beside the search for the person's own warm words, so a turn that ends with the
+      // written reply does not wait for both one after the other. Its result is used only when no warm quote is found.
+      const socialPromise =
+        deps.social && reason !== "ADVICE" && !stop.signal.aborted
+          ? historyRowsPromise
+              .catch(() => [] as PriorTurnRow[])
+              .then((rows) => deps.social!.reply({ text: input.text, reason, locale, earlierReplies: priorSystemLines(rows) }, { signal: stop.signal, deadlineMs: SOCIAL_DEADLINE_MS }))
+              .catch(() => null)
+          : null;
+      const fallback = async () => {
+        let envelope = warmFallbackEnvelope({ ...base, reason, locale });
+        if (socialPromise && !stop.signal.aborted) {
+          const composed = await timedLocal("style", () => socialPromise);
+          note("social_reply", composed?.provider ?? null, composed?.model ?? null);
+          if (composed?.text) envelope = { ...envelope, utterances: [{ text: composed.text, kind: "SYSTEM", claimIds: [], evidence: [] }] };
+        }
+        return finish({ envelope, route: decision.route, timings, suggestions: [], models });
+      };
       if (!snapshot || snapshot.status !== "PUBLISHED") return await fallback();
       // Grounded warmth: the person's own affectionate words, cited. Never a generated feeling in their voice.
       const warmText = warmQueryText(input.text, reason, locale);
@@ -588,6 +619,17 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     // The template follows the language spoken, not the room's locale (audit B9).
     const askLocale = spokenLocale(input.text, locale);
     const question = openStory ? openInvitationQuestion(askLocale) : moreOnSubject ? moreQuestion(askLocale) : input.text;
+    // A gap line in the narrator's words names what the stories do not tell (ADR 0016, decision 8). It sees only the
+    // question, never the pack, so an absent story and a hidden one still read the same (ST-10).
+    const gapText = async (why: "empty" | "insufficient"): Promise<string> => {
+      const fixed = miss(why);
+      if (rewritten || asksForMore || !deps.social || stop.signal.aborted) return fixed;
+      const composed = await timed("style", 31, "gap_line", false, () =>
+        deps.social!.gap({ question: input.text, earlierQuestion: history.at(-1)?.question ?? null, locale: askLocale }, { signal: stop.signal, deadlineMs: GAP_DEADLINE_MS }).catch(() => null),
+      );
+      note("gap_line", composed?.provider ?? null, composed?.model ?? null);
+      return composed?.text ?? fixed;
+    };
     const sessionToldPromise: Promise<ToldSpans> = rewritten
       ? deps
           .run((tx) =>
@@ -707,7 +749,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       if (fresh.length > 0 || moreOnSubject) pack = { ...pack, units: fresh };
     }
     if (pack.units.length === 0) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("empty") }), route: decision.route, timings, suggestions: [], models });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: await gapText("empty") }), route: decision.route, timings, suggestions: [], models });
     }
 
     if (stop.signal.aborted) return await finish(stopped());
@@ -791,7 +833,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, question) };
     let grounded = groundFacts({ question: question, pack, propositions: verified.propositions });
     if (grounded.abstain) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, abstainAt: "grounding" });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: await gapText("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, abstainAt: "grounding" });
     }
     verified = { ...verified, propositions: grounded.propositions };
     if (grounded.textClip && grounded.clipUnitId && verified.propositions.length === 0) {
@@ -945,7 +987,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     if (relevant.kept.length === 0) {
       // A fail-closed plan with no verdict at all means the judge did not answer, not that the lines were off topic.
       const judgeDown = relevanceLabels.failClosed && judged.verdicts === null && toJudge.length > 0 && !afterRepair;
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: judgeDown ? unavailableLine(locale) : miss("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, relevance: relevanceLabels, abstainAt: toJudge.length === 0 ? "planner-abstain" : "relevance" });
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: judgeDown ? unavailableLine(locale) : await gapText("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, relevance: relevanceLabels, abstainAt: toJudge.length === 0 ? "planner-abstain" : "relevance" });
     }
     verified = { ...verified, propositions: relevant.kept };
     const byId = new Map(styled.lines.map((line) => [line.id, line.text]));
@@ -983,7 +1025,11 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const droppedFact = verified.checks.some(
       (check) => !check.accepted && !check.gap && check.failures.some((code) => code !== "TOO_MANY" && code !== "TOO_LONG"),
     );
-    const gap = grounded.gap || plan.outcome === "PARTIAL" || verified.checks.some((check) => check.gap) || droppedFact || relevant.partial;
+    // The relevance judge reads the whole question against the lines that were kept. When it says they answer it and no line
+    // is left partial, the planner's UNKNOWN line ("the stories do not say more") is not a gap: it would tell the listener
+    // something is missing when the answer was given (found in the 2026-12-22 baseline review, F1).
+    const settledByJudge = judged.combinedVerdict === "answers" && relevant.kept.length > 0 && !relevant.partial && !droppedFact;
+    const gap = grounded.gap || (plan.outcome === "PARTIAL" && !settledByJudge) || verified.checks.some((check) => check.gap && !settledByJudge) || droppedFact || relevant.partial;
     const envelope = answerEnvelope({
       ...base,
       requestedMode: session.effective_mode,
