@@ -248,3 +248,31 @@ is now matched in words first. All 121 answerable Vietnamese questions still pas
 
 **Known gaps.** The narrator's check on NIM still refuses some fair lines (13 of 39 in the last run) and can pass
 "every Sunday". "Who am I in this family?" gets a plain "not found" line. No full Vietnamese series has run on this version.
+
+## 15. Where the wait goes (2026-12-23)
+
+The "about 25 s to the first line" seen in the local room was mostly distance. A laptop in Australia is 100 to 190 ms from
+the test database in Singapore, and a turn makes about 50 trips one after another. `bench/turn-timeline.ts` times every
+query and model call and removes the moments when only the database was working. Twelve Vietnamese questions on NIM alone:
+median 16.7 s in total, **6.9 s without the distance**. The live site runs beside its database (a whole new connection takes
+50 to 70 ms there, so a trip is 10 ms at most), so its first line should be saved in about 6 to 7 s on NIM. This is an
+estimate: no one had talked on the live site when it was made. Her voice and the narrator's line come after that.
+
+What is left is mostly two model calls that must follow each other: the plan (2 to 5 s) and the check that it answers the
+question (1 to 1.6 s).
+
+| Change | Effect |
+| --- | --- |
+| Her quote's translation starts beside the relevance check | Added 0.5 to 0.7 s after the check on most turns before; often nothing now |
+| The "has the listener stopped me" check never overlaps itself | A turn makes about 180 queries from a laptop, 330 before. Slow checks had held most of the connection pool |
+| The search is prepared while a message without "?" is checked for small talk | Spoken questions often have no "?"; saves the 0.6 s the search vector takes |
+
+Side by side on ten questions the time without distance did not change measurably (median 6.3 s for both): the gain is about
+0.5 s and the planning model varies by more than that between two tries of the same question.
+
+**Tried and rejected: qwen as the planner.** On the same 40 questions and packs (`bench/planner-models.ts`):
+
+| Model | Right line found  | Missed | No plan within 8 s | Spoke when the stories hold nothing (of 11) | Median time |
+| --- | --- | --- | --- | --- | --- |
+| glm-5.3-flash | 26 | 2 | 1 | 1 | 2.3 s |
+| qwen4-35b | 17 | 3 | 8 | 2 | 3.4 s |

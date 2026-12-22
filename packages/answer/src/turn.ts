@@ -371,13 +371,23 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     ...(keywordOnly ? { keywordOnly: true as const } : {}),
   });
   const stop = new AbortController();
+  /** Stops translations started early for lines the answer did not use. */
+  const unread = new AbortController();
+  // One check at a time: a check that takes longer than the interval used to overlap the next, and three of them held
+  // most of the connection pool the turn itself needs (turn-timeline bench, 2026-12-23).
+  let checkingStop = false;
   const timer = setInterval(() => {
+    if (checkingStop) return;
+    checkingStop = true;
     void deps
       .run(async (tx) => {
         const row = await tx.selectFrom("sessions").select("generation_id").where("id", "=", input.sessionId).executeTakeFirst();
         if (!row || row.generation_id !== accepted.turn.generation_id) stop.abort();
       })
-      .catch(() => stop.abort());
+      .catch(() => stop.abort())
+      .finally(() => {
+        checkingStop = false;
+      });
   }, 250);
   const note = (task: string, provider: string | null, model: string | null) => {
     if (provider && model) models.push({ task, provider, model });
@@ -471,6 +481,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       return { snapshot: snap, subjectName: subject?.display_name ?? null };
     });
     let decision = await timedLocal("safety", () => classify(input.text));
+    /** The search vector of the listener's own words, when it was started before the route was settled. */
+    let earlyVector: { text: string; vector: Promise<number[] | null> } | null = null;
     // A model's second look at an ordinary question, started now so it is ready long before the answer is (escalate-only).
     const triagePromise: Promise<TriageAttempt | null> | null =
       deps.triage &&
@@ -515,6 +527,12 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     // warm words, not a search of the archive that ends "Their stories do not mention that". Statements only: a
     // question mark skips the wait, and a model reading of "question" is none. A timeout keeps the ordinary route.
     if (triagePromise && decision.route.kind === "MEMORIAL" && !input.text.includes("?") && input.text.length <= 200) {
+      // A spoken question often has no question mark, so its search vector is made during this wait, not after it.
+      if (snapshot?.status === "PUBLISHED" && !isOpenInvitation(input.text) && !isMoreRequest(input.text)) {
+        const text = input.text;
+        const vector = withDeadline(limits.embed, stop.signal, (signal) => deps.embedQuery(text, { signal, deadlineMs: limits.embed, modelId: snapshot.embedding_model_id ?? undefined })).then((made) => made ?? null, () => null);
+        earlyVector = { text, vector };
+      }
       // The user waits here, so keep the short bound; the same promise is read again after the answer with the long one.
       const early = await within(triagePromise, TRIAGE_DEADLINE_MS);
       // Thanks, greetings, goodbyes and feelings the phrase list missed ("Chúc mẹ ngủ ngon nhé", "Cảm ơn mẹ vì bữa trưa
@@ -753,6 +771,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         })
       : timedLocal("query", () => extractQuery(lookup));
     const embedPromise = timed("embed", 2, "embed", false, async () => {
+      if (earlyVector?.text === lookup) return earlyVector.vector;
       try {
         const vector = await withDeadline(limits.embed, stop.signal, (signal) => deps.embedQuery(lookup, { signal, deadlineMs: limits.embed, modelId: snapshot.embedding_model_id ?? undefined }));
         return vector ?? null;
@@ -1038,6 +1057,23 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         failureName: outcome.failureName ?? null,
       };
     });
+    // Her quote's translation starts beside the judge too, instead of after it: most quotes are kept as written, and the
+    // listener waited 0.6 to 1.3 s more for it. A line the judge drops has its translation stopped unread.
+    const translations = new Map<string, ReturnType<TranslateFn>>();
+    const translateLine = (text: string, contextText: string | undefined): ReturnType<TranslateFn> | null => {
+      const written = sentenceLanguage(text) ?? textLanguage(text);
+      if (!deps.translate || stop.signal.aborted || (written !== "en" && written !== "vi") || written === locale) return null;
+      const started = translations.get(text);
+      if (started) return started;
+      const attempt = deps.translate(
+        { quote: text, target: locale, ...(contextText ? { context: contextText } : {}) },
+        { signal: AbortSignal.any([stop.signal, unread.signal]), deadlineMs: TRANSLATE_DEADLINE_MS },
+      );
+      attempt.catch(() => undefined);
+      translations.set(text, attempt);
+      return attempt;
+    };
+    for (const prop of toJudge) translateLine(prop.text, pack.units.find((unit) => unit.unitId === prop.evidence[0]?.unitId)?.text);
     // The narrator answer needs only the checked propositions, so it starts now, beside the relevance judge and style,
     // instead of after them (ADR 0016 section 10: about 2 to 4 s of wait). It is used only if relevance keeps the same
     // lines and the gap reading is unchanged; otherwise it is aborted and run again on the final lines. No ledger step:
@@ -1223,7 +1259,6 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     // A quote kept in its own language gets a checked, labelled translation under it when one comes back in time.
     if (deps.translate && !stop.signal.aborted) {
       const label = translationCaption(locale);
-      const translateFn = deps.translate;
       // Content lines (not bridges) follow the verified propositions in order, so each can name the story it came from.
       let content = -1;
       const contextFor = presented.lines.map((line, index) => {
@@ -1235,10 +1270,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       await Promise.all(
         presented.lines.map(async (line, index) => {
           if (line.bridge || line.caption?.startsWith(label)) return;
-          const written = sentenceLanguage(line.text) ?? textLanguage(line.text);
-          if ((written !== "en" && written !== "vi") || written === locale) return;
           // The line shows the quote as written, so its own text is what the reader needs translated.
-          const attempt = await translateFn({ quote: line.text, target: locale, ...(contextFor[index] ? { context: contextFor[index] } : {}) }, { signal: stop.signal, deadlineMs: TRANSLATE_DEADLINE_MS }).catch(() => null);
+          const attempt = await translateLine(line.text, contextFor[index])?.catch(() => null);
           if (attempt?.provider) note("quote_translation", attempt.provider, attempt.model);
           if (attempt?.translation) presented.lines[index] = { ...line, caption: `${translationCaption(locale)} ${attempt.translation}` };
         }),
@@ -1308,6 +1341,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     });
   } finally {
     clearInterval(timer);
+    unread.abort();
     // The answer is already saved; a lease Redis cannot take back expires there on its own.
     await deps.leases.release(claim.lease).catch(() => undefined);
   }

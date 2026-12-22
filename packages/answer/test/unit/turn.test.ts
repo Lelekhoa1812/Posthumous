@@ -255,6 +255,96 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(failed.lines?.[0]?.caption ?? "").not.toContain("AI translation");
   });
 
+  it("starts translating her quote while the relevance judge is still reading, and stops one the judge drops (2026-12-23)", async () => {
+    const quote = "Hôm qua, ngày 21 tháng 3 năm 1981, tôi cưới Phạm Đức Hòa tại một hội quán nhỏ ở Footscray.";
+    const evidence = pack([unit({ unitId: "wed", text: quote, language: "vi" })]);
+    const plan = { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: quote, support: [{ unitId: "wed", quote }] })] };
+    const run = async (verdict: "answers" | "unrelated", requestId: string) => {
+      const spy = makeSpyRouter([
+        { payload: plan, provider: "gemini" },
+        { payload: { results: [{ id: "p1", verdict, reason: "x" }], combinedVerdict: verdict === "answers" ? "answers" : "unrelated" }, provider: "gemini" },
+      ]);
+      const seen = { startedBeforeVerdict: false, calls: 0, stopped: false };
+      let started = false;
+      const router = {
+        ...spy.router,
+        complete: async (opts: Parameters<typeof spy.router.complete>[0]) => {
+          if (spy.requests.length === 1) {
+            await new Promise((resolve) => setTimeout(resolve, 30));
+            seen.startedBeforeVerdict = started;
+          }
+          return spy.router.complete(opts);
+        },
+      };
+      await runTurn(
+        {
+          ...makeDeps({ router, evidence }),
+          translate: async (_input, options) => {
+            started = true;
+            seen.calls += 1;
+            options.signal?.addEventListener("abort", () => { seen.stopped = true; });
+            if (verdict === "unrelated") await new Promise((resolve) => setTimeout(resolve, 5_000).unref());
+            return { translation: null, provider: null, model: null };
+          },
+        },
+        { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId, text: "When did you marry Hòa?", locale: "en" },
+      );
+      return seen;
+    };
+    expect(await run("answers", "req-translate-early")).toMatchObject({ startedBeforeVerdict: true, calls: 1 });
+    expect(await run("unrelated", "req-translate-dropped")).toMatchObject({ calls: 1, stopped: true });
+  });
+
+  it("prepares the search while it reads whether a message without a question mark is small talk (2026-12-23)", async () => {
+    const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
+    const order: string[] = [];
+    const looked: string[] = [];
+    await runTurn(
+      {
+        ...makeDeps({ router: makeSpyRouter([]).router, evidence }),
+        embedQuery: async (text) => { order.push("embed"); looked.push(text); return [0.1, 0.2]; },
+        triage: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          order.push("triage");
+          return { concern: null, asks: "past", act: null, provider: "mock", model: "mock" };
+        },
+        plan: async () => ({ plan: null, provider: "nim", model: "test-model" }),
+      },
+      { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-early-embed", text: "tell me what the first cat was called", locale: "en" },
+    );
+    expect(order).toEqual(["embed", "triage"]);
+    expect(looked).toEqual(["tell me what the first cat was called"]);
+  });
+
+  it("asks whether to stop one check at a time, so slow checks do not crowd out the turn (2026-12-23)", async () => {
+    const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
+    const deps = makeDeps({ router: makeSpyRouter([]).router, evidence });
+    let open = 0;
+    let most = 0;
+    let polling = false;
+    await runTurn(
+      {
+        ...deps,
+        run: async (fn) => {
+          if (!polling) return deps.run(fn);
+          open += 1;
+          most = Math.max(most, open);
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          open -= 1;
+          return deps.run(fn);
+        },
+        plan: async () => {
+          polling = true;
+          await new Promise((resolve) => setTimeout(resolve, 1_100));
+          polling = false;
+          return { plan: null, provider: "nim", model: "test-model" };
+        },
+      },
+      { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-poll", text: "What was the first cat called?", locale: "en" },
+    );
+    expect(most).toBe(1);
+  });
+
   it("says the stories could not be searched, not that they say nothing, when no plan comes back", async () => {
     const evidence = pack([unit({ unitId: "cat", text: "Our first cat was a grey kitten we called Mướp." })]);
     const deps = {
