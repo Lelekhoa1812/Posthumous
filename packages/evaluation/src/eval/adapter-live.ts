@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { clarifyQuestion, readChoice, type ChoiceInput, type ClarifyInput, composeAnswer, composeGapLine, composeSocialReply, type ComposeInput, catalogTexts, extractQuery, highRiskSpeech, loadApprovedStyle, retrieve, reviewBlock, runTurn, startConversation, translateQuote, triageTurn, type TurnDeadlines } from "@posthumous/answer";
+import { clarifyQuestion, readChoice, type ChoiceInput, type ClarifyInput, composeAnswer, composeGapLine, composeSocialReply, type ComposeInput, catalogTexts, extractQuery, highRiskSpeech, loadApprovedStyle, PLAN_MS, retrieve, reviewBlock, runTurn, startConversation, translateQuote, triageTurn, type TurnDeadlines } from "@posthumous/answer";
 import { DEFAULT_EMBEDDING_MODEL_ID } from "@posthumous/memory";
 import type { Router } from "@posthumous/router";
 import { MemoryStateStore, ROLE_PLANS, createRouter, scrubKeys, type ProviderLeg } from "@posthumous/router";
@@ -66,10 +66,10 @@ const DIAGNOSTIC: TurnDeadlines = { planMs: 120_000, repairMs: 180_000, entailMs
 /**
  * Product deadlines are the product's own, plus an explicit off-region allowance. Production runs beside the database
  * and the model APIs (cle1, us-east-2). A local run from Australia crosses the Pacific: retrieve takes about 4.3 s
- * (MR-8) and a Flash-Lite plan over a 3,500-token pack takes 3 to 9 s, against a product plan deadline of 2.2 s.
+ * (MR-8) so retrieval and the checks get more time here. The planner does not: it has the live limit.
  * Without the allowance the eval scores distance from the server as abstention.
  * EVAL_OFF_REGION=0 removes every allowance (use it when the run is in region). EVAL_RETRIEVE_MS overrides retrieve and
- * EVAL_PLAN_MS the plan deadline (2200 measures the planner under the shipped deadline).
+ * EVAL_PLAN_MS the plan deadline.
  * EVAL_EMBED_MS the query-embedding deadline (400 measures retrieval under the shipped deadline, where a slow embedder
  * leaves the turn on lexical retrieval only).
  * Stage latency is still recorded per item and judged by the latency gates, which this allowance does not excuse.
@@ -110,7 +110,8 @@ export function productDeadlines(env: NodeJS.ProcessEnv = process.env): TurnDead
   const raw = Number(env.EVAL_RETRIEVE_MS ?? 8_000);
   return {
     retrieveMs: Number.isFinite(raw) && raw > 0 ? raw : 8_000,
-    planMs: positiveMs(env.EVAL_PLAN_MS, 12_000),
+    // The planner gets what a live turn gets (owner decision 2026-12-22); it had 12 s, which hid turns lost to slow planners.
+    planMs: positiveMs(env.EVAL_PLAN_MS, PLAN_MS),
     repairMs: 12_000,
     entailMs: 8_000,
     // Production gives the relevance check 8 s (turn.ts RELEVANCE_MS, owner decision 2026-12-18). EVAL_RELEVANCE_MS=1500 shows the old cost.

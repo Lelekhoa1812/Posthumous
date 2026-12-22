@@ -31,7 +31,7 @@ import { BLOCK_REVIEW_DEADLINE_MS, escalationRoute, SOFT_NEUTRAL_REASONS, social
 import { GAP_DEADLINE_MS, priorSystemLines, SOCIAL_DEADLINE_MS, type Composed } from "./social";
 import { CHOICE_DEADLINE_MS, CLARIFY_DEADLINE_MS, clarifyChoice, type ChoiceInput, type ChoiceResult, type ClarifyInput, type ClarifyResult } from "./clarify";
 import { COMPOSE_CHECK_DEADLINE_MS, COMPOSE_DEADLINE_MS, composeQuotes, personWordFor, type ComposeInput, type ComposeResult } from "./compose";
-import { planAnswer, type PlanAttempt } from "./plan";
+import { PLAN_MS, planAnswer, type PlanAttempt } from "./plan";
 import { extractQuery } from "./query";
 import * as retrieval from "./retrieve/index";
 import { classify, isMedicineDoseRequest, isOpenInvitation } from "./safety";
@@ -65,8 +65,6 @@ import {
   type PriorTurnRow,
 } from "./context";
 
-/** Owner decision 2026-12-04. From a US region the planner takes 2 to 5 s on a full pack; 2.2 s timed out a third of Borman turns (docs/quality/mission-v5.md). */
-const PLAN_MS = 5_000;
 const REPAIR_MS = 4_000;
 const ENTAIL_MS = 900;
 /**

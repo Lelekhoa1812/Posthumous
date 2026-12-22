@@ -60,8 +60,8 @@ export const ROLE_PLANS = {
     hedgeMs: 1_000,
     // NIM queue time for GLM varied 1.7 to 19 s for the same 148-token plan (2026-12-11, two keys racing took the same
     // time, so the queue is shared); lightning answered in 1.3 to 2.4 s but plans poorly (see below). The rescue leg starts 2 s after GLM and its plan is
-    // held: GLM's plan replaces it whenever GLM answers before the deadline, so the weaker plans are used only
-    // when GLM would have timed out.
+    // held: GLM's plan replaces it whenever GLM answers within the hold (PLAN_HOLD_MS), so the weaker plans are used only
+    // when GLM is late.
     rescueMs: 2_000,
     legs: [
       { provider: "gemini", chain: ["gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
@@ -157,6 +157,11 @@ export type RoleCallOptions = Omit<CompleteOptions, "chain" | "provider" | "thin
    * running; it is used only when the first leg fails or the caller's signal aborts. The first leg's reply always wins.
    */
   prefer?: (reply: Reply) => boolean;
+  /**
+   * Hedged roles only. How long after the call a held reply waits for a better leg. Past it the held reply is used, and a
+   * later one is used on arrival. Without it a held reply waits for the whole deadline.
+   */
+  holdMs?: number;
 };
 
 export class RoleExhausted extends RouterError {
@@ -173,7 +178,7 @@ function failsOver(e: unknown): boolean {
 type Cause = { provider: string; error: string };
 
 function callLeg(router: Router, role: RoleName, plan: RolePlan, leg: ProviderLeg, opts: RoleCallOptions, signal: AbortSignal | undefined): Promise<Reply> {
-  const { prefer: _prefer, ...callOpts } = opts;
+  const { prefer: _prefer, holdMs: _holdMs, ...callOpts } = opts;
   return router.complete({
     ...callOpts,
     role,
@@ -205,6 +210,7 @@ async function hedged(router: Router, role: RoleName, plan: RolePlan, hedgeMs: n
     return await new Promise<Reply | null>((resolve, reject) => {
       let settled = false;
       let pending = 0;
+      let holdOver = false;
       const started = new Set<number>();
       const failed = new Set<number>();
       const finish = (fn: () => void) => {
@@ -226,7 +232,7 @@ async function hedged(router: Router, role: RoleName, plan: RolePlan, hedgeMs: n
         callLeg(router, role, plan, legs[idx]!, opts, controllers[idx]!.signal).then(
           (reply) => {
             pending--;
-            if (idx > 0 && opts.prefer && !opts.prefer(reply)) {
+            if (idx > 0 && !holdOver && opts.prefer && !opts.prefer(reply)) {
               if (!held || idx < held.idx) held = { reply, idx };
               settleIfFinal();
               return;
@@ -252,6 +258,12 @@ async function hedged(router: Router, role: RoleName, plan: RolePlan, hedgeMs: n
       if (opts.signal?.aborted) return resolve(null);
       start(0);
       timers.push(setTimeout(() => start(1), hedgeMs));
+      if (opts.holdMs !== undefined) {
+        timers.push(setTimeout(() => {
+          holdOver = true;
+          if (held) finish(() => resolve(held!.reply));
+        }, opts.holdMs));
+      }
     });
   } finally {
     timers.forEach((timer) => clearTimeout(timer));

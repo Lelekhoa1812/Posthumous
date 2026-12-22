@@ -260,6 +260,30 @@ describe("hedged answer roles", () => {
       expect(r.provider).toBe("lightning");
     });
 
+    it("holds a rescue reply only as long as holdMs, while a turn with no reply may still use the whole deadline", async () => {
+      const slow = (glmMs: number, lightMs: number) => delayedRouter({
+        gemini: { ms: 1, result: new Exhausted("429") },
+        [GLM]: { ms: glmMs, result: reply("glm") },
+        [LIGHT]: { ms: lightMs, result: reply("lightning") },
+      });
+      const ask = async (glmMs: number, lightMs: number) => {
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), 600);
+        const t0 = Date.now();
+        const r = await completeRole(slow(glmMs, lightMs).router, "answer_plan", { ...preferFirst, holdMs: 100, signal: ac.signal }, rescuePlan(1_000, 5_000));
+        clearTimeout(timer);
+        return { from: r.provider, ms: Date.now() - t0 };
+      };
+      const ready = await ask(2_000, 5);
+      expect(ready.from).toBe("lightning");
+      expect(ready.ms).toBeGreaterThanOrEqual(95);
+      expect(ready.ms).toBeLessThan(400);
+      const late = await ask(2_000, 200);
+      expect(late.from).toBe("lightning");
+      expect(late.ms).toBeLessThan(500);
+      expect((await ask(40, 5)).from).toBe("glm");
+    });
+
     it("takes the rescue reply at once when the legs above it have failed", async () => {
       const t0 = Date.now();
       const { router, started } = delayedRouter({

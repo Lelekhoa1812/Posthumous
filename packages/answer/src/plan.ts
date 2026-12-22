@@ -50,12 +50,20 @@ export function coercePlan(value: unknown): unknown {
   };
 }
 
+/**
+ * Planner budget, live and in the evals. Owner decision 2026-12-22 (was 5 s, 2026-12-04): with Gemini out of quota and GLM
+ * timing out, two of four plans missed 5 s and the turn said the stories could not be searched.
+ */
+export const PLAN_MS = 8_000;
+/** A backup model's plan waits this long for the better model. Only a turn with no plan at all uses the rest of PLAN_MS. */
+const PLAN_HOLD_MS = 5_000;
+
 export async function planAnswer(
   router: Router,
   input: { question: string; pack: EvidencePack; failures?: PlanFailure[]; context?: string },
   options: { signal?: AbortSignal; deadlineMs?: number } = {},
 ): Promise<PlanAttempt> {
-  const deadlineMs = options.deadlineMs ?? 5_000;
+  const deadlineMs = options.deadlineMs ?? PLAN_MS;
   try {
     const reply = await withDeadline(deadlineMs, options.signal, (signal) => completeTask(router, "answer_planning", {
       messages: [
@@ -69,9 +77,10 @@ export async function planAnswer(
       deadlineMs,
       signal,
       // The hedge leg is a faster, weaker model. Its plan is held while the first leg is still running and used only if the
-      // first leg fails or the deadline passes (measured from a US region: letting the hedge win raised unsupported lines
+      // first leg fails or the hold passes (measured from a US region: letting the hedge win raised unsupported lines
       // from 5 to 14 of about 70 and cost three abstention items).
       prefer: () => false,
+      holdMs: PLAN_HOLD_MS,
     }));
     const parsed = AnswerPlanSchema.safeParse(coercePlan(readModelJson(reply)));
     return { plan: parsed.success ? parsed.data : null, provider: reply.provider, model: reply.model };

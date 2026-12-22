@@ -1,5 +1,6 @@
 import {
   EMBED_MS,
+  PLAN_MS,
   ConversationUnavailable,
   classify,
   extractQuery,
@@ -1723,8 +1724,6 @@ export async function transcribeTalk(
 }
 
 
-/** Planner budget for a speculation. Matches the turn's planner cap. */
-const SPECULATIVE_PLAN_MS = 5_000;
 
 /**
  * Speculative retrieval (`T7`) plus speculative planning (owner decision 2026-12-09). After the warm pack is
@@ -1746,7 +1745,7 @@ export async function speculateTalkTurn(
       const planInput = { question: warm.text, pack: warm.pack, context };
       const router = talkRouter();
       const pending = startSpeculativePlan({ accountId: warm.accountId, sessionId: warm.sessionId }, planInput, (signal) =>
-        planAnswer(router, planInput, { signal, deadlineMs: SPECULATIVE_PLAN_MS }),
+        planAnswer(router, planInput, { signal, deadlineMs: PLAN_MS }),
       );
       opts?.keepAlive?.(pending);
     },

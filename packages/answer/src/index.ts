@@ -3,7 +3,7 @@ export * from "./retrieve/index";
 export { classify, isHighRiskTopic, isOpenInvitation } from "./safety";
 export { extractQuery } from "./query";
 export { PLANNER_PROMPT, ENTAILMENT_PROMPT, STYLE_PROMPT, fenceData, plannerUserText } from "./prompts";
-export { planAnswer, coercePlan, type PlanAttempt } from "./plan";
+export { PLAN_MS, planAnswer, coercePlan, type PlanAttempt } from "./plan";
 export { relativeRequest } from "./anchors";
 export { checkProposition, verifyPlan, applyEntailment, entailParaphrases, failureCodes } from "./verify";
 export { composeStyle, templateLine, driftReasons, addressAllowed, signatureAllowed, presentLines } from "./style";
