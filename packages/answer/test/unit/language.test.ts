@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { chooseAnswerLanguage, evidenceLanguages, isTranslatedProposition, languageCaption, textLanguage } from "../../src/language";
+import { chooseAnswerLanguage, evidenceLanguages, isTranslatedProposition, languageCaption, sentenceLanguage, textLanguage } from "../../src/language";
 import { pack, unit } from "./pack";
+
+describe("sentenceLanguage", () => {
+  it("reads the sentence, not the Vietnamese names in it", () => {
+    for (const text of ["Tell me about the 2006 solo trip back to Huế", "What did Mum do in Đà Lạt?", "Who is chị Mai?", "What does thương mean?", "In July 2006 Bà Linh went back to Huế alone."]) expect(sentenceLanguage(text), text).toBe("en");
+    for (const text of ["Mẹ sinh năm nào?", "Mum mặc áo gì?", "Kể về trip Đà Lạt đi", "Mẹ mở tiệm ở đường Bell Street năm nào?", "cái đầu đi", "Bà Linh về Huế một mình vào tháng 7 năm 2006."]) expect(sentenceLanguage(text), text).toBe("vi");
+    // A bare name, or Vietnamese typed without accents, says nothing for certain: the caller keeps the room's language.
+    for (const text of ["Huế", "Đà Lạt?", "Bà Linh?", "me sinh nam nao", "Bell Street", ""]) expect(sentenceLanguage(text), text).toBeNull();
+  });
+});
 
 describe("listener language", () => {
   it("answers in the listener language when the person used it", () => {

@@ -92,7 +92,8 @@ describe("composeProblems", () => {
     expect(ok("Sau khi cưới Hòa năm 1981, Mai Linh sinh con trai năm 1982.")).toEqual([]);
     expect(ok("Sau khi cưới Hòa năm 1982, Mai Linh sinh con trai năm 1981.")).toContain("unverified_order");
     expect(ok("Mai Linh cưới Hòa trước, năm 1981; con trai ra đời năm 1982.")).toEqual([]);
-    expect(ok("Mai Linh married Hòa on 21 March 1981, before her son was born on 4 May 1982.")).toEqual([]);
+    const english = { sentences: [{ text: "Mai Linh married Hòa on 21 March 1981, before her son was born on 4 May 1982.", cites: ["p1", "p2"] }] };
+    expect(composeProblems({ ...good, ...english }, { ...input, locale: "en" })).toEqual([]);
     // "trước nhà" is a place ("in front of the house"), also next to a year; "trước khi" stays an order.
     const lemon: ComposeInput = { ...input, quotes: [{ id: "p1", text: "Cây chanh trước nhà mẹ trồng năm 1995, năm ba con vào lớp một.", byPerson: true, teller: null, source: null }] };
     const one = (text: string) => composeProblems({ sentences: [{ text, cites: ["p1"] }], unknown: null, quoteId: "p1" }, lemon);
@@ -177,6 +178,20 @@ describe("composeAnswer", () => {
     const result = await composeAnswer(ok.router, input);
     expect(result.answer?.sentences.map((sentence) => sentence.text)).toEqual(["Mai Linh cưới Hòa năm 1981.", "Con trai ra đời năm 1982."]);
     expect(ok.calls[1]).toContain("c2");
+  });
+});
+
+describe("narrator language", () => {
+  it("refuses a sentence in the other language, whatever names it holds", () => {
+    const quotes = [{ id: "p1", text: "Tháng 7 năm 2006 tôi về Huế một mình.", byPerson: true, teller: null, source: "" }];
+    const base: ComposeInput = { ...input, question: "Tell me about the 2006 trip to Huế", personWord: "Bà Linh", knownNames: ["Bà Linh"], quotes };
+    const draft = (text: string): ComposedAnswer => ({ sentences: [{ text, cites: ["p1"] }], unknown: null, quoteId: null });
+    const vi = "Bà Linh về Huế một mình vào tháng 7 năm 2006.";
+    const en = "Bà Linh went back to Huế alone in July 2006.";
+    expect(composeProblems(draft(vi), { ...base, locale: "en" })).toContain("wrong_language");
+    expect(composeProblems(draft(en), { ...base, locale: "en" })).not.toContain("wrong_language");
+    expect(composeProblems(draft(vi), { ...base, locale: "vi" })).not.toContain("wrong_language");
+    expect(composeProblems(draft(en), { ...base, locale: "vi" })).toContain("wrong_language");
   });
 });
 

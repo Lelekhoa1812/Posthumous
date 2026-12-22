@@ -26,7 +26,7 @@ export {
   type PriorTurn,
   type PriorTurnRow,
 } from "./context";
-export { chooseAnswerLanguage, textLanguage, isTranslatedProposition, quoteCaption } from "./language";
+export { chooseAnswerLanguage, sentenceLanguage, textLanguage, isTranslatedProposition, quoteCaption } from "./language";
 export { planVoice, highRiskSpeech, questionReachesSpeak, exceedsSpokenCap, splitBreathGroups } from "./voice";
 export { renderQuote, hasDeixis, kinLabel, formatSourceDate, termConflicts } from "./frames";
 export { BLOCK_REVIEW_DEADLINE_MS, reviewBlock, TRIAGE_DEADLINE_MS, TRIAGE_LATE_DEADLINE_MS, TRIAGE_PROMPT, triageTurn, triageUserText, type BlockReviewFn, type TriageAttempt, type TriageConcern, type TriageFn } from "./triage";

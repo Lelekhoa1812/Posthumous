@@ -25,7 +25,7 @@ import { retrieveWithEmbedFallback } from "./embed-guard";
 import { answerEnvelope, appendNarrator, clarifyEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
 import { groundFacts } from "./ground";
 import { applyRelevance, isTagQuestion, checkRelevance, questionTouchesTexts } from "./relevance";
-import { chooseAnswerLanguage, evidenceLanguages, languageCaption, textLanguage } from "./language";
+import { chooseAnswerLanguage, evidenceLanguages, languageCaption, sentenceLanguage, textLanguage } from "./language";
 import { TRANSLATE_DEADLINE_MS, type TranslateFn } from "./translate";
 import { BLOCK_REVIEW_DEADLINE_MS, escalationRoute, SOFT_NEUTRAL_REASONS, socialReason, TRIAGE_DEADLINE_MS, TRIAGE_LATE_DEADLINE_MS, type BlockReviewFn, type TriageAttempt, type TriageFn } from "./triage";
 import { GAP_DEADLINE_MS, priorSystemLines, SOCIAL_DEADLINE_MS, type Composed } from "./social";
@@ -305,9 +305,10 @@ export async function startConversation(
   });
 }
 
-/** Vietnamese marks mean Vietnamese; otherwise the room's locale. Used to pick a planning template (audit B9). */
+/** The language the listener wrote in; the room's when the text does not say. An English question may hold "Đà Lạt". */
 function spokenLocale(text: string, locale: Locale): Locale {
-  if (/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/iu.test(text)) return "vi";
+  const written = sentenceLanguage(text);
+  if (written) return written;
   if (/^[\x00-\x7f]*$/.test(text) && /\b(tell|what|more|story|another|anything|something|ask|go on|keep going|else|then)\b/i.test(text)) return "en";
   return locale;
 }
@@ -1043,8 +1044,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
           {
             question,
             earlierQuestion,
-            // The narrator speaks the listener's language; a quote kept in its own language keeps its own caption.
-            locale,
+            // The narrator speaks the language the listener wrote in; a quote kept in its own language keeps its own caption.
+            locale: askLocale,
             personWord,
             knownNames: [subjectName ?? "", personWord],
             gap: gapFlag,
@@ -1225,7 +1226,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       await Promise.all(
         presented.lines.map(async (line, index) => {
           if (line.bridge || line.caption?.startsWith(label)) return;
-          const written = textLanguage(line.text);
+          const written = sentenceLanguage(line.text) ?? textLanguage(line.text);
           if ((written !== "en" && written !== "vi") || written === locale) return;
           // The line shows the quote as written, so its own text is what the reader needs translated.
           const attempt = await translateFn({ quote: line.text, target: locale, ...(contextFor[index] ? { context: contextFor[index] } : {}) }, { signal: stop.signal, deadlineMs: TRANSLATE_DEADLINE_MS }).catch(() => null);

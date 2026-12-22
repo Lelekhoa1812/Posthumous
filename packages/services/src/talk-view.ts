@@ -1,4 +1,4 @@
-import { textLanguage, type OutputLine } from "@posthumous/answer";
+import { sentenceLanguage, textLanguage, type OutputLine } from "@posthumous/answer";
 import {
   TalkAnswerViewSchema,
   TalkOriginalClipSchema,
@@ -187,7 +187,7 @@ export function storyCitationKey(ref: { segmentId: string; charStart?: number; c
 }
 
 export function lineLanguage(text: string, locale: "en" | "vi"): "en" | "vi" {
-  const detected = textLanguage(text);
+  const detected = sentenceLanguage(text) ?? textLanguage(text);
   return detected === "en" || detected === "vi" ? detected : locale;
 }
 

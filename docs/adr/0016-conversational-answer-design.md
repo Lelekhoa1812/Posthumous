@@ -189,5 +189,14 @@ a choice is handled as a new message. The intent reading (thanks, goodbye, distr
 Live benches (invented stories): ask or answer 16/16, intent of a reply 16/16, choice of story 14/14.
 
 **Known limits.** Straight after an answer that told both stories, "the second one" is asked back rather than understood.
-The Vietnamese wording has not been read by a native speaker. The evals still give the planner 12 s and the embedding 8 s,
-more than a live turn has (5 s and 2.5 s), so they overstate how well a slow day goes.
+The Vietnamese wording has not been read by a native speaker. The evals give the question's embedding 8 s and the repair
+plan 12 s, more than a live turn has (2.5 s and 4 s), so they overstate how well a slow day goes.
+
+**Planner limit (owner decision 2026-12-22).** 8 s, live and in the evals; it was 5 s live and 12 s in the evals. A backup
+model's plan waits at most 5 s for the better model, so the extra 3 s is spent only by a turn that has no plan at all.
+
+**Language of the reply (fixed 2026-12-22).** The narrator, the "not found" lines and the ask-backs use the language the
+listener wrote in, else the room's. Two faults broke this in the live room: any accented letter made a question
+"Vietnamese" ("What did Mum do in Đà Lạt?"), and a narrator asked for English could still write Vietnamese when the word
+for her was "Bà Linh". Names no longer count, the request names the language in full, and a draft in the wrong language is
+refused. Bench `compose-language.ts` (12 drafts): 10 right before, with 2 wrong ones shown; 12 right after.

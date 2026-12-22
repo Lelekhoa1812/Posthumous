@@ -11,6 +11,21 @@ function stripCapitalNameMarks(input: string): string {
   return input.replace(/\b\p{Lu}[\p{L}'’.-]+\b/gu, (word) => word.normalize("NFD").replace(/\p{M}/gu, ""));
 }
 
+// English function words that are not also Vietnamese words typed without accents (me, do, to, an, so and the like are left out).
+const EN_FUNCTION = new Set("who what when where why how which is was were are did does the about of and she her he his with tell that this from for have had they it went back family trip".split(" "));
+
+/**
+ * The language a question or narrator sentence is written in, or null when it does not say (a bare name, Vietnamese typed
+ * without accents). Capitalised words are left out, because an English sentence may hold "Huế" or "Bà Linh".
+ */
+export function sentenceLanguage(input: string): Locale | null {
+  const words = input.normalize("NFC").split(/[^\p{L}'’]+/u).filter(Boolean);
+  const vi = words.filter((word) => !/^\p{Lu}/u.test(word) && /[^\x00-\x7f'’]/.test(word)).length;
+  const en = words.filter((word) => EN_FUNCTION.has(word.toLowerCase())).length;
+  if (vi === 0 && en === 0) return null;
+  return vi >= en ? "vi" : "en";
+}
+
 /** Coarse language of a span. Mixed text is not treated as a translation of itself. */
 export function textLanguage(input: string): TextLanguage {
   const folded = fold(input);
