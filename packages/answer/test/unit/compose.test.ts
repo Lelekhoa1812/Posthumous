@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { composeAnswer, composeProblems, composeQuotes, personWordFor, type ComposeInput, type ComposedAnswer } from "../../src/compose";
+import { composeAnswer, composeProblems, composeQuotes, personWordFor, type ComposeInput, type ComposedAnswer, withoutShown } from "../../src/compose";
 import type { VerifiedProposition } from "../../src/types";
 import { pack, unit } from "./pack";
 
@@ -275,3 +275,17 @@ describe("a negation the quote does not spell out", () => {
     expect((await composeAnswer(mock.router, alone)).answer?.sentences.map((item) => item.text)).toEqual(lines.slice(0, 2));
   });
 });
+
+describe("sentences already on screen (2026-12-23)", () => {
+  const shown = ["Hè năm 1994, cả nhà lên Đà Lạt bốn ngày, trời lạnh, thằng út ho suốt mà ai cũng vui."];
+  const sentence = (text: string) => ({ text, cites: ["p1"] });
+
+  it("drops a repeat and keeps what is new or says the opposite", () => {
+    const kept = withoutShown(
+      [sentence("Hè năm 1994 cả nhà lên Đà Lạt bốn ngày."), sentence("Mẹ có mua một cái khăn len màu nâu ở đó."), sentence("Trời không lạnh.")],
+      shown,
+    );
+    expect(kept.map((item) => item.text)).toEqual(["Mẹ có mua một cái khăn len màu nâu ở đó.", "Trời không lạnh."]);
+  });
+});
+

@@ -670,6 +670,11 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     );
     expect(await noDraft.narrator).toEqual({ amendment: null, code: "new_name" });
 
+    // A narrator sentence that only says her line again is not added under it (local room, 2026-12-23).
+    const echo = async () => ({ answer: { sentences: [{ text: "Our first cat was a grey kitten.", cites: ["p1"] }], unknown: null, quoteId: null }, provider: "mock", model: "mock" });
+    const restated = await runTurn({ ...makeDeps({ router: judge().router, evidence }), plan: answerPlan, compose: echo, deferCompose: true }, { ...input, requestId: "req-compose-restated" });
+    expect(await restated.narrator).toEqual({ amendment: null, code: "restated" });
+
     const failed = async () => ({ answer: null, provider: "mock", model: "mock", rejected: ["new_name"] });
     const framed = await runTurn({ ...makeDeps({ router: judge().router, evidence }), plan: answerPlan, compose: failed }, { ...input, requestId: "req-compose-fail" });
     expect(framed.envelope.outcome).toBe("ANSWER");

@@ -47,6 +47,7 @@ import { TurnFeedback } from "./turn-feedback";
 import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
 import { useThinkingCue } from "./use-thinking-cue";
+import { cueLocale } from "@/lib/talk/cue-language";
 import { useSilenceNudge } from "./use-silence-nudge";
 import { useBreakOffer } from "./use-break-offer";
 import { storedChoice } from "@/lib/talk/stored-choice";
@@ -2238,7 +2239,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     setIssue(null);
     setNote("");
     setPhase("thinking");
-    cue.begin();
+    cue.begin(cueLocale(question, locale));
     setExchanges((rows) => {
       // The joined question replaces the half it continues, so the room shows one question, not a cancelled one.
       const prev = options.supersedes ? rows.filter((item) => item.requestId !== options.supersedes) : rows;

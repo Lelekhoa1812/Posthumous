@@ -278,3 +278,25 @@ Side by side on ten questions the time without distance did not change measurabl
 | --- | --- | --- | --- | --- | --- |
 | glm-5.3-flash | 26 | 2 | 1 | 1 | 2.3 s |
 | qwen4-35b | 17 | 3 | 8 | 2 | 3.4 s |
+
+## 16. A faster second look, and a second thinking phrase (2026-12-23)
+
+**The second look.** When the planner finds nothing in a pack that touches the question, a second reading runs before
+the listener is told "not found". In the last full Vietnamese run it ran on 54 of 80 unanswerable questions and changed
+4 of them, and on answerable ones it rescued 7 of 9. It now goes to nemotron-super first (role `answer_recheck`), with
+GLM behind it, and keeps the same hint. On 57 such questions: nemotron-super found 4 of 8, spoke once where nothing was
+there, p50 0.9 s and p90 3.7 s; GLM found 4, returned no plan 8 times, p50 4.3 s and p90 7.3 s
+(`bench/planner-models.ts --recheck`). Also measured and not changed: GLM is already at its fastest reasoning setting
+("none" and "minimal" made it reason more), and the two other new NIM models timed out.
+
+**A second phrase.** People add another "let me think" when recall takes longer. If no answer has started 4.5 s after
+the question, one more phrase from the fixed list is spoken (owner approval 2026-12-23). It never starts over the first
+one: when the first clip arrives late, the second waits for it and leaves 2 s of quiet. Both phrases now follow the
+language of the question, not of the screen.
+
+**A repeat removed.** Her line is shown before the narrator is drafted (§12), and narrator sentences added under it were
+not checked against it, so a reply could say the same thing twice. A sentence that only repeats a line already shown is
+now dropped.
+
+**Not measured.** None of this has been timed on the live site. In the local room each phrase clip took 6 to 10 s to
+arrive, mostly database distance from this computer; the clips are cached per voice on the server.

@@ -225,9 +225,26 @@ function splitDraft(sentences: readonly ComposedSentence[]): ComposedSentence[] 
 
 const LINK_WORDS = new Set(["vao", "o", "tai", "luc", "in", "on", "at", "the", "a"]);
 
+/**
+ * Leaves out narrator sentences that only say again what a line already on screen says. In the talk room her line is out
+ * before the narrator is drafted, so it cannot be taken back: the repeat is dropped instead (local room, 2026-12-23:
+ * "Hè năm 1994 cả nhà lên Đà Lạt bốn ngày." under her own line that opens with the same words).
+ */
+export function withoutShown(sentences: readonly ComposedSentence[], shown: readonly string[]): ComposedSentence[] {
+  const said = shown.map((text) => ({ words: foldedWords(text), negators: negatorCount(text) }));
+  return sentences.filter((item) => {
+    const words = [...foldedWords(item.text)];
+    return !said.some((line) => negatorCount(item.text) <= line.negators && words.every((word) => line.words.has(word)));
+  });
+}
+
+function foldedWords(text: string): Set<string> {
+  return new Set(fold(text).split(/[^a-z0-9]+/).filter((word) => word && !LINK_WORDS.has(word)));
+}
+
 /** Leaves out a sentence that only repeats part of another ("Mẹ về Huế năm 2006." beside "Mẹ về Huế một mình năm 2006."). */
 function dropRestated(sentences: readonly ComposedSentence[]): ComposedSentence[] {
-  const words = sentences.map((item) => new Set(fold(item.text).split(/[^a-z0-9]+/).filter((word) => word && !LINK_WORDS.has(word))));
+  const words = sentences.map((item) => foldedWords(item.text));
   return sentences.filter((item, index) => !sentences.some((other, at) => {
     if (at === index || words[index]!.size > words[at]!.size || (words[index]!.size === words[at]!.size && at > index)) return false;
     return negatorCount(item.text) === negatorCount(other.text) && [...words[index]!].every((word) => words[at]!.has(word));

@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react";
 
 /** A silence this long before any answer audio gets a short spoken cue. Shorter feels like interrupting; longer feels like a dead line. */
 export const THINKING_CUE_AFTER_MS = 700;
+/** Still no answer this long after the question: one more cue, as a person does when recalling takes longer (2026-12-23). */
+export const SECOND_CUE_AFTER_MS = 4500;
+/** The quiet left after the first cue ends, when its audio came late, before the second one follows. */
+export const SECOND_CUE_GAP_MS = 2000;
 /** The catalogue holds 6 cues per language (`packages/answer/src/templates.ts`). Non-repeating shuffled bag avoids back-to-back repeats. */
 export const CUE_COUNT = 6;
 /** Smooth fade-out duration when answer audio arrives while a thinking cue is already playing (ms). */
@@ -21,7 +25,7 @@ export type ThinkingCue = {
   /** True while cue audio is actively playing, until it ends, errors or is stopped. */
   playing: boolean;
   /** A turn was sent. Starts the wait; the cue plays only if nothing has answered after THINKING_CUE_AFTER_MS. */
-  begin: () => void;
+  begin: (spoken?: "en" | "vi") => void;
   /** The answer is in. Cancels a cue not yet started and resolves once a playing cue has ended. */
   settle: () => Promise<void>;
   /** Lowers or restores the cue's volume while a possible interruption is being confirmed. */
@@ -47,6 +51,10 @@ export function useThinkingCue(input: {
   const mounted = useRef(true);
   const player = useRef<HTMLAudioElement | null>(null);
   const timer = useRef<number | null>(null);
+  const secondTimer = useRef<number | null>(null);
+  /** Token of the run whose cue is being fetched or played, so the second cue never starts on top of the first. */
+  const busy = useRef<number | null>(null);
+  const cueEndedAt = useRef(0);
   const ramp = useRef<number | null>(null);
   const token = useRef(0);
   /** Token of the begin() run that currently owns `player.current`, or null when unclaimed/stopped. */
@@ -78,6 +86,13 @@ export function useThinkingCue(input: {
     const chosen = cueBag.current.shift()!;
     lastCue.current = chosen;
     return chosen;
+  }
+
+  function cancelSecond() {
+    if (secondTimer.current !== null) {
+      window.clearTimeout(secondTimer.current);
+      secondTimer.current = null;
+    }
   }
 
   function cancelRamp() {
@@ -130,6 +145,7 @@ export function useThinkingCue(input: {
     return () => {
       mounted.current = false;
       token.current += 1;
+      if (secondTimer.current !== null) window.clearTimeout(secondTimer.current);
       activeOwnerToken.current = null;
       if (timer.current !== null) {
         window.clearTimeout(timer.current);
@@ -156,6 +172,10 @@ export function useThinkingCue(input: {
   useEffect(() => {
     token.current += 1;
     activeOwnerToken.current = null;
+    if (secondTimer.current !== null) {
+      window.clearTimeout(secondTimer.current);
+      secondTimer.current = null;
+    }
     if (timer.current !== null) {
       window.clearTimeout(timer.current);
       timer.current = null;
@@ -176,13 +196,13 @@ export function useThinkingCue(input: {
     lastCue.current = null;
   }, [sessionId, locale]);
 
-  function clipFor(cue: number): Promise<string | null> {
-    const key = `${sessionId}:${locale}:${cue}`;
+  function clipFor(cue: number, spoken: "en" | "vi"): Promise<string | null> {
+    const key = `${sessionId}:${spoken}:${cue}`;
     const known = clips.current.get(key);
     if (known) return known;
     const pending = (async (): Promise<string | null> => {
       try {
-        const response = await fetch(`/api/v1/talk/${sessionId}/cue?locale=${locale}&cue=${cue}`);
+        const response = await fetch(`/api/v1/talk/${sessionId}/cue?locale=${spoken}&cue=${cue}`);
         if (!response.ok) {
           clips.current.delete(key);
           return null;
@@ -206,6 +226,7 @@ export function useThinkingCue(input: {
 
   function stop() {
     token.current += 1;
+    cancelSecond();
     activeOwnerToken.current = null;
     if (timer.current !== null) {
       window.clearTimeout(timer.current);
@@ -247,16 +268,16 @@ export function useThinkingCue(input: {
     }
   }
 
-  function begin() {
+  function begin(spoken: "en" | "vi" = locale) {
     stop();
     if (!sessionId || !wanted()) return;
     const mine = token.current;
     const cue = nextCueIndex();
     // Fetch now so the clip is ready by the time the wait is up.
-    const clip = clipFor(cue);
-    timer.current = window.setTimeout(() => {
-      timer.current = null;
-      void (async () => {
+    const clip = clipFor(cue, spoken);
+    const play = async (clip: Promise<string | null>) => {
+      busy.current = mine;
+      try {
         const url = await clip;
         if (!url || !mounted.current || mine !== token.current || !wanted()) return;
         if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
@@ -337,11 +358,34 @@ export function useThinkingCue(input: {
         finish.current = done;
         safeSetPlaying(true);
         await ended;
-      })();
+      } finally {
+        if (busy.current === mine) {
+          busy.current = null;
+          cueEndedAt.current = Date.now();
+        }
+      }
+    };
+    timer.current = window.setTimeout(() => {
+      timer.current = null;
+      void play(clip);
     }, THINKING_CUE_AFTER_MS);
+    // A first cue whose audio arrived late is still being said: wait for it, then leave a short quiet.
+    const second = (delay: number) => {
+      secondTimer.current = window.setTimeout(() => {
+        secondTimer.current = null;
+        if (mine !== token.current || !wanted()) return;
+        const quiet = Date.now() - cueEndedAt.current;
+        if (busy.current === mine) second(500);
+        else if (quiet < SECOND_CUE_GAP_MS) second(SECOND_CUE_GAP_MS - quiet);
+        // Fetched only now: most answers arrive before this, and then no second clip is ever made.
+        else void play(clipFor(nextCueIndex(), spoken));
+      }, delay);
+    };
+    second(SECOND_CUE_AFTER_MS);
   }
 
   function settle(): Promise<void> {
+    cancelSecond();
     if (timer.current !== null) {
       // Not started yet: the answer beat the wait. Nothing to play.
       stop();

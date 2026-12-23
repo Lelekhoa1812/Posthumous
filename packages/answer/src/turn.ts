@@ -30,7 +30,7 @@ import { TRANSLATE_DEADLINE_MS, type TranslateFn } from "./translate";
 import { BLOCK_REVIEW_DEADLINE_MS, escalationRoute, SOFT_NEUTRAL_REASONS, socialReason, TRIAGE_DEADLINE_MS, TRIAGE_LATE_DEADLINE_MS, type BlockReviewFn, type TriageAttempt, type TriageFn } from "./triage";
 import { GAP_DEADLINE_MS, priorSystemLines, SOCIAL_DEADLINE_MS, type Composed } from "./social";
 import { CHOICE_DEADLINE_MS, CLARIFY_DEADLINE_MS, clarifyChoice, type ChoiceInput, type ChoiceResult, type ClarifyInput, type ClarifyResult } from "./clarify";
-import { COMPOSE_CHECK_DEADLINE_MS, COMPOSE_DEADLINE_MS, COMPOSE_DEFERRED, composeQuotes, personWordFor, type ComposeInput, type ComposeResult } from "./compose";
+import { COMPOSE_CHECK_DEADLINE_MS, COMPOSE_DEADLINE_MS, COMPOSE_DEFERRED, composeQuotes, personWordFor, withoutShown, type ComposeInput, type ComposeResult } from "./compose";
 import { PLAN_MS, planAnswer, type PlanAttempt } from "./plan";
 import { extractQuery } from "./query";
 import * as retrieval from "./retrieve/index";
@@ -1320,7 +1320,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
           .then((composed): NarratorOutcome => {
             if (stop.signal.aborted) return { amendment: null, code: "aborted" };
             if (!composed?.answer) return { amendment: null, code: composed?.rejected?.length ? composed.rejected.join(",") : "none" };
-            const { lead, output } = leadOf(composed.answer);
+            const fresh = withoutShown(composed.answer.sentences, envelope.utterances.map((item) => item.text));
+            if (fresh.length === 0) return { amendment: null, code: "restated" };
+            const { lead, output } = leadOf({ ...composed.answer, sentences: fresh });
             const amended = appendNarrator(envelope, pack, lead);
             return amended ? { amendment: { envelope: amended, lines: output, label: "ok" }, code: "ok" } : { amendment: null, code: "invalid" };
           })

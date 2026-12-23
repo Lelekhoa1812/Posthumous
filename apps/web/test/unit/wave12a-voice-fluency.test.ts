@@ -298,7 +298,8 @@ import {
   SCRIBE_RECONNECT_DELAY_MS,
   useHandsFree,
 } from "../../src/components/talk/use-hands-free";
-import { CUE_COUNT, CUE_SETTLE_FADE_MS, THINKING_CUE_AFTER_MS, useThinkingCue } from "../../src/components/talk/use-thinking-cue";
+import { cueLocale } from "../../src/lib/talk/cue-language";
+import { CUE_COUNT, CUE_SETTLE_FADE_MS, SECOND_CUE_AFTER_MS, SECOND_CUE_GAP_MS, THINKING_CUE_AFTER_MS, useThinkingCue } from "../../src/components/talk/use-thinking-cue";
 import { POST as postTalkTurn } from "../../src/app/api/v1/talk/[sessionId]/turns/route";
 
 function makeLine(voice: "SPEAK" | "TEXT_ONLY", text = "sample"): TalkLine {
@@ -685,6 +686,90 @@ describe("Wave 12A — useThinkingCue pending-play() abort and AudioContext resu
     expect(audio.paused).toBe(false);
     expect(hook.current.playing).toBe(true);
 
+    hook.unmount();
+  });
+
+  const cueFetches = () => (globalThis.fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((call) => String(call[0]));
+  const finishCue = async (audio: MockAudioElement) => {
+    audio.resolvePlay(0);
+    await flushMicrotasks(8);
+    for (const listener of [...(audio.listeners.get("ended") ?? [])]) listener();
+    await flushMicrotasks(8);
+  };
+
+  it("says one more cue when the answer is still not there, with a different phrase", async () => {
+    const hook = mountHook(useThinkingCue, { sessionId: "sess-late", locale: "vi" as const, wanted: () => true });
+
+    hook.current.begin();
+    await vi.advanceTimersByTimeAsync(THINKING_CUE_AFTER_MS);
+    await flushMicrotasks(12);
+    await finishCue(mockAudios[0]!);
+    expect(cueFetches()).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(SECOND_CUE_AFTER_MS - THINKING_CUE_AFTER_MS);
+    await flushMicrotasks(12);
+    expect(mockAudios[0]!.playCalls).toBe(2);
+    expect(cueFetches()).toHaveLength(2);
+    expect(cueFetches()[1]).not.toBe(cueFetches()[0]);
+
+    await vi.advanceTimersByTimeAsync(SECOND_CUE_AFTER_MS * 3);
+    await flushMicrotasks(12);
+    expect(cueFetches()).toHaveLength(2);
+    hook.unmount();
+  });
+
+  it("makes no second clip when the answer arrives first, or when the turn is stopped", async () => {
+    const hook = mountHook(useThinkingCue, { sessionId: "sess-quick", locale: "en" as const, wanted: () => true });
+
+    hook.current.begin();
+    await vi.advanceTimersByTimeAsync(THINKING_CUE_AFTER_MS);
+    await flushMicrotasks(12);
+    await finishCue(mockAudios[0]!);
+    await hook.current.settle();
+    await vi.advanceTimersByTimeAsync(SECOND_CUE_AFTER_MS * 2);
+    expect(cueFetches()).toHaveLength(1);
+
+    hook.current.begin();
+    hook.current.stop();
+    await vi.advanceTimersByTimeAsync(SECOND_CUE_AFTER_MS * 2);
+    expect(mockAudios[0]!.playCalls).toBe(1);
+    hook.unmount();
+  });
+
+  it("follows a first cue whose audio came late, after a short quiet", async () => {
+    const hook = mountHook(useThinkingCue, { sessionId: "sess-slow", locale: "en" as const, wanted: () => true });
+
+    hook.current.begin("vi");
+    await vi.advanceTimersByTimeAsync(SECOND_CUE_AFTER_MS + 1500);
+    await flushMicrotasks(12);
+    await finishCue(mockAudios[0]!);
+    await vi.advanceTimersByTimeAsync(SECOND_CUE_GAP_MS - 600);
+    expect(mockAudios[0]!.playCalls).toBe(1);
+    await vi.advanceTimersByTimeAsync(1200);
+    await flushMicrotasks(12);
+    expect(mockAudios[0]!.playCalls).toBe(2);
+    // Both clips are in the language of the question, not of the screen.
+    expect(cueFetches().every((url) => url.includes("locale=vi"))).toBe(true);
+    hook.current.stop();
+    hook.unmount();
+  });
+
+  it("reads the language of the question for the cue", () => {
+    expect(cueLocale("Mẹ kể con nghe chuyến đi Đà Lạt đi", "en")).toBe("vi");
+    expect(cueLocale("When did she move to Huế?", "vi")).toBe("en");
+    expect(cueLocale("Cay chanh tuoi ngay nao", "vi")).toBe("vi");
+    expect(cueLocale("Me sinh nam nao", "en")).toBe("en");
+  });
+
+  it("never starts the second cue over a first cue that is still playing", async () => {
+    const hook = mountHook(useThinkingCue, { sessionId: "sess-long", locale: "en" as const, wanted: () => true });
+
+    hook.current.begin();
+    await vi.advanceTimersByTimeAsync(SECOND_CUE_AFTER_MS + 100);
+    await flushMicrotasks(12);
+    expect(mockAudios[0]!.playCalls).toBe(1);
+    expect(cueFetches()).toHaveLength(1);
+    await hook.current.stop();
     hook.unmount();
   });
 
