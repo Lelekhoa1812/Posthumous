@@ -683,7 +683,9 @@ export interface Sessions {
   expires_at: Timestamp;
   generation_id: Generated<number>;
   id: Generated<string>;
+  keeper_notice: Generated<boolean>;
   policy_epoch: Int8;
+  remember: Generated<boolean>;
   requested_mode: string;
   snapshot_id: string | null;
   state: Generated<string>;
@@ -823,6 +825,7 @@ export interface Turns {
   response_class: string | null;
   seq: number;
   session_id: string;
+  shown_to_keeper: Generated<boolean>;
   speech: Json | null;
   stage_timings: Generated<Json>;
   state: Generated<string>;

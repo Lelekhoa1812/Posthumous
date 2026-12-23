@@ -28,6 +28,8 @@ export type EffectiveMode = Mode | "NEUTRAL";
 export async function openSession(tx: Tx, input: {
   workspaceId: string; subjectId: string; viewerId: string; snapshotId?: string | null;
   requestedMode: Mode; effectiveMode: EffectiveMode; ttlMinutes: number;
+  /** The listener is shown that unanswered and flagged questions may reach the keeper. */
+  keeperNotice?: boolean;
 }) {
   const epoch = await lockEpoch(tx, input.subjectId);
   return tx.insertInto("sessions").values({
@@ -35,6 +37,9 @@ export async function openSession(tx: Tx, input: {
     snapshot_id: input.snapshotId ?? null, policy_epoch: epoch,
     requested_mode: input.requestedMode, effective_mode: input.effectiveMode,
     expires_at: new Date(Date.now() + input.ttlMinutes * 60_000),
+    keeper_notice: input.keeperNotice === true,
+    // Memory across visits is the listener's own choice, carried from their latest visit to this memorial.
+    remember: sql<boolean>`coalesce((select s.remember from sessions s where s.viewer_id = ${input.viewerId} and s.subject_id = ${input.subjectId} order by s.created_at desc limit 1), false)`,
   }).returningAll().executeTakeFirstOrThrow();
 }
 
@@ -205,6 +210,8 @@ export type CommitResult =
 export async function commitTurn(run: Run, claim: TurnClaim, result: {
   envelope: unknown; responseClass: "ANSWER" | "PARTIAL" | "ABSTAIN" | "BLOCK" | "ORIGINAL_PLAYBACK" | "NEUTRAL" | "CLARIFY";
   evidenceManifest: unknown[]; stageTimings?: Record<string, number>; events: SessionEvent[];
+  /** The stories did not hold the answer and the listener was told the keeper may see such questions. */
+  shownToKeeper?: boolean;
   outbox?: { eventType: string; payload: Record<string, unknown> }[];
 }): Promise<CommitResult> {
   return run(async (tx) => {
@@ -230,6 +237,7 @@ export async function commitTurn(run: Run, claim: TurnClaim, result: {
       state: "COMMITTED", committed_at: new Date(), output_envelope: canonicalJson(result.envelope),
       response_class: result.responseClass, evidence_manifest: canonicalJson(result.evidenceManifest),
       stage_timings: canonicalJson(result.stageTimings ?? {}),
+      ...(result.shownToKeeper ? { shown_to_keeper: true } : {}),
     }).where("id", "=", claim.turnId).execute();
 
     const seqs: number[] = [];

@@ -203,6 +203,8 @@ export type TurnResult = {
   envelope: AnswerEnvelope;
   route: Route;
   timings: StageTimings;
+  /** The stories did not hold the answer (not a safety reply or a failed search). Such questions may reach the keeper. */
+  storyGap?: boolean;
   /** Suggested next questions, drawn only from units this viewer may see. */
   suggestions: Suggestion[];
   /** Screen lines and the speech strings. The envelope does not carry this. */

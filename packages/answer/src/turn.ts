@@ -265,7 +265,7 @@ export async function loadApprovedStyle(tx: Tx, ref: { subjectId: string; person
 
 export async function startConversation(
   deps: { run: Run },
-  input: { accountId: string; subjectId: string; mode: Mode },
+  input: { accountId: string; subjectId: string; mode: Mode; keeperNotice?: boolean },
 ): Promise<{ sessionId: string; snapshotId: string; personaVersionId: string | null; policyEpoch: number }> {
   return deps.run(async (tx) => {
     const subject = await tx
@@ -297,6 +297,7 @@ export async function startConversation(
       requestedMode: input.mode,
       effectiveMode: input.mode,
       ttlMinutes: 30,
+      ...(input.keeperNotice ? { keeperNotice: true } : {}),
     });
     return {
       sessionId: session.id,
@@ -585,6 +586,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         evidenceManifest: result.envelope.utterances.flatMap((item) => item.evidence.map((ref) => ({ segmentId: ref.segmentId, assetId: ref.assetId, version: ref.version }))),
         stageTimings: timings,
         events: [{ kind: "turn.completed", payload: { outcome: result.envelope.outcome, disclosure: result.envelope.disclosure, utterances: result.envelope.utterances.length } }],
+        ...(result.storyGap && session.keeper_notice && !decision.highRisk ? { shownToKeeper: true } : {}),
       });
       if (committed.status !== "committed") {
         tell({ type: "cancelled", turnId: accepted.turn.id });
@@ -1002,7 +1004,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, question) };
     let grounded = groundFacts({ question: question, pack, propositions: verified.propositions });
     if (grounded.abstain) {
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: await gapText("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, abstainAt: "grounding" });
+      return await finish({ storyGap: true, envelope: abstainEnvelope({ ...base, locale, text: await gapText("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, abstainAt: "grounding" });
     }
     verified = { ...verified, propositions: dropRepeatedLines(grounded.propositions) };
     if (grounded.textClip && grounded.clipUnitId && verified.propositions.length === 0) {
@@ -1198,7 +1200,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       const judgeDown = relevanceLabels.failClosed && judged.verdicts === null && toJudge.length > 0 && !afterRepair;
       // Nothing to show because the second look never answered is not the same as the stories not saying it.
       const searchFailed = judgeDown || (secondLookFailed && toJudge.length === 0);
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: searchFailed ? unavailableLine(locale) : await gapText("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, relevance: relevanceLabels, abstainAt: toJudge.length > 0 ? "relevance" : secondLookFailed ? "plan" : "planner-abstain" });
+      return await finish({ ...(searchFailed ? {} : { storyGap: true as const }), envelope: abstainEnvelope({ ...base, locale, text: searchFailed ? unavailableLine(locale) : await gapText("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, relevance: relevanceLabels, abstainAt: toJudge.length > 0 ? "relevance" : secondLookFailed ? "plan" : "planner-abstain" });
     }
     verified = { ...verified, propositions: relevant.kept };
     const byId = new Map(styled.lines.map((line) => [line.id, line.text]));

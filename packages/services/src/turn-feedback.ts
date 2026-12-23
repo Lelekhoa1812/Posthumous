@@ -7,6 +7,8 @@ export type TurnFeedbackInput = {
   requestId: string;
   rating: "HELPFUL" | "NOT_RIGHT";
   reason?: "WRONG_FACT" | "NOT_WHAT_I_ASKED" | "UPSETTING" | "OTHER";
+  /** The listener was told the keeper will see this question and answer. Ignored for a helpful rating. */
+  share?: boolean;
 };
 
 /**
@@ -18,7 +20,7 @@ export type TurnFeedbackInput = {
 export async function recordTurnFeedback(actor: ServiceActor, input: TurnFeedbackInput): Promise<void> {
   const ok = await withActor(actor, async (tx) => {
     const res = await sql<{ ok: boolean }>`
-      select app.record_turn_feedback(${input.sessionId}::uuid, ${input.requestId}::text, ${input.rating}::text, ${input.reason ?? null}::text) as ok
+      select app.record_turn_feedback(${input.sessionId}::uuid, ${input.requestId}::text, ${input.rating}::text, ${input.reason ?? null}::text, ${input.share === true}::boolean) as ok
     `.execute(tx);
     return res.rows[0]?.ok === true;
   });

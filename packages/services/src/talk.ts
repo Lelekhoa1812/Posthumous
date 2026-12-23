@@ -349,7 +349,8 @@ export async function openTalk(actor: ServiceActor, subjectId: string, input: un
   try {
     const opened = await startConversation(
       { run: actorRun(actor) },
-      { accountId: actor.accountId, subjectId: gate.subjectId, mode: "MEMORIAL_TEXT" },
+      // The talk room tells the listener that unanswered and flagged questions may reach the keeper.
+      { accountId: actor.accountId, subjectId: gate.subjectId, mode: "MEMORIAL_TEXT", keeperNotice: true },
     );
     return TalkOpenResponseSchema.parse({
       sessionId: opened.sessionId,
