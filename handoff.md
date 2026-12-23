@@ -31,7 +31,11 @@ _Written: 2026-12-24. Focus for next session: general continuation._
 - Not verified: a conversation on the live site (no production sign-in), voice playback with the new screens, a native speaker's read of the Vietnamese wording.
 
 ## 5. Next Steps
-1. **Switch the backup planner to `qwen/qwen4-35b-a3b`** (owner approved "better backup planner"). On 32 questions the backup had lost most: qwen4 17 right, 2 missed, 3 no plan, p90 7.7 s; current nemotron-super 11 right, 11 missed, p90 5.2 s. Three other models gave no plan within 8 s. Mind: qwen4 is also the relevance judge, and its p90 is close to the 8 s planner limit. Logs: `.goal-loop/v20/backup/`; role: `packages/router/src/roles.ts`. Then run the side-by-side eval before shipping.
+1. **Backup planner: tried qwen4, dropped (2026-12-24, owner decision).** Same-hour side by side (`.goal-loop/v21/pair47/`): unsupported 4 vs 2 live, citation precision 0.976 vs 0.987, coverage level (102 of 125, leaving out 3 items the live run failed to load). Do not retry without a new candidate model. Seen once in that run, not yet reproduced:
+   - qwen4 branch: `pnd-14` (retirement date, typed without accents) answered with the wedding date.
+   - live code: `pnd-14` got the crisis (Lifeline) message, a likely false block by safety triage.
+   - both: `ut-21` (grandchild on the son's side?) answered instead of abstaining.
+   - eval load: starting two runs together can time out test-branch statements; start the second after the first item of the first.
 2. Raise coverage (AG-4-vi). Also: one follow-up is asked back when it should be answered (`mt-07-t2`), and one should be PARTIAL (`mt-10-t4`).
 3. Cut reply time (about 20 s typical).
 4. Smaller: the "ask about" chips can show in Vietnamese on the English screen; a clip being rendered at the moment of withdrawal can be cached (ADR 0017).
