@@ -14,25 +14,30 @@ export type ResetClient = {
   resetPassword(args: { email: string; otp: string; password: string }): Promise<Reply>;
 };
 
+/** The Neon Auth client rejects a refused request with the error itself, so read that as the reply. */
+async function reply(call: () => Promise<Reply>): Promise<Reply> {
+  try {
+    return await call();
+  } catch (thrown) {
+    return { error: typeof thrown === "object" && thrown !== null ? thrown : {} };
+  }
+}
+
 export async function resetPasswordStep(
   client: ResetClient,
   step: ResetStep,
   input: { email: string; code: string; password: string },
 ): Promise<ResetStep> {
   if (step.name === "done") return step;
-  try {
-    if (step.name === "email") {
-      const { error } = await client.requestPasswordReset({ email: input.email });
-      // "No such account" is answered like success; only a fault or a rate limit is shown.
-      if (error && (!error.status || error.status === 429 || error.status >= 500)) return { name: "email", error: "failed" };
-      return { name: "code", email: input.email };
-    }
-    const { error } = await client.resetPassword({ email: step.email, otp: input.code, password: input.password });
-    if (!error) return { name: "done" };
-    if (/password/i.test(error.code ?? "")) return { ...step, error: "password" };
-    if (!error.status || error.status === 429 || error.status >= 500) return { ...step, error: "failed" };
-    return { ...step, error: "code" };
-  } catch {
-    return step.name === "email" ? { name: "email", error: "failed" } : { ...step, error: "failed" };
+  if (step.name === "email") {
+    const { error } = await reply(() => client.requestPasswordReset({ email: input.email }));
+    // "No such account" is answered like success; only a fault or a rate limit is shown.
+    if (error && (!error.status || error.status === 429 || error.status >= 500)) return { name: "email", error: "failed" };
+    return { name: "code", email: input.email };
   }
+  const { error } = await reply(() => client.resetPassword({ email: step.email, otp: input.code, password: input.password }));
+  if (!error) return { name: "done" };
+  if (/password/i.test(error.code ?? "")) return { ...step, error: "password" };
+  if (!error.status || error.status === 429 || error.status >= 500) return { ...step, error: "failed" };
+  return { ...step, error: "code" };
 }

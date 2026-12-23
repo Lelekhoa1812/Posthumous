@@ -34,4 +34,17 @@ describe("password reset by emailed code", () => {
     expect(await resetPasswordStep(mockClient({ status: 400, code: "PASSWORD_TOO_SHORT" }), codeStep, input)).toMatchObject({ error: "password" });
     expect(await resetPasswordStep(mockClient({ status: 502 }), codeStep, input)).toMatchObject({ error: "failed" });
   });
+
+  // The real client rejects a refused request with the error itself; it does not return it.
+  it("reads a rejected request the same way as a returned error", async () => {
+    const rejecting = (error: unknown): ResetClient => ({
+      requestPasswordReset: async () => Promise.reject(error),
+      resetPassword: async () => Promise.reject(error),
+    });
+    expect(await resetPasswordStep(rejecting({ status: 400, code: "bad_request" }), codeStep, input)).toMatchObject({ error: "code" });
+    expect(await resetPasswordStep(rejecting({ status: 422, code: "weak_password" }), codeStep, input)).toMatchObject({ error: "password" });
+    expect(await resetPasswordStep(rejecting({ status: 429 }), codeStep, input)).toMatchObject({ error: "failed" });
+    expect(await resetPasswordStep(rejecting(new TypeError("fetch failed")), codeStep, input)).toMatchObject({ error: "failed" });
+    expect(await resetPasswordStep(rejecting(new TypeError("fetch failed")), { name: "email" }, input)).toEqual({ name: "email", error: "failed" });
+  });
 });
