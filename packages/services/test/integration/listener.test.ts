@@ -69,7 +69,8 @@ describe.skipIf(!runIntegration)("listener signals and visit memory (Neon test b
           generation_id: 1,
           input_text: text,
           response_class: responseClass,
-          output_envelope: JSON.stringify({ envelope: { utterances: [{ text: "I moved to Huế." }] } }),
+          // Stored quote first, retold sentence appended (ADR 0016 §12); everyone is shown the retold one first.
+          output_envelope: JSON.stringify({ envelope: { utterances: [{ text: "I moved to Huế." }, { text: "She moved to Huế.", retold: true }] } }),
           policy_epoch: subject.policy_epoch,
           state: "COMMITTED",
           committed_at: new Date(),
@@ -128,7 +129,7 @@ describe.skipIf(!runIntegration)("listener signals and visit memory (Neon test b
   it("shows a shared 'not right' rating with its answer, and takes it back when the rating changes", async () => {
     await services.recordTurnFeedback({ accountId: viewer }, { sessionId: firstVisit, requestId: flagged, rating: "NOT_RIGHT", reason: "WRONG_FACT", share: true });
     const flaggedSignal = (await services.keeperSignals({ accountId: owner }, subjectId)).find((s) => s.kind === "NOT_RIGHT");
-    expect(flaggedSignal).toMatchObject({ question: "When did you move to Huế?", answer: ["I moved to Huế."], reason: "WRONG_FACT" });
+    expect(flaggedSignal).toMatchObject({ question: "When did you move to Huế?", answer: ["She moved to Huế.", "I moved to Huế."], reason: "WRONG_FACT" });
     await services.recordTurnFeedback({ accountId: viewer }, { sessionId: firstVisit, requestId: flagged, rating: "HELPFUL", share: true });
     expect((await services.keeperSignals({ accountId: owner }, subjectId)).map((s) => s.kind)).toEqual(["UNANSWERED"]);
   });

@@ -22,10 +22,11 @@ const EARLIER_SHOWN = 3;
 function answerLines(output: unknown): string[] {
   const envelope = (output as { envelope?: { utterances?: unknown } } | null)?.envelope;
   if (!Array.isArray(envelope?.utterances)) return [];
-  return envelope.utterances.flatMap((item) => {
-    const text = (item as { text?: unknown }).text;
-    return typeof text === "string" && text ? [text] : [];
-  });
+  const lines = envelope.utterances as Array<{ text?: unknown; retold?: unknown }>;
+  // The order the listener saw: the retold sentence first, then the person's own words.
+  return [...lines.filter((line) => line.retold), ...lines.filter((line) => !line.retold)].flatMap((line) =>
+    typeof line.text === "string" && line.text ? [line.text] : [],
+  );
 }
 
 /** The same question asked twice is one gap, so later copies are dropped. */
