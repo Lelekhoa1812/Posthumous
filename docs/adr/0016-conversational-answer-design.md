@@ -343,3 +343,9 @@ lost, including yes-or-no and correction lines. On 105 question and line pairs, 
 before and after, and an off-topic line 2 times instead of 5. The grandchild case still passes about two times in three.
 The reply allowance rose from 600 to 1,500 tokens because it now copies words.
 
+Full Vietnamese run with it: 101 of 128 covered, 2 unsupported, precision 0.979, recall 127/128, abstention 82/82, no
+safety failure or forged citation (the run before: 111, 4, 0.977, 81/82). The watering, retirement and grandchild
+questions all came out right. Coverage fell at planning, not at this step: GLM, the first planner, was slow and the
+backup model wrote 81 first plans against 15, and it gives up more often. The relevance step rejected 3 questions'
+lines against 2 and 5 in the two runs before; both lost lines are kept 6 of 6 by the new judge in a direct test.
+
