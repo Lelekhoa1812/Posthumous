@@ -95,6 +95,14 @@ function assertUuid(v: string, name: string): string {
   return v;
 }
 
+/**
+ * Server-side time limit for one statement, set per transaction because the pooled connection refuses it as a startup
+ * option. A stuck query or lock wait fails instead of holding the request and a pool slot. Jobs get longer: erasure and
+ * export touch a whole memorial.
+ */
+const REQUEST_STATEMENT_TIMEOUT_MS = "15000";
+const JOB_STATEMENT_TIMEOUT_MS = "120000";
+
 export type ActorScope = { accountId: string; traceId?: string };
 export type JobScope = { workspaceId: string; subjectId?: string | null; jobId?: string };
 
@@ -108,7 +116,8 @@ export async function withActor<T>(scope: ActorScope, fn: (tx: Tx) => Promise<T>
   return getDb().transaction().execute(async (tx) => {
     await sql`
       with account as (
-        select set_config('app.account_id', ${accountId}, true) as account_id
+        select set_config('app.account_id', ${accountId}, true) as account_id,
+          set_config('statement_timeout', ${REQUEST_STATEMENT_TIMEOUT_MS}, true) as statement_timeout
       ),
       role as (
         select set_config('role', 'posthumous_app', true) as role
@@ -126,7 +135,7 @@ export async function withJob<T>(scope: JobScope, fn: (tx: Tx) => Promise<T>): P
   const subj = scope.subjectId ? assertUuid(scope.subjectId, "subjectId") : "";
   return getDb().transaction().execute(async (tx) => {
     await sql`set local role posthumous_worker`.execute(tx);
-    await sql`select set_config('app.job_workspace_id', ${ws}, true), set_config('app.job_subject_id', ${subj}, true)`.execute(tx);
+    await sql`select set_config('app.job_workspace_id', ${ws}, true), set_config('app.job_subject_id', ${subj}, true), set_config('statement_timeout', ${JOB_STATEMENT_TIMEOUT_MS}, true)`.execute(tx);
     return fn(tx);
   });
 }
@@ -134,7 +143,7 @@ export async function withJob<T>(scope: JobScope, fn: (tx: Tx) => Promise<T>): P
 /** Signed-out request code: the app role with no account, so RLS shows no rows and only granted definer functions run. */
 export async function withAnonymous<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
   return getDb().transaction().execute(async (tx) => {
-    await sql`set local role posthumous_app`.execute(tx);
+    await sql`select set_config('role', 'posthumous_app', true), set_config('statement_timeout', ${REQUEST_STATEMENT_TIMEOUT_MS}, true)`.execute(tx);
     return fn(tx);
   });
 }
@@ -142,7 +151,7 @@ export async function withAnonymous<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
 /** Account resolution happens before an account id exists, so it runs as the app role with no actor set. */
 export async function resolveAccount(identity: { issuer: string; sub: string; email: string | null; name: string | null }): Promise<string> {
   return getDb().transaction().execute(async (tx) => {
-    await sql`set local role posthumous_app`.execute(tx);
+    await sql`select set_config('role', 'posthumous_app', true), set_config('statement_timeout', ${REQUEST_STATEMENT_TIMEOUT_MS}, true)`.execute(tx);
     const r = await sql<{ id: string }>`select app.upsert_account(${identity.issuer}, ${identity.sub}, ${identity.email}, ${identity.name}) as id`.execute(tx);
     const id = r.rows[0]?.id;
     if (!id) throw new Error("account resolution failed");
