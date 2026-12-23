@@ -4,7 +4,10 @@
  * that overlaps none; for questions the stories cannot answer, "quiet" = the plan kept nothing. Test branch; live NIM
  * calls; prints counts, ids and times only.
  *
- *   npx tsx src/bench/planner-models.ts --model qwen/qwen4-35b-a3b [--skip 0] [--take 40] [--ids]
+ *   npx tsx src/bench/planner-models.ts --model qwen/qwen4-35b-a3b [--effort none] [--skip 0] [--take 40] [--ids]
+ *   --only takes a comma list of item ids (without the "hard-fict-vi-" prefix) instead of the spread sample.
+ *   --recheck plans as the second look after an abstention does (the same hint the turn sends).
+ *   --effort sets reasoning_effort for the model (the client sends "low" for GLM when it is left out).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,7 +29,8 @@ async function main(): Promise<void> {
   const env = process.env as Record<string, string>;
   const model = arg("--model", "z-ai/glm-5.3-flash");
   const plan = ROLE_PLANS.answer_plan as unknown as { legs: unknown[]; hedgeMs?: number; rescueMs?: number };
-  plan.legs = [{ provider: "nim", chain: [model] }];
+  const effort = arg("--effort", "");
+  plan.legs = [{ provider: "nim", chain: [model], ...(effort ? { reasoningEffort: effort } : {}) }];
   delete plan.hedgeMs;
   delete plan.rescueMs;
   const router = createRouter({ store: new MemoryStateStore("bench-planner"), env, fetch });
@@ -35,14 +39,15 @@ async function main(): Promise<void> {
   const loaded = await loadEvalCorpus({ suite: "fictional", router, embed, log: () => undefined });
   const db = await import("@posthumous/db");
   // Single questions only: a follow-up needs its history. Every third one, so each kind of question is in.
+  const only = arg("--only", "").split(",").filter(Boolean);
   const all = readFileSync(join(import.meta.dirname, "../../fixtures/eval/hard.vi.jsonl"), "utf8")
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line) as EvalItem)
     .filter((item) => !item.id.includes("-mt-") && item.viewerAudience === "family" && ["ANSWER", "PARTIAL", "ABSTAIN"].includes(item.outcome))
-    .filter((_, index) => index % 3 === 0);
+    .filter((_, index) => only.length > 0 || index % 3 === 0);
   const skip = Number(arg("--skip", "0"));
-  const items = all.slice(skip, skip + Number(arg("--take", "40")));
+  const items = only.length > 0 ? all.filter((item) => only.includes(item.id.slice("hard-fict-vi-".length))) : all.slice(skip, skip + Number(arg("--take", "40")));
   const accountId = loaded.viewers.family;
   const epoch = await db.withActor({ accountId }, (tx) => tx.selectFrom("subjects").select("policy_epoch").where("id", "=", loaded.subjectId).executeTakeFirstOrThrow());
   const scope = { accountId, workspaceId: loaded.workspaceId, subjectId: loaded.subjectId, snapshotId: loaded.snapshotId, policyEpoch: Number(epoch.policy_epoch), embeddingModelId: DEFAULT_EMBEDDING_MODEL_ID };
@@ -54,7 +59,8 @@ async function main(): Promise<void> {
       const vector = (await embed([item.question], "query").catch(() => []))[0] ?? null;
       const pack = await db.withActor({ accountId }, (tx) => retrieve(tx, scope, extractQuery(item!.question), vector));
       const from = performance.now();
-      const out = await planAnswer(router, { question: item.question, pack }, { deadlineMs: PLAN_MS });
+      const failures = process.argv.includes("--recheck") ? [{ id: "p1", failures: ["ABSTAIN_RECHECK" as const] }] : [];
+      const out = await planAnswer(router, { question: item.question, pack, failures }, { deadlineMs: PLAN_MS });
       times.push(performance.now() - from);
       const kept = out.plan ? verifyPlan(out.plan, pack).propositions : [];
       const gold = goldSpans(item);
@@ -81,7 +87,7 @@ async function main(): Promise<void> {
   };
   await Promise.all([worker(), worker(), worker()]);
   times.sort((a, b) => a - b);
-  console.log(`${model} ${items.length} items ${JSON.stringify(score)} p50 ${(times[Math.floor(times.length / 2)]! / 1000).toFixed(1)} p90 ${(times[Math.floor(times.length * 0.9)]! / 1000).toFixed(1)} s`);
+  console.log(`${model} effort=${effort || "default"}${process.argv.includes("--recheck") ? " recheck" : ""} ${items.length} items ${JSON.stringify(score)} p50 ${(times[Math.floor(times.length / 2)]! / 1000).toFixed(1)} p90 ${(times[Math.floor(times.length * 0.9)]! / 1000).toFixed(1)} s`);
   await db.closeDb();
   process.exit(0);
 }

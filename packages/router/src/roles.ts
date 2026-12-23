@@ -76,6 +76,21 @@ export const ROLE_PLANS = {
       { provider: "openrouter", chain: OPENROUTER_FREE },
     ],
   },
+  // The second look after the planner finds nothing in a pack that touches the question. A different model leads, so it is
+  // a real second reading, and a fast one: 57 such questions on 2026-12-23 with the same hint, nemotron-super found as many
+  // as GLM (4 of 8), spoke once where nothing was there, p50 0.9 s against 4.3 s (bench planner-models --recheck).
+  answer_recheck: {
+    thinking: false,
+    maxOutputTokens: 16_384,
+    hedgeMs: 1_500,
+    rescueMs: 2_000,
+    legs: [
+      { provider: "gemini", chain: ["gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
+      { provider: "nim", chain: ["nvidia/nemotron-3.5-super-vl-120b-a12b"] },
+      { provider: "nim", chain: ["z-ai/glm-5.3-flash"] },
+      { provider: "openrouter", chain: OPENROUTER_FREE },
+    ],
+  },
   answer_verify: {
     thinking: false,
     maxOutputTokens: 16_384,
@@ -148,6 +163,7 @@ export type RoleName = keyof typeof ROLE_PLANS;
 export const TASK_ROLES = {
   claim_extraction: "slm",
   answer_planning: "answer_plan",
+  answer_recheck: "answer_recheck",
   title: "slm",
   claim_verification: "answer_verify",
   answer_relevance: "answer_relevance",

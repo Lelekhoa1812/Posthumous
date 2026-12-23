@@ -54,6 +54,15 @@ describe("role plans (Prophet NIM.md §2)", () => {
     expect(TASK_ROLES.turn_triage).toBe("answer_verify");
   });
 
+  it("gives the second look after an abstention a fast model other than the first planner", () => {
+    expect(TASK_ROLES.answer_recheck).toBe("answer_recheck");
+    const nim = ROLE_PLANS.answer_recheck.legs.filter((leg) => leg.provider === "nim");
+    expect(nim[0]!.chain[0]).toBe("nvidia/nemotron-3.5-super-vl-120b-a12b");
+    expect(nim[1]!.chain[0]).toBe("z-ai/glm-5.3-flash");
+    expect(ROLE_PLANS.answer_plan.legs[1]!.chain[0]).toBe("z-ai/glm-5.3-flash");
+    expect(ROLE_PLANS.answer_recheck.thinking).toBe(false);
+  });
+
   it("answers from the first provider and passes the role's thinking flag and cap", async () => {
     const { router, calls } = mockRouter({ nim: () => reply("nim") });
     const r = await completeRole(router, "llm", { ...msg, maxTokens: 999_999 });

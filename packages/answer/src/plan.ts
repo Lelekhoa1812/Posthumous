@@ -74,8 +74,10 @@ export async function planAnswer(
   options: { signal?: AbortSignal; deadlineMs?: number } = {},
 ): Promise<PlanAttempt> {
   const deadlineMs = options.deadlineMs ?? PLAN_MS;
+  // The second look after "nothing here" goes to a different, faster model (roles.ts answer_recheck).
+  const task = input.failures?.some((entry) => entry.failures.includes("ABSTAIN_RECHECK")) ? "answer_recheck" : "answer_planning";
   try {
-    const reply = await withDeadline(deadlineMs, options.signal, (signal) => completeTask(router, "answer_planning", {
+    const reply = await withDeadline(deadlineMs, options.signal, (signal) => completeTask(router, task, {
       messages: [
         { role: "system", content: PLANNER_PROMPT.text },
         { role: "user", content: plannerUserText(input.question, input.pack, input.failures ?? [], input.context ?? "") },
