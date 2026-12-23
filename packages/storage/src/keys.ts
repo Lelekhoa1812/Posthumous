@@ -53,6 +53,13 @@ export function derivativeObjectKey(
   );
 }
 
+/** Every cached clip of one person's voice. */
+export function voiceSpeechCachePrefix(workspaceId: string, subjectId: string): string {
+  assertUuid(workspaceId, "workspaceId");
+  assertUuid(subjectId, "subjectId");
+  return scopedObjectKey(`ws/${workspaceId}/voice/${subjectId}/cache/`);
+}
+
 /** Content-addressed speech audio. The digest is sha256; the path stays under the voice prefix. */
 export function voiceSpeechCacheObjectKey(workspaceId: string, subjectId: string, sha256Hex: string, ext: "mp3" | "wav" | "ogg" = "mp3"): string {
   assertUuid(workspaceId, "workspaceId");

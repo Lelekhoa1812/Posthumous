@@ -91,6 +91,8 @@ type MockState = {
   auditEvents: AuditRecord[];
   storageCalls: MockStorageCall[];
   deleteShouldFail: boolean;
+  heirAttestations: Array<{ id: string; attested_by: string; revoked_at: Date | null }>;
+  cachedClipKeys: string[];
   readBytesResult: Uint8Array;
 };
 
@@ -148,6 +150,8 @@ function resetState(): void {
     auditEvents: [],
     storageCalls: [],
     deleteShouldFail: false,
+    heirAttestations: [],
+    cachedClipKeys: [],
     readBytesResult: new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4]),
   };
 }
@@ -366,6 +370,9 @@ function createMockTx(accountId: string | null) {
           if (table === "memberships" && accountId) {
             return (state.rolesByAccount[accountId] ?? []).map((role) => ({ role, subject_id: SUBJECT_A }));
           }
+          if (table === "voice_heir_attestations") {
+            return state.heirAttestations.map((row) => ({ ...row }));
+          }
           if (table === "consent_state") {
             return [
               { purpose: "export", state: "ACTIVE" },
@@ -560,6 +567,8 @@ vi.mock("@posthumous/storage", async (importOriginal) => {
       state.storageCalls.push({ op: "read", key: input.key, bucket: input.bucket, inTx: state.inTx });
       return state.readBytesResult;
     },
+    listObjects: async (input?: { prefix?: string }) =>
+      state.cachedClipKeys.filter((key) => key.startsWith(input?.prefix ?? "")).map((key) => ({ key, sizeBytes: 1 })),
     deleteObjectWithReceipt: async (input: { key: string; bucket?: string }) => {
       state.storageCalls.push({ op: "delete", key: input.key, bucket: input.bucket, inTx: state.inTx });
       if (state.deleteShouldFail) throw new Error("transient_s3_delete_error");
@@ -583,6 +592,7 @@ const {
   previewVoice,
   readVoiceCutAudio,
   recordPreviewEnded,
+  revokeHeirAttestation,
 } = await import("../../src/voice");
 
 beforeEach(() => {
@@ -855,5 +865,45 @@ describe("Wave 16A P0-2 & P2-2: clean-cut proxy service, voice production guards
       { replicaId: REPLICA_ID, previewId: "greeting", language: "en", token: preview.playbackToken! },
     );
     expect(recorded.replicaId).toBe(REPLICA_ID);
+  });
+});
+
+describe("withdrawn voice: no playback and no cached copies", () => {
+  // A minimal 16-bit PCM WAV, so the cached clip is served and no speech provider is called.
+  const clip = new Uint8Array(64);
+  clip.set([82, 73, 70, 70, 56, 0, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0, 1, 0, 1, 0, 0xc0, 0x5d, 0, 0, 0x80, 0xbb, 0, 0, 2, 0, 16, 0, 100, 97, 116, 97, 20, 0, 0, 0]);
+  const cache = () => ({ read: async () => clip, write: async () => undefined });
+  const preview = () => previewVoice({ accountId: OWNER_ACCOUNT }, { replicaId: REPLICA_ID, previewId: "greeting", language: "en" });
+
+  it("refuses a preview once every heir attestation has been withdrawn", async () => {
+    configureVoiceRuntimeForTests({ state: new MemoryKeyStateStore(), previewCache: cache() });
+    state.replicaState = "SUSPENDED";
+    state.heirAttestations = [{ id: "a1", attested_by: VIEWER_ACCOUNT, revoked_at: new Date() }];
+    await expect(preview()).rejects.toMatchObject({ code: "conflict", message: "voice_withdrawn" });
+    await expect(
+      recordPreviewEnded({ accountId: OWNER_ACCOUNT }, { replicaId: REPLICA_ID, previewId: "greeting", language: "en", token: "x".repeat(40) }),
+    ).rejects.toMatchObject({ message: "voice_withdrawn" });
+  });
+
+  it("still previews a voice suspended for another reason, or attested again after a withdrawal", async () => {
+    configureVoiceRuntimeForTests({ state: new MemoryKeyStateStore(), previewCache: cache() });
+    state.replicaState = "SUSPENDED";
+    await expect(preview()).resolves.toMatchObject({ aiLabel: true });
+    state.heirAttestations = [
+      { id: "a1", attested_by: VIEWER_ACCOUNT, revoked_at: new Date() },
+      { id: "a2", attested_by: OWNER_ACCOUNT, revoked_at: null },
+    ];
+    await expect(preview()).resolves.toMatchObject({ aiLabel: true });
+  });
+
+  it("clears this person's cached clips, and nothing else, when the voice is withdrawn", async () => {
+    const { voiceSpeechCacheObjectKey, voiceCutObjectKey } = await import("@posthumous/storage");
+    const mine = voiceSpeechCacheObjectKey(WS, SUBJECT_A, "c".repeat(64), "wav");
+    const other = voiceSpeechCacheObjectKey(WS, SUBJECT_B, "d".repeat(64), "wav");
+    const sample = voiceCutObjectKey(WS, SUBJECT_A, REPLICA_ID);
+    state.cachedClipKeys = [mine, other, sample];
+    state.heirAttestations = [{ id: "a1", attested_by: VIEWER_ACCOUNT, revoked_at: null }];
+    await revokeHeirAttestation({ accountId: OWNER_ACCOUNT }, { subjectId: SUBJECT_A, reason: "other_heir_objects" });
+    expect(state.storageCalls.filter((c) => c.op === "delete").map((c) => c.key)).toEqual([mine]);
   });
 });

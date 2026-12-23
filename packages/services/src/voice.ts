@@ -50,6 +50,8 @@ import {
   voiceCutObjectKey,
   voiceSampleObjectKey,
   voiceSpeechCacheObjectKey,
+  voiceSpeechCachePrefix,
+  listObjects,
 } from "@posthumous/storage";
 import {
   AI_DISCLOSURE,
@@ -673,7 +675,7 @@ export async function revokeHeirAttestation(
   input: RevokeHeirAttestationRequest,
   opts?: ServiceOpts,
 ): Promise<{ subjectId: string; withdrawnCount: number; suspendedReplicaIds: string[]; requestId: string }> {
-  return runMutation(actor, input, RevokeHeirAttestationRequestSchema, opts, {
+  const result = await runMutation(actor, input, RevokeHeirAttestationRequestSchema, opts, {
     route: "voice.heir_revoke",
     auditAction: "voice.heir_revoked",
     targetType: "subject",
@@ -732,6 +734,27 @@ export async function revokeHeirAttestation(
       };
     },
   });
+  // A replayed response may carry no workspace id; resolve it again so a retry can still clear the clips.
+  const workspaceId =
+    (result as { workspaceId?: string }).workspaceId ?? (await withActor(actor, (tx) => resolveSubjectWorkspace(tx, result.subjectId)));
+  if (workspaceId) await purgeSpeechCache(workspaceId, result.subjectId).catch(() => console.warn("voice cache purge failed after withdrawal"));
+  return result;
+}
+
+/**
+ * True after another heir or the estate withdrew the voice (revokeHeirAttestation) and nobody has attested since. A
+ * voice suspended for any other reason can still be previewed; a withdrawn one cannot be played to anyone.
+ */
+async function assertVoiceNotWithdrawn(tx: Tx, subjectId: string): Promise<void> {
+  const rows = await tx.selectFrom("voice_heir_attestations").select(["revoked_at"]).where("subject_id", "=", subjectId).execute();
+  if (rows.length > 0 && rows.every((row) => row.revoked_at !== null)) throw new ServiceError("conflict", "voice_withdrawn");
+}
+
+/** Cached clips are copies of the voice, so they go when the voice is deleted or withdrawn. */
+async function purgeSpeechCache(workspaceId: string, subjectId: string): Promise<void> {
+  for (const object of await listObjects({ prefix: voiceSpeechCachePrefix(workspaceId, subjectId) })) {
+    await deleteObjectWithReceipt({ key: object.key });
+  }
 }
 
 // ---------- samples ----------
@@ -1724,6 +1747,7 @@ export async function deleteVoice(
       throw mapVoiceError(e);
     });
   }
+  await purgeSpeechCache(workspaceId, stagedDto.subjectId);
 
   const done = await withActor(actor, async (tx) => {
     const current = await loadReplica(tx, stagedDto.id, true);
@@ -1742,6 +1766,7 @@ export async function previewVoice(
   const replica = await withActor(actor, async (tx) => {
     const r = await loadReplica(tx, validated.replicaId);
     await requireAbac(tx, actor.accountId, r.subject_id, "provision_replica", abacAudit(actor, "voice.preview", "replica", r.id));
+    await assertVoiceNotWithdrawn(tx, r.subject_id);
     if (r.state !== "APPROVED" && r.state !== "ACTIVE" && r.state !== "SUSPENDED") throw new ServiceError("conflict", "voice_not_ready");
     return r;
   }).catch(rethrowService);
@@ -2277,6 +2302,7 @@ export async function recordPreviewEnded(
         "provision_replica",
         abacAudit(actor, "voice.preview_ended", "replica", replica.id),
       );
+      await assertVoiceNotWithdrawn(tx, replica.subject_id);
       if (replica.state !== "APPROVED" && replica.state !== "ACTIVE" && replica.state !== "SUSPENDED") {
         throw new ServiceError("conflict", "voice_not_ready");
       }

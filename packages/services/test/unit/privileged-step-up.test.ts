@@ -307,6 +307,12 @@ function createMockActorTx(accountId: string) {
   };
 }
 
+// Named mock: deleting a voice also lists that person's cached clips; these tests have none and no object store.
+vi.mock("@posthumous/storage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@posthumous/storage")>()),
+  listObjects: async () => [],
+}));
+
 vi.mock("@posthumous/db", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@posthumous/db")>();
   const mockSql = (strings: TemplateStringsArray, ...values: unknown[]) => ({

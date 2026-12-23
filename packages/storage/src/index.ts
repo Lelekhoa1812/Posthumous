@@ -18,6 +18,7 @@ export {
   voiceCutObjectKey,
   voiceSampleObjectKey,
   voiceSpeechCacheObjectKey,
+  voiceSpeechCachePrefix,
 } from "./keys";
 export { putObjectBytes, readObjectBytes } from "./bytes";
 export {
