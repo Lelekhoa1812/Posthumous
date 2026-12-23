@@ -33,6 +33,27 @@ describe("relevance check (mocked router in tests only)", () => {
     expect(applied.dropped).toBe(1);
   });
 
+  it("drops a line the judge calls an answer when it can copy no words that give it", async () => {
+    // Full VI runs 38 to 41: a planting date was judged to answer the watering day, though the prompt forbids it.
+    const props = verified(["p1", "daughter", daughter]);
+    const result = await checkRelevance(
+      fakeRouter([{ results: [{ id: "p1", states: "", verdict: "answers", reason: "same topic" }], combinedVerdict: "answers" }]),
+      { question: "What was her first cat called?", context: "", propositions: props },
+    );
+    expect(result.verdicts?.get("p1")).toBe("unrelated");
+    expect(result.combinedVerdict).toBe("unrelated");
+  });
+
+  it("keeps the verdict when the judge copies the words, or leaves the field out", async () => {
+    const props = verified(["p1", "cat", cat], ["p2", "daughter", daughter]);
+    const result = await checkRelevance(
+      fakeRouter([{ results: [{ id: "p1", states: "called Mướp", verdict: "answers", reason: "names the cat" }, { id: "p2", verdict: "partial", reason: "about the family" }], combinedVerdict: "answers" }]),
+      { question: "What was her first cat called?", context: "", propositions: props },
+    );
+    expect([...result.verdicts!.values()]).toEqual(["answers", "partial"]);
+    expect(result.combinedVerdict).toBe("answers");
+  });
+
   it("keeps the answering line and drops the stray one without marking the answer partial", async () => {
     const props = verified(["p1", "cat", cat], ["p2", "daughter", daughter]);
     const result = await checkRelevance(
@@ -243,7 +264,7 @@ describe("surrounding unit context and multi-hop combinedVerdict", () => {
     expect(seenPrompts[0]).toContain("Surrounding unit context (not quoted):");
     expect(seenPrompts[0]).toContain("<<EVIDENCE p1-context>>");
     expect(seenPrompts[0]).toContain("Apollo 1 Review Board");
-    expect(RELEVANCE_PROMPT.version).toBe("19");
+    expect(RELEVANCE_PROMPT.version).toBe("20");
     expect(RELEVANCE_PROMPT.text).toContain("combinedVerdict");
     expect(RELEVANCE_PROMPT.text).toContain("generic refusal or memory-gap");
   });

@@ -330,3 +330,16 @@ adds the true naming line to the son's birth date). The two other new items are 
 have caused them. One of them: asked about a grandchild, the answer quotes her line about her son, which a listener could
 take as yes. The invented narrator sentence did not come back.
 
+## 18. The judge copies the answering words before it judges (2026-12-23)
+
+The last wrong or off-topic quotes of the full runs all passed the relevance judge as "answers": a planting date for the
+watering day, a wedding date for the retirement date, and the line about her son for a question about grandchildren. The
+prompt already forbade each, so another rule was not the fix. The judge now writes `states` first: the words copied from
+the line that give what the question asks. When it has none to copy, the line is treated as unrelated, whatever verdict
+follows. A model that leaves the field out is taken at its verdict.
+
+Twelve off-topic and control cases, six calls each: rejections went from 13 of 30 to 21 of 30, and no legitimate line was
+lost, including yes-or-no and correction lines. On 105 question and line pairs, the answering line was kept 44 of 54 times
+before and after, and an off-topic line 2 times instead of 5. The grandchild case still passes about two times in three.
+The reply allowance rose from 600 to 1,500 tokens because it now copies words.
+

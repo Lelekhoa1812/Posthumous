@@ -49,6 +49,7 @@ async function main(): Promise<void> {
   const router = createRouter({ store: new MemoryStateStore("bench-relevance-models"), env: process.env as Record<string, string>, fetch });
   const took: number[] = [];
   let kept = 0, wrongKept = 0, silent = 0;
+  const why: Record<string, number> = {};
   const queue = [...pairs];
   const notes: string[] = [];
   await Promise.all(Array.from({ length: 5 }, async () => {
@@ -62,7 +63,11 @@ async function main(): Promise<void> {
       const out = await checkRelevance(router, { question: row.question, context: "", propositions, pack, subjectName: "Trần Mai Linh" }, { deadlineMs: 8_000 });
       took.push(Date.now() - start);
       const verdict = out.verdicts?.get("p1") ?? null;
-      if (!verdict) silent += 1;
+      if (!verdict) {
+        silent += 1;
+        const reason = `${out.failure ?? "missing-id"}/${(out.model ?? "-").split("/").at(-1)}`;
+        why[reason] = (why[reason] ?? 0) + 1;
+      }
       else if (right && verdict !== "unrelated") kept += 1;
       else if (!right && verdict === "answers") wrongKept += 1;
       if (verdict && (right ? verdict === "unrelated" : verdict === "answers")) notes.push(`  ${right ? "LOST " : "KEPT "} ${row.id.replace("hard-fict-vi-", "")} ${row.question} | ${quote.replace(/\s+/g, " ").slice(0, 110)}`);
@@ -71,7 +76,7 @@ async function main(): Promise<void> {
   took.sort((a, b) => a - b);
   const right = pairs.filter((pair) => pair.right).length;
   console.log(notes.sort().join("\n"));
-  console.log(`${model || "live chain"}: gold kept ${kept}/${right}; other line kept ${wrongKept}/${pairs.length - right}; no verdict ${silent}; p50 ${took[took.length >> 1]} ms, p90 ${took[Math.floor(took.length * 0.9)]} ms, max ${took.at(-1)} ms`);
+  console.log(`${model || "live chain"}: gold kept ${kept}/${right}; other line kept ${wrongKept}/${pairs.length - right}; no verdict ${silent} ${JSON.stringify(why)}; p50 ${took[took.length >> 1]} ms, p90 ${took[Math.floor(took.length * 0.9)]} ms, max ${took.at(-1)} ms`);
 }
 
 void main();

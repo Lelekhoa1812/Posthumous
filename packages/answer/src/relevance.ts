@@ -18,7 +18,7 @@ export type RelevanceVerdict = "answers" | "partial" | "unrelated";
 
 export const RELEVANCE_PROMPT: PromptAsset = {
   id: "answer.relevance",
-  version: "19",
+  version: "20",
   text: [
     "You check whether each line answers the listener's question. Each line is a sentence quoted from a person's own records.",
     "You are a disclosed AI representation. You are not the person.",
@@ -48,7 +48,8 @@ export const RELEVANCE_PROMPT: PromptAsset = {
     "A question about one event or detail is not answered by a true line about a different event from the same record, even when the same person is involved.",
     "When the question asks about a named person (by name, or as người đó, ông ấy, cô ấy for someone named in another part), a line about a different person's birth, death, job or other life event is unrelated, even when its wording is generic (Cháu, I, my child, con). Check the name in the line or its unit header.",
     "Reply with one JSON object only. No markdown. No tools. Write readQuestion first, then one result per id. reason is under 12 words.",
-    'Shape: {"readQuestion":"Bạn ăn cơm chưa?","results":[{"id":"p1","verdict":"answers","reason":"names the coach asked about"}],"combinedVerdict":"answers"}',
+    "In each result write states before verdict: the words copied from the line that give what readQuestion asks for, or an empty string when no words in the line give it. A line with empty states is unrelated.",
+    'Shape: {"readQuestion":"Who coached you?","results":[{"id":"p1","states":"Mr Tan coached me","verdict":"answers","reason":"names the coach asked about"}],"combinedVerdict":"answers"}',
   ].join("\n"),
 };
 
@@ -64,9 +65,10 @@ export const RELEVANCE_JSON_SCHEMA: Record<string, unknown> = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["id", "verdict", "reason"],
+        required: ["id", "states", "verdict", "reason"],
         properties: {
           id: { type: "string" },
+          states: { type: "string" },
           verdict: { type: "string", enum: ["answers", "partial", "unrelated"] },
           reason: { type: "string" },
         },
@@ -80,7 +82,8 @@ const RelevanceOutputSchema = z.strictObject({
   /** The question read with diacritics restored. Written first so the verdicts follow it; not used after parsing. */
   readQuestion: z.string().max(300).optional(),
   results: z
-    .array(z.strictObject({ id: z.string(), verdict: z.enum(["answers", "partial", "unrelated"]), reason: z.string().max(200) }))
+    // states is what the judge found in the line before judging it; a model that leaves it out is taken at its verdict.
+    .array(z.strictObject({ id: z.string(), states: z.string().max(2_000).optional(), verdict: z.enum(["answers", "partial", "unrelated"]), reason: z.string().max(200) }))
     .max(8),
   combinedVerdict: z.enum(["answers", "partial", "unrelated"]).optional(),
 });
@@ -227,7 +230,8 @@ export async function checkRelevance(
         ],
         schema: RELEVANCE_JSON_SCHEMA,
         schemaName: "relevance",
-        maxTokens: 600,
+        // Each result now copies words from its line, so eight lines need more room than verdicts alone.
+        maxTokens: 1_500,
         temperature: 0,
         deadlineMs,
         signal,
@@ -237,8 +241,13 @@ export async function checkRelevance(
     if (!parsed.success) return { verdicts: null, combinedVerdict: null, provider: reply.provider, model: reply.model, failure: "schema" };
     const known = new Set(input.propositions.map((prop) => prop.id));
     const verdicts = new Map<string, RelevanceVerdict>();
-    for (const result of parsed.data.results) if (known.has(result.id)) verdicts.set(result.id, result.verdict);
-    return { verdicts, combinedVerdict: parsed.data.combinedVerdict ?? null, provider: reply.provider, model: reply.model };
+    let allEmpty = parsed.data.results.length > 0;
+    for (const result of parsed.data.results) {
+      const empty = result.states !== undefined && result.states.trim() === "";
+      if (!empty) allEmpty = false;
+      if (known.has(result.id)) verdicts.set(result.id, empty ? "unrelated" : result.verdict);
+    }
+    return { verdicts, combinedVerdict: allEmpty ? "unrelated" : (parsed.data.combinedVerdict ?? null), provider: reply.provider, model: reply.model };
   } catch (error) {
     const name = error instanceof Error ? error.name : "";
     const message = error instanceof Error ? error.message : "";
