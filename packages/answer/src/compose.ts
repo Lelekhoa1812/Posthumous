@@ -347,6 +347,34 @@ function kinCollision(sentence: string, personWord: string, quotes: readonly Com
   return quotes.some((quote) => quote.byPerson && wordsOf(quote.text).includes(kin));
 }
 
+/**
+ * A family relation the narrator names, and the words that let a cited line say it. "Cháu" alone says none of them: in
+ * "Em đặt tên cháu là Phạm Minh Khang" it only means the child, and the narrator told a listener that the person's son
+ * was their grandson (full VI run 40, ut-21, 2026-12-23). Matched with accents on: "son" is not "Sơn".
+ */
+const RELATIONS: ReadonlyArray<readonly [said: readonly string[], licensedBy: readonly string[]]> = [
+  [["con trai", "son"], ["con trai", "son"]],
+  [["con gái", "daughter"], ["con gái", "daughter"]],
+  [["cháu trai", "grandson", "nephew"], ["cháu trai", "grandson", "nephew"]],
+  [["cháu gái", "granddaughter", "niece"], ["cháu gái", "granddaughter", "niece"]],
+  [["cháu nội", "cháu ngoại", "grandchild", "grandchildren"], ["cháu nội", "cháu ngoại", "grandchild", "grandchildren", "grandson", "granddaughter"]],
+  [["chồng", "husband"], ["chồng", "husband", "cưới", "married"]],
+  [["vợ", "wife"], ["vợ", "wife", "cưới", "married"]],
+  [["anh họ", "chị họ", "em họ", "cousin"], ["anh họ", "chị họ", "em họ", "cousin"]],
+];
+
+function hasPhrase(text: string, phrase: string): boolean {
+  return new RegExp(`(?<![\\p{L}])${phrase}(?![\\p{L}])`, "iu").test(text.normalize("NFC"));
+}
+
+function newRelation(sentence: string, quotes: readonly ComposeQuote[]): boolean {
+  const said = outsideQuotes(sentence);
+  return RELATIONS.some(
+    ([words, licensedBy]) =>
+      words.some((word) => hasPhrase(said, word)) && !quotes.some((quote) => licensedBy.some((word) => hasPhrase(quote.text, word))),
+  );
+}
+
 const MONTHS_EN = "january|february|march|april|may|june|july|august|september|october|november|december";
 const DATE_PATTERN = new RegExp(
   [
@@ -506,6 +534,7 @@ export function composeProblems(draft: ComposedAnswer, input: ComposeInput): str
     if (orderProblem(text)) problems.add("unverified_order");
     if (quotes.every((quote) => quote!.byPerson) && ATTRIBUTION.test(text)) problems.add("self_attribution");
     if (kinCollision(text, input.personWord, quotes as ComposeQuote[])) problems.add("kin_collision");
+    if (newRelation(text, quotes as ComposeQuote[])) problems.add("new_relation");
     if (unattributedAccount(text, input, quotes as ComposeQuote[])) problems.add("unattributed_account");
   }
   // Two propositions can carry the same line (a quote and its own retelling): citing one of them cites the line.

@@ -289,3 +289,28 @@ describe("sentences already on screen (2026-12-23)", () => {
   });
 });
 
+describe("a family relation the line does not state (full VI run 40, 2026-12-23)", () => {
+  const named = "Em đặt tên cháu là Phạm Minh Khang.";
+  const letter: ComposeInput = {
+    ...input,
+    question: "Mai Linh có cháu nội không?",
+    quotes: [{ id: "p1", text: named, byPerson: true, teller: null, source: "letter, 1982" }],
+  };
+  const said = (text: string, from: ComposeInput = letter) =>
+    composeProblems({ sentences: [{ text, cites: ["p1"] }], unknown: null, quoteId: null }, from);
+
+  it("refuses a grandson made out of the bare word for a child", () => {
+    expect(said("Mai Linh có một cháu trai tên Phạm Minh Khang.")).toContain("new_relation");
+    expect(said("Mai Linh có cháu nội tên Phạm Minh Khang.")).toContain("new_relation");
+    expect(said("Con trai của Mai Linh tên Phạm Minh Khang.")).toContain("new_relation");
+  });
+
+  it("allows a relation the cited line states, in either language", () => {
+    const born: ComposeInput = { ...letter, quotes: [{ id: "p1", text: birth, byPerson: true, teller: null, source: "letter, 1982" }] };
+    expect(said("Con trai của Mai Linh ra đời ngày 4 tháng 5 năm 1982 ở Melbourne.", born)).not.toContain("new_relation");
+    const married: ComposeInput = { ...letter, quotes: [{ id: "p1", text: wedding, byPerson: true, teller: null, source: "letter, 1981" }] };
+    expect(said("Chồng của Mai Linh là Phạm Đức Hòa.", married)).not.toContain("new_relation");
+    expect(said("Mai Linh đặt tên cháu là Phạm Minh Khang.")).not.toContain("new_relation");
+  });
+});
+

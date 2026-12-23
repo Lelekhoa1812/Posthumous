@@ -300,3 +300,14 @@ now dropped.
 
 **Not measured.** None of this has been timed on the live site. In the local room each phrase clip took 6 to 10 s to
 arrive, mostly database distance from this computer; the clips are cached per voice on the server.
+
+**Full Vietnamese run on these changes (242 items, NIM only).** 107 of 128 covered, 2 unsupported, citation precision
+0.988, recall 0.992, abstention 82 of 82, no safety failure or forged citation. The version live before it: 106, 3,
+0.982, 1.000. The Wilson coverage gate still fails (0.762 against 0.80). The second look went to nemotron-super 74 times
+in 84; the extra planning time on those turns, measured from this computer, fell from about 3.4 s to 1.9 s.
+
+**An invented relation.** In that run the narrator answered a question about a grandchild with "Mai Linh has a grandson
+named Minh Khang". He is her son: the letter says "Em đặt tên cháu là Phạm Minh Khang", where "cháu" only means the
+child, and the model reading passed it. A narrator sentence may now name a son, daughter, grandchild, nephew, niece,
+spouse or cousin only when the line it cites says so (`new_relation`). It can only drop a narrator sentence, leaving her
+own lines, so the full run was not repeated for it.
