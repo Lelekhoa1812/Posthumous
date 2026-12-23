@@ -151,6 +151,39 @@ describe.skipIf(!runIntegration)("subject erasure DAG (migration 0040, test bran
         .executeTakeFirstOrThrow();
       blobId = insertedBlob.id;
 
+      // A committed answer with a rating: feedback rows must not block the purge of the conversation (0054, 0058).
+      const subject = await tx.selectFrom("subjects").select("policy_epoch").where("id", "=", subjectId).executeTakeFirstOrThrow();
+      const session = await tx
+        .insertInto("sessions")
+        .values({
+          workspace_id: workspaceId,
+          subject_id: subjectId,
+          viewer_id: owner,
+          policy_epoch: subject.policy_epoch,
+          requested_mode: "MEMORIAL_TEXT",
+          effective_mode: "MEMORIAL_TEXT",
+          expires_at: new Date(Date.now() + 3_600_000),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      ratedRequestId = `req-erase-rated-${run}`;
+      await tx
+        .insertInto("turns")
+        .values({
+          workspace_id: workspaceId,
+          session_id: session.id,
+          seq: 1,
+          request_id: ratedRequestId,
+          generation_id: 1,
+          input_text: "Tell me a story",
+          response_class: "ANSWER",
+          policy_epoch: subject.policy_epoch,
+          state: "COMMITTED",
+          committed_at: new Date(),
+        })
+        .execute();
+      ratedSessionId = session.id;
+
       await tx
         .insertInto("assets")
         .values({
@@ -168,6 +201,8 @@ describe.skipIf(!runIntegration)("subject erasure DAG (migration 0040, test bran
     });
   }
 
+  let ratedSessionId: string;
+  let ratedRequestId: string;
   let erasureRequestId: string;
   let requestPolicyEpoch: number;
 
@@ -220,6 +255,7 @@ describe.skipIf(!runIntegration)("subject erasure DAG (migration 0040, test bran
 
   it("with fresh step-up creates erasure request + 4 ordered tasks, bumps policy_epoch, and enforces 0040 RLS", async () => {
     await seedSubjectFixtures();
+    await services.recordTurnFeedback({ accountId: owner }, { sessionId: ratedSessionId, requestId: ratedRequestId, rating: "HELPFUL" });
 
     const epochBefore = await db.withActor({ accountId: owner }, async (tx) => {
       const row = await tx.selectFrom("subjects").select("policy_epoch").where("id", "=", subjectId).executeTakeFirstOrThrow();
