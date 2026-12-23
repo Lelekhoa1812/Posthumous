@@ -1,3 +1,4 @@
+import { unavailableLine } from "../../src/templates";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Reply, Router } from "@posthumous/router";
 import type { StyleProfile } from "@posthumous/memory";
@@ -708,6 +709,14 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     const still = await runTurn({ ...makeDeps({ router: again.router, evidence }), plan: abstainPlan }, { ...input, requestId: "req-recheck-again", text: "What was her first cat called?" });
     expect(still.envelope.outcome).toBe("ABSTAIN");
     expect(again.requests).toHaveLength(1);
+    const stillSaid = still.envelope.utterances.map((u) => u.text).join(" ");
+
+    // The second look never answered: that is not "not in the stories", so the listener is told the search did not work.
+    const down = makeSpyRouter([]);
+    const failed = await runTurn({ ...makeDeps({ router: down.router, evidence }), plan: abstainPlan }, { ...input, requestId: "req-recheck-down", text: "What was her first cat called?" });
+    expect(failed.envelope.outcome).toBe("ABSTAIN");
+    expect(failed.envelope.utterances.map((u) => u.text).join(" ")).toBe(unavailableLine("en"));
+    expect(stillSaid).not.toBe(unavailableLine("en"));
   });
 
   it("sends a thanks the phrase list missed to a checked social reply, and keeps the fixed line when it is rejected", async () => {

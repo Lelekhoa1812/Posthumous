@@ -52,6 +52,7 @@ import { useSilenceNudge } from "./use-silence-nudge";
 import { useBreakOffer } from "./use-break-offer";
 import { storedChoice } from "@/lib/talk/stored-choice";
 import { BASE_PATIENCE_MS, continuationDecision, nextPatience, type OpenSpokenTurn } from "@/lib/talk/continuation";
+import { isSendKey } from "@/lib/talk/send-key";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -3021,7 +3022,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               setDraft(event.target.value);
             }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
+              if (isSendKey(event)) {
                 event.preventDefault();
                 event.currentTarget.form?.requestSubmit();
               }

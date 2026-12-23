@@ -936,6 +936,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
 
     let verified = verifyPlan(plan, pack, { highRisk: decision.highRisk });
     let repairedOnce = false;
+    let secondLookFailed = false;
     // One more look when the planner abstained on a pack that touches the question: a miss here costs a family an answer
     // that is in the record. A question that shares no topic word with the pack is a true "not in the stories" and keeps its
     // quick abstain. The second plan goes through the same verification, entailment and relevance checks as any other.
@@ -943,6 +944,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       draftGap();
       const second = await repairPlan(7, [{ id: "p1", failures: ["ABSTAIN_RECHECK"] }]);
       repairedOnce = true;
+      secondLookFailed = !second && !stop.signal.aborted;
       if (second && second.verified.propositions.length > 0) {
         verified = second.verified;
         planProvider = second.provider;
@@ -1194,7 +1196,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     if (relevant.kept.length === 0) {
       // A fail-closed plan with no verdict at all means the judge did not answer, not that the lines were off topic.
       const judgeDown = relevanceLabels.failClosed && judged.verdicts === null && toJudge.length > 0 && !afterRepair;
-      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: judgeDown ? unavailableLine(locale) : await gapText("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, relevance: relevanceLabels, abstainAt: toJudge.length === 0 ? "planner-abstain" : "relevance" });
+      // Nothing to show because the second look never answered is not the same as the stories not saying it.
+      const searchFailed = judgeDown || (secondLookFailed && toJudge.length === 0);
+      return await finish({ envelope: abstainEnvelope({ ...base, locale, text: searchFailed ? unavailableLine(locale) : await gapText("insufficient") }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, relevance: relevanceLabels, abstainAt: toJudge.length > 0 ? "relevance" : secondLookFailed ? "plan" : "planner-abstain" });
     }
     verified = { ...verified, propositions: relevant.kept };
     const byId = new Map(styled.lines.map((line) => [line.id, line.text]));
