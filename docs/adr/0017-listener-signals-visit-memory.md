@@ -31,7 +31,15 @@ keeper is one security-definer function that checks the keeper role (`app.keeper
 - Enter sent a half-composed Vietnamese word. A failed second planning try said "not in the stories".
 - Password reset by emailed code, a menu link to the security page, statement time limits, an hourly live-site check.
 
+## Review before release (migration 0060)
+
+A read-only review found that a safety reply rated "not right" would have been shown to the keeper, that the database did
+not itself require the notice, and that the owner of a living person's memorial could read listeners' questions. A rating
+now shares only from a session that showed the notice and never for a safety or neutral reply; the list is readable by
+the person themselves, or by the owner once the death is recorded.
+
 ## Not done
 
+- A clip being rendered at the moment of withdrawal can be written after the cache is cleared. It cannot be played.
 - Unanswered questions older than 60 days drop out of the keeper's list.
 - The topic coverage check is a word pattern over published stories; it can ask about something already written.

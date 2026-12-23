@@ -737,7 +737,15 @@ export async function revokeHeirAttestation(
   // A replayed response may carry no workspace id; resolve it again so a retry can still clear the clips.
   const workspaceId =
     (result as { workspaceId?: string }).workspaceId ?? (await withActor(actor, (tx) => resolveSubjectWorkspace(tx, result.subjectId)));
-  if (workspaceId) await purgeSpeechCache(workspaceId, result.subjectId).catch(() => console.warn("voice cache purge failed after withdrawal"));
+  // The voice is already unplayable, so a storage fault must not fail the withdrawal. Try again before giving up:
+  // repeating the request replays it and clears what is left, and erasing the memorial removes the whole folder.
+  if (workspaceId) {
+    let cleared = false;
+    for (let attempt = 0; attempt < 3 && !cleared; attempt += 1) {
+      cleared = await purgeSpeechCache(workspaceId, result.subjectId).then(() => true, () => false);
+    }
+    if (!cleared) console.warn("voice cache purge failed after withdrawal");
+  }
   return result;
 }
 

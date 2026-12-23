@@ -100,7 +100,24 @@ describe.skipIf(!runIntegration)("listener signals and visit memory (Neon test b
     await addTurn(firstVisit, 1, flagged, "When did you move to Huế?", "ANSWER", false);
     await addTurn(firstVisit, 2, gap, "Who was your first teacher?", "ABSTAIN", true);
     await addTurn(firstVisit, 3, `social-${run}`, "Thank you", "NEUTRAL", false);
+    await addTurn(firstVisit, 4, `safety-${run}`, "A question that got a safety reply", "BLOCK", false);
+    await addTurn(oldSession, 2, `unwarned-${run}`, "Asked before the notice existed", "ANSWER", false);
   }, 180_000);
+
+  it("shows nothing to the owner of a living person's memorial, and the questions once the person has died", async () => {
+    expect(await services.keeperSignals({ accountId: owner }, subjectId)).toEqual([]);
+    await db.withOwner(async (tx) => {
+      await tx.updateTable("subjects").set({ deceased_attested_at: new Date(), deceased_attested_by: owner }).where("id", "=", subjectId).execute();
+    });
+    expect((await services.keeperSignals({ accountId: owner }, subjectId)).length).toBe(1);
+  });
+
+  it("never shares a safety reply, or a turn from a session that showed no notice", async () => {
+    for (const [sessionId, requestId] of [[firstVisit, `safety-${run}`], [oldSession, `unwarned-${run}`]] as const) {
+      await services.recordTurnFeedback({ accountId: viewer }, { sessionId, requestId, rating: "NOT_RIGHT", reason: "UPSETTING", share: true });
+    }
+    expect((await services.keeperSignals({ accountId: owner }, subjectId)).map((s) => s.kind)).toEqual(["UNANSWERED"]);
+  });
 
   it("shows the keeper an unanswered question but no rating the listener did not share", async () => {
     await services.recordTurnFeedback({ accountId: viewer }, { sessionId: firstVisit, requestId: flagged, rating: "NOT_RIGHT", reason: "WRONG_FACT" });

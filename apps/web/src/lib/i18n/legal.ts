@@ -97,7 +97,7 @@ const PRIVACY_EN: LegalPageCopy = {
       heading: "What the keeper of a memorial can see",
       paragraphs: [
         "Who asked is never shown. The family member who keeps a memorial can read a question the stories could not answer, and a question with its answer when a listener marks that answer as not right. The listening room says so before anything is asked and again when rating.",
-        "If you turn on “Remember my questions”, the listening room shows you what you asked on earlier visits. It is off unless you turn it on, only you see it, and “Forget” stops earlier visits being used. Stored conversations are removed when the memorial is deleted.",
+        "If you turn on “Remember my questions”, the listening room shows you what you asked on earlier visits. It is off unless you turn it on, only you see it, and “Forget earlier visits” stops them being used. Stored conversations are removed when the memorial is deleted.",
       ],
     },
     {
@@ -212,7 +212,7 @@ const PRIVACY_VI: LegalPageCopy = {
       heading: "Người trông nom trang tưởng niệm thấy được gì",
       paragraphs: [
         "Không bao giờ hiện ai đã hỏi. Người thân trông nom trang tưởng niệm có thể đọc câu hỏi mà các câu chuyện chưa trả lời được, và câu hỏi cùng câu trả lời khi người nghe đánh dấu câu trả lời đó là chưa đúng. Góc lắng nghe báo điều này trước khi bạn hỏi và nhắc lại khi bạn đánh giá.",
-        "Nếu bạn bật “Nhớ các câu hỏi của tôi”, góc lắng nghe sẽ cho bạn thấy những điều đã hỏi ở các lần trước. Tính năng này tắt cho đến khi bạn bật, chỉ bạn thấy, và “Quên đi” sẽ ngừng dùng các lần trước. Cuộc trò chuyện đã lưu được xóa khi trang tưởng niệm bị xóa.",
+        "Nếu bạn bật “Nhớ các câu hỏi của tôi”, góc lắng nghe sẽ cho bạn thấy những điều đã hỏi ở các lần trước. Tính năng này tắt cho đến khi bạn bật, chỉ bạn thấy, và “Quên các lần trước” sẽ ngừng dùng chúng. Cuộc trò chuyện đã lưu được xóa khi trang tưởng niệm bị xóa.",
       ],
     },
     {
