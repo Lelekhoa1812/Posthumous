@@ -44,4 +44,5 @@ Deploy: `git archive HEAD` into an empty folder, copy `.vercel/project.json` int
 ## 6. Relevant Files & Skills
 - Inspect first: `BUILD_STATE.md`, `docs/adr/0016-conversational-answer-design.md`, `docs/adr/0017-listener-signals-visit-memory.md`, `packages/answer/src/turn.ts`, `packages/router/src/roles.ts`.
 - Eval: `pnpm -s eval --suite fictional --set pressure --mode product --lang vi --out <dir>` (242 questions, about 80 minutes; set `EVAL_SKIP_JUDGE=1`).
+- Earlier handoff (turn-taking, closed): `handoff-2026-12-09.md`. Its owner-only device tests are still open. Its note that a push deploys production is out of date.
 - Skills: `liam-skills:continuous-refine-loop`, `liam-skills:qa-tester`.
