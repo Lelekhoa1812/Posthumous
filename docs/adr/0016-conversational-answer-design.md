@@ -322,3 +322,11 @@ restore them first. Accented and English questions get the same prompt as before
 Planner probe on the 30 unaccented items, three runs each side (GLM, turns that returned a plan): 70 of 79 right before,
 78 of 82 with the note. The school-letter question went from 0 of 3 to 3 of 3; the retirement question from 0 of 2 to
 1 of 3; the lemon-watering question still fails every time.
+
+Full Vietnamese run with the note (242 items, NIM only): 111 of 128 covered, 4 unsupported, precision 0.977, recall
+127/128, abstention 81/82, no safety failure or forged citation (the run before it: 107, 2, 0.988, 82/82). Only unaccented
+questions get a different prompt, and on those: 27 of 29 covered (26 before), 2 unsupported items (1 before; the new one
+adds the true naming line to the son's birth date). The two other new items are accented questions, so the change cannot
+have caused them. One of them: asked about a grandchild, the answer quotes her line about her son, which a listener could
+take as yes. The invented narrator sentence did not come back.
+
