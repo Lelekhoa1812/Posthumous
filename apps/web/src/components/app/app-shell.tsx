@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Archive, AudioLines, BookOpen, House, Menu, MessageCircle, Plus, ScrollText, Users, X } from "lucide-react";
+import { Archive, AudioLines, BookOpen, House, Menu, MessageCircle, Plus, ScrollText, Users, X, ShieldCheck } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { LocaleSwitch } from "@/components/locale/locale-switch";
 import { useLocale } from "@/components/locale/locale-provider";
@@ -135,6 +135,10 @@ export function AppShell({ children, memorials }: { children: ReactNode; memoria
           </nav>
 
           <div className={styles.railFoot}>
+            <Link href="/app/security" className={styles.newItem} data-active={pathname === "/app/security" ? "true" : undefined}>
+              <ShieldCheck size={16} aria-hidden />
+              {t.security}
+            </Link>
             <LocaleSwitch />
             <SignOutButton label={t.signOut} />
           </div>

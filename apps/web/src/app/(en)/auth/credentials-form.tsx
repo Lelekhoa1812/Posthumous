@@ -170,6 +170,11 @@ export function CredentialsForm({
             {showPassword ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
           </button>
         </div>
+        {signUp ? null : (
+          <p className={styles.forgot}>
+            <Link href="/auth/reset-password">{copy.authForgotLink}</Link>
+          </p>
+        )}
       </div>
       {error ? (
         <p className={styles.formError} role="alert">

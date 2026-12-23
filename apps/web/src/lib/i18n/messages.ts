@@ -18,6 +18,7 @@ const EN = {
   closeDialog: "Close dialog",
   account: "Signed in as",
   signOut: "Sign out",
+  security: "Security",
   language: "Language",
   english: "English (AU)",
   vietnamese: "Tiếng Việt",
@@ -314,6 +315,19 @@ const EN = {
   authHaveAccount: "Already have an account?",
   authSignInLink: "Sign in",
   authNewHere: "New here?",
+  authForgotLink: "Forgot your password?",
+  authResetMeta: "Reset password",
+  authResetTitle: "Reset your password",
+  authResetLead: "We will email you a six-digit code.",
+  authResetSend: "Send code",
+  authResetSent: "If that email has an account, a code is on its way.",
+  authResetCodeLabel: "Six-digit code",
+  authResetNewPassword: "New password",
+  authResetAction: "Set new password",
+  authResetBadCode: "That code is wrong or has expired.",
+  authResetDone: "Your password is changed. Sign in with it.",
+  authResetBack: "Back to sign in",
+  authResetFailed: "The password could not be reset just now. Please try again.",
   authCreateAccountLink: "Create an account",
   authSignInFailed: "Sign-in failed. Please check your email and password.",
   authSignUpFailed: "Sign-up failed. Please check your details and try again.",
@@ -349,6 +363,7 @@ const VI: Messages = {
   closeDialog: "Đóng hộp thoại",
   account: "Đang đăng nhập",
   signOut: "Đăng xuất",
+  security: "Bảo mật",
   language: "Ngôn ngữ",
   english: "English (AU)",
   vietnamese: "Tiếng Việt",
@@ -644,6 +659,19 @@ const VI: Messages = {
   authHaveAccount: "Đã có tài khoản?",
   authSignInLink: "Đăng nhập",
   authNewHere: "Mới dùng ở đây?",
+  authForgotLink: "Quên mật khẩu?",
+  authResetMeta: "Đặt lại mật khẩu",
+  authResetTitle: "Đặt lại mật khẩu",
+  authResetLead: "Chúng tôi sẽ gửi mã 6 chữ số đến email của bạn.",
+  authResetSend: "Gửi mã",
+  authResetSent: "Nếu email này có tài khoản, mã đang được gửi đến.",
+  authResetCodeLabel: "Mã 6 chữ số",
+  authResetNewPassword: "Mật khẩu mới",
+  authResetAction: "Đặt mật khẩu mới",
+  authResetBadCode: "Mã không đúng hoặc đã hết hạn.",
+  authResetDone: "Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.",
+  authResetBack: "Quay lại đăng nhập",
+  authResetFailed: "Chưa đặt lại được mật khẩu. Vui lòng thử lại.",
   authCreateAccountLink: "Tạo tài khoản",
   authSignInFailed: "Đăng nhập không thành công. Hãy kiểm tra lại email và mật khẩu.",
   authSignUpFailed: "Tạo tài khoản không thành công. Hãy kiểm tra thông tin và thử lại.",
@@ -799,6 +827,19 @@ export type AuthMessages = Pick<
   | "authHaveAccount"
   | "authSignInLink"
   | "authNewHere"
+  | "authForgotLink"
+  | "authResetMeta"
+  | "authResetTitle"
+  | "authResetLead"
+  | "authResetSend"
+  | "authResetSent"
+  | "authResetCodeLabel"
+  | "authResetNewPassword"
+  | "authResetAction"
+  | "authResetBadCode"
+  | "authResetDone"
+  | "authResetBack"
+  | "authResetFailed"
   | "authCreateAccountLink"
   | "authSignInFailed"
   | "authSignUpFailed"
