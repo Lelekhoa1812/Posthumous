@@ -18,6 +18,20 @@ export type GuidedPromptItem = {
 
 export type StoriesCopy = {
   listTitle: string;
+  /** What listeners shared or were told the keeper would see (migration 0059). */
+  listenersTitle: string;
+  listenersLead: string;
+  listenersUnanswered: string;
+  listenersNotRight: string;
+  listenersAnswered: string;
+  reasonWrongFact: string;
+  reasonNotAsked: string;
+  reasonUpsetting: string;
+  reasonOther: string;
+  promptTitle: string;
+  promptAsked: string;
+  promptTopic: string;
+  promptWrite: string;
   listLead: string;
   newTitle: string;
   newLead: string;
@@ -128,6 +142,19 @@ export type StoriesCopy = {
 
 const EN: StoriesCopy = {
   listTitle: "Their stories",
+  listenersTitle: "From listeners",
+  listenersLead: "Questions the stories could not answer, and answers a listener said were not right. Listeners are told you can see these. Who asked is not shown.",
+  listenersUnanswered: "No story answers this yet",
+  listenersNotRight: "Marked not right",
+  listenersAnswered: "The answer was",
+  reasonWrongFact: "A fact is wrong",
+  reasonNotAsked: "Not what was asked",
+  reasonUpsetting: "Upsetting",
+  reasonOther: "Something else",
+  promptTitle: "This week's question",
+  promptAsked: "A listener asked this, and no story answers it yet.",
+  promptTopic: "Nothing written here speaks about this yet.",
+  promptWrite: "Write it down",
   listLead: "Add a letter or a memory. You can stop at any time and come back.",
   newTitle: "Add a story",
   newLead: "One story at a time. A draft stays on this device until you save it.",
@@ -299,6 +326,19 @@ const EN: StoriesCopy = {
 
 const VI: StoriesCopy = {
   listTitle: "Những câu chuyện của họ",
+  listenersTitle: "Từ người nghe",
+  listenersLead: "Những câu hỏi mà các câu chuyện chưa trả lời được, và những câu trả lời người nghe cho là chưa đúng. Người nghe đã được báo là bạn xem được. Không hiện ai đã hỏi.",
+  listenersUnanswered: "Chưa có câu chuyện nào trả lời",
+  listenersNotRight: "Được đánh dấu chưa đúng",
+  listenersAnswered: "Câu trả lời đã là",
+  reasonWrongFact: "Sai sự việc",
+  reasonNotAsked: "Không đúng điều đã hỏi",
+  reasonUpsetting: "Gây buồn lòng",
+  reasonOther: "Lý do khác",
+  promptTitle: "Câu hỏi của tuần này",
+  promptAsked: "Một người nghe đã hỏi điều này, và chưa có câu chuyện nào trả lời.",
+  promptTopic: "Chưa có điều gì được viết lại về chuyện này.",
+  promptWrite: "Viết lại",
   listLead: "Thêm một bức thư hoặc một kỷ niệm. Bạn có thể dừng và quay lại bất cứ lúc nào.",
   newTitle: "Thêm một câu chuyện",
   newLead: "Mỗi lần một câu chuyện. Bản nháp ở trên máy này cho đến khi bạn lưu.",

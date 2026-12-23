@@ -25,6 +25,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ sessionId:
       requestId: body.requestId,
       rating: body.rating,
       ...(body.reason ? { reason: body.reason } : {}),
+      ...(body.share ? { share: true } : {}),
     });
     return json({ ok: true });
   });

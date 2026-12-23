@@ -20,7 +20,9 @@ export function TurnFeedback({ sessionId, requestId, copy }: { sessionId: string
 
   async function send(rating: "HELPFUL" | "NOT_RIGHT", reason?: Reason) {
     setPhase("sending");
-    const result = await api(`/talk/${sessionId}/feedback`, { json: { requestId, rating, ...(reason ? { reason } : {}) } });
+    const result = await api(`/talk/${sessionId}/feedback`, {
+      json: { requestId, rating, ...(reason ? { reason } : {}), ...(rating === "NOT_RIGHT" ? { share: true } : {}) },
+    });
     setPhase(result.ok ? "thanked" : "failed");
   }
 
@@ -36,6 +38,7 @@ export function TurnFeedback({ sessionId, requestId, copy }: { sessionId: string
     <div className={styles.feedback} role="group" aria-label={copy.feedbackLabel}>
       {asking ? (
         <>
+          <span className={styles.feedbackNote}>{copy.feedbackShareNote}</span>
           <span className={styles.feedbackPrompt}>{copy.feedbackWhy}</span>
           {(
             [

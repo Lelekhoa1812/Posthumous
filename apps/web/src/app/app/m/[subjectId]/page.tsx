@@ -1,4 +1,4 @@
-import { ServiceError, getTalkGate } from "@posthumous/services";
+import { ServiceError, getTalkGate, storyPrompt } from "@posthumous/services";
 import { ButtonLink } from "@/components/ui/button";
 import { peopleMessages } from "@/lib/i18n/people";
 import { storiesCopy } from "@/lib/i18n/stories";
@@ -32,6 +32,11 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
     }),
     serverCopy(),
   ]);
+  // A nudge to record more, for the keeper only. It never blocks the page.
+  const prompt =
+    memorial.canManage && memorial.lifecycleState === "ACTIVE_MEMORIAL"
+      ? await storyPrompt({ accountId: actor.accountId }, subjectId, locale === "vi-VN" ? "vi" : "en").catch(() => null)
+      : null;
   const peopleCopy = peopleMessages(locale);
   const storyCopy = storiesCopy(locale);
   const opened = memorial.lifecycleState === "ACTIVE_MEMORIAL" || !memorial.deceasedAttested;
@@ -149,6 +154,21 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
       ) : (
         <LeaveMemorial subjectId={subjectId} copy={peopleCopy} />
       )}
+
+      {prompt ? (
+        <section className={styles.panel} aria-labelledby="week-prompt">
+          <h2 id="week-prompt" className={styles.sectionTitle}>
+            {storyCopy.promptTitle}
+          </h2>
+          <p>{prompt.question}</p>
+          <p className={styles.muted}>{prompt.source === "asked" ? storyCopy.promptAsked : storyCopy.promptTopic}</p>
+          <p>
+            <ButtonLink href={`${storiesHref}/new`} variant="secondary">
+              {storyCopy.promptWrite}
+            </ButtonLink>
+          </p>
+        </section>
+      ) : null}
 
       {isSteward ? <UsageSummary subjectId={subjectId} /> : null}
     </div>

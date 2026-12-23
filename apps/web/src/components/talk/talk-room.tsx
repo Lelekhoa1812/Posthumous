@@ -44,6 +44,7 @@ import {
 } from "@/lib/talk/stream-player";
 import { conversationText } from "@/lib/talk/conversation-text";
 import { TurnFeedback } from "./turn-feedback";
+import { VisitMemory } from "./visit-memory";
 import styles from "./talk.module.css";
 import { useHandsFree } from "./use-hands-free";
 import { useThinkingCue } from "./use-thinking-cue";
@@ -3004,6 +3005,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             </li>
           ))}
         </ul>
+      ) : null}
+      {!ended && sessionId ? (
+        <>
+          <VisitMemory key={sessionId} sessionId={sessionId} copy={copy} showEarlier={exchanges.length === 0 && phase === "ready"} onAsk={(question) => void ask(question, newId())} />
+          <p className={styles.notice}>{copy.keeperNotice}</p>
+        </>
       ) : null}
       {!ended && sessionId ? (
         <form className={styles.composer} onSubmit={submitDraft}>

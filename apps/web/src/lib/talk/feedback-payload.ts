@@ -9,6 +9,8 @@ export const TurnFeedbackPayloadSchema = z
     requestId: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/),
     rating: z.enum(["HELPFUL", "NOT_RIGHT"]),
     reason: z.enum(["WRONG_FACT", "NOT_WHAT_I_ASKED", "UPSETTING", "OTHER"]).optional(),
+    /** The listener was shown that the keeper will see this question and answer. */
+    share: z.boolean().optional(),
   })
   .refine((v) => v.rating === "NOT_RIGHT" || v.reason === undefined, { message: "reason_only_for_not_right" });
 

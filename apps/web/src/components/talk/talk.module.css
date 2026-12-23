@@ -605,3 +605,27 @@
 .room[data-text-size="large"] {
   zoom: 1.2;
 }
+
+/* What the listener is told and may choose about their own questions. */
+.notice {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  opacity: 0.8;
+}
+
+.memory {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.memoryChoice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.875rem;
+}

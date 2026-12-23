@@ -93,6 +93,14 @@ const PRIVACY_EN: LegalPageCopy = {
       ],
     },
     {
+      id: "keeper-visibility",
+      heading: "What the keeper of a memorial can see",
+      paragraphs: [
+        "Who asked is never shown. The family member who keeps a memorial can read a question the stories could not answer, and a question with its answer when a listener marks that answer as not right. The listening room says so before anything is asked and again when rating.",
+        "If you turn on “Remember my questions”, the listening room shows you what you asked on earlier visits. It is off unless you turn it on, only you see it, and “Forget” stops earlier visits being used. Stored conversations are removed when the memorial is deleted.",
+      ],
+    },
+    {
       id: "content-free-operations",
       heading: "Content-free logs, telemetry and caches",
       paragraphs: [
@@ -197,6 +205,14 @@ const PRIVACY_VI: LegalPageCopy = {
       paragraphs: [
         "Posthumous không bao giờ sử dụng bản ghi, câu chuyện, bản chép lời hay cuộc trò chuyện trong góc lắng nghe của gia đình bạn để huấn luyện mô hình nền tảng, và không bao giờ học chéo giữa các trang tưởng niệm. Mỗi trang tưởng niệm luôn được cô lập chặt chẽ trong phạm vi người thân được mời.",
         "Khi bạn chọn chép lời bản ghi, đối chiếu câu trả lời với các câu chuyện đã duyệt hoặc bật giọng nói AI tự nguyện, Posthumous chỉ gửi phần dữ liệu giới hạn cần thiết cho yêu cầu đó tới nhà cung cấp ngôn ngữ hoặc giọng nói bên ngoài. Các bản ghi gốc đã được chấp nhận vẫn được lưu trong kho lưu trữ riêng của Posthumous để gia đình bạn có thể gỡ bỏ hoặc tạo lại giọng bất cứ lúc nào. Khi bạn gỡ hoặc thu hồi giọng AI, giọng đó sẽ bị xoá khỏi dịch vụ giọng nói bên ngoài.",
+      ],
+    },
+    {
+      id: "keeper-visibility",
+      heading: "Người trông nom trang tưởng niệm thấy được gì",
+      paragraphs: [
+        "Không bao giờ hiện ai đã hỏi. Người thân trông nom trang tưởng niệm có thể đọc câu hỏi mà các câu chuyện chưa trả lời được, và câu hỏi cùng câu trả lời khi người nghe đánh dấu câu trả lời đó là chưa đúng. Góc lắng nghe báo điều này trước khi bạn hỏi và nhắc lại khi bạn đánh giá.",
+        "Nếu bạn bật “Nhớ các câu hỏi của tôi”, góc lắng nghe sẽ cho bạn thấy những điều đã hỏi ở các lần trước. Tính năng này tắt cho đến khi bạn bật, chỉ bạn thấy, và “Quên đi” sẽ ngừng dùng các lần trước. Cuộc trò chuyện đã lưu được xóa khi trang tưởng niệm bị xóa.",
       ],
     },
     {

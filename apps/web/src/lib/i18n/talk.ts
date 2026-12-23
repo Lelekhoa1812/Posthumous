@@ -51,6 +51,15 @@ export type TalkCopy = {
   feedbackOther: string;
   feedbackThanks: string;
   feedbackFailed: string;
+  /** Shown with the reasons: choosing one shares this question and answer with the keeper. */
+  feedbackShareNote: string;
+  /** Told before anything is asked: unanswered questions may reach the keeper. */
+  keeperNotice: string;
+  rememberOffer: string;
+  rememberOn: string;
+  forget: string;
+  lastAsked: string;
+  memoryFailed: string;
   /** Saves the conversation on screen as a text file in this browser. Nothing is uploaded. */
   saveConversation: string;
   /** Speaking pace of the memorial's voice. Closed choice; the next reply uses it. */
@@ -144,6 +153,13 @@ const EN: TalkCopy = {
   feedbackOther: "Something else",
   feedbackThanks: "Thank you. We have noted it.",
   feedbackFailed: "That did not send. Please try again.",
+  feedbackShareNote: "The family member who looks after these stories will see this question and answer.",
+  keeperNotice: "Questions the stories cannot answer may be shown to the family member who looks after them, so more can be added.",
+  rememberOffer: "Remember my questions for next time",
+  rememberOn: "Your questions are remembered for next time.",
+  forget: "Forget",
+  lastAsked: "Last time you asked",
+  memoryFailed: "That did not save. Please try again.",
   saveConversation: "Save this conversation",
   paceLabel: "Speaking pace",
   paceSlow: "Slower",
@@ -244,6 +260,13 @@ const VI: TalkCopy = {
   feedbackOther: "Lý do khác",
   feedbackThanks: "Cảm ơn bạn. Chúng tôi đã ghi nhận.",
   feedbackFailed: "Chưa gửi được. Vui lòng thử lại.",
+  feedbackShareNote: "Người thân trông nom các câu chuyện sẽ thấy câu hỏi và câu trả lời này.",
+  keeperNotice: "Những câu hỏi mà các câu chuyện chưa trả lời được có thể được chuyển cho người thân trông nom, để bổ sung thêm.",
+  rememberOffer: "Nhớ các câu hỏi của tôi cho lần sau",
+  rememberOn: "Các câu hỏi của bạn được nhớ cho lần sau.",
+  forget: "Quên đi",
+  lastAsked: "Lần trước bạn đã hỏi",
+  memoryFailed: "Chưa lưu được. Vui lòng thử lại.",
   saveConversation: "Lưu cuộc trò chuyện này",
   paceLabel: "Tốc độ nói",
   paceSlow: "Chậm hơn",
