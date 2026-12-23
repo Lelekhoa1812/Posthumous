@@ -311,3 +311,14 @@ named Minh Khang". He is her son: the letter says "Em đặt tên cháu là Ph�
 child, and the model reading passed it. A narrator sentence may now name a son, daughter, grandchild, nephew, niece,
 spouse or cousin only when the line it cites says so (`new_relation`). It can only drop a narrator sentence, leaving her
 own lines, so the full run was not repeated for it.
+
+## 17. Questions typed without Vietnamese marks (2026-12-23)
+
+In the last full run these were missed about as often as accented ones (3 of 29 against 11 of 92), but the two wrong
+answers about her life in the last two runs were both of this kind. The relevance check already restores the marks; the
+planner did not. A question in plain letters that does not read as English now carries one note telling the planner to
+restore them first. Accented and English questions get the same prompt as before.
+
+Planner probe on the 30 unaccented items, three runs each side (GLM, turns that returned a plan): 70 of 79 right before,
+78 of 82 with the note. The school-letter question went from 0 of 3 to 3 of 3; the retirement question from 0 of 2 to
+1 of 3; the lemon-watering question still fails every time.

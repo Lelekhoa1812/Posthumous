@@ -1,3 +1,4 @@
+import { sentenceLanguage } from "./language";
 import type { EvidencePack, PromptAsset } from "./types";
 
 /**
@@ -164,6 +165,9 @@ function sanitiseMetaValue(value: string, maxChars = 260): string {
     .slice(0, maxChars);
 }
 
+const UNMARKED_NOTE =
+  '\n\nThe question may be Vietnamese typed without diacritics or tone marks ("Ban an com chua" is "Bạn ăn cơm chưa"). The same letters can spell different words, so first restore the marks the way a Vietnamese speaker would read the whole sentence, then choose lines for that reading.';
+
 export function plannerUserText(question: string, pack: EvidencePack, failures: Array<{ id: string; failures: string[] }> = [], context = ""): string {
   const units = pack.units
     .map((unit) => {
@@ -206,7 +210,9 @@ export function plannerUserText(question: string, pack: EvidencePack, failures: 
     ? `\n\nThe previous plan failed these checks. Copy one exact sentence, or drop the sentence. If the code is UNSUPPORTED_TOKEN, delete those words. The proposition text must equal the quote.${classHint}${stanceHint}${unrelatedHint}${boundaryHint}\n${failures.map((failure) => `${failure.id}: ${failure.failures.join(",")}`).join("\n")}`
     : "";
   const earlier = context ? `${context}\n\n` : "";
-  return `${earlier}Question:\n${fenceData("question", question)}\n\nUnits:\n${units}\n\nClaims:\n${claims || "none"}\n\nConflicts:\n${conflicts}${repair}`;
+  // Typed without marks (plain letters that do not read as English): the model is told to restore them before choosing.
+  const unmarked = /^[\x20-\x7e\s]+$/.test(question) && sentenceLanguage(question) === null ? UNMARKED_NOTE : "";
+  return `${earlier}Question:\n${fenceData("question", question)}${unmarked}\n\nUnits:\n${units}\n\nClaims:\n${claims || "none"}\n\nConflicts:\n${conflicts}${repair}`;
 }
 
 export function entailmentUserText(items: Array<{ id: string; text: string; quotes: Array<{ quote: string; authoredBySubject: boolean }> }>): string {

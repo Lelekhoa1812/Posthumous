@@ -1,6 +1,7 @@
 import type { Router } from "@posthumous/router";
 import { describe, expect, it } from "vitest";
 import { planAnswer } from "../../src/plan";
+import { plannerUserText } from "../../src/prompts";
 import { fakeRouter } from "./fake-router";
 import { pack } from "./pack";
 
@@ -32,5 +33,17 @@ describe("which model plans (2026-12-23)", () => {
     expect(first.roles[0]).toBe("answer_plan");
     expect(second.roles[0]).toBe("answer_recheck");
     expect(repair.roles[0]).toBe("answer_plan");
+  });
+});
+
+describe("questions typed without Vietnamese marks (2026-12-23)", () => {
+  const noted = (question: string) => plannerUserText(question, pack([])).includes("without diacritics");
+
+  it("tells the planner to restore the marks, and changes nothing for other questions", () => {
+    expect(noted("Me nghi day vao ngay nao?")).toBe(true);
+    expect(noted("Thu gui cho Ha nam 1998 duoc viet o dau?")).toBe(true);
+    expect(noted("Mẹ nghỉ dạy vào ngày nào?")).toBe(false);
+    expect(noted("When did she retire?")).toBe(false);
+    expect(noted("Where was the 1998 letter to Hà written?")).toBe(false);
   });
 });

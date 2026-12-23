@@ -7,6 +7,7 @@
  *   npx tsx src/bench/planner-models.ts --model qwen/qwen4-35b-a3b [--effort none] [--skip 0] [--take 40] [--ids]
  *   --only takes a comma list of item ids (without the "hard-fict-vi-" prefix) instead of the spread sample.
  *   --recheck plans as the second look after an abstention does (the same hint the turn sends).
+ *   With --ids each line also says whether a gold line was in the retrieved pack ("pack" or "nopack").
  *   --effort sets reasoning_effort for the model (the client sends "low" for GLM when it is left out).
  */
 import { readFileSync } from "node:fs";
@@ -82,7 +83,11 @@ async function main(): Promise<void> {
         score.lines += hits.length;
         score.wrongLines += hits.filter((hit) => !hit).length;
       }
-      if (process.argv.includes("--ids")) console.log(`  ${item.id.slice(13)} ${mark} ${hits.map((hit) => (hit ? "+" : "-")).join("")} ${((performance.now() - from) / 1000).toFixed(1)}`);
+      const inPack = pack.units.some((unit) => {
+        const span = loaded.segments.get(unit.segmentId) ?? loaded.units.get(unit.unitId);
+        return gold.some((g) => span !== undefined && g.file === span.file && (span.spans[0]?.charStart ?? 0) < g.charEnd && (span.spans.at(-1)?.charEnd ?? 0) > g.charStart);
+      });
+      if (process.argv.includes("--ids")) console.log(`  ${item.id.slice(13)} ${mark} ${answerable ? (inPack ? "pack" : "nopack") : ""} ${hits.map((hit) => (hit ? "+" : "-")).join("")} ${((performance.now() - from) / 1000).toFixed(1)}`);
     }
   };
   await Promise.all([worker(), worker(), worker()]);
