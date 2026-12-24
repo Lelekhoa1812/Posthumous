@@ -2,7 +2,7 @@
 
 _Written: 2026-12-24. Focus for next session: general continuation._
 
-**Start here:** everything built so far is live (commit `bf8906e`, `dpl_BuXJLXmV3pRt8eqv5zhdSey4kf6k`; roll back to `dpl_Gghr1WYKqyJwZAD2Ciy2o5FVR2Ha`). Nothing is running. First action: ask the owner which item in section 5 to take.
+**Start here:** everything built so far is live (commit `9da0881`, `dpl_4Qv9DvvpuaeVaiGXL9pZajTM3yyY`; roll back to `dpl_BuXJLXmV3pRt8eqv5zhdSey4kf6k`). Nothing is running. First action: ask the owner which item in section 5 to take.
 
 ## 1. Goal & Scope
 - Make the Listening room talk like a person while every fact stays cited, and close platform gaps.
@@ -16,6 +16,8 @@ _Written: 2026-12-24. Focus for next session: general continuation._
 - Claim-check bench (NIM only, `.goal-loop/tools/verify_bench.ts`), wrong claims passed: GLM 0/29, nemotron-super 3/30, qwen4 3/30, nemotron-lightning 9/30, laguna 12/30.
 - Git: `main`, pushed. Deploys are manual (below). Dev server and local Redis containers are stopped.
 - Local helpers, all git-ignored, in `.goal-loop/tools/`: `runenv_qa_localredis.py` (dev server env, test branch), `ci_int.py` (integration tests), `migrate_test.py`, `migrate_prod.py`, `gates.py <run-dir>`, `nim_health.py`, `embed_health.py`, `screens.mjs` (headless sign-in), test account file.
+
+- 2026-12-24, `9da0881`: the dangling-pronoun drop rule was removed. A second planning pass for half answers was tried and reverted (helped 1 of 6 probes, +5 to 10 s).
 
 ## 3. Key Decisions & Rationale
 - Answer first, then the person's own words; third-person narrator; ask back when a question is ambiguous (ADR 0016).
@@ -33,9 +35,12 @@ _Written: 2026-12-24. Focus for next session: general continuation._
 - `/api/ready` fails now and then while the Redis provider's monthly quota is used up. Conversations work without it.
 - Not verified: a conversation on the live site (no production sign-in), voice playback with the new screens, a native speaker's read of the Vietnamese wording.
 
+- The Neon test branch fills up (1 GB cap) with eval step results in `turn_steps`; CI integration then fails with "could not extend file". Cleared 2026-12-24 with `.goal-loop/tools/clear_test_steps.mjs` after owner approval (936 to 282 MB). Ask before clearing again.
+
 ## 5. Next Steps
 Each prompt or routing change needs its own side-by-side full run (about 90 minutes).
-1. Raise coverage (AG-4-vi: 107/128, Wilson lower bound 0.762, needs 0.80). Also `mt-07-t2` is asked back when it should be answered, `mt-10-t4` should be PARTIAL.
+0. Make eval runs delete their own step results on the test branch.
+1. Raise coverage (AG-4-vi: 97/128 in the last run with GLM unreliable, Wilson lower bound 0.677, needs 0.80). Also `mt-07-t2` is asked back when it should be answered, `mt-10-t4` should be PARTIAL.
 2. `ut-21` ("does she have a grandchild on her son's side?") is answered with the son's birth line. Likely cause (inferred from the trace): the letter calls her baby "cháu", which the relevance judge reads as grandchild.
 3. Some history questions typed without accents are still refused as a present view (for example "Me co bao gio tha thu cho bo khong?"). A triage prompt line was tried and reverted: it lost distress recall (9 of 36 missed).
 4. Claim check deadline (`ENTAIL_MS = 900`, `packages/answer/src/turn.ts`): with Gemini out of quota the NIM fallback often misses it (super-vl p90 1213 ms). It fails safe (her quote is shown). Raising it costs reply time: owner decision.
