@@ -1,18 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { groundFacts, presentOnly, pruneContextlessDisclaimers, pruneDanglingLeads } from "../../src/ground";
+import { groundFacts, presentOnly, pruneContextlessDisclaimers } from "../../src/ground";
 import type { VerifiedProposition } from "../../src/types";
 import { pack, unit } from "./pack";
 
 const prop = (id: string, quote: string) => ({ id, text: quote, evidence: [{ unitId: "u", segmentId: "s", assetId: "a", version: 1, charStart: 0, charEnd: quote.length, quote }] }) as unknown as VerifiedProposition;
 
-describe("pruneDanglingLeads", () => {
-  it("drops a bare-pronoun line when another line names its subject", () => {
-    const kept = pruneDanglingLeads([prop("p1", "He had a very rough time."), prop("p2", "Buzz had a very difficult childhood.")]);
-    expect(kept.map((p) => p.id)).toEqual(["p2"]);
-  });
-  it("keeps a lone dangling line and keeps all when every line dangles", () => {
-    expect(pruneDanglingLeads([prop("p1", "He was kind.")])).toHaveLength(1);
-    expect(pruneDanglingLeads([prop("p1", "He was kind."), prop("p2", "She was proud.")])).toHaveLength(2);
+describe("a line that opens with a pronoun", () => {
+  it("is kept beside a named line: the second half of a two-part question often starts that way", () => {
+    const lines = [prop("p1", "Trần Thị Mai is my cousin."), prop("p2", "She was born in 1950.")];
+    expect(groundFacts({ question: "Who is Mai to you, and when was she born?", pack: pack([]), propositions: lines }).propositions.map((p) => p.id)).toEqual(["p1", "p2"]);
   });
 });
 

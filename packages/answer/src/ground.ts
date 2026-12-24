@@ -224,7 +224,7 @@ export function groundFacts(input: {
     dispute(input.question, input.pack) ??
     presupposition(input.question, input.pack);
   if (replaced && replaced.propositions.length > 0) return replaced;
-  const cleaned = presentOnly(input.question, pruneDanglingLeads(pruneContextlessDisclaimers(input.question, current)));
+  const cleaned = presentOnly(input.question, pruneContextlessDisclaimers(input.question, current));
   const resolved = resolveUnnamedSpeakerQuotes(input.question, input.pack, cleaned);
   return done(preferTimeMatchedUnits(input.question, input.pack, resolved));
 }
@@ -300,23 +300,6 @@ export function pruneContextlessDisclaimers(question: string, props: VerifiedPro
     }
     return false;
   });
-}
-
-const DANGLING_LEAD = /^\s*["“'‘]?(he|she|they|it|that|this|those|these|him|her)\b/i;
-const DANGLING_LEAD_VI = /^(ong ay|ba ay|anh ay|chi ay|co ay|ho|no)\b/;
-
-/**
- * A line that opens with a bare pronoun ("He had a very rough time.") has no named subject once it is cut out of its
- * paragraph. When the answer has another line that does name its subject, the dangling one is dropped. A lone line is kept.
- */
-export function pruneDanglingLeads(props: VerifiedProposition[]): VerifiedProposition[] {
-  if (props.length < 2) return props;
-  const dangling = (prop: VerifiedProposition) => {
-    const quote = prop.evidence[0]?.quote ?? prop.text;
-    return DANGLING_LEAD.test(quote) || DANGLING_LEAD_VI.test(fold(quote));
-  };
-  const keep = props.filter((prop) => !dangling(prop));
-  return keep.length > 0 && keep.length < props.length ? keep : props;
 }
 
 const PRESENT_QUESTION = /\b(today's|todays|right now|these days|nowadays|this decade|currently|at the moment|at present|ngay nay|hien nay|bay gio|hien tai)\b/;
