@@ -51,7 +51,9 @@ describe("role plans (Prophet NIM.md §2)", () => {
     expect(TASK_ROLES.answer_relevance).toBe("answer_relevance");
     expect(ROLE_PLANS.answer_relevance.legs[1]!.chain[0]).toBe("qwen/qwen4-35b-a3b");
     expect(ROLE_PLANS.answer_relevance.hedgeMs).toBe(ROLE_PLANS.answer_verify.hedgeMs);
-    expect(TASK_ROLES.turn_triage).toBe("answer_verify");
+    expect(TASK_ROLES.turn_triage).toBe("turn_triage");
+    // Lightning missed 6 of 30 distress messages (bench 2026-12-24), so no leg of the triage may use it.
+    expect(ROLE_PLANS.turn_triage.legs.flatMap((leg) => leg.chain).join(" ")).not.toMatch(/lightning/);
   });
 
   it("gives the second look after an abstention a fast model other than the first planner", () => {

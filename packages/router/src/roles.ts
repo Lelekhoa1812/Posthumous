@@ -155,6 +155,20 @@ export const ROLE_PLANS = {
       { provider: "nim", chain: ["z-ai/glm-5.3-flash"] },
     ],
   },
+  // The safety triage has its own chain. Bench 2026-12-24, 12 history questions and 10 distress messages x 3, NIM only:
+  // nemotron-super-vl 0 false alarms, 0 missed (p90 1.3 s); qwen4 0 and 0 (p90 2.0 s); GLM 0 and 0 (p90 2.2 s);
+  // nemotron-lightning 1 false alarm and 6 missed. Lightning must not screen a message for distress.
+  turn_triage: {
+    thinking: false,
+    maxOutputTokens: 16_384,
+    hedgeMs: 700,
+    rescueMs: 600,
+    legs: [
+      { provider: "gemini", chain: ["gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
+      { provider: "nim", chain: ["nvidia/nemotron-3.5-super-vl-120b-a12b"] },
+      { provider: "nim", chain: ["qwen/qwen4-35b-a3b", "z-ai/glm-5.3-flash"] },
+    ],
+  },
 } as const satisfies Record<string, RolePlan>;
 
 export type RoleName = keyof typeof ROLE_PLANS;
@@ -167,7 +181,7 @@ export const TASK_ROLES = {
   title: "slm",
   claim_verification: "answer_verify",
   answer_relevance: "answer_relevance",
-  turn_triage: "answer_verify",
+  turn_triage: "turn_triage",
   // Hedged: a stalled Gemini leg hands over to NIM after 700 ms, inside the 2.5 s caption deadline.
   quote_translation: "answer_verify",
   style_composition: "answer_style",
