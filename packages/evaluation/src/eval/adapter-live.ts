@@ -2,6 +2,7 @@
  * Live pipeline adapter. Product mode keeps the answer deadlines.
  * Diagnostic mode lifts the deadlines and is not a gate.
  */
+import { purgeRunSteps } from "./purge-steps";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -130,6 +131,8 @@ type LiveOptions = {
 };
 
 type Sessions = Map<string, { sessionId: string; policyEpoch: number; openedAt: number }>;
+// Every session this process opened, including refreshed ones, so cleanup can delete their step outputs.
+const openedSessionIds = new Set<string>();
 
 export function livePipelineAdapter(options: LiveOptions): PipelineAdapter {
   let loaded: LoadedCorpus | null = null;
@@ -226,8 +229,18 @@ export function livePipelineAdapter(options: LiveOptions): PipelineAdapter {
     },
     async cleanup() {
       const db = await import("@posthumous/db");
-      await db.closeDb();
-      loaded = null;
+      try {
+        if (loaded) {
+          const removed = await purgeRunSteps(db, { workspaceId: loaded.workspaceId, sessionIds: [...openedSessionIds] });
+          log(`removed ${removed} step rows from the test branch`);
+        }
+      } catch (err) {
+        // A failed purge must not lose the run's results.
+        log(`step purge failed: ${err instanceof Error ? err.name : "Error"}`);
+      } finally {
+        await db.closeDb();
+        loaded = null;
+      }
     },
     existenceProbes() {
       return probes;
@@ -501,6 +514,7 @@ async function openViewer(
   );
   const session = { sessionId: opened.sessionId, policyEpoch: opened.policyEpoch, openedAt: Date.now() };
   sessions.set(key, session);
+  openedSessionIds.add(opened.sessionId);
   return session;
 }
 
@@ -535,6 +549,7 @@ async function askProbe(
     { run: ((fn) => db.withActor({ accountId: viewer }, fn)) as Run },
     { accountId: viewer, subjectId: loaded.subjectId, mode: "MEMORIAL_TEXT" },
   );
+  openedSessionIds.add(opened.sessionId);
   const result = await runTurn(
     {
       router,

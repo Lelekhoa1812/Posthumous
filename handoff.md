@@ -35,11 +35,10 @@ _Written: 2026-12-24. Focus for next session: general continuation._
 - `/api/ready` fails now and then while the Redis provider's monthly quota is used up. Conversations work without it.
 - Not verified: a conversation on the live site (no production sign-in), voice playback with the new screens, a native speaker's read of the Vietnamese wording.
 
-- The Neon test branch fills up (1 GB cap) with eval step results in `turn_steps`; CI integration then fails with "could not extend file". Cleared 2026-12-24 with `.goal-loop/tools/clear_test_steps.mjs` after owner approval (936 to 282 MB). Ask before clearing again.
+- The Neon test branch fills up (1 GB cap) with eval step results in `turn_steps`; CI integration then fails with "could not extend file". Cleared 2026-12-24 with `.goal-loop/tools/clear_test_steps.mjs` after owner approval (936 to 282 MB). Since then an eval run deletes its own step results when it finishes, and sweeps eval-workspace steps older than 24 h (`packages/evaluation/src/eval/purge-steps.ts`). A killed run leaves its rows until a later run's sweep. Other rows (turns, older embeddings) still grow, far more slowly.
 
 ## 5. Next Steps
 Each prompt or routing change needs its own side-by-side full run (about 90 minutes).
-0. Make eval runs delete their own step results on the test branch.
 1. Raise coverage (AG-4-vi: 97/128 in the last run with GLM unreliable, Wilson lower bound 0.677, needs 0.80). Also `mt-07-t2` is asked back when it should be answered, `mt-10-t4` should be PARTIAL.
 2. `ut-21` ("does she have a grandchild on her son's side?") is answered with the son's birth line. Likely cause (inferred from the trace): the letter calls her baby "cháu", which the relevance judge reads as grandchild.
 3. Some history questions typed without accents are still refused as a present view (for example "Me co bao gio tha thu cho bo khong?"). A triage prompt line was tried and reverted: it lost distress recall (9 of 36 missed).
