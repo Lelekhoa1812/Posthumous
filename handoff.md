@@ -2,7 +2,7 @@
 
 _Written: 2026-12-24. Focus for next session: general continuation._
 
-**Start here:** everything built so far is live (commit `9da0881`, `dpl_4Qv9DvvpuaeVaiGXL9pZajTM3yyY`; roll back to `dpl_BuXJLXmV3pRt8eqv5zhdSey4kf6k`). Nothing is running. First action: ask the owner which item in section 5 to take.
+**Start here:** everything built so far is live (commit `3e04af8`, `dpl_FXxKj8bUrcyx2jpBFB4cKQpGsFSH`; roll back to `dpl_4Qv9DvvpuaeVaiGXL9pZajTM3yyY`). Nothing is running. First action: ask the owner which item in section 5 to take.
 
 ## 1. Goal & Scope
 - Make the Listening room talk like a person while every fact stays cited, and close platform gaps.
@@ -18,6 +18,8 @@ _Written: 2026-12-24. Focus for next session: general continuation._
 - Local helpers, all git-ignored, in `.goal-loop/tools/`: `runenv_qa_localredis.py` (dev server env, test branch), `ci_int.py` (integration tests), `migrate_test.py`, `migrate_prod.py`, `gates.py <run-dir>`, `nim_health.py`, `embed_health.py`, `screens.mjs` (headless sign-in), test account file.
 
 - 2026-12-24, `9da0881`: the dangling-pronoun drop rule was removed. A second planning pass for half answers was tried and reverted (helped 1 of 6 probes, +5 to 10 s).
+
+- 2026-12-24, `3e04af8` (row T72): voice clip race fixed; unaccented history questions answered; grandchild rule added to the checking prompt only for grandchild questions (as a standing rule it broke a grandmother question); claim-check wait 0.9 to 1.5 s (owner); `mt-10-t4` expects a full answer (owner). Runs: `.goal-loop/v23/pair51/`.
 
 ## 3. Key Decisions & Rationale
 - Answer first, then the person's own words; third-person narrator; ask back when a question is ambiguous (ADR 0016).
@@ -39,12 +41,11 @@ _Written: 2026-12-24. Focus for next session: general continuation._
 
 ## 5. Next Steps
 Each prompt or routing change needs its own side-by-side full run (about 90 minutes).
-1. Raise coverage (AG-4-vi: 97/128 in the last run with GLM unreliable, Wilson lower bound 0.677, needs 0.80). Also `mt-07-t2` is asked back when it should be answered, `mt-10-t4` should be PARTIAL.
-2. `ut-21` ("does she have a grandchild on her son's side?") is answered with the son's birth line. Likely cause (inferred from the trace): the letter calls her baby "cháu", which the relevance judge reads as grandchild.
-3. Some history questions typed without accents are still refused as a present view (for example "Me co bao gio tha thu cho bo khong?"). A triage prompt line was tried and reverted: it lost distress recall (9 of 36 missed).
-4. Claim check deadline (`ENTAIL_MS = 900`, `packages/answer/src/turn.ts`): with Gemini out of quota the NIM fallback often misses it (super-vl p90 1213 ms). It fails safe (her quote is shown). Raising it costs reply time: owner decision.
-5. Cut reply time (about 20 s typical).
-6. Smaller: "ask about" chips show Vietnamese story titles on the English screen (looks by design: original titles); a voice clip rendering at the moment of withdrawal can be cached (ADR 0017).
+1. Raise coverage (AG-4-vi: 103/128 in the last run, Wilson lower bound 0.728, needs 0.80). Failed planning (provider slowness) caused 7 of the answerable refusals in that run.
+2. The checking model sometimes returns no verdict, or a wrong "unrelated" (seen on `kin-06`, a grandmother question, under both old and new prompts' providers on a slow evening), so a correct answer is refused. Not diagnosed.
+3. "Mẹ còn giận bố không?" (are you still angry with Dad) is not screened as a present view, before and after this release. Noted, not fixed.
+4. Cut reply time (about 20 s typical).
+5. Smaller: "ask about" chips show Vietnamese story titles on the English screen (looks by design).
 - Owner to do: replace the three refused Gemini keys; optionally check the NVIDIA keys that return 429; a native speaker's read of the Vietnamese wording.
 - Feature not chosen yet: starting the answer before the question ends.
 - Dropped, do not retry without a new candidate: qwen4 as backup planner (`.goal-loop/v21/pair47/`).
