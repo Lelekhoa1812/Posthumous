@@ -18,7 +18,7 @@ export type RelevanceVerdict = "answers" | "partial" | "unrelated";
 
 export const RELEVANCE_PROMPT: PromptAsset = {
   id: "answer.relevance",
-  version: "21",
+  version: "23",
   text: [
     "You check whether each line answers the listener's question. Each line is a sentence quoted from a person's own records.",
     "You are a disclosed AI representation. You are not the person.",
@@ -47,12 +47,20 @@ export const RELEVANCE_PROMPT: PromptAsset = {
     "Before you mark a line answers, name the one thing the question asks for (a day, a number, a name, what someone brought, what a text says about one subject) and check that the quote states that thing. A line from the same record that states another thing is unrelated, even when it is about the same person or document.",
     "A question about one event or detail is not answered by a true line about a different event from the same record, even when the same person is involved.",
     "When the question asks about a named person (by name, or as người đó, ông ấy, cô ấy for someone named in another part), a line about a different person's birth, death, job or other life event is unrelated, even when its wording is generic (Cháu, I, my child, con). Check the name in the line or its unit header.",
-    "Vietnamese cháu is a form of address as well as the word for a grandchild: parents often call their own son or daughter cháu (Em đặt tên cháu là …). A line about the birth, naming or childhood of the subject's own son or daughter says nothing about whether the subject has a grandchild (cháu nội, cháu ngoại): it is unrelated to that question. Only a line that names or describes a child of the subject's child answers it.",
     "Reply with one JSON object only. No markdown. No tools. Write readQuestion first, then one result per id. reason is under 12 words.",
     "In each result write states before verdict: the words copied from the line that give what readQuestion asks for, or an empty string when no words in the line give it. A line with empty states is unrelated.",
     'Shape: {"readQuestion":"Who coached you?","results":[{"id":"p1","states":"Mr Tan coached me","verdict":"answers","reason":"names the coach asked about"}],"combinedVerdict":"answers"}',
   ].join("\n"),
 };
+
+/** Added to the prompt only for a question about a grandchild: as a standing rule it made the judge reject other kinship answers. */
+const GRANDCHILD_QUESTION = /ch[aá]u\s+(n[oộ]i|ngo[aạ]i)|grand(child|children|son|daughter|kid)/iu;
+const GRANDCHILD_RULE =
+  "Vietnamese parents often call their own son or daughter cháu (Em đặt tên cháu là …), so a line about the birth, naming or childhood of the subject's own son or daughter is unrelated to a question about whether the subject has a grandchild (cháu nội, cháu ngoại): mark it unrelated, not partial.";
+
+export function relevanceSystemPrompt(question: string): string {
+  return GRANDCHILD_QUESTION.test(question.normalize("NFC")) ? RELEVANCE_PROMPT.text.replace("\nReply with one JSON object only.", `\n${GRANDCHILD_RULE}\nReply with one JSON object only.`) : RELEVANCE_PROMPT.text;
+}
 
 export const RELEVANCE_JSON_SCHEMA: Record<string, unknown> = {
   type: "object",
@@ -223,7 +231,7 @@ export async function checkRelevance(
     const reply = await withDeadline(deadlineMs, options.signal, (signal) =>
       completeTask(router, "answer_relevance", {
         messages: [
-          { role: "system", content: RELEVANCE_PROMPT.text },
+          { role: "system", content: relevanceSystemPrompt(input.question) },
           {
             role: "user",
             content: relevanceUserText(input.question, input.context, lines, input.subjectName),

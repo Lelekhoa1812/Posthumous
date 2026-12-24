@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Reply, Router } from "@posthumous/router";
-import { applyRelevance, checkRelevance, questionTouchesTexts, RELEVANCE_PROMPT, relevanceUserText, surroundingSnippet } from "../../src/relevance";
+import { applyRelevance, checkRelevance, questionTouchesTexts, RELEVANCE_PROMPT, relevanceSystemPrompt, relevanceUserText, surroundingSnippet } from "../../src/relevance";
 import { verifyPlan } from "../../src/verify";
 import { fakeRouter } from "./fake-router";
 import { pack, prop, unit } from "./pack";
@@ -264,7 +264,7 @@ describe("surrounding unit context and multi-hop combinedVerdict", () => {
     expect(seenPrompts[0]).toContain("Surrounding unit context (not quoted):");
     expect(seenPrompts[0]).toContain("<<EVIDENCE p1-context>>");
     expect(seenPrompts[0]).toContain("Apollo 1 Review Board");
-    expect(RELEVANCE_PROMPT.version).toBe("21");
+    expect(RELEVANCE_PROMPT.version).toBe("23");
     expect(RELEVANCE_PROMPT.text).toContain("combinedVerdict");
     expect(RELEVANCE_PROMPT.text).toContain("generic refusal or memory-gap");
   });
@@ -480,5 +480,14 @@ describe("surrounding unit context and multi-hop combinedVerdict", () => {
     expect(prompt).toContain("I will bring the biscuits on Thursday.");
     expect(RELEVANCE_PROMPT.text).toContain("authoredBySubject=true");
     expect(RELEVANCE_PROMPT.text).toContain("clarifying attribution");
+  });
+});
+
+describe("relevanceSystemPrompt", () => {
+  it("adds the grandchild rule only to grandchild questions", () => {
+    expect(relevanceSystemPrompt("Mai Linh có cháu nội không?")).not.toBe(RELEVANCE_PROMPT.text);
+    expect(relevanceSystemPrompt("Do you have any grandchildren?")).not.toBe(RELEVANCE_PROMPT.text);
+    expect(relevanceSystemPrompt("Mẹ ơi, bà ngoại con mất năm nào?")).toBe(RELEVANCE_PROMPT.text);
+    expect(relevanceSystemPrompt("When did your grandmother die?")).toBe(RELEVANCE_PROMPT.text);
   });
 });
