@@ -34,6 +34,11 @@ async function main(): Promise<void> {
   plan.legs = [{ provider: "nim", chain: [model], ...(effort ? { reasoningEffort: effort } : {}) }];
   delete plan.hedgeMs;
   delete plan.rescueMs;
+  // --recheck is routed to answer_recheck, so that role must use the model under test too.
+  const recheckPlan = ROLE_PLANS.answer_recheck as unknown as typeof plan;
+  recheckPlan.legs = plan.legs;
+  delete recheckPlan.hedgeMs;
+  delete recheckPlan.rescueMs;
   const router = createRouter({ store: new MemoryStateStore("bench-planner"), env, fetch });
   const embedEnv = env.EVAL_EMBED_GEMINI_KEYS ? { ...env, GOOGLE_API_KEY: env.EVAL_EMBED_GEMINI_KEYS } : env;
   const embed = routerEmbedder({ store: new MemoryStateStore("bench-planner-embed"), env: embedEnv, fetch });
