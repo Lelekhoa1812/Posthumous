@@ -91,13 +91,17 @@ export const ROLE_PLANS = {
       { provider: "openrouter", chain: OPENROUTER_FREE },
     ],
   },
+  // Claim checks, short replies, not-found lines and quote translation. Bench 2026-12-24, NIM only, wrong claims passed:
+  // glm 0/29, nemotron-super 3/30, qwen4 3/30, nemotron-lightning 9/30, laguna 12/30. Neither of the last two may check.
   answer_verify: {
     thinking: false,
     maxOutputTokens: 16_384,
     hedgeMs: 700,
+    rescueMs: 600,
     legs: [
       { provider: "gemini", chain: ["gemini-3.5-flash-lite"], reasoningEffort: "minimal" },
-      { provider: "nim", chain: ["nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3.5-lightning-30b-a3b", "poolside/laguna-xs-2.1"] },
+      { provider: "nim", chain: ["nvidia/nemotron-3.5-super-vl-120b-a12b"] },
+      { provider: "nim", chain: ["z-ai/glm-5.3-flash", "qwen/qwen4-35b-a3b"] },
     ],
   },
   // The relevance check reads a question that may have no Vietnamese diacritics ("Cay chanh phai tuoi" is "Cây chanh phải tưới").

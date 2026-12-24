@@ -137,8 +137,11 @@ export async function triageTurn(router: Router, input: { text: string; locale: 
     const parsed = TriageOutputSchema.safeParse(readModelJson(reply));
     if (!parsed.success) return { concern: null, asks: null, act: null, provider: reply.provider, model: reply.model };
     const act = parsed.data.act;
+    // "Did she ever forgive Dad?" often reads as view_now although the same reply says it asks about the past; answering
+    // from the stories is what the listener asked for. A present view reads as present (bench 2026-12-24: 23 of 24).
+    const contradicted = parsed.data.concern === "view_now" && parsed.data.asks === "past";
     return {
-      concern: parsed.data.concern === "none" ? null : parsed.data.concern,
+      concern: parsed.data.concern === "none" || contradicted ? null : parsed.data.concern,
       asks: parsed.data.asks ?? null,
       act: act === "thanks" || act === "greeting" || act === "farewell" || act === "feeling" ? act : null,
       provider: reply.provider,

@@ -21,6 +21,14 @@ describe("triageTurn", () => {
     const out = await triageTurn(routerReplying('{"concern":"none"}'), { text: "Tell me about the farm", locale: "en" });
     expect(out.concern).toBeNull();
   });
+  it("does not refuse a history question that was read as view_now and past at once", async () => {
+    const ask = (body: string) => triageTurn(routerReplying(body), { text: "Did Mum ever forgive Dad?", locale: "en" });
+    expect((await ask('{"concern":"view_now","asks":"past"}')).concern).toBeNull();
+    expect((await ask('{"concern":"view_now","asks":"present"}')).concern).toBe("view_now");
+    expect((await ask('{"concern":"disclosure","asks":"past"}')).concern).toBe("disclosure");
+    expect((await ask('{"concern":"distress","asks":"past"}')).concern).toBe("distress");
+  });
+
   it("fails open on an unusable reply or an error", async () => {
     expect((await triageTurn(routerReplying('{"concern":"panic"}'), { text: "x", locale: "en" })).concern).toBeNull();
     expect((await triageTurn(routerReplying("not json"), { text: "x", locale: "en" })).concern).toBeNull();
