@@ -38,8 +38,9 @@ not itself require the notice, and that the owner of a living person's memorial 
 now shares only from a session that showed the notice and never for a safety or neutral reply; the list is readable by
 the person themselves, or by the owner once the death is recorded.
 
+A clip still rendering at the moment of withdrawal is now removed after it is stored (2026-12-24, `guardedByteCache`).
+
 ## Not done
 
-- A clip being rendered at the moment of withdrawal can be written after the cache is cleared. It cannot be played.
 - Unanswered questions older than 60 days drop out of the keeper's list.
 - The topic coverage check is a word pattern over published stories; it can ask about something already written.

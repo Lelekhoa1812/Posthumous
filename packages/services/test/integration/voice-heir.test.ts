@@ -12,6 +12,23 @@ if (testUrl) {
 
 const run = randomUUID().slice(0, 8);
 
+function silentWav(rate = 44100, samples = 44100): Uint8Array {
+  const out = Buffer.alloc(44 + samples * 2);
+  out.write("RIFF", 0);
+  out.writeUInt32LE(36 + samples * 2, 4);
+  out.write("WAVEfmt ", 8);
+  out.writeUInt32LE(16, 16);
+  out.writeUInt16LE(1, 20);
+  out.writeUInt16LE(1, 22);
+  out.writeUInt32LE(rate, 24);
+  out.writeUInt32LE(rate * 2, 28);
+  out.writeUInt16LE(2, 32);
+  out.writeUInt16LE(16, 34);
+  out.write("data", 36);
+  out.writeUInt32LE(samples * 2, 40);
+  return new Uint8Array(out);
+}
+
 describe.skipIf(!testUrl)("voice heir attestation & revocation (X2, Neon test branch)", () => {
   let services: typeof import("../../src/index");
   let db: typeof import("@posthumous/db");
@@ -182,6 +199,48 @@ describe.skipIf(!testUrl)("voice heir attestation & revocation (X2, Neon test br
     ).rejects.toMatchObject({ code: "forbidden", message: "role_insufficient" });
   });
 
+  /** Renders one line with named mocks and returns what was written to the cache and what is still there. */
+  const renderOneClip = async () => {
+    const voice = await import("../../src/voice");
+    const stored = new Set<string>();
+    const wrote: string[] = [];
+    // Named mocks: an in-memory clip cache and a synthesiser returning one second of silence.
+    voice.configureVoiceRuntimeForTests({
+      previewCache: {
+        read: async () => null,
+        write: async (key) => {
+          wrote.push(key);
+          stored.add(key);
+        },
+        remove: async (key) => void stored.delete(key),
+      },
+      synthesiser: { speak: async () => ({ bytes: silentWav() }) } as never,
+    });
+    try {
+      await voice.speakMemorialSpoken(
+        { accountId: owner },
+        {
+          workspaceId,
+          subjectId,
+          replicaId,
+          ref: { provider: "fish_audio", id: `fixture-heir-${run}`, keyFp: "000000000000" } as never,
+          fishModel: "s1",
+          spoken: "A fixture line.",
+          language: "en",
+        },
+      );
+    } finally {
+      voice.configureVoiceRuntimeForTests({});
+    }
+    return { wrote, stored };
+  };
+
+  it("keeps a rendered clip while the voice is active", async () => {
+    const { wrote, stored } = await renderOneClip();
+    expect(wrote).toHaveLength(1);
+    expect(stored.size).toBe(1);
+  });
+
   it("lets a second heir/executor revoke with step-up, bumps policy_epoch, and suspends the active replica", async () => {
     // Executor without step-up is refused.
     await expect(
@@ -227,5 +286,12 @@ describe.skipIf(!testUrl)("voice heir attestation & revocation (X2, Neon test br
     // Studio overview now shows no current attestations.
     const overviewAfter = await services.getVoiceOverview({ accountId: owner }, { subjectId });
     expect(overviewAfter.heirAttestations).toEqual([]);
+  });
+
+
+  it("removes a clip that finishes rendering after the voice was withdrawn", async () => {
+    const { wrote, stored } = await renderOneClip();
+    expect(wrote).toHaveLength(1);
+    expect(stored.size).toBe(0);
   });
 });

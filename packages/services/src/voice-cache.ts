@@ -1,8 +1,9 @@
-import { putObjectBytes, readObjectBytes } from "@posthumous/storage";
+import { deleteObjectWithReceipt, putObjectBytes, readObjectBytes } from "@posthumous/storage";
 
 export interface ByteCache {
   read(key: string): Promise<Uint8Array | null>;
   write(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  remove?(key: string): Promise<void>;
 }
 
 export function isMissingStoredObject(error: unknown): boolean {
@@ -26,6 +27,25 @@ export function objectByteCache(maxBytes: number): ByteCache {
     },
     async write(key, bytes, contentType) {
       await putObjectBytes({ key, bytes, contentType });
+    },
+    async remove(key) {
+      await deleteObjectWithReceipt({ key });
+    },
+  };
+}
+
+/**
+ * A clip can finish rendering after its voice was withdrawn or deleted, behind the purge of that voice's cache. Each
+ * write therefore checks again afterwards and removes the clip it just stored. Withdrawal commits before it purges, so
+ * either the purge sees the clip or this check sees the withdrawal. A check that fails removes the clip: the cost is one
+ * more render.
+ */
+export function guardedByteCache(cache: ByteCache, stillAllowed: () => Promise<boolean>): ByteCache {
+  return {
+    read: (key) => cache.read(key),
+    async write(key, bytes, contentType) {
+      await cache.write(key, bytes, contentType);
+      if (!(await stillAllowed().catch(() => false))) await cache.remove?.(key);
     },
   };
 }

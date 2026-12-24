@@ -141,7 +141,7 @@ import { mapPgError } from "./pg-errors";
 import { assertStepUpFresh } from "./step-up";
 import { activateTermsConsent, activeTermsVersion } from "./terms";
 import type { ServiceActor, ServiceOpts } from "./types";
-import { objectByteCache, readThroughByteCache, type ByteCache } from "./voice-cache";
+import { guardedByteCache, objectByteCache, readThroughByteCache, type ByteCache } from "./voice-cache";
 import { HEIR_ROLE_SEATS, decideHeirRevoke, listCurrentHeirAttestations, requireCurrentHeirAttestation } from "./voice-heir";
 import { ensureSpeakerVerifier, loadedSpeakerVerifier } from "./voice-speaker";
 import { PLAYBACK_TOKEN_TTL_MS, checkPlaybackToken, signPlaybackToken } from "./voice-token";
@@ -756,6 +756,16 @@ export async function revokeHeirAttestation(
 async function assertVoiceNotWithdrawn(tx: Tx, subjectId: string): Promise<void> {
   const rows = await tx.selectFrom("voice_heir_attestations").select(["revoked_at"]).where("subject_id", "=", subjectId).execute();
   if (rows.length > 0 && rows.every((row) => row.revoked_at !== null)) throw new ServiceError("conflict", "voice_withdrawn");
+}
+
+/** Whether a clip of this voice may still be stored. */
+async function voiceStillStands(actor: ServiceActor, subjectId: string, replicaId: string, states: readonly string[]): Promise<boolean> {
+  return withActor(actor, async (tx) => {
+    const row = await tx.selectFrom("replicas").select(["state"]).where("id", "=", replicaId).executeTakeFirst();
+    if (!row || !states.includes(row.state)) return false;
+    await assertVoiceNotWithdrawn(tx, subjectId);
+    return true;
+  });
 }
 
 /** Cached clips are copies of the voice, so they go when the voice is deleted or withdrawn. */
@@ -1795,7 +1805,10 @@ export async function previewVoice(
   const ext = fish ? "wav" : "mp3";
   const objectKey = voiceSpeechCacheObjectKey(replica.workspace_id, replica.subject_id, digest, ext);
   assertNoTestOverridesInProduction();
-  const cache = runtime.previewCache ?? objectByteCache(4_000_000);
+  // A keeper may preview a suspended voice, never a withdrawn or deleted one.
+  const cache = guardedByteCache(runtime.previewCache ?? objectByteCache(4_000_000), () =>
+    voiceStillStands(actor, replica.subject_id, replica.id, ["APPROVED", "ACTIVE", "SUSPENDED"]),
+  );
   try {
     const stored = await readThroughByteCache(cache, objectKey, fish ? "audio/wav" : "audio/mpeg", async () => {
       const synth = createSynthesiser(deps);
@@ -1882,7 +1895,9 @@ function resolveMemorialSpeechPlan(actor: ServiceActor, input: MemorialSpokenInp
     settings: cacheSettings,
   });
   const objectKey = voiceSpeechCacheObjectKey(input.workspaceId, input.subjectId, digest, "wav");
-  const cache = runtime.previewCache ?? objectByteCache(4_000_000);
+  const cache = guardedByteCache(runtime.previewCache ?? objectByteCache(4_000_000), () =>
+    voiceStillStands(actor, input.subjectId, input.replicaId, ["APPROVED", "ACTIVE"]),
+  );
   return {
     deps,
     env,
