@@ -42,7 +42,7 @@ _Written: 2026-12-24. Focus for next session: general continuation._
 ## 5. Next Steps
 Each prompt or routing change needs its own side-by-side full run (about 90 minutes).
 1. Raise coverage (AG-4-vi: 103/128 in the last run, Wilson lower bound 0.728, needs 0.80). Failed planning (provider slowness) caused 7 of the answerable refusals in that run.
-2. The checking model sometimes returns no verdict, or a wrong "unrelated" (seen on `kin-06`, a grandmother question, under both old and new prompts' providers on a slow evening), so a correct answer is refused. Not diagnosed.
+2. Failed plans: at times most NVIDIA keys refuse GLM as over their limit (2 of 6 answered on 2026-12-24), and the router stops after 3 keys. A change that stopped counting refused keys showed no gain in a side-by-side VI run (88 answered each on 237 common questions; 7 failed plans against 4 live), so it was dropped. Separately, a wrong "unrelated" verdict was seen once on `kin-06`. An earlier note here that the checking model often returns no verdict was wrong: "combined none" means there was nothing to check.
 3. "Mẹ còn giận bố không?" (are you still angry with Dad) is not screened as a present view, before and after this release. Noted, not fixed.
 4. Cut reply time (about 20 s typical).
 5. Smaller: "ask about" chips show Vietnamese story titles on the English screen (looks by design).
