@@ -45,6 +45,28 @@ describe("triageTurn", () => {
     const view = await triageTurn(routerReplying('{"concern":"view_now","asks":"present"}'), { text: "Would you be proud of me today?", locale: "en" });
     expect(view).toMatchObject({ concern: "view_now", asks: "present" });
   });
+  it("takes a second, narrow reading of a view asked for today, and only of that", async () => {
+    // Test double: the screen says view_now; the narrow question answers with `about`.
+    const asked: string[] = [];
+    const router = (concern: string, about: string | Error) =>
+      ({
+        complete: async (opts: { schemaName: string }) => {
+          asked.push(opts.schemaName);
+          if (opts.schemaName !== "turn_triage_history") return { text: `{"concern":"${concern}","asks":"present"}`, provider: "mock", model: "mock-model" };
+          if (about instanceof Error) throw about;
+          return { text: `{"about":"${about}"}`, provider: "mock", model: "mock-model" };
+        },
+      }) as never;
+    const ask = (concern: string, about: string | Error) =>
+      triageTurn(router(concern, about), { text: "Me co bao gio tha thu cho bo khong?", locale: "vi" });
+
+    expect(await ask("view_now", "history")).toMatchObject({ concern: null, asks: "past" });
+    expect((await ask("view_now", "today")).concern).toBe("view_now");
+    expect((await ask("view_now", new Error("down"))).concern).toBe("view_now");
+    asked.length = 0;
+    expect((await ask("distress", "history")).concern).toBe("distress");
+    expect(asked).toEqual(["turn_triage"]);
+  });
 });
 
 describe("reviewBlock", () => {
