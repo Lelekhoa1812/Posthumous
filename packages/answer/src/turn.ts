@@ -66,7 +66,8 @@ import {
 } from "./context";
 
 const REPAIR_MS = 4_000;
-const ENTAIL_MS = 900;
+// 1.5 s (owner, 2026-12-24): the backup checking model often needs about 1.2 s, and a timeout drops the claim.
+const ENTAIL_MS = 1_500;
 /**
  * The relevance check runs beside style. Owner decision 2026-12-18: 8 s. At 1.5 s, about 15% of checks missed the deadline
  * under current NIM load and failed closed, so real turns abstained (acceptance series v14e: coverage 0.61 to 0.66).

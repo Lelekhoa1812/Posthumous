@@ -38,7 +38,7 @@ Owner decision: use NIM and Gemini together for the answer path. Both providers 
 
 - Hedge: when the first leg has not answered by the hedge time, the second leg starts too. The first valid reply wins, and the router cancels the other call. A first-leg failover starts the second leg at once.
 - Style has no hedge. A race takes the first reply, and NIM style lines pass the drift check in only 0–13% of bench items.
-- Stage caps: plan 2,200 ms (was 900 ms), entailment 900 ms (was 500 ms). The first verified chunk stays inside the 3 s text budget on the exact-quote path.
+- Stage caps: plan 2,200 ms (was 900 ms), entailment 900 ms (was 500 ms; raised to 1,500 ms by the owner on 2026-12-24, because the backup model often needs about 1.2 s). The first verified chunk stays inside the 3 s text budget on the exact-quote path.
 - A caller cancel (stage deadline, barge-in, hedge loser) no longer cools the key or demotes the model.
 - Claim extraction and titles stay on `slm`. The judge in the evaluation harness stays on `llm`.
 - Live smoke at production caps, 1,000 ms hedge (3 runs, 36 turns): plan p50 1.08–1.29 s, p95 1.66–2.20 s. 4 of 36 plans hit the cap and abstained. That rate is an open defect.
