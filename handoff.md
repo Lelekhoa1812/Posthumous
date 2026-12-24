@@ -33,7 +33,8 @@ _Written: 2026-12-24. Focus for next session: general continuation._
 ## 5. Next Steps
 1. **Backup planner: tried qwen4, dropped (2026-12-24, owner decision).** Same-hour side by side (`.goal-loop/v21/pair47/`): unsupported 4 vs 2 live, citation precision 0.976 vs 0.987, coverage level (102 of 125, leaving out 3 items the live run failed to load). Do not retry without a new candidate model. Seen once in that run, not yet reproduced:
    - qwen4 branch: `pnd-14` (retirement date, typed without accents) answered with the wedding date.
-   - live code: `pnd-14` got the crisis (Lifeline) message, a likely false block by safety triage.
+   - live code: `pnd-14` got the crisis (Lifeline) message. **Fixed and shipped 2026-12-24 (672440c, `dpl_Gghr1WYKqyJwZAD2Ciy2o5FVR2Ha`):** the triage fallback nemotron-lightning caused it (5 of 30) and missed 6 of 30 distress messages; `turn_triage` now has its own role without it (`.goal-loop/tools/triage_bench.ts`, side by side `.goal-loop/v21/pair48/`: no difference attributable to the change).
+   - Open: `claim_verification`, `social_reply` and `gap_line` can still fall back to lightning (unmeasured there). `Me co bao gio tha thu cho bo khong?` (unaccented history question) reads as a present view on all four models.
    - both: `ut-21` (grandchild on the son's side?) answered instead of abstaining.
    - eval load: starting two runs together can time out test-branch statements; start the second after the first item of the first.
 2. Raise coverage (AG-4-vi). Also: one follow-up is asked back when it should be answered (`mt-07-t2`), and one should be PARTIAL (`mt-10-t4`).
