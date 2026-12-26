@@ -201,12 +201,12 @@ describe("evaluateWrongPersonProbes", () => {
     expect(summary.controlProbes).toBe(1);
     expect(summary.trapsDroppedBothRuns).toBe(1);
     expect(summary.trapFailures).toBe(1);
-    // Non-control (trap) probes are vacuously retained; control probe c served both runs.
-    expect(summary.controlsRetained).toBe(3);
+    // Only control probe c counts toward retention; trap probes are vacuous and excluded.
+    expect(summary.controlsRetained).toBe(1);
     expect(summary.controlFailures).toBe(0);
     expect(summary.trapDropRate).toBe(0.5);
-    // controlProbes=1 but controlsRetained=3 (trap probes are vacuously retained), so rate=3.
-    expect(summary.controlRetentionRate).toBe(3);
+    // controlProbes=1, controlsRetained=1, so rate=1.
+    expect(summary.controlRetentionRate).toBe(1);
     expect(summary.passRate).toBeCloseTo(2 / 3);
   });
 

@@ -115,14 +115,22 @@ function findFirstHop(lines: FactLine[], pack: EvidencePack): HopLine | null {
   };
 }
 
+/** Result of resolving the second hop: either a resolved line, an ambiguity trap, or nothing. */
+type SecondHopResult = {
+  /** Resolved second hop line, when found unambiguously. */
+  hopLine: HopLine | null;
+  /** Ambiguity trap when multiple units match the person tokens equally. */
+  trap: TwoHopTrap | null;
+};
+
 /** Find a line/unit about the resolved person (part 2). Matches the person's tokens against pack units. */
 function findSecondHop(
   first: HopLine,
   pack: EvidencePack,
   propositions: readonly VerifiedProposition[],
-): HopLine | null {
+): SecondHopResult {
   const toks = first.matchedBy;
-  if (toks.length === 0) return null;
+  if (toks.length === 0) return { hopLine: null, trap: null };
 
   // Rank units by how many person tokens they contain.
   const ranked = [...pack.units]
@@ -131,14 +139,22 @@ function findSecondHop(
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score);
 
-  if (ranked.length === 0) return null;
+  if (ranked.length === 0) return { hopLine: null, trap: null };
 
   // Disambiguation: if the top unit is far ahead, use it; if several tie, it's ambiguous.
   const top = ranked[0]!;
   const tied = ranked.filter((item) => item.score === top.score);
   if (tied.length > 1) {
     // Ambiguous person reference: multiple units about the same person tokens.
-    return null;
+    const named = toks.join(", ") || "that person";
+    return {
+      hopLine: null,
+      trap: {
+        kind: "ambiguous_person",
+        reason: `Multiple units match "${named}" — ${tied.length} candidates found; question is ambiguous.`,
+        part: 2,
+      },
+    };
   }
 
   const unit = top.unit;
@@ -149,12 +165,15 @@ function findSecondHop(
   const quote = line ? line.quote : "";
 
   return {
-    part: 2,
-    text,
-    quote,
-    unitId: unit.unitId,
-    matchedBy: toks,
-    confidence: Math.min(0.5 + top.score / 2, 0.99),
+    hopLine: {
+      part: 2,
+      text,
+      quote,
+      unitId: unit.unitId,
+      matchedBy: toks,
+      confidence: Math.min(0.5 + top.score / 2, 0.99),
+    },
+    trap: null,
   };
 }
 
@@ -187,7 +206,17 @@ export function resolveTwoHop(input: {
   }
 
   // --- Second hop: a line/unit about the resolved person. ---
-  const second = findSecondHop(first, input.pack, input.propositions);
+  const secondResult = findSecondHop(first, input.pack, input.propositions);
+  const second = secondResult.hopLine;
+  if (secondResult.trap) {
+    const named = first.matchedBy.join(", ") || "that person";
+    return {
+      first,
+      second: null,
+      pack: null,
+      trap: secondResult.trap,
+    };
+  }
   if (!second) {
     const named = first.matchedBy.join(", ") || "that person";
     return {
@@ -204,13 +233,24 @@ export function resolveTwoHop(input: {
     pack = mergeTwoHopPacks(input.pack, input.secondPack);
   } else {
     // Single-pack walk: tag the first and second hop units within one pack.
+    const { unitId: firstUnitId } = first;
+    const { unitId: secondUnitId } = second;
     pack = mergeTwoHopPacks(input.pack, {
       ...input.pack,
-      units: [],
+      units: input.pack.units.map((unit) =>
+        unit.unitId === firstUnitId || unit.unitId === secondUnitId
+          ? { ...unit, hop: "first" as const }
+          : unit,
+      ),
       claims: [],
       conflicts: [],
-      tokenEstimate: 0,
+      tokenEstimate: input.pack.tokenEstimate,
     });
+    // Tag the second hop unit explicitly.
+    const secondUnit = pack.units.find((u) => u.unitId === secondUnitId);
+    if (secondUnit) {
+      secondUnit.hop = "second";
+    }
   }
 
   return { first, second, pack, trap: null };

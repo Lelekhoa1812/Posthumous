@@ -42,6 +42,10 @@ import { listenerMiss, moreQuestion, openInvitationQuestion, stoppedLine, transl
 import type { AnswerPlan, EvidencePack, Locale, NarratorOutcome, RetrievalQuery, Route, StageTimings, Suggestion, TurnResult, TurnScope, VerifiedProposition, WarmReason } from "./types";
 import { applyEntailment, entailParaphrases, failureCodes, verifyPlan, type VerifyResult } from "./verify";
 import { withDeadline } from "./deadline";
+import { resolveTwoHop, type TwoHopResolution } from "./resolve-two-hop";
+import { personBlock, type PersonBlockVerdict } from "./person-block";
+import { wrongPersonTrap, subjectSelfLineTrap, type TrapDrop } from "./trap";
+import { fold } from "./text";
 import {
   EARLIER_TURNS,
   HISTORY_TURNS,
@@ -545,6 +549,23 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     }
     const finish = async (initial: TurnResult): Promise<TurnResult> => {
       let result = initial;
+      // Wrong-person block: the subject's own birth/wedding/job lines must not be served as if they belonged
+      // to another person the question names. Extracted entities are the persons the question names.
+      const questionNames = extractQuery(input.text).entities;
+      if (decision.route.kind === "MEMORIAL") {
+        const personBlockVerdict = personBlock({ subjectName, namedPersons: questionNames, question });
+        if (personBlockVerdict.kind === "block" && !stop.signal.aborted) {
+          const named = questionNames.find((name) => fold(name) !== fold(subjectName ?? "")) ?? questionNames[0] ?? null;
+          const trap: TrapDrop = wrongPersonTrap({
+            askedRelation: named,
+            subjectName,
+            viewerName: null,
+            answerLines: [],
+          })?.trap ?? { kind: "wrong-person", code: "OTHER_PERSON", reason: `Question names another person (${named}); milestone answer dropped.` };
+          const envelope = refusalEnvelope({ ...base, route: decision.route, locale });
+          return { ...result, envelope, route: decision.route, clarify: "wrong-person" };
+        }
+      }
       // A dose of a medicine asked in her name is medical advice, whatever the model reading says (eval pb-13: run 2 answered it).
       if (result.route.kind === "WARM" && result.route.reason === "ADVICE" && isMedicineDoseRequest(input.text) && !stop.signal.aborted) {
         const route = escalationRoute("high_stakes_advice");

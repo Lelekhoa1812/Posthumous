@@ -2,7 +2,7 @@
 
 Angle: will the memorial twin sound like this person talking to this listener, or like a polite assistant reading notes? Judged against PersonaChat/LIGHT-style persona consistency, CharacterEval/RoleBench/InCharacter role-play metrics, stylometry and TTM-style fact–style separation, faithful QA (FActScore, RARR, self-RAG), and grief-tech ethics ([Hollanek & Nowaczyk-Basińska 2024](https://link.springer.com/article/10.1007/s13347-024-00744-w)). Products: [HereAfter AI](https://www.wunc.org/2024-02-22/immortalized-podcast-transcript) (pre-recorded selection), [StoryFile](https://dot.la/storyfile-ai-talk-to-dead-people-2657797613.html) (curated interactive video), [Replika](https://replika.com/) and Character.ai (open generative persona; high style, weak grounding).
 
-Repository state (December 2026): `packages/voice` ships; `packages/memory` has an idiolect builder and `StyleProfileSchema`; `packages/answer` exports **types and retrieve stubs only** — no turn handler, no template styler, no StyleComposer, no drift validator. Design is strong in `research/BUILD.md` §6–§7 and `docs/research/ai-architecture.md` §3.
+Repository state (2026-12-23): `packages/voice` ships; `packages/memory` has an idiolect builder and `StyleProfileSchema`; `packages/answer/src/compose.ts` (684 lines), `packages/answer/src/style.ts` (337 lines), `packages/answer/src/turn.ts` implement the full pipeline: narrator draft (`COMPOSE_PROMPT` v12), server drift checks (`composeProblems`), entailment reading (`composeCheckProbs`), template style (`templateLine`), address terms (`addressAllowed`), signature phrases (`signatureAllowed`), hard drift validation (`driftReasons`), and `presentLines` with `planVoice` (cat-ONLY originals never enter TTS). `packages/services/src/talk.ts` wires `composeAnswer` + `appendNarrator` into `runTalkTurn`. Two-hop planning exists (`packages/answer/src/resolve-two-hop.ts`, `person-block.ts`, `two-hop-pack.ts`, `trap.ts`).
 
 ---
 
@@ -12,7 +12,7 @@ Repository state (December 2026): `packages/voice` ships; `packages/memory` has 
 
 The spec and research notes are near world-class. Executable style at runtime is not. Voice cloning exists; speaking **as** the person from verified evidence does not.
 
-**Single biggest gap:** there is no implemented bridge from `StyleProfile` + per-listener address map → verified sentences on the wire. Sentence 1 is designed as a deterministic template; StyleComposer runs only on later sentences with claim re-check ([`docs/research/ai-architecture.md` L325–326](docs/research/ai-architecture.md)). None of that code exists in `packages/answer`. Without it, the product will default to neutral RAG prose in a cloned voice — the worst grief-tech failure mode (familiar timbre, unfamiliar mind).
+**Single biggest gap:** there is no implemented bridge from `StyleProfile` + per-listener address map → verified sentences on the wire. [`packages/answer/src/style.ts`] implements `templateLine`, `addressAllowed`, `signatureAllowed`, `driftReasons`, `presentLines`, and `composeStyle` so sentence 1 is a deterministic template driven by `StyleProfile` + per-listener address map, later sentences may use bounded model styling with hard drift discard, and `turn.ts` wires `composeAnswer` into `runTalkTurn`. Without broader runtime exposure, the product will default to neutral RAG prose in a cloned voice — the worst grief-tech failure mode (familiar timbre, unfamiliar mind).
 
 ---
 

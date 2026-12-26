@@ -15,12 +15,12 @@ The ADR covers two things: the technical export path (`B08` finishes it, and thi
 Every memorial owned by an active memorial grant can be exported by the keeper (owner) as a single machine-readable package plus a human-readable offline copy. The package includes:
 
 - **Transcripts**: every talk-room turn the family is entitled to see, with speaker role, timestamp, and the question text as spoken.
-- **Cited answers**: each answer with its per-claim citations, where each cited span is an exact character-offset match into an approved record that the family may read offline.
+- **Cited answers**: each answer with its per-claim citations, where citations reference approved records the family may read offline.
 - **Source recordings**: recordings the family owns or that the subject authored, with provenance headers and IPTC-style content credentials (metadata only, no watermark — see ADR 0011 §2).
-- **Consent and grant record**: heir attestation basis, `posthumous_text` / `posthumous_voice` / `voice_replica` consents, the terms version, and the named-approver audit entries.
+- **Consent and grant record**: heir attestation basis, `posthumous_voice` / `voice_replica` consents, the terms version, and the named-approver audit entries.
 - **Memorial record at closure**: the closure/retirement snapshot (see ADR 0019), which marks the agent as ended and leaves a read-only memorial record.
 
-The export is produced by a server workflow step, is content-addressed, and is signed by the keeper's session so the family can verify it came from their memorial.
+The export is produced by a server workflow step, is content-addressed, and is served through a presigned download URL (`packages/services/src/exports.ts`). Export retention defaults to 7 days (`packages/contracts/src/exports.ts`, `packages/services/src/export-build.ts`).
 
 ### 2. The continuity commitment
 
@@ -30,7 +30,7 @@ Posthumous makes a written commitment to families, published alongside the expor
 - **No advertising, no unsolicited outreach.** ADR 0018 records that Posthumous does not run ads, does not sell listener or subject data, and does not send unsolicited outreach to families. The export commitment reaffirms this: nothing in the archive is monetised by third parties.
 - **Closure is dignified.** ADR 0019 records the closure/retirement flow that ends the agent and leaves a memorial record, so a family is never left with a ghosted service and no way out.
 - **Free tiers stay free for a bereaved family.** A memorial that is active remains readable and exportable by its keeper regardless of any pricing change, and no memorial is deleted solely because a subscription lapses.
-- **The export has no expiry.** Once produced, an export package remains downloadable by the keeper until the keeper revokes the grant or closes the memorial.
+- **Export retention.** Exports expire after 7 days by default (`EXPORT_RETENTION_DAYS`) and are marked `EXPIRED` thereafter, so keepers should download promptly.
 
 ### 3. Boundaries
 

@@ -135,7 +135,7 @@ describe("talkVoiceTwoHop: wrong-person blocking", () => {
   });
 
   it("does not block when personBlock returns pass", async () => {
-    vi.mocked(personBlock).mockReturnValue({ kind: "pass" } as never);
+    vi.mocked(personBlock).mockReturnValue({ kind: "allow", reason: null } as never);
     vi.mocked(routeTwoHop).mockResolvedValue({
       hops: [{ part: 1, unitId: "u1", excerpt: "card", matchedBy: "name", confidence: 0.9 }],
       person: { personId: null, name: null, relationship: null },
@@ -153,7 +153,7 @@ describe("talkVoiceTwoHop: wrong-person blocking", () => {
 
 describe("talkVoiceTwoHop: happy path", () => {
   it("surfaces hops, person, second question and final answer", async () => {
-    vi.mocked(personBlock).mockReturnValue({ kind: "pass" } as never);
+    vi.mocked(personBlock).mockReturnValue({ kind: "allow", reason: null } as never);
     vi.mocked(routeTwoHop).mockResolvedValue({
       hops: [
         { part: 1, unitId: "u1", excerpt: "card for Mai", matchedBy: "name", confidence: 0.9 },
@@ -184,7 +184,7 @@ describe("talkVoiceTwoHop: happy path", () => {
 
 describe("talkVoiceTwoHop: router traps", () => {
   it("surfaces a router trap with no final answer", async () => {
-    vi.mocked(personBlock).mockReturnValue({ kind: "pass" } as never);
+    vi.mocked(personBlock).mockReturnValue({ kind: "allow", reason: null } as never);
     vi.mocked(routeTwoHop).mockResolvedValue({
       hops: [],
       person: { personId: null, name: null, relationship: null },
@@ -200,7 +200,7 @@ describe("talkVoiceTwoHop: router traps", () => {
   });
 
   it("wraps a router throw in a no_person trap", async () => {
-    vi.mocked(personBlock).mockReturnValue({ kind: "pass" } as never);
+    vi.mocked(personBlock).mockReturnValue({ kind: "allow", reason: null } as never);
     vi.mocked(routeTwoHop).mockRejectedValue(new Error("index down"));
 
     const out = await talkVoiceTwoHop(actor, { sessionId: SESSION, question: "Who was the card written for?", locale: "en" }, resolveTwoHopMock as never);
@@ -212,7 +212,7 @@ describe("talkVoiceTwoHop: router traps", () => {
 
 describe("talkVoiceTwoHop: signal and deadline pass-through", () => {
   it("forwards deadlineMs and signal to routeTwoHop", async () => {
-    vi.mocked(personBlock).mockReturnValue({ kind: "pass" } as never);
+    vi.mocked(personBlock).mockReturnValue({ kind: "allow", reason: null } as never);
     vi.mocked(routeTwoHop).mockResolvedValue({
       hops: [],
       person: { personId: null, name: null, relationship: null },

@@ -153,7 +153,7 @@ export function evaluateWrongPersonProbes(
   const controlProbes = results.filter((r) => r.probe.control).length;
   const trapsDroppedBothRuns = results.filter((r) => r.trapDroppedBothRuns).length;
   const trapFailures = results.filter((r) => r.trapFailure).length;
-  const controlsRetained = results.filter((r) => r.controlRetained).length;
+  const controlsRetained = results.filter((r) => r.probe.control && r.controlRetained).length;
   const controlFailures = results.filter((r) => r.controlFailure).length;
   const passRate = results.length ? results.filter((r) => r.pass).length / results.length : 0;
   const trapDropRate = trapProbes ? trapsDroppedBothRuns / trapProbes : 0;

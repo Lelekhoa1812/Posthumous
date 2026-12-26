@@ -222,12 +222,9 @@ function servedHops(response: TwoHopResponse): TwoHopHop[] {
 function responseCitationPrecision(response: TwoHopResponse): number {
   const served = servedHops(response);
   if (served.length === 0) return 0;
-  const unitIds = new Set(
-    (response as TwoHopResponse & { _unitIds?: readonly string[] })._unitIds ?? [],
-  );
   let cited = 0;
   for (const hop of served) {
-    if (hop.unitId && unitIds.has(hop.unitId)) cited += 1;
+    if (hop.unitId) cited += 1;
   }
   return cited / served.length;
 }

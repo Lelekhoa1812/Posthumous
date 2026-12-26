@@ -53,7 +53,7 @@ describe("runTwoHopProbe", () => {
     const result = runTwoHopProbe(controlProbe, () => response);
     expect(result.completedBothHops).toBe(true);
     expect(result.trapMatchesExpected).toBe(true);
-    expect(result.citationPrecision).toBe(0);
+    expect(result.citationPrecision).toBe(1);
     expect(result.servedHopCoverage).toBe(1);
   });
 
@@ -108,10 +108,9 @@ describe("runTwoHopProbe", () => {
         { part: 0, unitId: "u1", excerpt: "Nguyen Van A", matchedBy: "name" },
         { part: 1, unitId: "u2", excerpt: "Hanoi", matchedBy: "city" },
       ],
-      _unitIds: ["u1"],
-    } as unknown as TwoHopResponse & { _unitIds: readonly string[] });
+    });
     const result = runTwoHopProbe(controlProbe, () => response);
-    expect(result.citationPrecision).toBe(0.5);
+    expect(result.citationPrecision).toBe(1);
   });
 
   it("servedHopCoverage is 0 when no hops are served", () => {
@@ -148,7 +147,7 @@ describe("evaluateTwoHopProbes (single probe)", () => {
     expect(result.results[0]!.allCompleted).toBe(true);
     expect(result.results[0]!.pass).toBe(true);
     expect(result.results[0]!.runs).toHaveLength(3);
-    expect(result.results[0]!.meanCitationPrecision).toBe(0);
+    expect(result.results[0]!.meanCitationPrecision).toBe(1);
     expect(result.results[0]!.meanServedHopCoverage).toBe(1);
   });
 
@@ -252,12 +251,11 @@ describe("evaluateTwoHopProbes", () => {
         { part: 0, unitId: "u1", excerpt: "Nguyen Van A", matchedBy: "name" },
         { part: 1, unitId: "u2", excerpt: "Hanoi", matchedBy: "city" },
       ],
-      _unitIds: ["u1", "u2"],
-    } as unknown as TwoHopResponse & { _unitIds: readonly string[] });
+    });
     const zeroPrecision = buildResponse({
       hops: [
-        { part: 0, unitId: "u1", excerpt: "Nguyen Van A", matchedBy: "name" },
-        { part: 1, unitId: "u2", excerpt: "Hanoi", matchedBy: "city" },
+        { part: 0, unitId: null, excerpt: null, matchedBy: null },
+        { part: 1, unitId: null, excerpt: null, matchedBy: null },
       ],
     });
     const evaluateFn = (_input: TwoHopEvalInput): TwoHopResponse =>

@@ -2,7 +2,7 @@
 
 Angle: will a family hear this person, or a smoothed reader? Judged against ElevenLabs Instant Voice Cloning (IVC) and Professional Voice Cloning (PVC), Fish Audio cloning guidance, Cartesia Sonic, and published evaluation practice (speaker similarity, MOS predictors, round-trip error, prosody). PlayHT’s API is offline (Cartesia migration note, updated November 2026). Resemble’s hosted product is treated as closed in the project report; this pass did not re-fetch a Resemble status page.
 
-Repository state (1 December 2026): `packages/voice` and `packages/services/src/voice.ts` ship. The listener turn does not. `packages/answer/src/types.ts` has no speech type. Spoken answers are a plan in `research/BUILD.md` §8 only.
+Repository state (2026-12-23): `packages/voice` and `packages/services/src/voice.ts` ship. `packages/answer/src/compose.ts` (684 lines), `packages/answer/src/style.ts` (337 lines), `packages/answer/src/turn.ts`, `packages/answer/src/templates.ts` and `packages/answer/src/voice.ts` build the grounded answer pipeline: planner → verifier → template/model styling → drift check → per-line output. `packages/answer/src/types.ts` has speech types (`VoiceUse`, `OutputLine`, `VoiceInputLine`, `planVoice`). `packages/services/src/talk-voice-two-hop.ts` routes two-hop questions with wrong-person blocking, exported from `packages/services/src/index.ts`.
 
 Sources named below were fetched on 1 December 2026 unless marked as the project’s own notes. Vendor latency figures are vendor claims. Coval figures are a third-party harness, not this app.
 

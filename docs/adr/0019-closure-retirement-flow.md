@@ -1,6 +1,6 @@
-# ADR 0019: Closure and "digital funeral" flow — ending the memorial agent with a keepsake record
+# ADR 0019: Closure and "digital funeral" flow — ending the memorial agent with a keepsake flow (proposed design)
 
-Status: accepted (owner decision)
+Status: proposed (owner decision)
 
 Supersedes: nothing. Closes gap item 5 in `reports/Memorial agent feature gaps.md` ("Closure and retirement flow: not found"). Builds on ADR 0010 §4 (memorial farewell and keepsake mode), ADR 0008 (posthumous owner activation), and ADR 0011 (voice revocation and suspension).
 
@@ -8,9 +8,7 @@ Supersedes: nothing. Closes gap item 5 in `reports/Memorial agent feature gaps.m
 
 Families need an exit path for a memorial that is dignified, reversible at first and irreversible later. Market products that closed (HereAfter, StoryFile) left families emailing support for their own recordings; Posthumous must not do that.
 
-A closure flow ends generated modes, leaves stories, letters, original recordings and the life timeline available to the family as a keepsake, and then — after a grace window — deletes the voice clone at the provider and confirms deletion. It is not automatic. The keeper (owner or executor) chooses the date, writes the family note in their own name (never in the person's voice), and picks the farewell keepsake.
-
-Closure is distinct from the instant safety freeze (`FROZEN`) used for disputes and misuse. A closure keeps the subject as `ACTIVE_MEMORIAL` and switches generated modes off; `FROZEN` suspends everything and is not a farewell record.
+This flow is not yet implemented in code — `packages/core/src/transition.ts` implements `DRAFT -> ENROLLED -> CAPTURING -> REVIEW_READY -> SEALED_LIVING -> ACTIVATION_PENDING -> ACTIVE_MEMORIAL` plus `FROZEN`/`DELETION_PENDING`/`DELETED`, with no `RETIRED` state or farewell record. ADR 0019 describes the intended behavior and is marked `proposed` until the owner decides to build it.
 
 ## 2. Decision
 
