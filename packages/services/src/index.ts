@@ -102,6 +102,7 @@ export {
   closeTalk,
   configureTalkRuntimeForTests,
   getTalkGate,
+  loadSession,
   openTalk,
   readTalkSource,
   runTalkTurn,
@@ -109,6 +110,7 @@ export {
   talkErrorCode,
   transcribeTalk,
 } from "./talk";
+export { talkVoiceTwoHop } from "./talk-voice-two-hop";
 export {
   readTalkOriginalClip,
   speakTalkCue,

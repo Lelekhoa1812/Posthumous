@@ -17,3 +17,4 @@ export * from "./stories";
 export * from "./exports";
 export * from "./step-up";
 export * from "./passkeys";
+export * from "./two-hop";

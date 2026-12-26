@@ -35,3 +35,8 @@ export { jevShadowConfig, startJevShadow, shadowCitations, scoreRelevance, JEV_F
 export { composeSocialReply, composeGapLine, socialReplyProblems, gapLineProblems, priorSystemLines, SOCIAL_PROMPT, GAP_PROMPT, type Composed } from "./social";
 export { clarifyQuestion, clarifyChoice, readChoice, CLARIFY_PROMPT, CLARIFY_DEADLINE_MS, type ChoiceInput, type ClarifyInput, type ClarifyResult } from "./clarify";
 export { checkComposed, composeAnswer, composeProblems, composeQuotes, personWordFor, COMPOSE_PROMPT, COMPOSE_CHECK_PROMPT, COMPOSE_DEADLINE_MS, COMPOSE_CHECK_DEADLINE_MS, COMPOSE_DEFERRED, type ComposeInput, type ComposeQuote, type ComposeResult, type ComposedAnswer } from "./compose";
+export { factLines, factLinesFrom, isMatchable, type FactLine } from "./factline";
+export { personBlock, type PersonBlockInput, type PersonBlockVerdict, type PersonBlockKind } from "./person-block";
+export { resolveTwoHop, type TwoHopResolution, type HopLine, type TwoHopTrap } from "./resolve-two-hop";
+export { mergeTwoHopPacks, citeProposition, citation, unitsByHop, type TwoHopPack, type HopCitation, type CitedProposition, type Hop } from "./two-hop-pack";
+export { noTrap, wrongPersonTrap, subjectSelfLineTrap, isTrap, type TrapDrop, type TrapMatch, type TrapKind } from "./trap";
