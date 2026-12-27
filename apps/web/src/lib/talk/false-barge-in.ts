@@ -16,6 +16,8 @@ export const BACKOFF_AFTER_BARGE_MS = 1000;
 /** True when a confirmed barge-in happened at `bargeInMs` and `nowMs` is still inside the backoff window. */
 export function inBargeInBackoff(bargeInMs: number | null, nowMs: number): boolean {
   if (bargeInMs === null || !Number.isFinite(bargeInMs)) return false;
+  // A barge-in time in the future hasn't happened yet; it is not within the backoff window.
+  if (bargeInMs > nowMs) return false;
   return nowMs - bargeInMs <= BACKOFF_AFTER_BARGE_MS;
 }
 

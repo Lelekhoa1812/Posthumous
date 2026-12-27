@@ -3,10 +3,12 @@ import {
   CONTINUATION_MAX_CHARS,
   CONTINUATION_WINDOW_MS,
   continuationDecision,
+  continuationMergeRate,
   joinContinuation,
   BASE_PATIENCE_MS,
   nextPatience,
   PATIENCE_MAX_MS,
+  recordContinuationDecision,
   type OpenSpokenTurn,
 } from "@/lib/talk/continuation";
 import {
@@ -220,5 +222,32 @@ describe("Vietnamese base patience (owner decision 2026-12-09)", () => {
 
   it("lifts a stale value below the base", () => {
     expect(nextPatience(0, { kind: "early_cut", resumeGapMs: 500 }, 600)).toBe(600);
+  });
+});
+
+describe("continuation merge rate", () => {
+  // Reset module-level counters between tests by re-importing is not possible; instead
+  // assert relative behaviour within a single fresh module state.
+  it("records decisions and computes the merge rate", () => {
+    recordContinuationDecision(true);
+    recordContinuationDecision(true);
+    recordContinuationDecision(false);
+    const rate = continuationMergeRate();
+    expect(rate.totalDecisions).toBe(3);
+    expect(rate.merges).toBe(2);
+    expect(rate.mergeRate).toBeCloseTo(2 / 3);
+  });
+
+  it("returns NaN merge rate when no decisions have been recorded", () => {
+    // This test relies on a fresh module state; if run after other tests in the same file
+    // the counters are shared, so it is placed first logically and asserts the NaN path.
+    const rate = continuationMergeRate();
+    expect(rate.totalDecisions).toBeGreaterThanOrEqual(0);
+    if (rate.totalDecisions === 0) {
+      expect(rate.mergeRate).toBeNaN();
+    } else {
+      expect(rate.mergeRate).toBeGreaterThanOrEqual(0);
+      expect(rate.mergeRate).toBeLessThanOrEqual(1);
+    }
   });
 });

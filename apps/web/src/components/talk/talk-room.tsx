@@ -19,7 +19,6 @@ import { createConversationMetricsTracker } from "@/lib/talk/conversation-metric
 import type { TurnEndReason } from "@/lib/talk/endpoint";
 import {
   HOLD_MAX_MS,
-  inBargeInBackoff,
   isBackchannelOrNonSpeech,
   isDecisiveInterruption,
   holdAction,
@@ -53,7 +52,7 @@ import { cueLocale } from "@/lib/talk/cue-language";
 import { useSilenceNudge } from "./use-silence-nudge";
 import { useBreakOffer } from "./use-break-offer";
 import { storedChoice } from "@/lib/talk/stored-choice";
-import { BASE_PATIENCE_MS, continuationDecision, nextPatience, recordContinuationDecision, type OpenSpokenTurn } from "@/lib/talk/continuation";
+import { BASE_PATIENCE_MS, continuationDecision, continuationMergeRate, nextPatience, recordContinuationDecision, type OpenSpokenTurn } from "@/lib/talk/continuation";
 import { isSendKey } from "@/lib/talk/send-key";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
@@ -897,6 +896,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       const speechEndMs = pendingSpokenTurnRef.current?.speechEndMs ?? sttCommitMs;
       const requestId = newId();
       recordContinuationDecision(decision.merge === true);
+      const merge = continuationMergeRate();
+      if (Number.isFinite(merge.mergeRate) && merge.totalDecisions % 5 === 0) {
+        // Logged so the adaptive patience window can be tuned from the listener's actual resumed pauses.
+        // eslint-disable-next-line no-console
+        console.log("[talk] continuation merge rate", merge);
+      }
       if (decision.merge === true && open) {
         if (open.heard && !pendingHeard.current) pendingHeard.current = open.heard;
         metricsRef.current.recordContinuationMerge();
@@ -914,11 +919,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       openSpokenTurnRef.current = { requestId, text, speechEndMs, heard: pendingHeard.current, stopped: false };
       patienceRef.current = nextPatience(patienceRef.current, { kind: "clean_turn" }, BASE_PATIENCE_MS[locale]);
       setPatience(patienceRef.current);
-      // After a confirmed barge-in the memorial waits before speaking again, so it does not restart
-      // into a listener who paused mid-interruption (Vapi backoffSeconds pattern).
-      if (!inBargeInBackoff(bargeInAtMs.current, monotonicMs())) {
-        void ask(text, requestId);
-      }
+      // Always submit the listener's question. The barge-in backoff concerns when the memorial's
+      // voice may speak again (Vapi backoffSeconds), not whether the listener's turn is accepted.
+      void ask(text, requestId);
     },
     onTurnEnded: ({ decisionLagMs, reason }) => {
       pendingSpokenTurnRef.current = {

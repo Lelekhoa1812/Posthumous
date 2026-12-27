@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { holdAction, repairRoute } from "../../src/lib/talk/false-barge-in";
+import { holdAction, inBargeInBackoff, repairRoute } from "../../src/lib/talk/false-barge-in";
 import {
   isBackchannelOrNonSpeech,
   isDecisiveInterruption,
@@ -647,5 +647,24 @@ describe("what a pause command acts on (audit D4)", () => {
     [base, "none"],
   ] as const)("%j -> %s", (state, expected) => {
     expect(pauseCommandTarget(state)).toBe(expected);
+  });
+});
+
+describe("inBargeInBackoff (Vapi backoffSeconds pattern)", () => {
+  const now = 10_000;
+  it("is false when no barge-in has happened", () => {
+    expect(inBargeInBackoff(null, now)).toBe(false);
+    expect(inBargeInBackoff(undefined as unknown as number, now)).toBe(false);
+  });
+  it("is true within BACKOFF_AFTER_BARGE_MS of a confirmed barge-in", () => {
+    expect(inBargeInBackoff(now - 500, now)).toBe(true);
+    expect(inBargeInBackoff(now - 1000, now)).toBe(true);
+  });
+  it("is false after BACKOFF_AFTER_BARGE_MS", () => {
+    expect(inBargeInBackoff(now - 1001, now)).toBe(false);
+    expect(inBargeInBackoff(now - 2000, now)).toBe(false);
+  });
+  it("is false for a future barge-in time", () => {
+    expect(inBargeInBackoff(now + 500, now)).toBe(false);
   });
 });
