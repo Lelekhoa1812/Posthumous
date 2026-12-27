@@ -132,7 +132,11 @@ function toHandlerTrap(trap: Trap | null): TalkVoiceTwoHopTrap {
 export async function talkVoiceTwoHop(
   actor: ServiceActor,
   input: TalkVoiceTwoHopInput,
-  resolveTwoHop: TalkVoiceTwoHopResolveTwoHop,
+  resolveTwoHop: TalkVoiceTwoHopResolveTwoHop = async () => ({
+    first: { unitId: null, excerpt: null, matchedBy: null },
+    second: null,
+    trap: { kind: "no_person", reason: "Two-hop resolution not wired.", part: 0 },
+  }),
 ): Promise<TalkVoiceTwoHopOutput> {
   const session = await loadSession(actor, input.sessionId);
   const gate = await getTalkGate(actor, { subjectId: session.subject_id });

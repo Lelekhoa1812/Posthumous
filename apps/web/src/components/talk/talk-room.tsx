@@ -896,9 +896,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       });
       const speechEndMs = pendingSpokenTurnRef.current?.speechEndMs ?? sttCommitMs;
       const requestId = newId();
-      const merged = decision.merge && open;
-      recordContinuationDecision(merged);
-      if (merged) {
+      recordContinuationDecision(decision.merge === true);
+      if (decision.merge === true && open) {
         if (open.heard && !pendingHeard.current) pendingHeard.current = open.heard;
         metricsRef.current.recordContinuationMerge();
         // The last end of turn was early for this listener: wait longer after a complete verdict from now on.
