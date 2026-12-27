@@ -19,6 +19,7 @@ import { createConversationMetricsTracker } from "@/lib/talk/conversation-metric
 import type { TurnEndReason } from "@/lib/talk/endpoint";
 import {
   HOLD_MAX_MS,
+  inBargeInBackoff,
   isBackchannelOrNonSpeech,
   isDecisiveInterruption,
   holdAction,
@@ -52,7 +53,7 @@ import { cueLocale } from "@/lib/talk/cue-language";
 import { useSilenceNudge } from "./use-silence-nudge";
 import { useBreakOffer } from "./use-break-offer";
 import { storedChoice } from "@/lib/talk/stored-choice";
-import { BASE_PATIENCE_MS, continuationDecision, nextPatience, type OpenSpokenTurn } from "@/lib/talk/continuation";
+import { BASE_PATIENCE_MS, continuationDecision, nextPatience, recordContinuationDecision, type OpenSpokenTurn } from "@/lib/talk/continuation";
 import { isSendKey } from "@/lib/talk/send-key";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
@@ -576,6 +577,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   >(null);
   /** Monotonic time the listener's latest speech started, for the continuation window. */
   const lastSpeechStartRef = useRef<number | null>(null);
+  /** Monotonic time of the last confirmed barge-in, so the memorial waits `BACKOFF_AFTER_BARGE_MS` before speaking again. */
+  const bargeInAtMs = useRef<number | null>(null);
   /** Learned end-of-turn patience for this listener (continuation.ts nextPatience), applied by the endpointer. */
   const patienceRef = useRef(BASE_PATIENCE_MS[locale]);
   /** A barge-in waiting for its transcript, with the voice paused. */
@@ -893,7 +896,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       });
       const speechEndMs = pendingSpokenTurnRef.current?.speechEndMs ?? sttCommitMs;
       const requestId = newId();
-      if (decision.merge && open) {
+      const merged = decision.merge && open;
+      recordContinuationDecision(merged);
+      if (merged) {
         if (open.heard && !pendingHeard.current) pendingHeard.current = open.heard;
         metricsRef.current.recordContinuationMerge();
         // The last end of turn was early for this listener: wait longer after a complete verdict from now on.
@@ -910,7 +915,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       openSpokenTurnRef.current = { requestId, text, speechEndMs, heard: pendingHeard.current, stopped: false };
       patienceRef.current = nextPatience(patienceRef.current, { kind: "clean_turn" }, BASE_PATIENCE_MS[locale]);
       setPatience(patienceRef.current);
-      void ask(text, requestId);
+      // After a confirmed barge-in the memorial waits before speaking again, so it does not restart
+      // into a listener who paused mid-interruption (Vapi backoffSeconds pattern).
+      if (!inBargeInBackoff(bargeInAtMs.current, monotonicMs())) {
+        void ask(text, requestId);
+      }
     },
     onTurnEnded: ({ decisionLagMs, reason }) => {
       pendingSpokenTurnRef.current = {
@@ -1577,6 +1586,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     setPausedForHold(false);
     stopVoice();
     metricsRef.current.recordDecisiveBargeIn(Math.max(0, monotonicMs() - hold.onsetMs));
+    bargeInAtMs.current = monotonicMs();
     pendingHeard.current = { turnRequestId: hold.requestId, ...settled.heard };
     setInterrupted((prev) => {
       const next = { ...prev };

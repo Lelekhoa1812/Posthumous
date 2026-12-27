@@ -12,11 +12,12 @@ export async function POST(request: Request, ctx: RouteContext<"/api/v1/talk/[se
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return problem(400, "invalid_request");
     }
-    const question = typeof body.question === "string" ? body.question.trim() : "";
-    const locale = typeof body.locale === "string" ? body.locale : "en";
-    const subjectName = typeof body.subjectName === "string" ? body.subjectName : null;
-    const namedPersons = Array.isArray(body.namedPersons) ? body.namedPersons.filter((n): n is string => typeof n === "string") : [];
-    const viewerName = typeof body.viewerName === "string" ? body.viewerName : null;
+    const obj = body as Record<string, unknown>;
+    const question = typeof obj.question === "string" ? obj.question.trim() : "";
+    const locale = typeof obj.locale === "string" ? obj.locale : "en";
+    const subjectName = typeof obj.subjectName === "string" ? obj.subjectName : null;
+    const namedPersons = Array.isArray(obj.namedPersons) ? obj.namedPersons.filter((n): n is string => typeof n === "string") : [];
+    const viewerName = typeof obj.viewerName === "string" ? obj.viewerName : null;
 
     if (!question) return problem(400, "invalid_request");
 

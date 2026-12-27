@@ -76,6 +76,28 @@ export const PATIENCE_MAX_MS = 1000;
 export const PATIENCE_DECAY = 0.85;
 /** Patience under this is dropped to 0. */
 const PATIENCE_FLOOR_MS = 50;
+/** Counted early-cut and clean-turn decisions so the merge rate can be logged and the patience window tuned. */
+export type MergeRateSnapshot = { totalDecisions: number; merges: number; mergeRate: number };
+
+/** Running count of continuation decisions and merges, so the room can report how often resumed speech
+ *  joined the open question instead of starting a new turn. Pure and bounded per session. */
+let mergeTotal = 0;
+let mergeCount = 0;
+
+/** Records one continuation decision. Call from the talk room after continuationDecision. */
+export function recordContinuationDecision(merged: boolean): void {
+  mergeTotal += 1;
+  if (merged) mergeCount += 1;
+}
+
+/** Returns the merge-rate snapshot since the start of this session. */
+export function continuationMergeRate(): MergeRateSnapshot {
+  return {
+    totalDecisions: mergeTotal,
+    merges: mergeCount,
+    mergeRate: mergeTotal === 0 ? Number.NaN : mergeCount / mergeTotal,
+  };
+}
 /**
  * Starting patience per room language. Vietnamese starts at 600 ms (owner decision 2026-12-09): on 757 VIVOS sentences
  * Smart Turn v3.2 could not tell a finished Vietnamese sentence from one cut at a pause (AUC 0.51, 73% early cuts at

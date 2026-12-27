@@ -9,6 +9,16 @@
 /** Longest the voice stays paused waiting for the transcript. After it, the interruption stands. */
 export const HOLD_MAX_MS = 6000;
 
+/** After a confirmed barge-in, the memorial waits this long before speaking again, so it does not
+ *  restart into a listener who paused mid-interruption. Vapi's backoffSeconds pattern. */
+export const BACKOFF_AFTER_BARGE_MS = 1000;
+
+/** True when a confirmed barge-in happened at `bargeInMs` and `nowMs` is still inside the backoff window. */
+export function inBargeInBackoff(bargeInMs: number | null, nowMs: number): boolean {
+  if (bargeInMs === null || !Number.isFinite(bargeInMs)) return false;
+  return nowMs - bargeInMs <= BACKOFF_AFTER_BARGE_MS;
+}
+
 /**
  * Tokens that always signal a real interruption or question, never a passive backchannel.
  * Checked across both languages regardless of room locale.

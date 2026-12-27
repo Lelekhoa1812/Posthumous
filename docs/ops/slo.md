@@ -32,6 +32,8 @@ Adopted by the owner on 2026-12-07 as a measurement target, not yet a release ga
 
 Each run reports `pass`, `fail` or `no_data` for each percentile. No production traffic exists yet (finding 2 below), so the check runs against the browser E2E and any owner-approved test run. Turn end reasons (`silence`, `incomplete_window`, `backchannel`, `model`, `max_length`) are recorded so the share of each can be reviewed against this budget.
 
+**Release gate decision (open).** The budget is a measurement target only until the owner records it as a release gate. Because framework self-reports undercount the wait a listener experiences, the gate should be measured with the external timing harness in `scripts/ui/talk-ttfa-harness.mjs` on recorded audio cassettes, not only from `window.__talkLatency`. Frameworks report only their own internal clocks; the harness timestamps from the user's last voiced frame to the first audible sample of the memorial's voice, outside the product code (see `docs/quality/human-likeness-protocol.md` and `reports/Natural voice conversation agents.md`).
+
 ## First reading: test branch, 30 days to 2026-12-03
 
 Not production. Turns written by eval runs and integration tests from a laptop.
