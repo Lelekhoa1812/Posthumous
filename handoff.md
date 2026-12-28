@@ -100,13 +100,15 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - A history question read as past advice still answers from the stories (ADR 0098, T155).
 - Keep unmarked Vietnamese retrieval, copy a letter header and signature, and keep the talk room honest after a drop (ADR 0099, T156).
 - Keep the talk controls on screen while Start again reopens the room (ADR 0100, T157).
+- Re-plan once when a repaired plan quoted the wrong story (ADR 0101, T158).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
-- A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
-- Side-by-side VI pair55: snapshot `cand` at `1f7fff6` finished 242/242. The first live `433e387` run was invalid (three statement timeouts). The live re-run alone finished 242/242 with no timeouts. Live coverage 86/128, citation precision 113/119, unsupported 3/112, abstention 80/82. Cand coverage 99/128, citation precision 165/170, unsupported 4/160, abstention 82/82. Cand gained 27 covered items and lost 14. T83, T107 to T136, and T139 to T141 are later answer-pipeline changes and are in pair56 against live `433e387`. T142 to T151 are later than the pair56 snapshot. Pair56 snapshot `3c79d06` answered t-04 and abstained on t-05 with both dated gold sentences in the pack, abstained on kin-07 with the distinguishing gold sentence in the pack, abstained at plan on mh-02 and ct-02 with gold in pack, and marked t-02 PARTIAL with a gap line about the earlier wedding question. T137 and T138 are talk-room and copy changes, not answer-pipeline changes.
+- T157 CI run `52281054097` completed success.
+- Side-by-side VI pair55: snapshot `cand` at `1f7fff6` finished 242/242. The first live `433e387` run was invalid (three statement timeouts). The live re-run alone finished 242/242 with no timeouts. Live coverage 86/128, citation precision 113/119, unsupported 3/112, abstention 80/82. Cand coverage 99/128, citation precision 165/170, unsupported 4/160, abstention 82/82. Cand gained 27 covered items and lost 14.
+- Pair56 snapshot `3c79d06` finished 242/242 with no timeouts. Coverage 106/128, citation precision 161/168, unsupported 7/160, abstention 82/82. It gained 29 covered items and lost 9 against live `433e387`. Lost items include mh-02, pnd-04 and pnd-08 abstaining at plan, pnd-05 planner-abstain, pnd-11 hypothetical advice, xl-15 relevance, and mt-10-t2 relevance. Unsupported rose from 3 to 7. T142 to T158 are later than that snapshot.
 
 **Git/environment**
 - Work on `main`. After this handoff is committed, confirm `main` matches `origin/main`.
-- Pair56 is running HEAD `3c79d06` against the valid live `433e387` baseline. Do not start another eval or `pnpm dev` against the Neon test branch until it finishes.
+- Pair57 is running snapshot `b9190dd` against the valid live `433e387` baseline. T158 is later than that snapshot. Early pair57 misses include mh-08 abstaining at relevance with gold 3/3, and t-05 planner-abstain with gold 2/2. Do not start another eval or `pnpm dev` against the Neon test branch until pair57 finishes.
 
 ## 3. Key Decisions & Rationale
 - Answer first, then the person's own words; third-person narrator; ask back when ambiguous (ADR 0016).

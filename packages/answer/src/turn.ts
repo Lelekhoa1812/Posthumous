@@ -953,6 +953,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     let verified = verifyPlan(plan, pack, { highRisk: decision.highRisk });
     let repairedOnce = false;
     let usedPlanRepair = false;
+    let entailRecorded = false;
     let secondLookFailed = false;
     // One more look when the planner abstained on a pack that touches the question: a miss here costs a family an answer
     // that is in the record. A question that shares no topic word with the pack is a true "not in the stories" and keeps its
@@ -1010,6 +1011,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       if (!needs || stop.signal.aborted) {
         return applyEntailment(verified.propositions, verified.checks, needs ? null : new Set());
       }
+      entailRecorded = true;
       const result = await timed("entail", stepIdx, "claim_verification", false, async () => {
         const outcome = await entailParaphrases(deps.router, verified.propositions, pack, { signal: stop.signal, deadlineMs: limits.entail });
         return { ids: outcome.entailedIds ? [...outcome.entailedIds] : null, provider: outcome.provider, model: outcome.model };
@@ -1173,13 +1175,14 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     let afterRepair: NonNullable<TurnResult["relevance"]>["afterRepair"];
     async function repairForRelevance(failures: Array<{ id: string; failures: string[] }>, dropPartial: boolean) {
       draftGap();
-      const repaired = await repairPlan(7, failures);
+      // Step 7 is already stored when an earlier repair ran. Reusing it would replay that plan instead of asking again.
+      const repaired = await repairPlan(repairedOnce ? 11 : 7, failures);
       repairedOnce = true;
       afterRepair = "no-plan";
       if (!repaired) return;
       verified = repaired.verified;
       planProvider = repaired.provider;
-      const repairedEntail = await entailStep(8);
+      const repairedEntail = await entailStep(entailRecorded ? 12 : 8);
       verified = { ...verified, propositions: repairedEntail.propositions, checks: repairedEntail.checks };
       verified = { ...verified, propositions: includeConflictSides(pack, verified.propositions, question) };
       const regrounded = groundFacts({ question: question, pack, propositions: verified.propositions });
@@ -1209,11 +1212,11 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         note("style_composition", styled.provider, styled.model);
       }
     }
-    // An abstain recheck is a second look, not a relevance repair: if that second plan picked the wrong story, one targeted re-plan may still run.
-    const canRepair = relevant.kept.length === 0 && toJudge.length > 0 && !usedPlanRepair && !stop.signal.aborted;
+    // An earlier plan repair is not the relevance repair: if that plan picked the wrong story, one targeted re-plan may still run.
+    const canRepair = relevant.kept.length === 0 && toJudge.length > 0 && !stop.signal.aborted;
     // On a leading tag question ("So you were pleased, yes?"), a planner may quote a reason/background sentence that
     // relevance rightly drops as partial. Run one targeted stance repair to recover the direct stance sentence.
-    if (canRepair && tagQuestion) {
+    if (canRepair && tagQuestion && !usedPlanRepair) {
       await repairForRelevance(toJudge.map((prop) => ({ id: prop.id, failures: ["RELEVANCE_PARTIAL_STANCE"] })), true);
     } else if (canRepair && !decision.highRisk && judged.verdicts !== null && toJudge.every((prop) => judged.verdicts?.find(([id]) => id === prop.id)?.[1] === "unrelated")) {
       // Every quote the planner chose was judged off-question, but another unit in the pack touches the question: the planner

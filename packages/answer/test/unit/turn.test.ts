@@ -5,15 +5,19 @@ import type { StyleProfile } from "@posthumous/memory";
 import { pack, prop, SEG, SEG_2, SNAP, TURN, unit } from "./pack";
 
 const recordedSteps: Array<{ stepIdx: number; task: string; idempotent: boolean }> = [];
+const completedSteps = new Map<number, { task: string; output: unknown }>();
 
 // Test-only mock of the runtime ledger so unit tests can inspect exact runStep calls without a live database.
+// A finished step is replayed, matching production: a second call with the same step index returns the stored output.
 vi.mock("@posthumous/runtime", () => {
   class OutcomeUnknown extends Error { override name = "OutcomeUnknown"; }
   class SessionUnavailable extends Error { override name = "SessionUnavailable"; }
   return {
     OutcomeUnknown,
     SessionUnavailable,
-    acceptTurn: vi.fn(async () => ({
+    acceptTurn: vi.fn(async () => {
+      completedSteps.clear();
+      return {
       replay: false,
       turn: {
         id: TURN,
@@ -25,7 +29,8 @@ vi.mock("@posthumous/runtime", () => {
         output_envelope: null,
         stage_timings: null,
       },
-    })),
+    };
+    }),
     claimTurn: vi.fn(async () => ({
       turnId: TURN,
       fence: 1,
@@ -33,7 +38,14 @@ vi.mock("@posthumous/runtime", () => {
     })),
     runStep: vi.fn(async (_run: unknown, _claim: unknown, spec: { stepIdx: number; task: string; idempotent: boolean }, fn: () => Promise<unknown>) => {
       recordedSteps.push({ stepIdx: spec.stepIdx, task: spec.task, idempotent: spec.idempotent });
-      return await fn();
+      const prior = completedSteps.get(spec.stepIdx);
+      if (prior) {
+        if (prior.task !== spec.task) throw new Error(`step ${spec.stepIdx} recorded a different task`);
+        return prior.output;
+      }
+      const output = await fn();
+      completedSteps.set(spec.stepIdx, { task: spec.task, output });
+      return output;
     }),
     commitTurn: vi.fn(async () => ({ status: "committed", seqs: [1] })),
     openSession: vi.fn(),
@@ -169,6 +181,7 @@ function makeDeps(options: {
 describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", () => {
   beforeEach(() => {
     recordedSteps.length = 0;
+    completedSteps.clear();
   });
 
   it("recovers the direct stance sentence via ONE targeted RELEVANCE_PARTIAL_STANCE repair on a tag question", async () => {
@@ -1239,6 +1252,37 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(result.envelope.outcome).toBe("ANSWER");
     expect(result.envelope.utterances.map((u) => u.text).join(" ")).toContain(right);
     expect(requests.some((request) => request.userText.includes("RELEVANCE_UNRELATED"))).toBe(true);
+    expect(recordedSteps.filter((step) => step.task === "answer_planning_repair").map((step) => step.stepIdx)).toEqual([7, 11]);
+  });
+
+  it("still re-plans once for an unrelated quote after a verification repair picked the wrong story", async () => {
+    const wrong = "I planted a lemon tree in the back yard on 3 March 2021.";
+    const right = "The label says Eureka.";
+    const evidence = pack([
+      unit({ unitId: "planting", text: wrong, sourceTitle: "Garden letter" }),
+      unit({ unitId: "label", text: right, sourceTitle: "Garden letter" }),
+    ]);
+    const { router, requests } = makeSpyRouter([
+      // First plan quotes a sentence that is not in the cited unit, so verification asks for one repair.
+      { payload: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: right, support: [{ unitId: "planting", quote: right }] })] }, provider: "nim" },
+      { payload: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: wrong, support: [{ unitId: "planting", quote: wrong }] })] }, provider: "nim" },
+      { payload: { results: [{ id: "p1", verdict: "unrelated", reason: "a planting date, not the label" }], combinedVerdict: "unrelated" }, provider: "nim" },
+      { payload: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: right, support: [{ unitId: "label", quote: right }] })] }, provider: "nim" },
+      { payload: { results: [{ id: "p1", verdict: "answers", reason: "states the label" }], combinedVerdict: "answers" }, provider: "nim" },
+    ]);
+
+    const result = await runTurn(makeDeps({ router, evidence }), {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-verify-then-unrelated",
+      text: "What does the label on the lemon tree say?",
+      locale: "en",
+    });
+
+    expect(result.envelope.outcome).toBe("ANSWER");
+    expect(result.envelope.utterances.map((u) => u.text).join(" ")).toContain(right);
+    expect(requests.some((request) => request.userText.includes("RELEVANCE_UNRELATED"))).toBe(true);
+    expect(recordedSteps.filter((step) => step.task === "answer_planning_repair").map((step) => step.stepIdx)).toEqual([7, 11]);
   });
 
   it("skips runStep on pure local steps (safety, non-anchor query, authorize, 1-line style) while recording exact timings (Fix L2)", async () => {
