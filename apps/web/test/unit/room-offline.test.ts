@@ -66,7 +66,13 @@ describe("talk room offline wiring", () => {
   });
 
   it("does not leave starter and suggestion chips tappable while the browser is offline", () => {
-    expect(talkRoom.includes("disabled={waitingAskBlocked(phase) || offlineAskBlocked(online)}")).toBe(true);
+    expect(talkRoom.includes("disabled={waitingAskBlocked(phase) || offlineAskBlocked(online) || sessionId === null}")).toBe(true);
+  });
+
+  it("does not leave starter and suggestion chips tappable while Start again is reopening", () => {
+    expect(talkRoom.includes("sessionId === null")).toBe(true);
+    expect(talkRoom.includes("disabled={waitingAskBlocked(phase) || offlineAskBlocked(online) || sessionId === null}")).toBe(true);
+    expect(talkRoom.includes("if (waitingAskBlocked(phase) || offlineAskBlocked(online) || sessionId === null) return;")).toBe(true);
   });
 
   it("does not leave last-visit questions tappable while the browser is offline", () => {

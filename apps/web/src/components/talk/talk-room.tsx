@@ -3033,9 +3033,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                     <button
                       type="button"
                       className={`${styles.chip} ${styles.control}`}
-                      disabled={waitingAskBlocked(phase) || offlineAskBlocked(online)}
+                      disabled={waitingAskBlocked(phase) || offlineAskBlocked(online) || sessionId === null}
                       onClick={() => {
-                        if (waitingAskBlocked(phase) || offlineAskBlocked(online)) return;
+                        if (waitingAskBlocked(phase) || offlineAskBlocked(online) || sessionId === null) return;
                         void ask(item.text, newId());
                       }}
                     >
@@ -3314,9 +3314,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               <button
                 type="button"
                 className={`${styles.chip} ${styles.control}`}
-                disabled={waitingAskBlocked(phase) || offlineAskBlocked(online)}
+                disabled={waitingAskBlocked(phase) || offlineAskBlocked(online) || sessionId === null}
                 onClick={() => {
-                  if (waitingAskBlocked(phase) || offlineAskBlocked(online)) return;
+                  if (waitingAskBlocked(phase) || offlineAskBlocked(online) || sessionId === null) return;
                   void ask(item.text, newId());
                 }}
               >
