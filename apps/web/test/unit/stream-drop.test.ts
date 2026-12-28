@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { missingAnswerIssue, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
+import { askAllowedDuringRestore, missingAnswerIssue, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
 
 describe("streamDropIssue", () => {
   it("treats a drop after the server accepted the question as an unknown outcome", () => {
@@ -35,6 +35,16 @@ describe("stopAllowedDuringRestore", () => {
   });
 });
 
+describe("askAllowedDuringRestore", () => {
+  it("does not start a new question while a restore lookup is in flight", () => {
+    expect(askAllowedDuringRestore(true)).toBe(false);
+  });
+
+  it("still allows a new question after the lookup finishes", () => {
+    expect(askAllowedDuringRestore(false)).toBe(true);
+  });
+});
+
 describe("talk room missing answer", () => {
   it("uses the missing-answer issue when a turn ends with no reply", async () => {
     const { readFileSync } = await import("node:fs");
@@ -49,5 +59,6 @@ describe("talk room missing answer", () => {
     expect(talkRoom.includes("stopAllowedDuringRestore")).toBe(true);
     expect(talkRoom.includes("dropRestoreIssue")).toBe(true);
     expect(talkRoom.includes("shouldPlayRestoredDrop")).toBe(true);
+    expect(talkRoom.includes("askAllowedDuringRestore")).toBe(true);
   });
 });

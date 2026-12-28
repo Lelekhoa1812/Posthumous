@@ -13,3 +13,8 @@ export function missingAnswerIssue(accepted: boolean, code: string | null): stri
 export function stopAllowedDuringRestore(restoring: boolean): boolean {
   return restoring !== true;
 }
+
+/** A restore lookup is still finishing the previous question. A new ask waits until it ends. */
+export function askAllowedDuringRestore(restoring: boolean): boolean {
+  return restoring !== true;
+}

@@ -275,6 +275,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T204 | Announce first citation open loading in a status region | T203 | DONE | ADR 0144. Red: the dialog title ignored the citation label already on the line, and first-open loading was not in the sheet status. Green: web unit 756; web typecheck clean. Citation containment is unchanged. Not deployed (402). Browser check blocked by 402 |
 | T205 | Show the cited excerpt on the citation button | T204 | DONE | ADR 0145. Red: `citationButtonExcerpt` returned empty. Green: web unit 758; web typecheck clean. The sheet fetch is unchanged. Not deployed (402). Browser check blocked by 402 |
 | T206 | Play a this-visit restored spoken answer after a drop | T205 | DONE | ADR 0146. Red: `shouldPlayRestoredDrop(true, false, "NONE")` was false. Green: web unit 761; web typecheck clean. Early line playback is not started again. Reload restore stays silent. Not deployed (402). Browser check blocked by 402 |
+| T207 | Do not start a new question during a restore lookup | T206 | DONE | ADR 0147. Red: `askAllowedDuringRestore(true)` was true. Green: web unit 763; web typecheck and eslint clean. After the lookup, failure UI writes only if that turn is still current. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

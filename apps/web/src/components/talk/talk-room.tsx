@@ -74,7 +74,7 @@ import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { draftAfterCommittedRestore, restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { pageHideCancelsTurn } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
-import { missingAnswerIssue, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
+import { askAllowedDuringRestore, missingAnswerIssue, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
 import { offlineAskBlocked, roomOfflineNotice } from "@/lib/talk/room-offline";
 import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
@@ -2387,6 +2387,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   /** Send one question. The request id is reused for a retry of the same question, so the server replays a committed turn. */
   async function ask(question: string, requestId: string, retries = 0, options: { supersedes?: string } = {}): Promise<void> {
     if (!sessionId || phase === "listening" || phase === "goodbye" || phase === "closed") return;
+    if (!askAllowedDuringRestore(restoringDropRef.current)) return;
     if (offlineAskBlocked(online)) return;
     // A typed question, a retry or a suggestion is not a continuation of the last spoken one.
     if (openSpokenTurnRef.current?.requestId !== requestId) openSpokenTurnRef.current = null;
@@ -2772,6 +2773,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         setRestoringDrop(false);
       }
     }
+    if (seq !== turnSeq.current) return;
     setExchanges((prev) => prev.map((item) => (item.requestId === requestId ? { ...item, status: "failed", code: failed } : item)));
     if ((failed === "request_conflict" || failed === "network") && unsent.current?.requestId === requestId) unsent.current = null;
     if (failed === "turn_busy" && retries < 1) {
