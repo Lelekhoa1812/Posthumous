@@ -157,6 +157,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T86 | Talk room confirms a stop only when cancel returns status cancelled | T85 | DONE | ADR 0029. Red: `cancelConfirmed(true, "cancelling")` was true. Green: web unit 596. Not deployed (402). No answer-pipeline change |
 | T87 | Thinking elapsed seconds stay visible and are not announced every second | T86 | DONE | ADR 0030. Red: `thinkingElapsedLabel(12)` returned null. Green: web unit 598; eslint and tsc clean; render-safety scan 0 high. Not deployed (402). No answer-pipeline change |
 | T88 | Rate-limit wait shows remaining seconds and does not announce every tick | T87 | DONE | ADR 0031. Red: `retryWaitLabel(12)` returned null. Green: web unit 602; eslint and tsc clean; render-safety scan 0 high. Not deployed (402). No answer-pipeline change |
+| T89 | A finished rate-limit wait says the listener can ask again | T88 | DONE | ADR 0032. Red: `rateLimitStatus` still returned the wait sentence at 0 remaining. Green: web unit 604; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 
 ## Blockers (external)
 

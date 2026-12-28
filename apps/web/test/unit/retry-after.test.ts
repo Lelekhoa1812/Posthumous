@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { retryAfterSeconds, retryWaitLabel, retryWaitRemainingSeconds } from "../../src/lib/talk/retry-after";
+import { rateLimitStatus, retryAfterSeconds, retryWaitLabel, retryWaitRemainingSeconds } from "../../src/lib/talk/retry-after";
 
 describe("retryAfterSeconds", () => {
   it("reads a whole-second Retry-After header", () => {
@@ -37,5 +37,15 @@ describe("retryWaitLabel", () => {
 
   it("shows the remaining seconds so the live region can keep the wait sentence still", () => {
     expect(retryWaitLabel(12)).toBe("12s");
+  });
+});
+
+describe("rateLimitStatus", () => {
+  it("keeps the wait sentence while seconds remain", () => {
+    expect(rateLimitStatus("Wait, then ask again.", "You can ask again.", 12)).toBe("Wait, then ask again.");
+  });
+
+  it("says the listener can ask again once the wait is over", () => {
+    expect(rateLimitStatus("Wait, then ask again.", "You can ask again.", 0)).toBe("You can ask again.");
   });
 });

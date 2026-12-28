@@ -17,3 +17,8 @@ export function retryWaitLabel(seconds: number): string | null {
   if (!Number.isFinite(seconds) || seconds < 1) return null;
   return `${Math.floor(seconds)}s`;
 }
+
+/** Wait sentence while seconds remain; ready sentence once the listener can ask again. */
+export function rateLimitStatus(waiting: string, ready: string, remaining: number): string {
+  return remaining > 0 ? waiting : ready;
+}

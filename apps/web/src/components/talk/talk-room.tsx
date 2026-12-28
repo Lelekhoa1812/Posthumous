@@ -54,7 +54,7 @@ import { useBreakOffer } from "./use-break-offer";
 import { storedChoice } from "@/lib/talk/stored-choice";
 import { BASE_PATIENCE_MS, continuationDecision, nextPatience, recordContinuationDecision, type OpenSpokenTurn } from "@/lib/talk/continuation";
 import { isSendKey } from "@/lib/talk/send-key";
-import { retryAfterSeconds, retryWaitLabel, retryWaitRemainingSeconds } from "@/lib/talk/retry-after";
+import { rateLimitStatus, retryAfterSeconds, retryWaitLabel, retryWaitRemainingSeconds } from "@/lib/talk/retry-after";
 import { thinkingElapsedLabel, thinkingElapsedSeconds } from "@/lib/talk/thinking-elapsed";
 import { cancelConfirmed } from "@/lib/talk/cancel-confirmed";
 import { shouldFollowTranscript } from "@/lib/talk/follow-transcript";
@@ -2882,9 +2882,15 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 : copy.thinking
             : phase === "listening"
               ? copy.listening
-              : issue
-                ? (copy.errors[issue] ?? copy.paused)
-                : note;
+              : issue === "rate_limited"
+                ? rateLimitStatus(
+                    copy.errors.rate_limited,
+                    copy.rateLimitReady,
+                    retryReadyAt === null ? 0 : retryWaitRemainingSeconds(retryReadyAt, nowMs),
+                  )
+                : issue
+                  ? (copy.errors[issue] ?? copy.paused)
+                  : note;
   const thinkingElapsed =
     phase === "thinking" && display === copy.thinking
       ? thinkingElapsedLabel(thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))
