@@ -1255,8 +1255,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     // The relevance judge reads the whole question against the lines that were kept. When it says they answer it and no line
     // is left partial, the planner's UNKNOWN line ("the stories do not say more") is not a gap: it would tell the listener
     // something is missing when the answer was given (found in the 2026-12-22 baseline review, F1).
-    const settledByJudge = judged.combinedVerdict === "answers" && relevant.kept.length > 0 && !relevant.partial && !droppedFact;
-    const gap = grounded.gap || (plan.outcome === "PARTIAL" && !settledByJudge) || verified.checks.some((check) => check.gap && !settledByJudge) || droppedFact || relevant.partial;
+    // A dropped extra line does not keep a gap when the judge says the lines that remain already answer the question.
+    const settledByJudge = judged.combinedVerdict === "answers" && relevant.kept.length > 0 && !relevant.partial;
+    const gap = grounded.gap || (plan.outcome === "PARTIAL" && !settledByJudge) || verified.checks.some((check) => check.gap && !settledByJudge) || (droppedFact && !settledByJudge) || relevant.partial;
     const clipUnitId = clipUnitIdFor(grounded, plan);
     // The narrator answer comes first, then at most one of her own lines (owner decision 2026-12-22). It is skipped for
     // a playback, for a visible disagreement (the framed sides already show both accounts) and when it cannot be checked.

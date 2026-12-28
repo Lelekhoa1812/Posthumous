@@ -1541,4 +1541,43 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(result.envelope.outcome).toBe("ABSTAIN");
     expect(result.abstainAt).toBe("relevance");
   });
+
+  it("keeps a complete answer when an extra line was dropped and the judge says the kept line answers", async () => {
+    const gold = "For Thu Hà";
+    const evidence = pack([unit({ unitId: "card", text: `${gold}\nFish, tomato, pineapple.` })]);
+    const answerPlan = async () => ({
+      plan: {
+        outcome: "ANSWER" as const,
+        clipUnitId: null,
+        propositions: [
+          prop({ id: "p1", text: gold, support: [{ unitId: "card", quote: gold }] }),
+          prop({ id: "p2", text: "The card was written for Minh.", support: [{ unitId: "card", quote: "The card was written for Minh." }] }),
+        ],
+      },
+      provider: "nim",
+      model: "test-model",
+    });
+    const { router } = makeSpyRouter([
+      { payload: "nope", provider: "nim" },
+      { payload: { results: [{ id: "p1", verdict: "answers", reason: "names who the card was for" }], combinedVerdict: "answers" }, provider: "nim" },
+    ]);
+    const result = await runTurn(
+      {
+        ...makeDeps({ router, evidence }),
+        plan: answerPlan,
+        compose: async () => ({ answer: null, provider: "mock", model: "mock", rejected: ["unknown_new_words"] }),
+      },
+      {
+        accountId: ACCOUNT_ID,
+        sessionId: SESSION_ID,
+        requestId: "req-dropped-extra-answers",
+        text: "Who was the fish soup recipe card written for?",
+        locale: "en",
+      },
+    );
+
+    expect(result.envelope.outcome).toBe("ANSWER");
+    expect(result.envelope.utterances.map((u) => u.text).join(" ")).toContain(gold);
+    expect(result.envelope.utterances.some((u) => u.kind === "UNKNOWN")).toBe(false);
+  });
 });

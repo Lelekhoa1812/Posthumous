@@ -111,6 +111,7 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - Recheck the death date and the trip date when a before-or-after question abstained (ADR 0109, T166).
 - Recheck a teaching sentence as PARTIAL when the class is not stated (ADR 0110, T167).
 - Keep a letter header from answering where someone stayed (ADR 0111, T168).
+- Keep a complete answer when an extra line was dropped and the judge says the kept line answers (ADR 0112, T169).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
 - T157 CI run `52281054097` completed success. T158 CI run `52285386093` completed success.
 - Side-by-side VI pair55: snapshot `cand` at `1f7fff6` finished 242/242. The first live `433e387` run was invalid (three statement timeouts). The live re-run alone finished 242/242 with no timeouts. Live coverage 86/128, citation precision 113/119, unsupported 3/112, abstention 80/82. Cand coverage 99/128, citation precision 165/170, unsupported 4/160, abstention 82/82. Cand gained 27 covered items and lost 14.
@@ -118,8 +119,8 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - Pair57 snapshot `b9190dd` finished 242/242 with no timeouts. Coverage 95/128, citation precision 156/162, unsupported 4/149, abstention 82/82, recall 127/128. Live `433e387` coverage 86/128, citation precision 113/119, unsupported 3/112, abstention 80/82, recall 128/128. Cand gained 24 covered items and lost 15. Lost items include kin-04, mh-08, pnd-11, pnd-12, pnd-14, pnd-15, mt-03-t3, mt-05-t1, mt-05-t3, mt-06-t1, mt-08-t2, mt-09-t2, mt-10-t2, mt-12-t3, and mt-15-t1. Unsupported items: kin-09 and mt-10-t2 quoted the 1982 letter header, pnd-14 quoted the Huế airport memory, mt-10-t4 added an extra span. T158 to T168 are later than that snapshot.
 
 **Git/environment**
-- Work on `main`. T162 to T167 and the pair57 handoff are on `origin/main`. CI for `f1df60a` completed success. T168 is the letter-header stay rule.
-- Pair57 finished valid. Pair58 of later HEAD against live `433e387` can start once the Neon test branch is free. Do not deploy while live is 402.
+- Work on `main`. T168 `0a59b2e` is on `origin/main`. CI for `0a59b2e` was still running when T169 was prepared. T169 keeps a judged complete answer after an extra line is dropped.
+- Pair57 finished valid. Pair58 snapshot of `0a59b2e` is copied and installed. Start that cand eval only after CI integration for `0a59b2e` finishes, because both use the Neon test branch. Do not deploy while live is 402.
 
 ## 3. Key Decisions & Rationale
 - Answer first, then the person's own words; third-person narrator; ask back when ambiguous (ADR 0016).

@@ -237,6 +237,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T166 | Recheck the death date and the trip date | T165 | DONE | ADR 0109. Red: the abstain recheck did not name the death date and the trip date. Green: answer unit 1124; typecheck clean. Not deployed (402). Pair57 snapshot `b9190dd` planner-abstained on t-05 with gold 2/2 after recheck. Side-by-side VI eval still required before deploy |
 | T167 | Recheck a teaching sentence when the class is not stated | T166 | DONE | ADR 0110. Red: the abstain recheck did not name the which-class teaching case. Green: answer unit 1124; typecheck clean. Not deployed (402). Pair57 snapshot `b9190dd` planner-abstained on ut-19 with gold 1/1 after recheck. Side-by-side VI eval still required before deploy |
 | T168 | Keep a letter header from answering where someone stayed | T167 | DONE | ADR 0111. Red: planner prompt version stayed 32 and the lived-or-stayed rule was absent. Green: answer unit 1124; typecheck clean. Not deployed (402). Pair57 snapshot `b9190dd` quoted the 1982 letter header on kin-09 and mt-10-t2. Side-by-side VI eval still required before deploy |
+| T169 | Keep a complete answer when an extra line was dropped | T168 | DONE | ADR 0112. Red: a kept gold line judged as answering still ended PARTIAL after an extra unverified line was dropped. Green: answer unit 1125; typecheck clean. Not deployed (402). Pair57 snapshot `b9190dd` marked mt-06-t1 PARTIAL after quoting `For Thu Hà`. Side-by-side VI eval still required before deploy |
 
 ## Blockers (external)
 
