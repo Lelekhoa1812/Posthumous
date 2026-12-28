@@ -181,6 +181,8 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T110 | The planner may copy three facts when the question asks for them | T109 | DONE | ADR 0053. Red: planner version was 17. Green: answer unit 1104; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T111 | A planner abstain gets a second look even when the question shares no topic word | T110 | DONE | ADR 0054. Red: `abstainRecheckWorthwhile` was false for a paraphrased question. Green: answer unit 1104; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T112 | The narrator may use parentheses | T111 | DONE | ADR 0055. Red: a parenthetical aside was still flagged `markup`. Green: answer unit 1104; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
+| T113 | Two questions in one turn still hop | T112 | DONE | ADR 0056. Red: two question marks were not treated as two-part. Green: answer unit 1104; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
+| T114 | Speed budgets ignore machine load | T113 | DONE | ADR 0057. Classify budget now uses CPU time. Router abort waits use 500 ms, still far below the 2 s cool. ReDoS and abort contracts unchanged |
 
 ## Blockers (external)
 

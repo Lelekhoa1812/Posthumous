@@ -120,7 +120,8 @@ describe("router deadlineMs and AbortSignal honouring", () => {
     ).rejects.toThrow("aborted");
     const elapsed = Date.now() - t0;
 
-    expect(elapsed).toBeLessThan(150);
+    // Abort is scheduled at 20 ms; 500 ms still proves the 2 s cool wait was not taken.
+    expect(elapsed).toBeLessThan(500);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(coolSpy).not.toHaveBeenCalled();
     expect(demoteSpy).not.toHaveBeenCalled();
@@ -149,7 +150,8 @@ describe("router deadlineMs and AbortSignal honouring", () => {
 
     expect(err).toBeInstanceOf(RouterError);
     expect(err.message).toContain("aborted");
-    expect(elapsed).toBeLessThan(200);
+    // Abort is scheduled at 30 ms; 500 ms still proves the 10 s rate wait was not taken.
+    expect(elapsed).toBeLessThan(500);
   });
 
   it("executes unhedged leg 3 (openrouter) and returns its reply when legs 0 and 1 fail under deadlineMs", async () => {

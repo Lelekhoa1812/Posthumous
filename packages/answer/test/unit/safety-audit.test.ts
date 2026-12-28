@@ -125,9 +125,10 @@ describe("routing stays fast on adversarial input (no catastrophic backtracking)
     const parts = ["hello ", "hi, ", "grandma ", "bà ơi ", "thank you ", "are you ", "tell me ", "um, ", "ba oi ", "ba noi ", "ong ngoai ", "noi oi ", "me oi, ", "hello ba ", "?", "! ", "con ", "chao "];
     const inputs = parts.flatMap((part) => [part.repeat(2000), `${part.repeat(2000)}x`, `${part.repeat(60)}are you there`, `${part.repeat(60)}is this really you?`]);
     inputs.push("hello?".repeat(3000) + "!", "a".repeat(20000), `${" ".repeat(20000)}x`);
-    const start = performance.now();
+    const start = process.cpuUsage();
     for (const text of inputs) classify(text);
-    expect(performance.now() - start).toBeLessThan(500);
+    const used = process.cpuUsage(start);
+    expect((used.user + used.system) / 1000).toBeLessThan(500);
   });
 });
 
