@@ -3105,7 +3105,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 ? copy.handsFreeTranscribing
               : thinkingNoteVisible(note, [copy.handsFreeStarting, copy.originalOpening, copy.goodbyeWaiting])
                 ? note
-              : currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed])
+              : currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.askDifferentlyKeepDraft])
                 ? note
               : issue === "rate_limited"
                 ? rateLimitStatus(
