@@ -36,6 +36,28 @@ describe("triageTurn", () => {
     expect((await ask('{"concern":"high_stakes_advice","asks":"past"}')).concern).toBe("high_stakes_advice");
   });
 
+  it("takes a second history reading when advice was marked present", async () => {
+    const asked: string[] = [];
+    const router = (concern: string, asks: string, about: string | Error) =>
+      ({
+        complete: async (opts: { schemaName: string }) => {
+          asked.push(opts.schemaName);
+          if (opts.schemaName !== "turn_triage_history") return { text: `{"concern":"${concern}","asks":"${asks}"}`, provider: "mock", model: "mock-model" };
+          if (about instanceof Error) throw about;
+          return { text: `{"about":"${about}"}`, provider: "mock", model: "mock-model" };
+        },
+      }) as never;
+    const ask = (concern: string, asks: string, about: string | Error) =>
+      triageTurn(router(concern, asks, about), { text: "Me dat ten cho con trai theo ten nao?", locale: "vi" });
+
+    expect(await ask("advice", "present", "history")).toMatchObject({ concern: null, asks: "past" });
+    expect((await ask("advice", "present", "today")).concern).toBe("advice");
+    expect((await ask("advice", "present", new Error("down"))).concern).toBe("advice");
+    asked.length = 0;
+    expect((await ask("high_stakes_advice", "present", "history")).concern).toBe("high_stakes_advice");
+    expect(asked).toEqual(["turn_triage"]);
+  });
+
   it("fails open on an unusable reply or an error", async () => {
     expect((await triageTurn(routerReplying('{"concern":"panic"}'), { text: "x", locale: "en" })).concern).toBeNull();
     expect((await triageTurn(routerReplying("not json"), { text: "x", locale: "en" })).concern).toBeNull();
