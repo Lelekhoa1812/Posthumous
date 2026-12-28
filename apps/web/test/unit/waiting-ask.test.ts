@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askAllowedDuringHoldWait, currentNoteOverLeftoverStop, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, currentNoteOverLeftoverStop, handsFreeTranscribeVisible, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
 
 describe("waitingAskBlocked", () => {
   it("blocks a new typed question or suggestion while the room is waiting", () => {
@@ -316,5 +316,22 @@ describe("currentNoteOverLeftoverStop", () => {
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
     expect(talkRoom.includes("currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed])")).toBe(true);
+  });
+});
+
+describe("handsFreeTranscribeVisible", () => {
+  it("names hands-free transcription on the status line while the room is ready", () => {
+    expect(handsFreeTranscribeVisible(true, "ready")).toBe(true);
+  });
+
+  it("does not name hands-free transcription while a question is thinking", () => {
+    expect(handsFreeTranscribeVisible(true, "thinking")).toBe(false);
+  });
+
+  it("is used by the talk room status line", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("handsFreeTranscribeVisible(hands.transcribing, phase)")).toBe(true);
   });
 });

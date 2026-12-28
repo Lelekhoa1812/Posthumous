@@ -19,6 +19,11 @@ export function holdTranscribeVisible(transcribing: boolean, phase: string): boo
   return transcribing === true && phase === "ready";
 }
 
+/** Hands-free names transcription on the status line while the words are still being read. */
+export function handsFreeTranscribeVisible(transcribing: boolean, phase: string): boolean {
+  return transcribing === true && phase === "ready";
+}
+
 /** A hold-to-talk transcript is kept only when no later hold has started. */
 export function holdTranscriptCurrent(started: number, current: number): boolean {
   return started === current;
