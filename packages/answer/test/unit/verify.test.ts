@@ -150,6 +150,32 @@ describe("verifier", () => {
     expect(result.checks.find((check) => check.id === "p5")?.failures).toEqual(["TOO_MANY"]);
   });
 
+  it("asks for a repair when a verified later fact is dropped only because the spoken word budget is full", () => {
+    const first = "I arrived in Melbourne on 14 February 1979 after a long journey that started in the north and took many days by train and then by ship.";
+    const second = "I did not go back to Huế in 2004 because the family house was already sold and the trip would have been only for memory and grief.";
+    const third = "My mother kept the letters from that year in a blue tin on the high shelf above the kitchen door until she died.";
+    const evidence = pack([
+      unit({ unitId: "arrival", text: first }),
+      unit({ unitId: "hue", text: second, segmentId: SEG_2 }),
+      unit({ unitId: "tin", text: third, segmentId: "cccccccc-cccc-4ccc-8ccc-cccccccccccd" }),
+    ]);
+    const result = verifyPlan(
+      {
+        outcome: "ANSWER",
+        clipUnitId: null,
+        propositions: [
+          prop({ id: "p1", text: first, support: [{ unitId: "arrival", quote: first }] }),
+          prop({ id: "p2", text: second, support: [{ unitId: "hue", quote: second }] }),
+          prop({ id: "p3", text: third, support: [{ unitId: "tin", quote: third }] }),
+        ],
+      },
+      evidence,
+    );
+    expect(result.checks.find((check) => check.id === "p3")?.failures).toEqual(["TOO_LONG"]);
+    expect(result.propositions.map((item) => item.id)).toEqual(["p1", "p2"]);
+    expect(result.needsRepair).toBe(true);
+  });
+
   it("rejects a DIRECT number that is only on the claim, not in the quote", () => {
     const quote = "I arrived in Melbourne.";
     const withClaim = pack([unit({ unitId: "arrival", text: quote })], {

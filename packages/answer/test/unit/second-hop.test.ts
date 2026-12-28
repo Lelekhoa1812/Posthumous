@@ -29,7 +29,7 @@ function claim(id: string): EvidencePack["claims"][number] {
 }
 
 describe("second hop: two-part questions", () => {
-  it("detects two parts joined by and, và, a comma, a semicolon or a colon", () => {
+  it("detects two parts joined by and, và, a comma, a semicolon, a colon, a spaced dash or a spaced slash", () => {
     expect(isTwoPartQuestion("Who was the card written for, and when was that person born?")).toBe(true);
     expect(isTwoPartQuestion("Thẻ canh chua cá viết cho ai và người đó sinh năm nào?")).toBe(true);
     expect(isTwoPartQuestion("When was Thu Hà born?")).toBe(false);
@@ -41,6 +41,9 @@ describe("second hop: two-part questions", () => {
     expect(isTwoPartQuestion("Who was the card written for: when was that person born?")).toBe(true);
     expect(isTwoPartQuestion("Thẻ viết cho ai: người đó sinh năm nào?")).toBe(true);
     expect(isTwoPartQuestion("What happened at 3:00?")).toBe(false);
+    expect(isTwoPartQuestion("Who was the card written for — when was that person born?")).toBe(true);
+    expect(isTwoPartQuestion("Who was the card written for / when was that person born?")).toBe(true);
+    expect(isTwoPartQuestion("What happened on 19/8/1986?")).toBe(false);
   });
 });
 
@@ -67,6 +70,7 @@ describe("second hop: names", () => {
       unit("d", "Nothing here."),
     ];
     expect(hopNames("Who wrote it, and when?", pack(units))).toEqual(["Thu Hà"]);
+    expect(hopNames("Who wrote it, and when?", pack([...units, unit("e", "Nothing here.")]))).toEqual(["Thu Hà"]);
   });
 
   it("reads a hop name from the unit header when the quoted body does not name the person", () => {
@@ -74,9 +78,9 @@ describe("second hop: names", () => {
     expect(hopNames("Who was the card written for, and when was that person born?", first)).toEqual(["Thu Hà"]);
   });
 
-  it("reads only the top units, and at most two names", () => {
+  it("reads a hop name from a later first-hop unit, and still at most two names", () => {
     const units = [unit("a", "w"), unit("b", "x"), unit("c", "y"), unit("d", "Minh Khang and Phạm Đức Hòa")];
-    expect(hopNames("Who was it for, and when?", pack(units))).toEqual([]);
+    expect(hopNames("Who was it for, and when?", pack(units))).toEqual(["Minh Khang", "Phạm Đức Hòa"]);
     const many = [unit("a", "Thu Hà met Minh Khang and Phạm Đức Hòa.")];
     expect(hopNames("Who met, and where?", pack(many))).toHaveLength(2);
   });

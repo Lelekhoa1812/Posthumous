@@ -4,7 +4,7 @@
  *
  * A two-part question often names a person only through its first part: "Who was the card written for, and when was
  * that person born?" The first retrieval finds the card ("For Thu Hà") but not Thu Hà's birth, because nothing in the
- * question says "Thu Hà". This hop takes the names that the top first-hop units mention and the question does not,
+ * question says "Thu Hà". This hop takes the names that the first-hop units mention and the question does not,
  * retrieves once more with those names added, and appends a few new units. It runs inside retrieve(), so the warm-pause
  * prefetch and the turn build the same pack and a speculative plan still matches.
  *
@@ -14,8 +14,6 @@
 import { fold } from "../text";
 import type { EvidencePack, EvidenceUnit, RetrievalQuery } from "../types";
 
-/** How many first-hop units are read for names. */
-export const HOP_SOURCE_UNITS = 3;
 /** At most this many names start a hop. */
 export const HOP_MAX_NAMES = 2;
 /** At most this many new units are appended. */
@@ -45,9 +43,9 @@ const STOP = new Set(
 
 const NAME_RUN = /\p{Lu}[\p{Ll}\p{M}]*(?:[ \t]+\p{Lu}[\p{Ll}\p{M}]*)+/gu;
 const SINGLE_NAME = /(?<![\p{L}])\p{Lu}[\p{Ll}\p{M}]+(?![\p{L}])/gu;
-const TWO_PART = /(?:^|\s)(?:and|và)(?=\s)|[,;]|(?<!\d):(?!\d)/iu;
+const TWO_PART = /(?:^|\s)(?:and|và)(?=\s)|[,;]|(?<!\d):(?!\d)|\s[—–-]\s|\s\/\s/iu;
 
-/** A question with two parts joined by "and", "và", a comma, a semicolon or a colon, or asked as two questions. A clock time is not a join. */
+/** A question with two parts joined by "and", "và", a comma, a semicolon, a colon, a spaced dash or a spaced slash, or asked as two questions. A clock time or a date slash is not a join. */
 export function isTwoPartQuestion(raw: string): boolean {
   const text = raw.trim();
   return TWO_PART.test(text) || (text.match(/\?/gu) ?? []).length >= 2;
@@ -83,8 +81,20 @@ export function namesIn(text: string): string[] {
   return out;
 }
 
+/** A single capital at the start of a sentence is often an ordinary word. Keep it only when the unit is that name, or the name is followed by a comma. */
+function usableHopName(name: string, source: string): boolean {
+  if (name.includes(" ")) return true;
+  const trimmed = source.trim();
+  if (!trimmed) return false;
+  const only = fold(trimmed.replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/g, " ").trim());
+  if (only === fold(name)) return true;
+  const first = trimmed.split(/\s+/)[0]?.replace(/^[^\p{L}]+|[^\p{L}'’]+$/gu, "") ?? "";
+  if (fold(first) !== fold(name)) return true;
+  return new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[,，]`, "u").test(trimmed);
+}
+
 /**
- * Names worth a second hop: mentioned by the top first-hop units, not already in the question, and not so common in the
+ * Names worth a second hop: mentioned by the first-hop units, not already in the question, and not so common in the
  * pack that they are the archive's own subject (a name in at least half the units, and in more than two, says nothing new).
  */
 export function hopNames(question: string, pack: Pick<EvidencePack, "units">): string[] {
@@ -93,8 +103,13 @@ export function hopNames(question: string, pack: Pick<EvidencePack, "units">): s
   const common = Math.max(3, Math.ceil(pack.units.length / 2));
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const unit of pack.units.slice(0, HOP_SOURCE_UNITS)) {
-    for (const name of [...namesIn(unit.text), ...namesIn(unit.contextHeader ?? "")]) {
+  for (const unit of pack.units) {
+    const sources = [
+      ...namesIn(unit.text).map((name) => ({ name, source: unit.text })),
+      ...namesIn(unit.contextHeader ?? "").map((name) => ({ name, source: unit.contextHeader ?? "" })),
+    ];
+    for (const { name, source } of sources) {
+      if (!usableHopName(name, source)) continue;
       const key = fold(name);
       if (seen.has(key)) continue;
       seen.add(key);

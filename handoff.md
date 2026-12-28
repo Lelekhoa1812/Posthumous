@@ -74,13 +74,16 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - The composer primary button stays mounted while Send becomes Stop (ADR 0072, T129).
 - A pronoun follow-up stays context-dependent when it also names a place (ADR 0073, T130).
 - A follow-up after a cut turn still gets the history rewrite (ADR 0074, T131).
+- A second hop may read a name from a later first-hop unit (ADR 0075, T132).
+- A spaced dash or slash still joins a two-part question (ADR 0076, T133).
+- A verified fact dropped only for length asks for one repair (ADR 0077, T134).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
 - A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
-- Side-by-side VI pair55: snapshot `cand` at `1f7fff6` finished 242/242. Snapshot `live` at `433e387` is invalid: three items failed with statement timeouts while both runs shared the Neon test branch. Re-run live alone before comparing. Cand coverage 99/128 vs the invalid live 90/128; cand citation precision 165/170 and unsupported 4/160 failed their gates. T83 and T107 to T131 are later answer-pipeline changes and need their own side-by-side run against live `433e387`.
+- Side-by-side VI pair55: snapshot `cand` at `1f7fff6` finished 242/242. Snapshot `live` at `433e387` is invalid: three items failed with statement timeouts while both runs shared the Neon test branch. Live is being re-run alone. Cand coverage 99/128 vs the invalid live 90/128; cand citation precision 165/170 and unsupported 4/160 failed their gates. T83 and T107 to T134 are later answer-pipeline changes and need their own side-by-side run against live `433e387`.
 
 **Git/environment**
 - Work on `main`. After this handoff is committed, confirm `main` matches `origin/main`.
-- No eval or dev server from this session is required to stay running.
+- Pair55 live re-run is in progress under `.goal-loop/v24/pair55/`. Do not start another eval or `pnpm dev` against the Neon test branch until it finishes.
 
 ## 3. Key Decisions & Rationale
 - Answer first, then the person's own words; third-person narrator; ask back when ambiguous (ADR 0016).

@@ -397,7 +397,9 @@ export function verifyPlan(plan: AnswerPlan, pack: EvidencePack, options: Verify
     });
     checks.push({ id: check.id, accepted: true, failures: [], needsEntailment: check.needsEntailment });
   }
-  const needsRepair = checks.some((check) => !check.accepted && !check.gap && check.failures.some((code) => code !== "TOO_MANY" && code !== "TOO_LONG"));
+  const needsRepair =
+    checks.some((check) => !check.accepted && !check.gap && check.failures.some((code) => code !== "TOO_MANY" && code !== "TOO_LONG")) ||
+    (accepted.length > 0 && checks.some((check) => check.failures.includes("TOO_LONG")));
   return { propositions: accepted, checks, needsRepair };
 }
 
