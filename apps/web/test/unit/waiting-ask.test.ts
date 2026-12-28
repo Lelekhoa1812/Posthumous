@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askAllowedDuringHoldWait, holdButtonLabel, holdReleaseClearsWait, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
 
 describe("waitingAskBlocked", () => {
   it("blocks a new typed question or suggestion while the room is waiting", () => {
@@ -255,7 +255,7 @@ describe("short wait over leftover issue", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("thinkingNoteVisible(note, [copy.handsFreeStarting, copy.originalOpening, copy.goodbyeWaiting])")).toBe(true);
+    expect(talkRoom.includes("thinkingNoteVisible(note, [copy.handsFreeStarting, copy.originalOpening, copy.goodbyeWaiting, copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed])")).toBe(true);
   });
 });
 
@@ -277,5 +277,27 @@ describe("holdButtonLabel", () => {
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
     expect(talkRoom.includes("holdButtonLabel(phase === \"listening\", holdMicStarting, copy.listening, copy.handsFreeStarting, copy.hold)")).toBe(true);
+  });
+});
+
+describe("leftoverStopIssue", () => {
+  it("treats a confirmed stop as leftover once a new hold starts", () => {
+    expect(leftoverStopIssue("turn_cancelled")).toBe(true);
+  });
+
+  it("treats an unconfirmed stop as leftover once a new hold starts", () => {
+    expect(leftoverStopIssue("turn_cancel_unconfirmed")).toBe(true);
+  });
+
+  it("does not treat a network drop as a leftover stop", () => {
+    expect(leftoverStopIssue("network")).toBe(false);
+  });
+
+  it("is used by the talk room when a new hold, original clip, or goodbye starts", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("if (leftoverStopIssue(issue)) setIssue(null);")).toBe(true);
+    expect(talkRoom.includes("copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed")).toBe(true);
   });
 });

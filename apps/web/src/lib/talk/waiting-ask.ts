@@ -50,3 +50,8 @@ export function holdButtonLabel(listening: boolean, opening: boolean, listeningC
   if (opening === true) return openingCopy;
   return holdCopy;
 }
+
+/** A leftover stop should not hide the next current sentence or keep Ask again after a new hold. */
+export function leftoverStopIssue(issue: string | null): boolean {
+  return issue === "turn_cancelled" || issue === "turn_cancel_unconfirmed";
+}
