@@ -165,6 +165,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T94 | Jump to latest when the reader has left the end | T93 | DONE | ADR 0037. Red: `jumpToLatestVisible(false, 2)` was false. Green: web unit 623; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T95 | Ask again after a request conflict | T94 | DONE | ADR 0038. Red: `askAgainVisible("request_conflict", true, "ready")` was false. Green: web unit 625; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T96 | A failed question shows its error beside the question | T95 | DONE | ADR 0039. Red: `failedExchangeNote` returned null for `turn_failed`. Green: web unit 628; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
+| T97 | Mark a cited span only when it is unique in the window | T96 | DONE | ADR 0040. Red: repeated `yes.` was marked at the first match. Green: web unit 629; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 
 ## Blockers (external)
 

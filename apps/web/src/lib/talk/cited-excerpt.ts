@@ -5,6 +5,7 @@ export function splitCitedExcerpt(
   if (!cited) return null;
   const at = excerpt.indexOf(cited);
   if (at < 0) return null;
+  if (excerpt.indexOf(cited, at + cited.length) >= 0) return null;
   return {
     before: excerpt.slice(0, at),
     cited,

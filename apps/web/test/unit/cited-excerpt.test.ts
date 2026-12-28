@@ -13,4 +13,8 @@ describe("splitCitedExcerpt", () => {
   it("returns null when the cited span is missing from the window", () => {
     expect(splitCitedExcerpt("Before and after.", "THE CITED SPAN")).toBeNull();
   });
+
+  it("does not mark a cited span that appears twice in the window", () => {
+    expect(splitCitedExcerpt("She said yes. Later she said yes.", "yes.")).toBeNull();
+  });
 });
