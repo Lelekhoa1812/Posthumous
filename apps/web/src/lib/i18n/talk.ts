@@ -84,6 +84,8 @@ export type TalkCopy = {
   quoteReply: string;
   quoteReplyCut: string;
   quoteReplyKeepDraft: string;
+  /** Shown when Ask differently would replace words already typed. */
+  askDifferentlyKeepDraft: string;
   /** "A conversation with {name}" file heading; `{name}` is replaced. */
   savedTitle: string;
   savedYou: string;
@@ -221,6 +223,7 @@ const EN: TalkCopy = {
   quoteReply: "Quote reply",
   quoteReplyCut: "The quote was cut to fit the question box. Copy reply still has the full words.",
   quoteReplyKeepDraft: "The question box already has words. Clear it first if you want to quote this reply.",
+  askDifferentlyKeepDraft: "The question box already has words. Clear it first if you want to ask that question differently.",
   savedTitle: "A conversation with {name}",
   savedYou: "You",
   savedReply: "Reply",
@@ -355,6 +358,7 @@ const VI: TalkCopy = {
   quoteReply: "Trích câu trả lời",
   quoteReplyCut: "Đoạn trích đã bị cắt cho vừa ô hỏi. Sao chép câu trả lời vẫn giữ đủ lời.",
   quoteReplyKeepDraft: "Ô hỏi đã có lời. Hãy xóa trước nếu bạn muốn trích câu trả lời này.",
+  askDifferentlyKeepDraft: "Ô hỏi đã có lời. Hãy xóa trước nếu bạn muốn hỏi câu đó cách khác.",
   savedTitle: "Cuộc trò chuyện với {name}",
   savedYou: "Bạn",
   savedReply: "Trả lời",

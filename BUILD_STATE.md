@@ -313,6 +313,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T242 | Block a second ask while hold-to-talk is still transcribing | T241 | DONE | ADR 0181. Red: talk room did not pass `holdTranscribing` into `typedAskAllowed`. Green: web unit 828; web typecheck and eslint clean. A late hold transcript keeps a waiting question. Not deployed (402). Browser check blocked by 402 |
 | T243 | Keep hands-free muted until hold-to-talk transcription finishes | T242 | DONE | ADR 0182. Red: `finishRecording` unmuted hands-free before `/transcribe`. Green: web unit 829; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T244 | Name late spoken words while hold-to-talk is recording | T243 | DONE | ADR 0183. Red: `lateSpokenKeptNote("listening", waiting, recording)` returned the waiting sentence. Green: web unit 832; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T245 | Ask differently keeps typed words | T244 | DONE | ADR 0184. Red: `askDifferentlyMayReplace("And where did she plant it?")` was true. Green: web unit 835; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

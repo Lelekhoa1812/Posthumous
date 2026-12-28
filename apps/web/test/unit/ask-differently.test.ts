@@ -34,6 +34,23 @@ describe("askDifferentlyDraft", () => {
   });
 });
 
+describe("askDifferentlyMayReplace", () => {
+  it("keeps typed words already in the composer", async () => {
+    const { askDifferentlyMayReplace } = await import("../../src/lib/talk/ask-differently");
+    expect(askDifferentlyMayReplace("And where did she plant it?")).toBe(false);
+  });
+
+  it("lets Ask differently fill an empty composer", async () => {
+    const { askDifferentlyMayReplace } = await import("../../src/lib/talk/ask-differently");
+    expect(askDifferentlyMayReplace("")).toBe(true);
+  });
+
+  it("is used by the talk room so typed words stay", () => {
+    expect(talkRoom.includes("askDifferentlyMayReplace(draft)")).toBe(true);
+    expect(talkRoom.includes("copy.askDifferentlyKeepDraft")).toBe(true);
+  });
+});
+
 describe("talk room Ask differently", () => {
   it("offers Ask differently and keeps the previous question visible", () => {
     expect(talkRoom.includes("askDifferentlyVisible")).toBe(true);

@@ -8,3 +8,8 @@ export function askDifferentlyVisible(outcome: string | undefined, status: strin
 export function askDifferentlyDraft(asked: string): string {
   return asked.trim();
 }
+
+/** Ask differently must not wipe a follow-up the listener already typed. */
+export function askDifferentlyMayReplace(draft: string): boolean {
+  return draft.trim().length === 0;
+}

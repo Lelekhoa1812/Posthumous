@@ -86,7 +86,7 @@ import { holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, late
 import { markEarlierConversation, mergeEarlierConversation, thisVisitAnswered, thisVisitEmpty } from "@/lib/talk/earlier-conversation";
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
-import { askDifferentlyDraft, askDifferentlyVisible } from "@/lib/talk/ask-differently";
+import { askDifferentlyDraft, askDifferentlyMayReplace, askDifferentlyVisible } from "@/lib/talk/ask-differently";
 import { citationButtonExcerpt, citationSheetStatus, citationSheetText, citationSheetTitle, citationStoryOpenable } from "@/lib/talk/citation-story";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
@@ -3253,6 +3253,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 type="button"
                 className={`${styles.voiceToggle} ${styles.control}`}
                 onClick={() => {
+                  if (!askDifferentlyMayReplace(draft)) {
+                    setNote(copy.askDifferentlyKeepDraft);
+                    askRef.current?.focus();
+                    return;
+                  }
                   setRephraseAsked(item.asked);
                   setDraft(askDifferentlyDraft(item.asked));
                   askRef.current?.focus();
