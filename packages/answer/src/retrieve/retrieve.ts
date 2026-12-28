@@ -38,7 +38,7 @@ import {
   type RewritePaths,
 } from "./fusion";
 import { lexicalText } from "./terms";
-import { hopNames, hopQueryText, isTwoPartQuestion, mergeHop } from "./second-hop";
+import { hopElapsedCap, hopNames, hopQueryText, isTwoPartQuestion, mergeHop } from "./second-hop";
 import { extractQuery } from "../query";
 import type { EvidencePack, EvidenceUnit, Locale, PackedClaim, RetrievalQuery, TurnScope } from "../types";
 
@@ -925,8 +925,8 @@ export async function retrieve(
   const first = await retrieveOnce(tx, scope, query, queryEmbedding, opts);
   if (opts?.secondHop === false || process.env.RETRIEVE_SECOND_HOP === "off") return first;
   if (first.units.length === 0 || !isTwoPartQuestion(query.raw)) return first;
-  // The hop runs inside the turn's retrieval deadline. Only a fast first retrieval leaves room for a second one:
-  // a hop that pushed the turn past its deadline would turn an answer into "the stories could not be searched".
+  // The hop runs inside the turn's retrieval deadline. Skip it only when too little of that deadline remains.
+  // A hop that pushed the turn past its deadline would turn an answer into "the stories could not be searched".
   if (Date.now() - started > hopFirstBudgetMs()) return first;
   const names = hopNames(query.raw, first);
   if (names.length === 0) return first;
@@ -947,12 +947,12 @@ export async function retrieve(
   return merged.pack;
 }
 
-/** A first retrieval slower than this skips the hop. RETRIEVE_HOP_FIRST_MS overrides it (the eval's remote database is slow). */
-const HOP_FIRST_BUDGET_MS = 500;
+/** Matches the turn retrieve deadline. The hop runs only when at least HOP_MIN_MS of that budget remains. */
+const RETRIEVE_BUDGET_MS = 1_500;
 
 function hopFirstBudgetMs(): number {
   const raw = Number(process.env.RETRIEVE_HOP_FIRST_MS);
-  return Number.isFinite(raw) && raw > 0 ? raw : HOP_FIRST_BUDGET_MS;
+  return hopElapsedCap(RETRIEVE_BUDGET_MS, Number.isFinite(raw) && raw > 0 ? raw : undefined);
 }
 
 async function retrieveOnce(

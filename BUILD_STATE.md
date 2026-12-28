@@ -175,6 +175,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T104 | Hiding the page cancels a waiting turn | T103 | DONE | ADR 0047. Red: `pageHideCancelsTurn("thinking")` was false. Green: web unit 641; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T105 | A restored reply keeps its earlier feedback rating | T104 | DONE | ADR 0048. Red: restored turn rating was undefined. Green: contracts 284; services 334; web unit 645; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T106 | A returned connection says the listener can try again | T105 | DONE | ADR 0049. Red: `onlineResumeReady("network", true, "ready")` was false. Green: web unit 648; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
+| T107 | A two-part question hops when the retrieve budget still has room | T106 | DONE | ADR 0050. Red: `hopElapsedCap(1500)` was 500. Green: answer unit 1104; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 
 ## Blockers (external)
 

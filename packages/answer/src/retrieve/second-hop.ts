@@ -20,6 +20,15 @@ export const HOP_SOURCE_UNITS = 3;
 export const HOP_MAX_NAMES = 2;
 /** At most this many new units are appended. */
 export const HOP_MAX_ADDED = 3;
+/** Leave at least this long inside the retrieve budget for the hop itself. */
+export const HOP_MIN_MS = 400;
+
+/** How long the first retrieval may take before the hop is skipped. */
+export function hopElapsedCap(retrieveBudgetMs: number, overrideMs?: number): number {
+  if (overrideMs != null && Number.isFinite(overrideMs) && overrideMs > 0) return overrideMs;
+  if (!Number.isFinite(retrieveBudgetMs) || retrieveBudgetMs <= HOP_MIN_MS) return 0;
+  return retrieveBudgetMs - HOP_MIN_MS;
+}
 
 /** Capitalised words that open letters, dates and addresses, and kin titles. They are not names on their own. */
 const STOP = new Set(

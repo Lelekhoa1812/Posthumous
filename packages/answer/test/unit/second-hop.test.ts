@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HOP_MAX_ADDED, hopNames, hopQueryText, isTwoPartQuestion, mergeHop, namesIn } from "../../src/retrieve/second-hop";
+import { HOP_MAX_ADDED, hopElapsedCap, hopNames, hopQueryText, isTwoPartQuestion, mergeHop, namesIn } from "../../src/retrieve/second-hop";
 import { extractQuery } from "../../src/query";
 import type { EvidencePack, EvidenceUnit } from "../../src/types";
 
@@ -67,6 +67,16 @@ describe("second hop: names", () => {
     expect(hopNames("Who was it for, and when?", pack(units))).toEqual([]);
     const many = [unit("a", "Thu Hà met Minh Khang and Phạm Đức Hòa.")];
     expect(hopNames("Who met, and where?", pack(many))).toHaveLength(2);
+  });
+});
+
+describe("second hop: time left", () => {
+  it("lets a two-part question hop when the first retrieval used most of the budget but a hop can still finish", () => {
+    expect(hopElapsedCap(1_500)).toBe(1_100);
+  });
+
+  it("keeps a caller override when the eval database is slow", () => {
+    expect(hopElapsedCap(1_500, 2_000)).toBe(2_000);
   });
 });
 
