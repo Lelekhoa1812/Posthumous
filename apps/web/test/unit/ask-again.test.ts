@@ -1,0 +1,12 @@
+import { describe, expect, it } from "vitest";
+import { askAgainVisible } from "../../src/lib/talk/ask-again";
+
+describe("askAgainVisible", () => {
+  it("offers Ask again after a confirmed stop", () => {
+    expect(askAgainVisible("turn_cancelled", true, "ready")).toBe(true);
+  });
+
+  it("offers Ask again after a request conflict so the question can be sent with a new id", () => {
+    expect(askAgainVisible("request_conflict", true, "ready")).toBe(true);
+  });
+});

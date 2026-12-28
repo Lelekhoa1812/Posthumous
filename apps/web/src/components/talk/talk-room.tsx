@@ -66,6 +66,7 @@ import { talkRoomBusy } from "@/lib/talk/room-busy";
 import { answerReadyNote } from "@/lib/talk/answer-ready";
 import { isStoppedExchange, stopWaitingExchange, stoppedReplyActionsOpen } from "@/lib/talk/stop-waiting";
 import { jumpToLatestVisible } from "@/lib/talk/jump-to-latest";
+import { askAgainVisible } from "@/lib/talk/ask-again";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -3100,8 +3101,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           {copy.retry}
         </button>
       ) : null}
-      {(issue === "turn_cancelled" || issue === "turn_cancel_unconfirmed") && lastFailed && phase === "ready" ? (
-        // CX-09: a stopped question gets a new request id, so it is asked afresh rather than matched to the stopped turn.
+      {lastFailed && askAgainVisible(issue, true, phase) ? (
+        // CX-09: a stopped question or a request conflict gets a new request id, so it is asked afresh.
         <button type="button" className={`${styles.retry} ${styles.control}`} onClick={() => void ask(lastFailed.asked, newId())}>
           {copy.askAgain}
         </button>
