@@ -569,6 +569,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     failedDuringWaitRef.current = null;
   };
   const nameOriginalWaitExit = () => {
+    if (closingRef.current) return;
     const extras = [
       droppedSpokenDuringWaitRef.current ? copy.lateSpokenDropped : null,
       missedDuringWaitRef.current ? copy.missed : null,
@@ -1461,7 +1462,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       return;
     }
     if (closingRef.current) return;
-    stopVoice();
+    if (!originalOpeningRef.current) stopVoice();
     const run = ++originalRun.current;
     if (leftoverStopIssue(issue)) setIssue(null);
     markOriginalOpening(true);

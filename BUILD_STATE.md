@@ -379,6 +379,9 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T308 | A successful Hear again resume clears a recorded autoplay block | T307 | DONE | ADR 0227. Red: resumeBlockedPlayback left failedDuringWaitRef set. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
 | T309 | Emptying the composer keeps a still-needed wait-outcome sentence | T308 | DONE | ADR 0227. Red: composerWaitNoteCleared kept the concatenated drop sentence. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
 | T310 | Talk room keeps the wait-outcome sentence after emptying a concatenated drop note | T309 | DONE | ADR 0227. Red: talk room did not pass originalFailed and goodbyeNotConfirmed as keep notes. Green: web unit 937; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T311 | Goodbye keeps Saying goodbye when original-clip extras were recorded | T310 | DONE | ADR 0228. Red: nameOriginalWaitExit replaced goodbyeWaiting with extras. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
+| T312 | A second Play tap during opening keeps recorded wait extras | T311 | DONE | ADR 0228. Red: toggleOriginalClip called stopVoice during opening and cleared extras. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
+| T313 | Emptying the composer keeps a miss or failure after a drop sentence | T312 | DONE | ADR 0228. Red: composerWaitNoteCleared cleared a drop-first extras note. Green: web unit 940; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

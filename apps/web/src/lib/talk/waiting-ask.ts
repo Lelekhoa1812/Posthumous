@@ -71,7 +71,8 @@ export function composerWaitNoteCleared(note: string, draft: string, waitingNote
   if (draft.trim().length !== 0) return note;
   const kept = keepNotes.find((item) => note === item || note.startsWith(`${item} `));
   if (kept) return kept;
-  if (waitingNotes.some((item) => note === item || note.startsWith(`${item} `))) return "";
+  const waiting = waitingNotes.find((item) => note === item || note.startsWith(`${item} `));
+  if (waiting) return note === waiting ? "" : note.slice(waiting.length).trim();
   return note;
 }
 

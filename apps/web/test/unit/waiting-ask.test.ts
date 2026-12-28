@@ -167,6 +167,20 @@ describe("typedAskAllowed", () => {
     expect(talkRoom.includes("!holdMicStarting &&\n    !originalOpening &&\n    !closing &&\n    handsState !== \"starting\" &&\n    draft.trim() === \"\";")).toBe(true);
   });
 
+  it("is used by the talk room so a second Play tap during opening keeps recorded wait extras", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("if (closingRef.current) return;\n    if (!originalOpeningRef.current) stopVoice();")).toBe(true);
+  });
+
+  it("is used by the talk room so goodbye keeps Saying goodbye when original-clip extras were recorded", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("const nameOriginalWaitExit = () => {\n    if (closingRef.current) return;")).toBe(true);
+  });
+
   it("is used by the talk room so stopping an opening original recording names wait extras", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
@@ -503,11 +517,15 @@ describe("composerWaitNoteCleared", () => {
   });
 
   it("clears a combined wait-exit note when the composer is emptied", () => {
-    expect(composerWaitNoteCleared("Check the words, then send. I didn't catch that. You can try again, or type.", "", ["Check the words, then send."])).toBe("");
+    expect(composerWaitNoteCleared("Check the words, then send. I didn't catch that. You can try again, or type.", "", ["Check the words, then send."])).toBe("I didn't catch that. You can try again, or type.");
   });
 
   it("keeps the wait-outcome sentence after emptying a concatenated drop note", () => {
     expect(composerWaitNoteCleared("The original recording could not play. The words are still here to read. The typed words stay. The spoken words were not kept.", "", ["Check the words, then send.", "The typed words stay. The spoken words were not kept."], ["The original recording could not play. The words are still here to read."])).toBe("The original recording could not play. The words are still here to read.");
+  });
+
+  it("keeps a miss or failure sentence after emptying a drop-first extras note", () => {
+    expect(composerWaitNoteCleared("The typed words stay. The spoken words were not kept. I didn't catch that. You can try again, or type.", "", ["Check the words, then send.", "The typed words stay. The spoken words were not kept."])).toBe("I didn't catch that. You can try again, or type.");
   });
 
   it("is used by the talk room composer", async () => {
