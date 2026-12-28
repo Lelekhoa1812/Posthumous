@@ -310,6 +310,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T239 | Block a second ask while hands-free is still transcribing | T238 | DONE | ADR 0178. Red: `typedAskAllowed("ready", true)` was true. Green: web unit 820; web typecheck and eslint clean. A late transcript keeps a waiting question or a hold-to-talk recording. Not deployed (402). Browser check blocked by 402 |
 | T240 | Name hold-to-talk transcription after release | T239 | DONE | ADR 0179. Red: `holdTranscribeVisible(true, "ready")` was false. Green: web unit 824; web typecheck and eslint clean. A stale transcript is ignored after a later hold starts. Not deployed (402). Browser check blocked by 402 |
 | T241 | Keep typed draft when a hold-to-talk transcript arrives | T240 | DONE | ADR 0180. Red: `holdTranscriptDraft("typed follow-up", "spoken words")` returned the spoken words. Green: web unit 827; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T242 | Block a second ask while hold-to-talk is still transcribing | T241 | DONE | ADR 0181. Red: talk room did not pass `holdTranscribing` into `typedAskAllowed`. Green: web unit 828; web typecheck and eslint clean. A late hold transcript keeps a waiting question. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

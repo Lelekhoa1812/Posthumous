@@ -2855,7 +2855,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   function submitDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!sessionId || !typedAskAllowed(phase, hands.transcribing) || offlineAskBlocked(online)) return;
+    if (!sessionId || !typedAskAllowed(phase, hands.transcribing || holdTranscribing) || offlineAskBlocked(online)) return;
     const text = draft.trim();
     if (!text) return;
     // Typed text takes the same not-a-question routes as speech: "what?" replays, "thanks" is kept (audit D9).
@@ -2870,7 +2870,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   function retryLast() {
-    if (!typedAskAllowed(phase, hands.transcribing)) return;
+    if (!typedAskAllowed(phase, hands.transcribing || holdTranscribing)) return;
     const failed = [...exchanges].reverse().find((item) => item.status === "failed");
     if (failed) void ask(failed.asked, failed.requestId);
   }
@@ -2939,6 +2939,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       }
       const transcript = body.text;
       const occupied = draftRef.current.trim().length > 0;
+      if (lateHandsFreeTranscript(phaseRef.current)) {
+        setDraft((current) => (current.trim() ? current : transcript));
+        setNote(occupied ? copy.lateSpokenDropped : copy.lateSpokenKept);
+        return;
+      }
       setDraft((current) => holdTranscriptDraft(current, transcript));
       setNote(occupied ? copy.lateSpokenDropped : copy.checkWords);
     } catch {
@@ -2950,7 +2955,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   async function startListen() {
-    if (!sessionId || !typedAskAllowed(phase, hands.transcribing) || phase === "listening" || phase === "goodbye" || phase === "closed") return;
+    if (!sessionId || !typedAskAllowed(phase, hands.transcribing || holdTranscribing) || phase === "listening" || phase === "goodbye" || phase === "closed") return;
     if (offlineAskBlocked(online)) return;
     unlockAudioForGesture();
     stopVoice();
@@ -3144,9 +3149,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                     <button
                       type="button"
                       className={`${styles.chip} ${styles.control}`}
-                      disabled={!typedAskAllowed(phase, hands.transcribing) || offlineAskBlocked(online) || sessionId === null}
+                      disabled={!typedAskAllowed(phase, hands.transcribing || holdTranscribing) || offlineAskBlocked(online) || sessionId === null}
                       onClick={() => {
-                        if (!typedAskAllowed(phase, hands.transcribing) || offlineAskBlocked(online) || sessionId === null) return;
+                        if (!typedAskAllowed(phase, hands.transcribing || holdTranscribing) || offlineAskBlocked(online) || sessionId === null) return;
                         void ask(item.text, newId());
                       }}
                     >
@@ -3322,18 +3327,18 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         </button>
       ) : null}
       {canRetry ? (
-        <button type="button" className={`${styles.retry} ${styles.control}`} disabled={offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing)} onClick={retryLast}>
+        <button type="button" className={`${styles.retry} ${styles.control}`} disabled={offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing || holdTranscribing)} onClick={retryLast}>
           {copy.retry}
         </button>
       ) : null}
       {lastFailed && askAgainVisible(issue, true, phase) ? (
         // CX-09: a stopped question, a request conflict, an unknown outcome, or a network drop gets a new request id.
-        <button type="button" className={`${styles.retry} ${styles.control}`} disabled={offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing)} onClick={() => { if (!typedAskAllowed(phase, hands.transcribing)) return; void ask(lastFailed.asked, newId()); }}>
+        <button type="button" className={`${styles.retry} ${styles.control}`} disabled={offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing || holdTranscribing)} onClick={() => { if (!typedAskAllowed(phase, hands.transcribing || holdTranscribing)) return; void ask(lastFailed.asked, newId()); }}>
           {copy.askAgain}
         </button>
       ) : null}
       {lastAnswered && unavailableAskAgainVisible(lastAnswered.outcome, lastAnswered.lines, phase) && !ended ? (
-        <button type="button" className={`${styles.retry} ${styles.control}`} disabled={offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing)} onClick={() => { if (!typedAskAllowed(phase, hands.transcribing)) return; void ask(lastAnswered.asked, newId()); }}>
+        <button type="button" className={`${styles.retry} ${styles.control}`} disabled={offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing || holdTranscribing)} onClick={() => { if (!typedAskAllowed(phase, hands.transcribing || holdTranscribing)) return; void ask(lastAnswered.asked, newId()); }}>
           {copy.askAgain}
         </button>
       ) : null}
@@ -3426,9 +3431,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               <button
                 type="button"
                 className={`${styles.chip} ${styles.control}`}
-                disabled={!typedAskAllowed(phase, hands.transcribing) || offlineAskBlocked(online) || sessionId === null}
+                disabled={!typedAskAllowed(phase, hands.transcribing || holdTranscribing) || offlineAskBlocked(online) || sessionId === null}
                 onClick={() => {
-                  if (!typedAskAllowed(phase, hands.transcribing) || offlineAskBlocked(online) || sessionId === null) return;
+                  if (!typedAskAllowed(phase, hands.transcribing || holdTranscribing) || offlineAskBlocked(online) || sessionId === null) return;
                   void ask(item.text, newId());
                 }}
               >
@@ -3445,9 +3450,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             sessionId={sessionId}
             copy={copy}
             showEarlier={thisVisitEmpty(exchanges) && phase === "ready"}
-            askBlocked={offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing)}
+            askBlocked={offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing || holdTranscribing)}
             onAsk={(question) => {
-              if (!typedAskAllowed(phase, hands.transcribing) || offlineAskBlocked(online)) return;
+              if (!typedAskAllowed(phase, hands.transcribing || holdTranscribing) || offlineAskBlocked(online)) return;
               void ask(question, newId());
             }}
           />
@@ -3488,7 +3493,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           <button
             type={composerPrimaryKind(phase) === "stop" ? "button" : "submit"}
             className={`${composerPrimaryKind(phase) === "stop" ? styles.stop : styles.send} ${styles.control}`}
-            disabled={(composerPrimaryKind(phase) === "send" && (!draft.trim() || offlineAskBlocked(online) || sessionId === null || !typedAskAllowed(phase, hands.transcribing))) || restoringDrop}
+            disabled={(composerPrimaryKind(phase) === "send" && (!draft.trim() || offlineAskBlocked(online) || sessionId === null || !typedAskAllowed(phase, hands.transcribing || holdTranscribing))) || restoringDrop}
             onClick={composerPrimaryKind(phase) === "stop" ? () => void stopTurn() : undefined}
           >
             {composerPrimaryKind(phase) === "stop" ? copy.stop : copy.send}
@@ -3496,10 +3501,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           <button
             type="button"
             className={`${styles.hold} ${styles.control}`}
-            disabled={!typedAskAllowed(phase, hands.transcribing) || offlineAskBlocked(online) || sessionId === null}
+            disabled={!typedAskAllowed(phase, hands.transcribing || holdTranscribing) || offlineAskBlocked(online) || sessionId === null}
             aria-pressed={phase === "listening"}
             onPointerDown={(event) => {
-              if (!sessionId || offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing)) return;
+              if (!sessionId || offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing || holdTranscribing)) return;
               holding.current = true;
               event.currentTarget.setPointerCapture(event.pointerId);
               void startListen();

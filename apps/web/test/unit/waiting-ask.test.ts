@@ -24,7 +24,7 @@ describe("typedAskAllowed", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing)")).toBe(true);
+    expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing || holdTranscribing)")).toBe(true);
   });
 });
 
@@ -90,5 +90,14 @@ describe("holdTranscriptDraft", () => {
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
     expect(talkRoom.includes("holdTranscriptDraft(current, transcript)")).toBe(true);
     expect(talkRoom.includes("occupied ? copy.lateSpokenDropped : copy.checkWords")).toBe(true);
+  });
+});
+
+describe("hold transcription ask lock", () => {
+  it("blocks a second ask while hold-to-talk is still reading the released words", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing || holdTranscribing)")).toBe(true);
   });
 });
