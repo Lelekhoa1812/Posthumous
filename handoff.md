@@ -86,11 +86,11 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - An abstain recheck may keep a broader related fact as PARTIAL (ADR 0084, T141).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
 - A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
-- Side-by-side VI pair55: snapshot `cand` at `1f7fff6` finished 242/242. Snapshot `live` at `433e387` is invalid: three items failed with statement timeouts while both runs shared the Neon test branch. Live is being re-run alone. Cand coverage 99/128 vs the invalid live 90/128; cand citation precision 165/170 and unsupported 4/160 failed their gates. T83, T107 to T136, and T139 to T141 are later answer-pipeline changes and need their own side-by-side run against live `433e387`. T137 and T138 are talk-room and copy changes, not answer-pipeline changes.
+- Side-by-side VI pair55: snapshot `cand` at `1f7fff6` finished 242/242. The first live `433e387` run was invalid (three statement timeouts). The live re-run alone finished 242/242 with no timeouts. Live coverage 86/128, citation precision 113/119, unsupported 3/112, abstention 80/82. Cand coverage 99/128, citation precision 165/170, unsupported 4/160, abstention 82/82. Cand gained 27 covered items and lost 14. T83, T107 to T136, and T139 to T141 are later answer-pipeline changes and need pair56 against live `433e387`. T137 and T138 are talk-room and copy changes, not answer-pipeline changes.
 
 **Git/environment**
 - Work on `main`. After this handoff is committed, confirm `main` matches `origin/main`.
-- Pair55 live re-run is in progress under `.goal-loop/v24/pair55/`. Do not start another eval or `pnpm dev` against the Neon test branch until it finishes.
+- Pair56 is running HEAD `3c79d06` against the valid live `433e387` baseline. Do not start another eval or `pnpm dev` against the Neon test branch until it finishes.
 
 ## 3. Key Decisions & Rationale
 - Answer first, then the person's own words; third-person narrator; ask back when ambiguous (ADR 0016).
