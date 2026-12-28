@@ -55,7 +55,7 @@ import { storedChoice } from "@/lib/talk/stored-choice";
 import { BASE_PATIENCE_MS, continuationDecision, nextPatience, recordContinuationDecision, type OpenSpokenTurn } from "@/lib/talk/continuation";
 import { isSendKey } from "@/lib/talk/send-key";
 import { retryAfterSeconds } from "@/lib/talk/retry-after";
-import { thinkingElapsedSeconds, thinkingStatus } from "@/lib/talk/thinking-elapsed";
+import { thinkingElapsedLabel, thinkingElapsedSeconds } from "@/lib/talk/thinking-elapsed";
 import { cancelConfirmed } from "@/lib/talk/cancel-confirmed";
 import { shouldFollowTranscript } from "@/lib/talk/follow-transcript";
 import { splitCitedExcerpt } from "@/lib/talk/cited-excerpt";
@@ -2878,12 +2878,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               ? note
               : exchanges.some((item) => item.status === "waiting" && item.lines.length > 0)
                 ? copy.answering
-                : thinkingStatus(copy.thinking, thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))
+                : copy.thinking
             : phase === "listening"
               ? copy.listening
               : issue
                 ? (copy.errors[issue] ?? copy.paused)
                 : note;
+  const thinkingElapsed =
+    phase === "thinking" && display === copy.thinking
+      ? thinkingElapsedLabel(thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))
+      : null;
 
   const ended = phase === "goodbye" || phase === "closed";
   // A long shared silence after an answer: a quiet on-screen nudge, never a voice (owner decision 2026-12-09).
@@ -3020,6 +3024,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       </div>
       <p className={styles.status} role="status" aria-live="polite">
         {display}
+        {thinkingElapsed ? (
+          <>
+            {" "}
+            <span aria-hidden="true">{thinkingElapsed}</span>
+          </>
+        ) : null}
         {/* ADR 0007 rule 5: the thinking cue is the memorial voice too, so it carries the same visible AI label. */}
         {cue.playing ? (
           <>

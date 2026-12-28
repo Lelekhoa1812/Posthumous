@@ -155,6 +155,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T84 | Eval Redis lease opt-in reads the passed env, so a unit test without UPSTASH keys throws even when the host process has them | T83 | DONE | `memory-lease.ts`; evaluation unit 149. The previous test failed on this machine because `LeaseStore.fromEnv` read process.env |
 | T85 | Quote reply leaves a blank line for the follow-up and says when the draft was cut to 500 characters | T84 | DONE | ADR 0028. Red: `quoteReplyForComposer` returned null. Green: web unit 595; eslint and tsc clean; render-safety scan 0 high. Not deployed (402). No answer-pipeline change |
 | T86 | Talk room confirms a stop only when cancel returns status cancelled | T85 | DONE | ADR 0029. Red: `cancelConfirmed(true, "cancelling")` was true. Green: web unit 596. Not deployed (402). No answer-pipeline change |
+| T87 | Thinking elapsed seconds stay visible and are not announced every second | T86 | DONE | ADR 0030. Red: `thinkingElapsedLabel(12)` returned null. Green: web unit 598; eslint and tsc clean; render-safety scan 0 high. Not deployed (402). No answer-pipeline change |
 
 ## Blockers (external)
 
