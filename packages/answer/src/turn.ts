@@ -1176,9 +1176,14 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     async function repairForRelevance(failures: Array<{ id: string; failures: string[] }>, dropPartial: boolean) {
       draftGap();
       // Step 7 is already stored when an earlier repair ran. Reusing it would replay that plan instead of asking again.
-      const repaired = await repairPlan(repairedOnce ? 11 : 7, failures);
+      const firstStep = repairedOnce ? 11 : 7;
+      let repaired = await repairPlan(firstStep, failures);
       repairedOnce = true;
       afterRepair = "no-plan";
+      // One more repair when the first relevance repair returned nothing. A missing plan is not the stories saying nothing.
+      if (!repaired && !stop.signal.aborted) {
+        repaired = await repairPlan(firstStep === 7 ? 11 : 13, failures);
+      }
       if (!repaired) return;
       verified = repaired.verified;
       planProvider = repaired.provider;

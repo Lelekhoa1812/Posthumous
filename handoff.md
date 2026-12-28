@@ -106,13 +106,14 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - Copy the asked person's birth sentence (ADR 0104, T161).
 - Copy a letter header when the question asks where it was written or who wrote it (ADR 0105, T162).
 - Keep follow-ups after Start again on this visit (ADR 0106, T163).
+- Retry once when a relevance repair returns no plan (ADR 0107, T164).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
 - T157 CI run `52281054097` completed success. T158 CI run `52285386093` completed success.
 - Side-by-side VI pair55: snapshot `cand` at `1f7fff6` finished 242/242. The first live `433e387` run was invalid (three statement timeouts). The live re-run alone finished 242/242 with no timeouts. Live coverage 86/128, citation precision 113/119, unsupported 3/112, abstention 80/82. Cand coverage 99/128, citation precision 165/170, unsupported 4/160, abstention 82/82. Cand gained 27 covered items and lost 14.
 - Pair56 snapshot `3c79d06` finished 242/242 with no timeouts. Coverage 106/128, citation precision 161/168, unsupported 7/160, abstention 82/82. It gained 29 covered items and lost 9 against live `433e387`. Lost items include mh-02, pnd-04 and pnd-08 abstaining at plan, pnd-05 planner-abstain, pnd-11 hypothetical advice, xl-15 relevance, and mt-10-t2 relevance. Unsupported rose from 3 to 7. T142 to T158 are later than that snapshot.
 
 **Git/environment**
-- Work on `main`. T159 to T161 are on `origin/main` as `25e55e5`. T162 and T163 are committed locally and wait for that CI run before push.
+- Work on `main`. T159 to T161 are on `origin/main` as `25e55e5`. T162 to T164 wait for that CI run before push.
 - Pair57 is running snapshot `b9190dd` against the valid live `433e387` baseline. T158 to T162 are later than that snapshot. Pair57 misses so far include mh-08 abstaining at relevance with gold 3/3, t-05 planner-abstain with gold 2/2, kin-04 planner-abstain with gold 2/2, pnd-11 hypothetical advice, pnd-12 relevance after a wrong birth quote, pnd-15 partial, pnd-21 judge-deadline fail-closed, pnd-26 abstain at plan, and pnd-27 to pnd-29 relevance after a wrong quote. Recovered pair56 misses so far include mh-02, kin-07, t-02, ct-02, ct-04, pnd-14, and xl-15. Do not start another eval or `pnpm dev` against the Neon test branch until pair57 finishes.
 
 ## 3. Key Decisions & Rationale
