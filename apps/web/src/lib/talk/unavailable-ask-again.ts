@@ -8,7 +8,11 @@ export function unavailableAskAgainVisible(
   outcome: string | undefined,
   lines: readonly { text: string }[],
   phase: string,
+  transcribing = false,
+  goodbyeNote = false,
+  checkWords = false,
+  originalOpening = false,
 ): boolean {
-  if (outcome !== "ABSTAIN" || phase !== "ready") return false;
+  if (outcome !== "ABSTAIN" || phase !== "ready" || transcribing === true || goodbyeNote === true || checkWords === true || originalOpening === true) return false;
   return lines.some((line) => UNAVAILABLE.includes(line.text));
 }

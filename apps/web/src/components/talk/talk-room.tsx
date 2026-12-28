@@ -3376,7 +3376,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           {copy.askAgain}
         </button>
       ) : null}
-      {lastAnswered && unavailableAskAgainVisible(lastAnswered.outcome, lastAnswered.lines, phase) && !ended ? (
+      {lastAnswered && unavailableAskAgainVisible(lastAnswered.outcome, lastAnswered.lines, phase, hands.transcribing || holdTranscribing || holdMicStarting, note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed, note === copy.checkWords || note === copy.lateSpokenDropped, originalOpening) && !ended ? (
         <button type="button" className={`${styles.retry} ${styles.control}`} disabled={offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting)} onClick={() => { if (!typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting)) return; void ask(lastAnswered.asked, newId()); }}>
           {copy.askAgain}
         </button>

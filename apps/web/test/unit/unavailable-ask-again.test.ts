@@ -31,10 +31,64 @@ describe("unavailableAskAgainVisible", () => {
       unavailableAskAgainVisible("ABSTAIN", [{ text: "Their stories do not mention that." }], "ready"),
     ).toBe(false);
   });
+
+  it("hides Ask again while spoken words are still being read", () => {
+    expect(
+      unavailableAskAgainVisible(
+        "ABSTAIN",
+        [{ text: "The stories could not be searched just now. Please ask again in a moment." }],
+        "ready",
+        true,
+      ),
+    ).toBe(false);
+  });
+
+  it("hides Ask again while goodbye is waiting or unconfirmed", () => {
+    expect(
+      unavailableAskAgainVisible(
+        "ABSTAIN",
+        [{ text: "The stories could not be searched just now. Please ask again in a moment." }],
+        "ready",
+        false,
+        true,
+      ),
+    ).toBe(false);
+  });
+
+  it("hides Ask again while check-words or kept typed words are waiting", () => {
+    expect(
+      unavailableAskAgainVisible(
+        "ABSTAIN",
+        [{ text: "The stories could not be searched just now. Please ask again in a moment." }],
+        "ready",
+        false,
+        false,
+        true,
+      ),
+    ).toBe(false);
+  });
+
+  it("hides Ask again while an original recording is opening", () => {
+    expect(
+      unavailableAskAgainVisible(
+        "ABSTAIN",
+        [{ text: "The stories could not be searched just now. Please ask again in a moment." }],
+        "ready",
+        false,
+        false,
+        false,
+        true,
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("talk room unavailable Ask again", () => {
   it("offers Ask again after the stories could not be searched", () => {
     expect(talkRoom.includes("unavailableAskAgainVisible")).toBe(true);
+  });
+
+  it("is used by the talk room while spoken words are still being read", () => {
+    expect(talkRoom.includes("unavailableAskAgainVisible(lastAnswered.outcome, lastAnswered.lines, phase, hands.transcribing || holdTranscribing || holdMicStarting, note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed, note === copy.checkWords || note === copy.lateSpokenDropped, originalOpening)")).toBe(true);
   });
 });
