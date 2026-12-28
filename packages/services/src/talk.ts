@@ -412,7 +412,15 @@ async function talkStarters(
  * unexpired, on the subject's live snapshot, under the subject's current policy epoch, and the listener's gate is open.
  * Each view is built the way runTalkTurn builds it, so a restored room matches the room the answer streamed.
  */
-export async function restoreTalkTurns(actor: ServiceActor, sessionId: string): Promise<TalkRestoredTurn[]> {
+type RestorableTalkSession = {
+  id: string;
+  subject_id: string;
+  snapshot_id: string;
+  workspace_id: string;
+  policy_epoch: number;
+};
+
+async function restorableTalkSession(actor: ServiceActor, sessionId: string): Promise<RestorableTalkSession | null> {
   const id = UuidSchema.parse(sessionId);
   const session = await withActor(actor, (tx) =>
     tx
@@ -422,14 +430,36 @@ export async function restoreTalkTurns(actor: ServiceActor, sessionId: string): 
       .where("viewer_id", "=", actor.accountId)
       .executeTakeFirst(),
   );
-  if (!session?.snapshot_id || session.state !== "ACTIVE" || new Date(session.expires_at).getTime() <= Date.now()) return [];
+  if (!session?.snapshot_id || session.state !== "ACTIVE" || new Date(session.expires_at).getTime() <= Date.now()) return null;
   const subject = await withActor(actor, (tx) =>
     tx.selectFrom("subjects").select(["active_snapshot_id", "policy_epoch"]).where("id", "=", session.subject_id).executeTakeFirst(),
   );
-  if (!subject || subject.active_snapshot_id !== session.snapshot_id) return [];
-  if (Number(subject.policy_epoch) !== Number(session.policy_epoch)) return [];
+  if (!subject || subject.active_snapshot_id !== session.snapshot_id) return null;
+  if (Number(subject.policy_epoch) !== Number(session.policy_epoch)) return null;
   const gate = await getTalkGate(actor, { subjectId: session.subject_id });
-  if (gate.state !== "open") return [];
+  if (gate.state !== "open") return null;
+  return {
+    id: session.id,
+    subject_id: session.subject_id,
+    snapshot_id: session.snapshot_id,
+    workspace_id: session.workspace_id,
+    policy_epoch: session.policy_epoch,
+  };
+}
+
+/** Committed turns plus whether this session can still be restored. */
+export async function restoreTalkSession(
+  actor: ServiceActor,
+  sessionId: string,
+): Promise<{ turns: TalkRestoredTurn[]; restorable: boolean }> {
+  const session = await restorableTalkSession(actor, sessionId);
+  if (!session) return { turns: [], restorable: false };
+  return { turns: await restoreTalkTurns(actor, sessionId), restorable: true };
+}
+
+export async function restoreTalkTurns(actor: ServiceActor, sessionId: string): Promise<TalkRestoredTurn[]> {
+  const session = await restorableTalkSession(actor, sessionId);
+  if (!session) return [];
 
   const rows = await withActor(actor, (tx) =>
     tx

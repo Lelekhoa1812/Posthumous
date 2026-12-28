@@ -12,7 +12,7 @@ import type {
 } from "@posthumous/contracts";
 import { Monogram } from "@/components/app/monogram";
 import { TALK_TERMINAL_CODES, talkCopy, type TalkLocale } from "@/lib/i18n/talk";
-import { exchangesFromRestored, restoredDropExchange, spokenTurnAfterRestore, type Exchange } from "@/lib/talk/restored-exchanges";
+import { dropRestoreIssue, exchangesFromRestored, restoredDropExchange, spokenTurnAfterRestore, type Exchange } from "@/lib/talk/restored-exchanges";
 import { leadFirst } from "@/lib/talk/lead-first";
 import { talkLatency } from "@/lib/talk/latency";
 import { createConversationMetricsTracker } from "@/lib/talk/conversation-metrics";
@@ -2739,14 +2739,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     }
 
     stopVoice();
-    const failed = missingAnswerIssue(accepted, code);
+    let failed = missingAnswerIssue(accepted, code);
     if (failed === "turn_unknown" && sessionId) {
       restoringDropRef.current = true;
       setRestoringDrop(true);
       try {
         const response = await fetch(`/api/v1/talk/${sessionId}/turns/restore`);
         if (response.ok && seq === turnSeq.current) {
-          const body = (await response.json().catch(() => null)) as { turns?: TalkRestoredTurn[] } | null;
+          const body = (await response.json().catch(() => null)) as { turns?: TalkRestoredTurn[]; restorable?: boolean } | null;
           const restored = restoredDropExchange(Array.isArray(body?.turns) ? body.turns : [], requestId);
           if (restored && seq === turnSeq.current) {
             setExchanges((prev) => prev.map((item) => (item.requestId === requestId ? { ...item, ...restored, asked: item.asked } : item)));
@@ -2758,6 +2758,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             setPhase("ready");
             return;
           }
+          failed = dropRestoreIssue(false, body?.restorable) ?? failed;
         }
       } catch {
         // The drop stays unknown when the committed lines cannot be read.

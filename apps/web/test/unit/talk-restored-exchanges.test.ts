@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TalkRestoredTurn } from "@posthumous/contracts";
-import { exchangesFromRestored, restoredDropExchange, spokenTurnAfterRestore } from "../../src/lib/talk/restored-exchanges";
+import { dropRestoreIssue, exchangesFromRestored, restoredDropExchange, spokenTurnAfterRestore } from "../../src/lib/talk/restored-exchanges";
 
 const REQUEST_A = "018f6b2e-7b6a-7000-8000-0000000000a1";
 const REQUEST_B = "018f6b2e-7b6a-7000-8000-0000000000b1";
@@ -91,6 +91,20 @@ describe("restored talk exchanges", () => {
     const turn = restored(REQUEST_A, TURN_A, "Which market?", "Do you mean the Sunday market or the river market?", "TEXT_ONLY");
     const [exchange] = exchangesFromRestored([{ ...turn, view: { ...turn.view, outcome: "CLARIFY" } }]);
     expect(exchange!.outcome).toBe("CLARIFY");
+  });
+});
+
+describe("drop restore issue", () => {
+  it("names an ended conversation when restore can no longer read the session", () => {
+    expect(dropRestoreIssue(false, false)).toBe("session_unavailable");
+  });
+
+  it("keeps an unknown drop when the session can still restore", () => {
+    expect(dropRestoreIssue(false, true)).toBe("turn_unknown");
+  });
+
+  it("shows the stored answer when the dropped request was committed", () => {
+    expect(dropRestoreIssue(true, true)).toBeNull();
   });
 });
 

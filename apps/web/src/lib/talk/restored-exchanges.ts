@@ -37,6 +37,13 @@ export function restoredDropExchange(turns: readonly TalkRestoredTurn[], request
   return turn ? exchangesFromRestored([turn])[0] ?? null : null;
 }
 
+/** After a drop lookup: show the stored answer, name an ended conversation, or keep the outcome unknown. */
+export function dropRestoreIssue(found: boolean, restorable: boolean | undefined): "turn_unknown" | "session_unavailable" | null {
+  if (found) return null;
+  if (restorable === false) return "session_unavailable";
+  return "turn_unknown";
+}
+
 export function exchangesFromRestored(turns: readonly TalkRestoredTurn[]): Exchange[] {
   return turns.map((turn) => ({
     requestId: turn.requestId,

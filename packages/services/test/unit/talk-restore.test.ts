@@ -41,7 +41,7 @@ vi.mock("@posthumous/db", async (importOriginal) => {
   };
 });
 
-const { openTalk, restoreTalkTurns } = await import("../../src/talk");
+const { openTalk, restoreTalkSession, restoreTalkTurns } = await import("../../src/talk");
 const { TALK_RESTORE_LIMIT } = await import("@posthumous/contracts");
 
 const ACCOUNT = "00000000-0000-4000-8000-0000000000e1";
@@ -173,6 +173,16 @@ describe("restoring a talk room after a reload (C10)", () => {
   it("returns nothing when the session has expired", async () => {
     fake.rows.sessions = [liveSession({ expires_at: new Date(Date.now() - 1_000) })];
     expect(await restoreTalkTurns(actor, SESSION)).toEqual([]);
+  });
+
+  it("reports that an expired session can no longer restore", async () => {
+    fake.rows.sessions = [liveSession({ expires_at: new Date(Date.now() - 1_000) })];
+    expect(await restoreTalkSession(actor, SESSION)).toEqual({ turns: [], restorable: false });
+  });
+
+  it("reports that an open session with no committed turns can still restore", async () => {
+    fake.rows.turns = [];
+    expect(await restoreTalkSession(actor, SESSION)).toEqual({ turns: [], restorable: true });
   });
 
   it("returns nothing when the session is on a snapshot that is no longer live", async () => {
