@@ -156,6 +156,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T85 | Quote reply leaves a blank line for the follow-up and says when the draft was cut to 500 characters | T84 | DONE | ADR 0028. Red: `quoteReplyForComposer` returned null. Green: web unit 595; eslint and tsc clean; render-safety scan 0 high. Not deployed (402). No answer-pipeline change |
 | T86 | Talk room confirms a stop only when cancel returns status cancelled | T85 | DONE | ADR 0029. Red: `cancelConfirmed(true, "cancelling")` was true. Green: web unit 596. Not deployed (402). No answer-pipeline change |
 | T87 | Thinking elapsed seconds stay visible and are not announced every second | T86 | DONE | ADR 0030. Red: `thinkingElapsedLabel(12)` returned null. Green: web unit 598; eslint and tsc clean; render-safety scan 0 high. Not deployed (402). No answer-pipeline change |
+| T88 | Rate-limit wait shows remaining seconds and does not announce every tick | T87 | DONE | ADR 0031. Red: `retryWaitLabel(12)` returned null. Green: web unit 602; eslint and tsc clean; render-safety scan 0 high. Not deployed (402). No answer-pipeline change |
 
 ## Blockers (external)
 

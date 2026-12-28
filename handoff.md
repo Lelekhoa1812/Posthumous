@@ -32,8 +32,9 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - Quote reply leaves a blank line for the follow-up and says when the draft was cut (ADR 0028, T85).
 - Talk room confirms a stop only when cancel returns `cancelled`; `cancelling` and `not_processing` stay unconfirmed (ADR 0029, T86).
 - Thinking elapsed seconds stay visible beside the thinking sentence and are not announced every second (ADR 0030, T87).
+- Rate-limit wait shows remaining seconds beside a still wait sentence; Try again still appears only after the wait (ADR 0031, T88).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
-- Commits `dabb513`, `d4f3f96`, `ffbac86`, `1f7fff6`, `5873115`, `d2cf413`, `c702325`, `67603d5` and `f0c2de7` are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
+- Commits `dabb513`, `d4f3f96`, `ffbac86`, `1f7fff6`, `5873115`, `d2cf413`, `c702325`, `67603d5`, `f0c2de7` and `fc10270` are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
 - Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 is an answer-pipeline change and needs its own side-by-side run against live `433e387` after pair55 finishes.
 
 **Git/environment**

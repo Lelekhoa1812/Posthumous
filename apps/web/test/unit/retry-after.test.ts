@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { retryAfterSeconds } from "../../src/lib/talk/retry-after";
+import { retryAfterSeconds, retryWaitLabel, retryWaitRemainingSeconds } from "../../src/lib/talk/retry-after";
 
 describe("retryAfterSeconds", () => {
   it("reads a whole-second Retry-After header", () => {
@@ -16,5 +16,26 @@ describe("retryAfterSeconds", () => {
     expect(retryAfterSeconds("soon")).toBe(60);
     expect(retryAfterSeconds("0")).toBe(60);
     expect(retryAfterSeconds("-3")).toBe(60);
+  });
+});
+
+describe("retryWaitRemainingSeconds", () => {
+  it("counts whole seconds left until the wait ends", () => {
+    expect(retryWaitRemainingSeconds(10_000, 4_100)).toBe(6);
+  });
+
+  it("is zero once the wait is over", () => {
+    expect(retryWaitRemainingSeconds(10_000, 10_000)).toBe(0);
+    expect(retryWaitRemainingSeconds(10_000, 12_000)).toBe(0);
+  });
+});
+
+describe("retryWaitLabel", () => {
+  it("hides the remaining wait once it is over", () => {
+    expect(retryWaitLabel(0)).toBeNull();
+  });
+
+  it("shows the remaining seconds so the live region can keep the wait sentence still", () => {
+    expect(retryWaitLabel(12)).toBe("12s");
   });
 });

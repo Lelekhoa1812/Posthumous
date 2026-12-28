@@ -485,6 +485,8 @@ describe("Wave 12A — TalkRoom PCM inter-segment prefetch & barge-in gap hold",
     expect(source).not.toContain("console.log(\"[talk] continuation merge rate\"");
     expect(source).toContain("retryAfterSeconds(response.headers.get(\"retry-after\"))");
     expect(source).toContain("rateLimitReady");
+    expect(source).toContain("retryWaitLabel");
+    expect(source).toContain("retryWaitRemainingSeconds");
     expect(source).toContain("thinkingElapsedLabel");
     expect(source).toContain('aria-hidden="true"');
     expect(source).toContain("cancelConfirmed");

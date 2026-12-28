@@ -54,7 +54,7 @@ import { useBreakOffer } from "./use-break-offer";
 import { storedChoice } from "@/lib/talk/stored-choice";
 import { BASE_PATIENCE_MS, continuationDecision, nextPatience, recordContinuationDecision, type OpenSpokenTurn } from "@/lib/talk/continuation";
 import { isSendKey } from "@/lib/talk/send-key";
-import { retryAfterSeconds } from "@/lib/talk/retry-after";
+import { retryAfterSeconds, retryWaitLabel, retryWaitRemainingSeconds } from "@/lib/talk/retry-after";
 import { thinkingElapsedLabel, thinkingElapsedSeconds } from "@/lib/talk/thinking-elapsed";
 import { cancelConfirmed } from "@/lib/talk/cancel-confirmed";
 import { shouldFollowTranscript } from "@/lib/talk/follow-transcript";
@@ -1114,9 +1114,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   useEffect(() => {
     if (retryReadyAt === null) return;
-    const wait = Math.max(0, retryReadyAt - Date.now());
-    const timer = window.setTimeout(() => setNowMs(Date.now()), wait);
-    return () => window.clearTimeout(timer);
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
   }, [retryReadyAt]);
 
   useEffect(() => {
@@ -2420,7 +2419,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         code = body?.error ?? "turn_failed";
         if (response.status === 429 || code === "rate_limited") {
           const waitSec = retryAfterSeconds(response.headers.get("retry-after"));
-          setRetryReadyAt(Date.now() + waitSec * 1000);
+          const started = Date.now();
+          setNowMs(started);
+          setRetryReadyAt(started + waitSec * 1000);
         }
       } else {
         const reader = response.body.getReader();
@@ -2888,6 +2889,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     phase === "thinking" && display === copy.thinking
       ? thinkingElapsedLabel(thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))
       : null;
+  const rateLimitWait =
+    issue === "rate_limited" && retryReadyAt !== null && !rateLimitReady
+      ? retryWaitLabel(retryWaitRemainingSeconds(retryReadyAt, nowMs))
+      : null;
 
   const ended = phase === "goodbye" || phase === "closed";
   // A long shared silence after an answer: a quiet on-screen nudge, never a voice (owner decision 2026-12-09).
@@ -3028,6 +3033,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           <>
             {" "}
             <span aria-hidden="true">{thinkingElapsed}</span>
+          </>
+        ) : null}
+        {rateLimitWait ? (
+          <>
+            {" "}
+            <span aria-hidden="true">{rateLimitWait}</span>
           </>
         ) : null}
         {/* ADR 0007 rule 5: the thinking cue is the memorial voice too, so it carries the same visible AI label. */}
