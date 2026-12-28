@@ -31,6 +31,13 @@ describe("askAgainVisible", () => {
     expect(askAgainVisible("network", true, "ready", false, false, true)).toBe(false);
   });
 
+  it("is used by the talk room while kept typed words stay after a hold transcript", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("note === copy.checkWords || note === copy.lateSpokenDropped")).toBe(true);
+  });
+
   it("is used by the talk room while check-words is the current listener action", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
@@ -42,7 +49,7 @@ describe("askAgainVisible", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("askAgainVisible(issue, true, phase, hands.transcribing || holdTranscribing || holdMicStarting, note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed, note === copy.checkWords)")).toBe(true);
+    expect(talkRoom.includes("askAgainVisible(issue, true, phase, hands.transcribing || holdTranscribing || holdMicStarting, note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed, note === copy.checkWords || note === copy.lateSpokenDropped)")).toBe(true);
     expect(talkRoom.includes("setIssue((current) => (leftoverStopIssue(current) ? null : current));")).toBe(true);
   });
 
@@ -50,7 +57,7 @@ describe("askAgainVisible", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("askAgainVisible(issue, true, phase, hands.transcribing || holdTranscribing || holdMicStarting, note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed, note === copy.checkWords)")).toBe(true);
+    expect(talkRoom.includes("askAgainVisible(issue, true, phase, hands.transcribing || holdTranscribing || holdMicStarting, note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed, note === copy.checkWords || note === copy.lateSpokenDropped)")).toBe(true);
   });
 
   it("does not promise that Ask again after an unknown outcome will skip a second ask", () => {

@@ -333,6 +333,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T262 | Ask again stays off while goodbye is waiting or unconfirmed | T261 | DONE | ADR 0201. Red: `askAgainVisible("turn_cancelled", true, "ready", false, true)` was true. Green: web unit 882; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T263 | Ask again waits while new spoken words are waiting to be sent | T262 | DONE | ADR 0202. Red: `askAgainVisible("network", true, "ready", false, false, true)` was true. Green: web unit 884; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T264 | A leftover stop does not hide hands-free failure or other current notes | T263 | DONE | ADR 0203. Red: talk room leftover-stop allowlist did not include `copy.handsFreeFailed`. Green: web unit 885; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T265 | Ask again waits while kept typed words stay after a hold transcript | T264 | DONE | ADR 0204. Red: talk room did not hide Ask again for `copy.lateSpokenDropped`. Green: web unit 886; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
