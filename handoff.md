@@ -87,9 +87,10 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - A sarcasm denial is quoted, not treated as a reason to abstain (ADR 0085, T142).
 - Keep a first-person chat quote when the speaker prefix names the asked person (ADR 0086, T143).
 - Copy a pronoun sentence when the same unit already names the asked person (ADR 0087, T144).
+- A before-or-after question copies one dated sentence for each event (ADR 0088, T145).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
 - A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
-- Side-by-side VI pair55: snapshot `cand` at `1f7fff6` finished 242/242. The first live `433e387` run was invalid (three statement timeouts). The live re-run alone finished 242/242 with no timeouts. Live coverage 86/128, citation precision 113/119, unsupported 3/112, abstention 80/82. Cand coverage 99/128, citation precision 165/170, unsupported 4/160, abstention 82/82. Cand gained 27 covered items and lost 14. T83, T107 to T136, and T139 to T141 are later answer-pipeline changes and are in pair56 against live `433e387`. T142 to T144 are later than the pair56 snapshot. T137 and T138 are talk-room and copy changes, not answer-pipeline changes.
+- Side-by-side VI pair55: snapshot `cand` at `1f7fff6` finished 242/242. The first live `433e387` run was invalid (three statement timeouts). The live re-run alone finished 242/242 with no timeouts. Live coverage 86/128, citation precision 113/119, unsupported 3/112, abstention 80/82. Cand coverage 99/128, citation precision 165/170, unsupported 4/160, abstention 82/82. Cand gained 27 covered items and lost 14. T83, T107 to T136, and T139 to T141 are later answer-pipeline changes and are in pair56 against live `433e387`. T142 to T145 are later than the pair56 snapshot. Pair56 snapshot `3c79d06` answered t-04 and abstained on t-05 with both dated gold sentences in the pack. T137 and T138 are talk-room and copy changes, not answer-pipeline changes.
 
 **Git/environment**
 - Work on `main`. After this handoff is committed, confirm `main` matches `origin/main`.
