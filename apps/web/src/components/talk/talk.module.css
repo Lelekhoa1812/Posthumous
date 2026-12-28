@@ -305,6 +305,12 @@
   text-align: left;
 }
 
+.cited {
+  padding: 0 0.1em;
+  background: rgba(233, 182, 92, 0.35);
+  color: inherit;
+}
+
 .control:focus-visible,
 .ask:focus-visible,
 .sheet:focus-visible {

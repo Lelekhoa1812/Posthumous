@@ -3,7 +3,7 @@ import { ServiceError } from "../../src/errors";
 import { enforceTurnRate, type TurnWindowStore } from "../../src/talk";
 import { talkAccess } from "../../src/talk-access";
 import { inspectTalkAudio } from "../../src/talk-audio";
-import { resolveCitation, storyWindow } from "../../src/talk-view";
+import { resolveCitation, spanExcerpt, storyWindow } from "../../src/talk-view";
 
 const UNIT_A = "00000000-0000-4000-8000-0000000000b1";
 const UNIT_B = "00000000-0000-4000-8000-0000000000b2";
@@ -43,6 +43,10 @@ describe("citation spans (T3-3, T3-15)", () => {
     expect(window).toContain("THE CITED SPAN");
     expect(window!.length).toBeLessThanOrEqual(400);
     expect(storyWindow(text, 0, 999)).toBeNull();
+  });
+
+  it("returns the cited span itself so the sheet can mark it inside the window", () => {
+    expect(spanExcerpt(text, 0, 29)).toBe("The river market sold mangoes");
   });
 });
 

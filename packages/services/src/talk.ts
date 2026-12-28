@@ -88,6 +88,7 @@ import {
   storyCitationKey,
   storyDate,
   storyLabel,
+  spanExcerpt,
   storyWindow,
   toTalkView,
   type StoredSpeech,
@@ -1633,6 +1634,7 @@ export async function readTalkSource(
       .executeTakeFirst();
     if (!unit?.text) return null;
     const excerpt = storyWindow(unit.text, span.charStart, span.charEnd);
+    const cited = spanExcerpt(unit.text, span.charStart, span.charEnd);
     if (!excerpt) return null;
     const segmentId = unit.source_segment_ids[0];
     let title: string | null = null;
@@ -1658,6 +1660,7 @@ export async function readTalkSource(
       label: storyLabel(title, locale),
       excerpt,
       ...(date ? { date } : {}),
+      ...(cited ? { cited } : {}),
     });
   });
   if (!detail) throw new ServiceError("not_found", "story_not_found");

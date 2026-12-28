@@ -12,6 +12,8 @@ export type TalkCopy = {
   originalFailed: string;
   listening: string;
   thinking: string;
+  /** Shown once the first verified line of the reply is on screen and the rest is still arriving. */
+  answering: string;
   /** Marks a question the listener stopped. */
   stopped: string;
   hold: string;
@@ -123,6 +125,7 @@ const EN: TalkCopy = {
   originalFailed: "The original recording could not play. The words are still here to read.",
   listening: "I'm listening…",
   thinking: "Thinking about their stories…",
+  answering: "Answering from their stories…",
   stopped: "Stopped",
   hold: "Hold to talk",
   send: "Send",
@@ -232,6 +235,7 @@ const VI: TalkCopy = {
   originalFailed: "Không phát được bản ghi gốc. Lời vẫn ở đây để đọc.",
   listening: "Mình đang nghe…",
   thinking: "Đang nghĩ về những câu chuyện của họ…",
+  answering: "Đang trả lời từ những câu chuyện của họ…",
   stopped: "Đã dừng",
   hold: "Giữ để nói",
   send: "Gửi",

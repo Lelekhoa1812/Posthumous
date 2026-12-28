@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TALK_RESTORE_LIMIT, TalkAnswerViewSchema, TalkLineAudioRequestSchema, TalkOpenResponseSchema } from "../../src/index";
+import { TALK_RESTORE_LIMIT, TalkAnswerViewSchema, TalkLineAudioRequestSchema, TalkOpenResponseSchema, TalkSourceDetailSchema } from "../../src/index";
 
 const SESSION = "018f6b2e-7b6a-7000-8000-000000000001";
 const TURN = "018f6b2e-7b6a-7000-8000-000000000002";
@@ -110,5 +110,21 @@ describe("talk line audio request", () => {
   it("requires both the session and the turn", () => {
     expect(TalkLineAudioRequestSchema.safeParse({ turnId: TURN, lineIndex: 0 }).success).toBe(false);
     expect(TalkLineAudioRequestSchema.safeParse({ sessionId: SESSION, lineIndex: 0 }).success).toBe(false);
+  });
+});
+
+describe("talk source detail", () => {
+  it("accepts a window with the cited span marked for the sheet", () => {
+    expect(
+      TalkSourceDetailSchema.safeParse({
+        label: "Garden letter",
+        excerpt: "Before THE CITED SPAN after.",
+        cited: "THE CITED SPAN",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("still accepts a window with no cited span, for older sheets", () => {
+    expect(TalkSourceDetailSchema.safeParse({ label: "Garden letter", excerpt: "Before and after." }).success).toBe(true);
   });
 });

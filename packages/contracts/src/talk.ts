@@ -135,6 +135,8 @@ export const TalkSourceDetailSchema = z.strictObject({
   label: z.string().min(1).max(120),
   excerpt: z.string().min(1).max(400),
   date: z.string().min(1).max(40).optional(),
+  /** The cited span itself, whitespace collapsed, so the sheet can mark it inside the window. */
+  cited: z.string().min(1).max(400).optional(),
 });
 export type TalkSourceDetail = z.infer<typeof TalkSourceDetailSchema>;
 

@@ -57,6 +57,8 @@ import { isSendKey } from "@/lib/talk/send-key";
 import { retryAfterSeconds } from "@/lib/talk/retry-after";
 import { thinkingElapsedSeconds, thinkingStatus } from "@/lib/talk/thinking-elapsed";
 import { cancelConfirmed } from "@/lib/talk/cancel-confirmed";
+import { shouldFollowTranscript } from "@/lib/talk/follow-transcript";
+import { splitCitedExcerpt } from "@/lib/talk/cited-excerpt";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -497,6 +499,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   /** Request id of the question turnAbort belongs to, so Stop cancels that question and never its successor (CX-04). */
   const turnRequest = useRef<string | null>(null);
   const stopTurnRef = useRef<() => Promise<void>>(async () => undefined);
+  const followTranscript = useRef(true);
   const closingRef = useRef(false);
   const userHearingRef = useRef(false);
   const turnSeq = useRef(0);
@@ -1079,7 +1082,20 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }, [handsFreeOn, roomClosed]);
 
   useEffect(() => {
+    function onScroll() {
+      followTranscript.current = shouldFollowTranscript({
+        scrollY: window.scrollY,
+        innerHeight: window.innerHeight,
+        scrollHeight: document.documentElement.scrollHeight,
+      });
+    }
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
     if (exchanges.length === 0) return;
+    if (!followTranscript.current) return;
     const node = transcriptEndRef.current;
     if (!node || typeof node.scrollIntoView !== "function") return;
     const reduceMotion =
@@ -2290,6 +2306,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     const started = Date.now();
     setThinkingStartedAt(started);
     setNowMs(started);
+    followTranscript.current = true;
     setPhase("thinking");
     cue.begin(cueLocale(question, locale));
     setExchanges((rows) => {
@@ -2820,7 +2837,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             ? // A note said in answer to the listener shows while the answer is prepared (audit D1).
               note === copy.stillWorking || note === copy.holdingAnswer || note === copy.misheard || note === copy.acknowledged
               ? note
-              : thinkingStatus(copy.thinking, thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))
+              : exchanges.some((item) => item.status === "waiting" && item.lines.length > 0)
+                ? copy.answering
+                : thinkingStatus(copy.thinking, thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))
             : phase === "listening"
               ? copy.listening
               : issue
@@ -3163,7 +3182,21 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       <dialog ref={dialogRef} className={styles.sheet} aria-labelledby={storyTitleId} onClose={() => setSheet(null)}>
         <h2 id={storyTitleId}>{sheet?.label ?? copy.fromStories}</h2>
         {sheet?.date ? <p className={styles.date}>{sheet.date}</p> : null}
-        <p className={styles.excerpt}>{sheet?.excerpt ?? sheetNote}</p>
+        <p className={styles.excerpt}>
+          {sheet?.excerpt
+            ? (() => {
+                const parts = sheet.cited ? splitCitedExcerpt(sheet.excerpt, sheet.cited) : null;
+                if (!parts) return sheet.excerpt;
+                return (
+                  <>
+                    {parts.before}
+                    <mark className={styles.cited}>{parts.cited}</mark>
+                    {parts.after}
+                  </>
+                );
+              })()
+            : sheetNote}
+        </p>
         <button type="button" className={`${styles.close} ${styles.control}`} onClick={() => dialogRef.current?.close()}>
           {copy.close}
         </button>
