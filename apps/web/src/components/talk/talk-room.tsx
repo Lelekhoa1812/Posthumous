@@ -70,6 +70,7 @@ import { jumpToLatestVisible } from "@/lib/talk/jump-to-latest";
 import { askAgainVisible } from "@/lib/talk/ask-again";
 import { escapeStopsTurn } from "@/lib/talk/escape-stop";
 import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
+import { restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
@@ -2695,6 +2696,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       return;
     }
     setIssue(failed);
+    setDraft((current) => restoreFailedDraft(question, current));
     setThinkingStartedAt(null);
     setPhase("ready");
   }

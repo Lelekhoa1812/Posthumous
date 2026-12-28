@@ -171,6 +171,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T100 | Elapsed seconds stay visible while answering | T99 | DONE | ADR 0043. Red: `waitElapsedVisible` was false for answering. Green: web unit 633; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T101 | Escape closes the citation sheet before it stops a waiting turn | T100 | DONE | ADR 0044. Red: `escapeStopsTurn("thinking", false)` was false. Green: web unit 636; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T102 | Typing a follow-up does not stop the playing reply | T101 | DONE | ADR 0045. Red: `composerTypingStopsVoice()` was true. Green: web unit 637; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
+| T103 | A failed question returns to the empty composer | T102 | DONE | ADR 0046. Red: `restoreFailedDraft` left the composer empty. Green: web unit 639; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 
 ## Blockers (external)
 
