@@ -208,7 +208,7 @@ describe("talk room missing answer", () => {
     expect(talkRoom.includes("restoredDropExchange")).toBe(true);
     expect(talkRoom.includes("spokenTurnAfterRestore")).toBe(true);
     expect(talkRoom.includes("draftAfterCommittedRestore")).toBe(true);
-    expect(talkRoom.includes("answerReadyNote(current, copy.answerReady, copy.stillWorking, [copy.missed])")).toBe(true);
+    expect(talkRoom.includes("answerReadyNote(current, copy.answerReady, copy.stillWorking, [copy.missed")).toBe(true);
     expect(talkRoom.includes("stopAllowedDuringRestore")).toBe(true);
     expect(talkRoom.includes("dropRestoreIssue")).toBe(true);
     expect(talkRoom.includes("shouldPlayRestoredDrop")).toBe(true);

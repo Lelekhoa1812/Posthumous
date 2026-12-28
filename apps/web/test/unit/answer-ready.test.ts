@@ -33,7 +33,7 @@ describe("answerReadyNote", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("copy.stillWorking, [copy.missed]")).toBe(true);
+    expect(talkRoom.includes("copy.stillWorking, [copy.missed")).toBe(true);
     expect(talkRoom.includes("copy.keptDuringRestore, copy.droppedDuringRestore, copy.missed")).toBe(true);
   });
 });

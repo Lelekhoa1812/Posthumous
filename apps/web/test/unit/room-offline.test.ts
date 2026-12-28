@@ -54,7 +54,7 @@ describe("talk room offline wiring", () => {
   });
 
   it("does not start hold-to-talk while the browser is offline", () => {
-    expect(talkRoom.includes('disabled={phase === "thinking" || offlineAskBlocked(online) || sessionId === null}')).toBe(true);
+    expect(talkRoom.includes("disabled={!typedAskAllowed(phase, hands.transcribing) || offlineAskBlocked(online) || sessionId === null}")).toBe(true);
   });
 
   it("does not keep hands-free listening while the browser is offline", () => {
@@ -66,18 +66,18 @@ describe("talk room offline wiring", () => {
   });
 
   it("does not leave starter and suggestion chips tappable while the browser is offline", () => {
-    expect(talkRoom.includes("disabled={waitingAskBlocked(phase) || offlineAskBlocked(online) || sessionId === null}")).toBe(true);
+    expect(talkRoom.includes("disabled={!typedAskAllowed(phase, hands.transcribing) || offlineAskBlocked(online) || sessionId === null}")).toBe(true);
   });
 
   it("does not leave starter and suggestion chips tappable while Start again is reopening", () => {
     expect(talkRoom.includes("sessionId === null")).toBe(true);
-    expect(talkRoom.includes("disabled={waitingAskBlocked(phase) || offlineAskBlocked(online) || sessionId === null}")).toBe(true);
-    expect(talkRoom.includes("if (waitingAskBlocked(phase) || offlineAskBlocked(online) || sessionId === null) return;")).toBe(true);
+    expect(talkRoom.includes("disabled={!typedAskAllowed(phase, hands.transcribing) || offlineAskBlocked(online) || sessionId === null}")).toBe(true);
+    expect(talkRoom.includes("if (!typedAskAllowed(phase, hands.transcribing) || offlineAskBlocked(online) || sessionId === null) return;")).toBe(true);
   });
 
   it("does not leave last-visit questions tappable while the browser is offline", () => {
     const visitMemory = readFileSync(resolve(__dirname, "../../src/components/talk/visit-memory.tsx"), "utf8");
     expect(visitMemory.includes("disabled={askBlocked}")).toBe(true);
-    expect(talkRoom.includes("askBlocked={offlineAskBlocked(online)}")).toBe(true);
+    expect(talkRoom.includes("askBlocked={offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing)}")).toBe(true);
   });
 });
