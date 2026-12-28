@@ -421,6 +421,7 @@ describe("UX-5 automated accessibility audit", () => {
         "scrollWidth > innerWidth + 1",
         "main-nonzero-box",
         "skip-link-visible-on-focus",
+        "focus-not-obscured",
         "interactive-visible-dimensions",
         "interactive-font-floor",
         "MIN_INTERACTIVE_FONT_PX = 12",

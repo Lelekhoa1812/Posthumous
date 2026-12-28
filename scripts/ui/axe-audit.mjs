@@ -17,6 +17,7 @@ import net from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium, request } from "playwright";
+import { focusEntirelyObscured } from "./focus-not-obscured.mjs";
 
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
@@ -776,6 +777,47 @@ async function checkKeyboardFocus(page) {
   return violations;
 }
 
+/** WCAG 2.4.11: tab through visible controls and fail when a focused control is entirely covered. */
+async function checkFocusNotObscured(page) {
+  const violations = [];
+  const seen = new Set();
+  for (let step = 0; step < 40; step += 1) {
+    await page.keyboard.press("Tab");
+    const sample = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body || el === document.documentElement) return null;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const key = `${el.tagName}:${Math.round(rect.top)}:${Math.round(rect.left)}:${(el.textContent || "").slice(0, 40)}`;
+      const inset = 2;
+      const points = [
+        [rect.left + rect.width / 2, rect.top + rect.height / 2],
+        [rect.left + inset, rect.top + inset],
+        [rect.right - inset, rect.top + inset],
+        [rect.left + inset, rect.bottom - inset],
+        [rect.right - inset, rect.bottom - inset],
+      ];
+      const hits = points.map(([x, y]) => {
+        const top = document.elementFromPoint(x, y);
+        return { self: Boolean(top && (top === el || el.contains(top))) };
+      });
+      return { key, tag: el.tagName.toLowerCase(), hits };
+    });
+    if (!sample) continue;
+    if (seen.has(sample.key)) break;
+    seen.add(sample.key);
+    if (focusEntirelyObscured(sample.hits)) {
+      violations.push({
+        id: "focus-not-obscured",
+        impact: "serious",
+        description: `Focused <${sample.tag}> is entirely hidden by other page content.`,
+        nodes: [`<${sample.tag}>`],
+      });
+    }
+  }
+  return violations;
+}
+
 async function runAxeIfAvailable(page, axePath) {
   if (!axePath) return { available: false, violations: [] };
   await page.addScriptTag({ path: axePath });
@@ -913,7 +955,7 @@ export async function runAudit(argv = process.argv.slice(2)) {
         });
         // axe runs on the pristine page first: tabbing reveals the skip link over the header and would be scored as an obscured target.
         const axe = await runAxeIfAvailable(page, axePath);
-        const focusViolations = await checkKeyboardFocus(page);
+        const focusViolations = [...(await checkKeyboardFocus(page)), ...(await checkFocusNotObscured(page))];
 
         const runtimeViolations = [];
         if (status !== null && status >= 400) {
@@ -1035,6 +1077,7 @@ export async function runAudit(argv = process.argv.slice(2)) {
         checkComputedContrast: true,
       });
       const axe = await runAxeIfAvailable(page, axePath);
+      const focusViolations = await checkFocusNotObscured(page);
 
       const runtimeViolations = [];
       if (status !== null && status >= 400) {
@@ -1062,7 +1105,7 @@ export async function runAudit(argv = process.argv.slice(2)) {
         });
       }
 
-      const allViolations = [...structured.violations, ...axe.violations, ...runtimeViolations];
+      const allViolations = [...structured.violations, ...axe.violations, ...focusViolations, ...runtimeViolations];
       const blocking = allViolations.filter((v) => v.impact === "critical" || v.impact === "serious");
       failingChecks += blocking.length;
 
