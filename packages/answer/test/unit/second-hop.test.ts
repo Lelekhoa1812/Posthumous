@@ -3,7 +3,7 @@ import { HOP_MAX_ADDED, hopElapsedCap, hopNames, hopQueryText, isTwoPartQuestion
 import { extractQuery } from "../../src/query";
 import type { EvidencePack, EvidenceUnit } from "../../src/types";
 
-function unit(id: string, text: string, claimIds: string[] = []): EvidenceUnit {
+function unit(id: string, text: string, claimIds: string[] = [], contextHeader: string | null = null): EvidenceUnit {
   return {
     unitId: id,
     unitKind: "SEGMENT_WINDOW",
@@ -11,7 +11,7 @@ function unit(id: string, text: string, claimIds: string[] = []): EvidenceUnit {
     assetId: `asset-${id}`,
     segmentVersion: 1,
     text,
-    contextHeader: null,
+    contextHeader,
     claimIds,
     assertionKind: "SUBJECT_DIRECT",
     authoredBySubject: true,
@@ -29,7 +29,7 @@ function claim(id: string): EvidencePack["claims"][number] {
 }
 
 describe("second hop: two-part questions", () => {
-  it("detects two parts joined by and, và, a comma or a semicolon", () => {
+  it("detects two parts joined by and, và, a comma, a semicolon or a colon", () => {
     expect(isTwoPartQuestion("Who was the card written for, and when was that person born?")).toBe(true);
     expect(isTwoPartQuestion("Thẻ canh chua cá viết cho ai và người đó sinh năm nào?")).toBe(true);
     expect(isTwoPartQuestion("When was Thu Hà born?")).toBe(false);
@@ -38,6 +38,9 @@ describe("second hop: two-part questions", () => {
     expect(isTwoPartQuestion("Thẻ viết cho ai? Người đó sinh năm nào?")).toBe(true);
     expect(isTwoPartQuestion("Who was the card written for; when was that person born?")).toBe(true);
     expect(isTwoPartQuestion("Thẻ viết cho ai; người đó sinh năm nào?")).toBe(true);
+    expect(isTwoPartQuestion("Who was the card written for: when was that person born?")).toBe(true);
+    expect(isTwoPartQuestion("Thẻ viết cho ai: người đó sinh năm nào?")).toBe(true);
+    expect(isTwoPartQuestion("What happened at 3:00?")).toBe(false);
   });
 });
 
@@ -64,6 +67,11 @@ describe("second hop: names", () => {
       unit("d", "Nothing here."),
     ];
     expect(hopNames("Who wrote it, and when?", pack(units))).toEqual(["Thu Hà"]);
+  });
+
+  it("reads a hop name from the unit header when the quoted body does not name the person", () => {
+    const first = pack([unit("card", "The card was written for her.", [], "For Thu Hà")]);
+    expect(hopNames("Who was the card written for, and when was that person born?", first)).toEqual(["Thu Hà"]);
   });
 
   it("reads only the top units, and at most two names", () => {

@@ -45,9 +45,9 @@ const STOP = new Set(
 
 const NAME_RUN = /\p{Lu}[\p{Ll}\p{M}]*(?:[ \t]+\p{Lu}[\p{Ll}\p{M}]*)+/gu;
 const SINGLE_NAME = /(?<![\p{L}])\p{Lu}[\p{Ll}\p{M}]+(?![\p{L}])/gu;
-const TWO_PART = /(?:^|\s)(?:and|và)(?=\s)|[,;]/iu;
+const TWO_PART = /(?:^|\s)(?:and|và)(?=\s)|[,;]|(?<!\d):(?!\d)/iu;
 
-/** A question with two parts joined by "and", "và", a comma or a semicolon, or asked as two questions. */
+/** A question with two parts joined by "and", "và", a comma, a semicolon or a colon, or asked as two questions. A clock time is not a join. */
 export function isTwoPartQuestion(raw: string): boolean {
   const text = raw.trim();
   return TWO_PART.test(text) || (text.match(/\?/gu) ?? []).length >= 2;
@@ -94,7 +94,7 @@ export function hopNames(question: string, pack: Pick<EvidencePack, "units">): s
   const seen = new Set<string>();
   const out: string[] = [];
   for (const unit of pack.units.slice(0, HOP_SOURCE_UNITS)) {
-    for (const name of namesIn(unit.text)) {
+    for (const name of [...namesIn(unit.text), ...namesIn(unit.contextHeader ?? "")]) {
       const key = fold(name);
       if (seen.has(key)) continue;
       seen.add(key);
