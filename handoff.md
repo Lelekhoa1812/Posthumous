@@ -101,6 +101,7 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - Keep unmarked Vietnamese retrieval, copy a letter header and signature, and keep the talk room honest after a drop (ADR 0099, T156).
 - Keep the talk controls on screen while Start again reopens the room (ADR 0100, T157).
 - Re-plan once when a repaired plan quoted the wrong story (ADR 0101, T158).
+- Copy the fuller name when the question asks whether a name is only a short form (ADR 0102, T159).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
 - T157 CI run `52281054097` completed success.
 - Side-by-side VI pair55: snapshot `cand` at `1f7fff6` finished 242/242. The first live `433e387` run was invalid (three statement timeouts). The live re-run alone finished 242/242 with no timeouts. Live coverage 86/128, citation precision 113/119, unsupported 3/112, abstention 80/82. Cand coverage 99/128, citation precision 165/170, unsupported 4/160, abstention 82/82. Cand gained 27 covered items and lost 14.
@@ -108,7 +109,7 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 
 **Git/environment**
 - Work on `main`. After this handoff is committed, confirm `main` matches `origin/main`.
-- Pair57 is running snapshot `b9190dd` against the valid live `433e387` baseline. T158 is later than that snapshot. Early pair57 misses include mh-08 abstaining at relevance with gold 3/3, and t-05 planner-abstain with gold 2/2. Do not start another eval or `pnpm dev` against the Neon test branch until pair57 finishes.
+- Pair57 is running snapshot `b9190dd` against the valid live `433e387` baseline. T158 and T159 are later than that snapshot. Early pair57 misses include mh-08 abstaining at relevance with gold 3/3, t-05 planner-abstain with gold 2/2, and kin-04 planner-abstain with gold 2/2. kin-07 answered on pair57 after planner-abstaining on pair56. Do not start another eval or `pnpm dev` against the Neon test branch until pair57 finishes.
 
 ## 3. Key Decisions & Rationale
 - Answer first, then the person's own words; third-person narrator; ask back when ambiguous (ADR 0016).
