@@ -2888,7 +2888,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (!sessionId) return;
     const seq = ++sheetSeq.current;
     setSheet(null);
-    setSheetNote(copy.sheetLoading);
+    setSheetNote(copy.sheetOpening);
     setSheetSource(source);
     setSheetStoryOpen(false);
     if (dialogRef.current && !dialogRef.current.open) dialogRef.current.showModal();

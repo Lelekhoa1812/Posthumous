@@ -68,4 +68,12 @@ describe("citation sheet story open", () => {
     expect(talkCopy("en").sheetLoading).toBe("Opening more of this passage…");
     expect(talkCopy("vi").sheetLoading).toBe("Đang mở thêm đoạn này…");
   });
+
+  it("says the cited passage is opening on the first tap, before more is requested", () => {
+    expect(talkCopy("en").sheetOpening).toBe("Opening this passage…");
+    expect(talkCopy("vi").sheetOpening).toBe("Đang mở đoạn này…");
+    const firstOpen = talkRoom.slice(talkRoom.indexOf("async function openSource"), talkRoom.indexOf("async function openSource") + 400);
+    expect(firstOpen.includes("setSheetNote(copy.sheetOpening)")).toBe(true);
+    expect(firstOpen.includes("setSheetNote(copy.sheetLoading)")).toBe(false);
+  });
 });

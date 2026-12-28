@@ -130,10 +130,11 @@ export type TalkCopy = {
   askedBefore: string;
   startAgain: string;
   newConversation: string;
+  sheetOpening: string;
   sheetLoading: string;
   sheetError: string;
   storyHidden: string;
-  /** Opens more of the cited story from the citation sheet when a story id is available. */
+  /** Opens more of the cited passage from the citation sheet when a story id is available. */
   openStory: string;
   crisisTitle: string;
   crisisLines: string[];
@@ -240,6 +241,7 @@ const EN: TalkCopy = {
   askedBefore: "You asked: {q}",
   startAgain: "Start again",
   newConversation: "New conversation",
+  sheetOpening: "Opening this passage…",
   sheetLoading: "Opening more of this passage…",
   sheetError: "That story could not open. Try again.",
   storyHidden: "That story is not open to you.",
@@ -366,6 +368,7 @@ const VI: TalkCopy = {
   askedBefore: "Bạn đã hỏi: {q}",
   startAgain: "Bắt đầu lại",
   newConversation: "Cuộc trò chuyện mới",
+  sheetOpening: "Đang mở đoạn này…",
   sheetLoading: "Đang mở thêm đoạn này…",
   sheetError: "Chưa mở được câu chuyện đó. Hãy thử lại.",
   storyHidden: "Câu chuyện đó chưa mở cho bạn.",
