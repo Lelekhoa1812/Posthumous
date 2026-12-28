@@ -106,6 +106,7 @@ describe("groundFacts", () => {
     expect(ordersEvents("Which was written first, her June 1998 roof letter or her June 1999 cassette note?")).toBe(true);
     expect(ordersEvents("Did she plant the lemon tree before or after she retired?")).toBe(true);
     expect(ordersEvents("Cái nào trước, thiệp bếp năm 2009 hay cây chanh trồng năm 2021?")).toBe(true);
+    expect(ordersEvents("Mai Linh đến Melbourne trước hay bức thư ngày 18 tháng 2 năm 1979 được viết trước?")).toBe(true);
     expect(ordersEvents("On her 2004 trip to Huế, which pagoda did she visit first?")).toBe(false);
   });
 

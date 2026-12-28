@@ -201,7 +201,7 @@ function dispute(question: string, pack: EvidencePack): Grounding | null {
 
 /** A question that orders two dated events. The planner's two dated lines answer it; no single-line rule replaces them. */
 const ORDERS_EVENTS =
-  /\bwhich (?:one )?(?:came|was|happened)(?: written| made| sent)? (?:first|earlier|later|last)\b|\bcame first\b|\bbefore or after\b|\bhow long (?:between|after|before)\b|\btruoc hay sau\b|\bnao (?:co |den |xay ra )?truoc\b/;
+  /\bwhich (?:one )?(?:came|was|happened)(?: written| made| sent)? (?:first|earlier|later|last)\b|\bcame first\b|\bbefore or after\b|\bhow long (?:between|after|before)\b|\btruoc hay sau\b|\btruoc hay\b.+\btruoc\b|\bnao (?:co |den |xay ra )?truoc\b/;
 
 export function ordersEvents(question: string): boolean {
   return ORDERS_EVENTS.test(fold(question));
