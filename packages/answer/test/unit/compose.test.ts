@@ -194,6 +194,19 @@ describe("composeAnswer", () => {
     expect(result.answer?.unknown).toBeNull();
     expect(result.rejected).toBeUndefined();
   });
+
+  it("keeps a passing narrator when quote_id is invalid", async () => {
+    const draft = JSON.stringify({
+      answer: good.sentences,
+      unknown: null,
+      quote_id: "p9",
+    });
+    const ok = mockRouterSequence([draft, JSON.stringify({ results: [{ id: "c1", entailed: true, reason: "ok" }] })]);
+    const result = await composeAnswer(ok.router, input);
+    expect(result.answer?.sentences[0]?.text).toContain("1981");
+    expect(result.answer?.quoteId).toBeNull();
+    expect(result.rejected).toBeUndefined();
+  });
 });
 
 describe("narrator language", () => {

@@ -640,6 +640,11 @@ export async function composeAnswer(
     };
     // An extra "not found" line must not throw away sentences that already answer the question.
     if (!input.gap) draft.unknown = null;
+    // A bad optional quote id must not throw away sentences that already passed the fact checks.
+    if (draft.quoteId) {
+      const quote = input.quotes.find((item) => item.id === draft.quoteId);
+      if (!quote || !quote.byPerson) draft.quoteId = null;
+    }
     const problems = composeProblems(draft, input);
     if (problems.length > 0) return { answer: null, provider, model, rejected: problems, draft };
     // The person's line is not played again when the narrator already says it word for word.
