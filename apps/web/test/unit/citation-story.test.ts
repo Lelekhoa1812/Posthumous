@@ -5,6 +5,7 @@ import { talkCopy } from "../../src/lib/i18n/talk";
 import {
   citationSheetErrorVisible,
   citationSheetText,
+  citationButtonExcerpt,
   citationSheetStatus,
   citationSheetTitle,
   citationStoryOpenable,
@@ -92,6 +93,18 @@ describe("citation sheet story open", () => {
 
   it("announces first-open loading in the sheet status", () => {
     expect(citationSheetStatus(false, "Opening this passage…")).toBe("Opening this passage…");
+  });
+
+  it("shows the cited excerpt on the citation button", () => {
+    expect(citationButtonExcerpt("We sold mangoes on Sunday.")).toBe("We sold mangoes on Sunday.");
+    expect(talkRoom.includes("citationButtonExcerpt(source.excerpt)")).toBe(true);
+  });
+
+  it("shortens a long cited excerpt on the citation button", () => {
+    const excerpt = `${"mangoes ".repeat(20)}Sunday.`;
+    const shown = citationButtonExcerpt(excerpt);
+    expect(shown.endsWith("…")).toBe(true);
+    expect(shown.length).toBeLessThan(excerpt.length);
   });
 
   it("names the cited passage when that passage cannot open", () => {

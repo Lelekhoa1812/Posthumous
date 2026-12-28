@@ -35,6 +35,13 @@ export function citationSheetStatus(hasText: boolean, note: string): string {
   return citationSheetErrorVisible(hasText, note) ? note : "";
 }
 
+/** The cited span already on the line, collapsed for the citation button. */
+export function citationButtonExcerpt(excerpt: string, max = 120): string {
+  const clean = excerpt.replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, max - 1)}…`;
+}
+
 /** The dialog title uses the opened story label, or the citation label already on the line. */
 export function citationSheetTitle(
   sheetLabel: string | null | undefined,

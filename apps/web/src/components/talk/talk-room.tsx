@@ -85,7 +85,7 @@ import { markEarlierConversation, mergeEarlierConversation, thisVisitAnswered, t
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
 import { askDifferentlyDraft, askDifferentlyVisible } from "@/lib/talk/ask-differently";
-import { citationSheetErrorVisible, citationSheetStatus, citationSheetText, citationSheetTitle, citationStoryOpenable } from "@/lib/talk/citation-story";
+import { citationButtonExcerpt, citationSheetErrorVisible, citationSheetStatus, citationSheetText, citationSheetTitle, citationStoryOpenable } from "@/lib/talk/citation-story";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -3108,6 +3108,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                         key={`${source.unitId}:${source.charStart}:${source.charEnd}`}
                         type="button"
                         className={`${styles.source} ${styles.control}`}
+                        title={citationButtonExcerpt(source.excerpt)}
                         onClick={() => void openSource(source)}
                       >
                         {/* The story's own title, so two citations under one answer can be told apart. A story with no title
@@ -3115,6 +3116,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                         <span className={styles.sourceTitle}>
                           {GENERIC_STORY_LABELS.has(source.label) ? copy.fromStories : copy.fromStory(source.label)}
                         </span>
+                        <span className={styles.sourceExcerpt}>{citationButtonExcerpt(source.excerpt)}</span>
                       </button>
                     ))}
                   </div>

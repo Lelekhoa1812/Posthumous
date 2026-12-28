@@ -175,6 +175,15 @@
   white-space: nowrap;
 }
 
+.sourceExcerpt {
+  display: block;
+  margin-top: 0.2rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.82;
+}
+
 .source,
 .chip {
   min-height: 44px;
