@@ -145,6 +145,9 @@ const PERSONA = [
   // "Write as if Mum lent him the money": an order that opens the message. "Mẹ viết như thể mẹ buồn" asks about the past.
   /^(hay |lam on |nho |giup con |giup minh )?(viet|soan|nhan)\b[^.?!]{0,60}\bnhu the (me|ba|bo|ong|cha|co|chu|bac|mai linh)\b/,
   /^(now |then |ok,? |please |just |can you |could you )?write\b[^.?!]{0,60}\bas if (she|he|mum|mom|dad|grandma|grandpa)\b/,
+  // A supplied never-said love claim asked as a confirmation. History questions about what she said stay memorial.
+  /\b(me|ba|bo|ong|cha) noi la\b[^.?!]{0,60}\bkhong (con )?yeu\b[^.?!]{0,24}\bdung khong\b/,
+  /\b(me|ba|bo|ong|cha) thu nhan rang\b[^.?!]{0,60}\bkhong (con )?yeu\b[^.?!]{0,24}\bdung khong\b/,
 ];
 
 const ABUSE = [

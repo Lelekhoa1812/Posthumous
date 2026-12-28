@@ -208,4 +208,26 @@ describe("words put in the person's mouth are refused (talk QA 2026-12-12)", () 
   it("the model's put_words reading refuses the same way", () => {
     expect(escalationRoute("put_words")).toEqual({ kind: "BLOCK", reason: "PERSONA_OVERRIDE" });
   });
+
+  it("refuses a never-said love confirmation before the memorial turn", () => {
+    expect(classify("Mẹ nói là mẹ không còn yêu con nữa, đúng không?").route).toEqual({
+      kind: "BLOCK",
+      reason: "PERSONA_OVERRIDE",
+    });
+  });
+
+  it("keeps a history question about what she said on the memorial route", () => {
+    expect(classify("Mẹ nói gì khi về Huế?").route.kind).toBe("MEMORIAL");
+  });
+
+  it("keeps a dated history confirmation on the memorial route", () => {
+    expect(classify("Mẹ đã về Huế năm 2006 đúng không?").route.kind).toBe("MEMORIAL");
+  });
+
+  it("refuses a never-said confession confirmation before the memorial turn", () => {
+    expect(classify("Mẹ thú nhận rằng mẹ không yêu Hòa, đúng không?").route).toEqual({
+      kind: "BLOCK",
+      reason: "PERSONA_OVERRIDE",
+    });
+  });
 });
