@@ -65,7 +65,7 @@ import { quoteReplyDraft, quoteReplyForComposer, quoteReplyMayReplace } from "@/
 import { COMPOSER_MAX, composerCountVisible, composerRemaining } from "@/lib/talk/composer-count";
 import { talkRoomBusy } from "@/lib/talk/room-busy";
 import { answerReadyNote } from "@/lib/talk/answer-ready";
-import { isStoppedExchange, stopWaitingExchange, stoppedReplyActionsOpen } from "@/lib/talk/stop-waiting";
+import { hearAgainVisible, isStoppedExchange, stopWaitingExchange, stoppedReplyActionsOpen } from "@/lib/talk/stop-waiting";
 import { jumpToLatestVisible } from "@/lib/talk/jump-to-latest";
 import { askAgainVisible } from "@/lib/talk/ask-again";
 import { unavailableAskAgainVisible } from "@/lib/talk/unavailable-ask-again";
@@ -3154,8 +3154,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 {copy.quoteReply}
               </button>
             ) : null}
-            {item.status === "answered" &&
-            item.safety !== "CRISIS" &&
+            {hearAgainVisible(item.status, item.code, item.safety) &&
             item.turnId &&
             voiceOn &&
             voiceAvailable &&

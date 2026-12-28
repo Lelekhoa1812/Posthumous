@@ -31,3 +31,10 @@ export function stoppedReplyActionsOpen(status: string, code: string | null, saf
   if (status === "answered") return true;
   return status === "failed" && (code === "turn_stopped" || code === "turn_stop_unconfirmed" || code === "network" || code === "turn_unknown");
 }
+
+/** Hear again stays open for verified spoken lines after an unknown or network drop. Crisis wording stays closed. */
+export function hearAgainVisible(status: string, code: string | null, safety: string): boolean {
+  if (safety === "CRISIS") return false;
+  if (status === "answered") return true;
+  return status === "failed" && (code === "turn_unknown" || code === "network");
+}

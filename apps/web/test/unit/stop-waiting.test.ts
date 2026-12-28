@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isStoppedExchange, stopWaitingExchange, stoppedReplyActionsOpen } from "../../src/lib/talk/stop-waiting";
+import { hearAgainVisible, isStoppedExchange, stopWaitingExchange, stoppedReplyActionsOpen } from "../../src/lib/talk/stop-waiting";
 
 describe("stopWaitingExchange", () => {
   it("marks a question with no reply as cancelled", () => {
@@ -32,5 +32,19 @@ describe("stopWaitingExchange", () => {
 
   it("opens copy and quote for an unknown drop that already showed lines", () => {
     expect(stoppedReplyActionsOpen("failed", "turn_unknown", "NONE")).toBe(true);
+  });
+});
+
+describe("hearAgainVisible", () => {
+  it("lets the listener hear verified lines after an unknown drop", () => {
+    expect(hearAgainVisible("failed", "turn_unknown", "NONE")).toBe(true);
+  });
+
+  it("keeps Hear again closed for crisis wording", () => {
+    expect(hearAgainVisible("failed", "turn_unknown", "CRISIS")).toBe(false);
+  });
+
+  it("lets the listener hear verified lines after a network drop", () => {
+    expect(hearAgainVisible("failed", "network", "NONE")).toBe(true);
   });
 });
