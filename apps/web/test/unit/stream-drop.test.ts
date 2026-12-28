@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeListeningDuringRestore, handsFreeRestoreLine, missingAnswerIssue, prefetchAllowedDuringRestore, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
+import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeIndicatorLine, handsFreeListeningDuringRestore, handsFreeRestoreLine, missingAnswerIssue, prefetchAllowedDuringRestore, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
 
 describe("streamDropIssue", () => {
   it("treats a drop after the server accepted the question as an unknown outcome", () => {
@@ -99,6 +99,44 @@ describe("handsFreeRestoreLine", () => {
   });
 });
 
+describe("handsFreeIndicatorLine", () => {
+  it("names transcription instead of memorial thinking before a question is sent", () => {
+    expect(
+      handsFreeIndicatorLine(
+        false,
+        false,
+        "Thinking about their stories…",
+        "Recovering the previous answer…",
+        "Reading your words…",
+      ),
+    ).toBe("Reading your words…");
+  });
+
+  it("keeps the thinking sentence while a question is already waiting", () => {
+    expect(
+      handsFreeIndicatorLine(
+        false,
+        true,
+        "Thinking about their stories…",
+        "Recovering the previous answer…",
+        "Reading your words…",
+      ),
+    ).toBe("Thinking about their stories…");
+  });
+
+  it("keeps restore recovery on the indicator while a lookup is in flight", () => {
+    expect(
+      handsFreeIndicatorLine(
+        true,
+        true,
+        "Thinking about their stories…",
+        "Recovering the previous answer…",
+        "Reading your words…",
+      ),
+    ).toBe("Recovering the previous answer…");
+  });
+});
+
 describe("restoreStatusVisible", () => {
   it("names that the previous answer is being recovered during a restore lookup", () => {
     expect(restoreStatusVisible(true)).toBe(true);
@@ -189,8 +227,8 @@ describe("talk room missing answer", () => {
     expect(talkRoom.includes("copy.droppedDuringRestore")).toBe(true);
     expect(talkRoom.includes("restoreStatusVisible")).toBe(true);
     expect(talkRoom.includes("copy.recoveringAnswer")).toBe(true);
-    expect(talkRoom.includes("handsFreeRestoreLine")).toBe(true);
-    expect(talkRoom.includes("handsFreeRestoreLine(restoringDrop, copy.thinking, copy.recoveringAnswer, display)")).toBe(true);
+    expect(talkRoom.includes("handsFreeIndicatorLine")).toBe(true);
+    expect(talkRoom.includes("handsFreeIndicatorLine(restoringDrop, phase === \"thinking\", copy.thinking, copy.recoveringAnswer, copy.handsFreeTranscribing, display)")).toBe(true);
     expect(talkRoom.includes("prefetchAllowedDuringRestore")).toBe(true);
     expect(talkRoom.includes("copy.keptDuringRestore, copy.droppedDuringRestore")).toBe(true);
     expect(talkRoom.includes("thinkingNoteVisible")).toBe(true);

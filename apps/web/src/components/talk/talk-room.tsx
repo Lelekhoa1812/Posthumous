@@ -76,7 +76,7 @@ import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { draftAfterCommittedRestore, restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { pageHideCancelsTurn, stopVoiceOnPageHide } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
-import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeListeningDuringRestore, handsFreeRestoreLine, missingAnswerIssue, prefetchAllowedDuringRestore, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
+import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeIndicatorLine, handsFreeListeningDuringRestore, missingAnswerIssue, prefetchAllowedDuringRestore, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
 import { offlineAskBlocked, roomOfflineNotice } from "@/lib/talk/room-offline";
 import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
@@ -3066,7 +3066,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         : handsState === "hearing"
           ? copy.handsFreeHearing
           : handsState === "thinking" || !handsFreeListeningDuringRestore(restoringDrop)
-            ? handsFreeRestoreLine(restoringDrop, copy.thinking, copy.recoveringAnswer, display)
+            ? handsFreeIndicatorLine(restoringDrop, phase === "thinking", copy.thinking, copy.recoveringAnswer, copy.handsFreeTranscribing, display)
             : copy.handsFreeListening;
   const thinkingElapsed =
     phase === "thinking" && waitElapsedVisible(display, copy.thinking, copy.answering, copy.recoveringAnswer, [copy.keptDuringRestore, copy.droppedDuringRestore, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.stillWorking, copy.holdingAnswer, copy.misheard, copy.voiceFailed, copy.voiceQuota, autoplayCopy.note, copy.originalFailed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed])

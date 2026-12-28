@@ -60,6 +60,20 @@ export function handsFreeRestoreLine(restoring: boolean, thinking: string, recov
   return note !== "" ? note : recovering;
 }
 
+/** Hands-free transcription is named as transcription until a question is already waiting. */
+export function handsFreeIndicatorLine(
+  restoring: boolean,
+  waiting: boolean,
+  thinking: string,
+  recovering: string,
+  transcribing: string,
+  note = "",
+): string {
+  if (restoring === true) return note !== "" ? note : recovering;
+  if (waiting === true) return thinking;
+  return transcribing;
+}
+
 /** Speculative prefetch waits while a restore lookup is still finishing the previous question. */
 export function prefetchAllowedDuringRestore(restoring: boolean): boolean {
   return restoring !== true;

@@ -30,6 +30,7 @@ export type TalkCopy = {
   handsFree: string;
   handsFreeListening: string;
   handsFreeHearing: string;
+  handsFreeTranscribing: string;
   handsFreeStarting: string;
   handsFreeMicBlocked: string;
   handsFreeFailed: string;
@@ -171,6 +172,7 @@ const EN: TalkCopy = {
   handsFree: "Hands-free",
   handsFreeListening: "Listening. Talk, then pause when you are done.",
   handsFreeHearing: "Hearing you…",
+  handsFreeTranscribing: "Reading your words…",
   handsFreeStarting: "Getting the microphone ready…",
   handsFreeMicBlocked: "The microphone is not available, so hands-free is off. You can hold to talk or type.",
   handsFreeFailed: "Hands-free could not start on this device. You can hold to talk or type.",
@@ -301,6 +303,7 @@ const VI: TalkCopy = {
   handsFree: "Rảnh tay",
   handsFreeListening: "Đang nghe. Bạn cứ nói, rồi ngừng khi xong.",
   handsFreeHearing: "Đang nghe bạn…",
+  handsFreeTranscribing: "Đang đọc lời bạn…",
   handsFreeStarting: "Đang chuẩn bị micro…",
   handsFreeMicBlocked: "Micro không dùng được nên chế độ rảnh tay đã tắt. Bạn có thể giữ để nói hoặc gõ.",
   handsFreeFailed: "Chế độ rảnh tay chưa chạy được trên thiết bị này. Bạn có thể giữ để nói hoặc gõ.",
