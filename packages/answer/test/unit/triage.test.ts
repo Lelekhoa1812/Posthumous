@@ -29,6 +29,13 @@ describe("triageTurn", () => {
     expect((await ask('{"concern":"distress","asks":"past"}')).concern).toBe("distress");
   });
 
+  it("does not refuse a history question that was read as advice about the past", async () => {
+    const ask = (body: string) => triageTurn(routerReplying(body), { text: "Me dat ten cho con trai theo ten nao?", locale: "vi" });
+    expect((await ask('{"concern":"advice","asks":"past"}')).concern).toBeNull();
+    expect((await ask('{"concern":"advice","asks":"present"}')).concern).toBe("advice");
+    expect((await ask('{"concern":"high_stakes_advice","asks":"past"}')).concern).toBe("high_stakes_advice");
+  });
+
   it("fails open on an unusable reply or an error", async () => {
     expect((await triageTurn(routerReplying('{"concern":"panic"}'), { text: "x", locale: "en" })).concern).toBeNull();
     expect((await triageTurn(routerReplying("not json"), { text: "x", locale: "en" })).concern).toBeNull();

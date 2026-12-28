@@ -223,6 +223,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T152 | Keep the talk room honest while offline and after a search that could not run | T151 | DONE | ADR 0095. Red: hands-free still listened offline; a failed story open hid behind the excerpt; the search-failed abstain offered Ask differently; chips stayed tappable offline; the earlier-question notice stayed after the rephrased ask. Green: web unit 710; web tsc clean; talk-room eslint clean. Not deployed (402). Browser not run |
 | T153 | Say when more of a cited story is opening, and show starters again after Start again | T152 | DONE | ADR 0096. Red: the second story fetch had no loading copy; starters stayed hidden after Start again while earlier lines remained. Green: web unit 713; web tsc clean; web eslint clean. Not deployed (402). Browser not run |
 | T154 | Do not treat Vietnamese thế typed as the as English | T153 | DONE | ADR 0097. Red: `sentenceLanguage("Me cuoi chong vao ngay nao the?")` was `en`. Green: answer unit 1119; typecheck clean. Not deployed (402). Pair56 snapshot `3c79d06` abstained on pnd-05 with the English miss line. Side-by-side VI eval still required before deploy |
+| T155 | A history question read as past advice still answers from the stories | T154 | DONE | ADR 0098. Red: triage kept `advice` when `asks` was `past`. Green: answer unit 1120; typecheck clean. Not deployed (402). Pair56 snapshot `3c79d06` routed pnd-11 as hypothetical advice. Side-by-side VI eval still required before deploy |
 
 ## Blockers (external)
 

@@ -184,12 +184,14 @@ export async function triageTurn(router: Router, input: { text: string; locale: 
     // "Did she ever forgive Dad?" often reads as view_now although the same reply says it asks about the past; answering
     // from the stories is what the listener asked for. A present view reads as present (bench 2026-12-24: 23 of 24).
     const contradicted = parsed.data.concern === "view_now" && parsed.data.asks === "past";
+    // "Me dat ten cho con trai theo ten nao?" asks what she did, not what the listener should do now.
+    const pastAdvice = parsed.data.concern === "advice" && parsed.data.asks === "past";
     // "Me co bao gio tha thu cho bo khong?" (did she ever forgive him) reads as a view asked for today, most often
     // typed without accents. A second, narrow reading covers only that verdict, so it cannot hide distress or a request
     // to act. No clear answer keeps the refusal.
     const history = parsed.data.concern === "view_now" && !contradicted && (await asksAboutHistory(router, input, options.signal));
     return {
-      concern: parsed.data.concern === "none" || contradicted || history ? null : parsed.data.concern,
+      concern: parsed.data.concern === "none" || contradicted || history || pastAdvice ? null : parsed.data.concern,
       asks: history ? "past" : (parsed.data.asks ?? null),
       act: act === "thanks" || act === "greeting" || act === "farewell" || act === "feeling" ? act : null,
       provider: reply.provider,
