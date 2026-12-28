@@ -29,4 +29,8 @@ describe("stopWaitingExchange", () => {
   it("opens copy and quote for a network drop that already showed lines", () => {
     expect(stoppedReplyActionsOpen("failed", "network", "NONE")).toBe(true);
   });
+
+  it("opens copy and quote for an unknown drop that already showed lines", () => {
+    expect(stoppedReplyActionsOpen("failed", "turn_unknown", "NONE")).toBe(true);
+  });
 });

@@ -12,7 +12,7 @@ import type {
 } from "@posthumous/contracts";
 import { Monogram } from "@/components/app/monogram";
 import { TALK_TERMINAL_CODES, talkCopy, type TalkLocale } from "@/lib/i18n/talk";
-import { exchangesFromRestored, restoredDropExchange, type Exchange } from "@/lib/talk/restored-exchanges";
+import { exchangesFromRestored, restoredDropExchange, spokenTurnAfterRestore, type Exchange } from "@/lib/talk/restored-exchanges";
 import { leadFirst } from "@/lib/talk/lead-first";
 import { talkLatency } from "@/lib/talk/latency";
 import { createConversationMetricsTracker } from "@/lib/talk/conversation-metrics";
@@ -71,7 +71,7 @@ import { askAgainVisible } from "@/lib/talk/ask-again";
 import { unavailableAskAgainVisible } from "@/lib/talk/unavailable-ask-again";
 import { escapeStopsTurn } from "@/lib/talk/escape-stop";
 import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
-import { restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
+import { draftAfterCommittedRestore, restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { pageHideCancelsTurn } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
 import { missingAnswerIssue, streamDropIssue } from "@/lib/talk/stream-drop";
@@ -2745,8 +2745,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           const restored = restoredDropExchange(Array.isArray(body?.turns) ? body.turns : [], requestId);
           if (restored && seq === turnSeq.current) {
             setExchanges((prev) => prev.map((item) => (item.requestId === requestId ? { ...item, ...restored, asked: item.asked } : item)));
+            openSpokenTurnRef.current = spokenTurnAfterRestore(openSpokenTurnRef.current, requestId);
             setIssue(null);
-            setDraft("");
+            setDraft((current) => draftAfterCommittedRestore(current));
+            setNote((current) => answerReadyNote(current, copy.answerReady, copy.stillWorking));
             setThinkingStartedAt(null);
             setPhase("ready");
             return;

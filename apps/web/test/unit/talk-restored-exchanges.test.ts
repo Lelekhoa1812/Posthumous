@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TalkRestoredTurn } from "@posthumous/contracts";
-import { exchangesFromRestored, restoredDropExchange } from "../../src/lib/talk/restored-exchanges";
+import { exchangesFromRestored, restoredDropExchange, spokenTurnAfterRestore } from "../../src/lib/talk/restored-exchanges";
 
 const REQUEST_A = "018f6b2e-7b6a-7000-8000-0000000000a1";
 const REQUEST_B = "018f6b2e-7b6a-7000-8000-0000000000b1";
@@ -91,5 +91,17 @@ describe("restored talk exchanges", () => {
     const turn = restored(REQUEST_A, TURN_A, "Which market?", "Do you mean the Sunday market or the river market?", "TEXT_ONLY");
     const [exchange] = exchangesFromRestored([{ ...turn, view: { ...turn.view, outcome: "CLARIFY" } }]);
     expect(exchange!.outcome).toBe("CLARIFY");
+  });
+});
+
+describe("spoken turn after a restored drop", () => {
+  it("closes the restored spoken question so later speech is a new question", () => {
+    const open = { requestId: REQUEST_A, text: "When did she retire?", speechEndMs: 1_000, heard: null, stopped: false };
+    expect(spokenTurnAfterRestore(open, REQUEST_A)).toBeNull();
+  });
+
+  it("leaves a different open spoken question in place", () => {
+    const open = { requestId: REQUEST_B, text: "Where did she live?", speechEndMs: 1_000, heard: null, stopped: false };
+    expect(spokenTurnAfterRestore(open, REQUEST_A)).toEqual(open);
   });
 });

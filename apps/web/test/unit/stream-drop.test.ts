@@ -33,5 +33,8 @@ describe("talk room missing answer", () => {
     expect(talkRoom.includes("missingAnswerIssue(accepted, code)")).toBe(true);
     expect(talkRoom.includes("/turns/restore")).toBe(true);
     expect(talkRoom.includes("restoredDropExchange")).toBe(true);
+    expect(talkRoom.includes("spokenTurnAfterRestore")).toBe(true);
+    expect(talkRoom.includes("draftAfterCommittedRestore")).toBe(true);
+    expect(talkRoom.includes("answerReadyNote(current, copy.answerReady, copy.stillWorking)")).toBe(true);
   });
 });
