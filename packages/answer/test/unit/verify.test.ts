@@ -339,9 +339,10 @@ describe("quote-boundary and multi-sentence guards", () => {
   });
 
   it("includes planner rules for unrelated disclaimers and shorter sentences, plus targeted repair hints", () => {
-    expect(PLANNER_PROMPT.version).toBe("34");
+    expect(PLANNER_PROMPT.version).toBe("35");
     expect(PLANNER_PROMPT.text).toContain("dates the death");
     expect(PLANNER_PROMPT.text).toContain("dates the trip");
+    expect(PLANNER_PROMPT.text).toContain("sớm hơn hay muộn hơn");
     expect(PLANNER_PROMPT.text).toContain("copy that distinguishing sentence");
     expect(PLANNER_PROMPT.text).toContain("only a short form");
     expect(PLANNER_PROMPT.text).toContain("not just the short form");
@@ -390,6 +391,7 @@ describe("quote-boundary and multi-sentence guards", () => {
     expect(recheck).toContain("what someone brought to a meal");
     expect(recheck).toContain("dates the death");
     expect(recheck).toContain("dates the trip");
+    expect(recheck).toContain("sớm hơn hay muộn hơn");
     expect(recheck).toContain("which class someone taught");
     expect(recheck).toContain("where a letter was written");
     expect(recheck).toContain("who wrote");
