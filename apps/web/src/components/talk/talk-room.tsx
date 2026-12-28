@@ -1563,8 +1563,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         setExchanges((prev) =>
           prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)),
         );
-        void cancelOnServer(turnRequest.current).then((ok) => {
-          setIssue(cancelConfirmed(ok) ? "turn_cancelled" : "turn_cancel_unconfirmed");
+        void cancelOnServer(turnRequest.current).then((result) => {
+          const confirmed = cancelConfirmed(result.ok, result.status);
+          setExchanges((prev) =>
+            prev.map((item) =>
+              item.status === "failed" && item.code === "turn_cancelled" && !confirmed
+                ? { ...item, code: "turn_cancel_unconfirmed" }
+                : item,
+            ),
+          );
+          setIssue(confirmed ? "turn_cancelled" : "turn_cancel_unconfirmed");
         });
         setPhase("ready");
       }
@@ -2261,17 +2269,18 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   /** Cancel one question on the server by its request id. */
-  async function cancelOnServer(requestId: string | null): Promise<boolean> {
-    if (!sessionId) return false;
+  async function cancelOnServer(requestId: string | null): Promise<{ ok: boolean; status: unknown }> {
+    if (!sessionId) return { ok: false, status: undefined };
     try {
       const response = await fetch(`/api/v1/talk/${sessionId}/cancel`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(requestId ? { requestId } : {}),
       });
-      return response.ok;
+      const body = (await response.json().catch(() => null)) as { status?: unknown } | null;
+      return { ok: response.ok, status: body?.status };
     } catch {
-      return false;
+      return { ok: false, status: undefined };
     }
   }
 
@@ -2284,7 +2293,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     controller?.abort();
     stopVoice();
     setExchanges((prev) => prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)));
-    const confirmed = cancelConfirmed(await cancelOnServer(turnRequest.current));
+    const cancel = await cancelOnServer(turnRequest.current);
+    const confirmed = cancelConfirmed(cancel.ok, cancel.status);
+    if (!confirmed) {
+      setExchanges((prev) =>
+        prev.map((item) => (item.status === "failed" && item.code === "turn_cancelled" ? { ...item, code: "turn_cancel_unconfirmed" } : item)),
+      );
+    }
     setIssue(confirmed ? "turn_cancelled" : "turn_cancel_unconfirmed");
     setThinkingStartedAt(null);
     setPhase("ready");

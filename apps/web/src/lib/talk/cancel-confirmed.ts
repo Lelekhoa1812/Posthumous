@@ -1,3 +1,3 @@
-export function cancelConfirmed(ok: boolean): boolean {
-  return ok === true;
+export function cancelConfirmed(ok: boolean, status?: unknown): boolean {
+  return ok === true && status === "cancelled";
 }
