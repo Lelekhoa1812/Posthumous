@@ -71,6 +71,7 @@ import { askAgainVisible } from "@/lib/talk/ask-again";
 import { escapeStopsTurn } from "@/lib/talk/escape-stop";
 import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
+import { pageHideCancelsTurn } from "@/lib/talk/page-hide-cancel";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
@@ -562,6 +563,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>("opening");
+  const phaseRef = useRef<Phase>("opening");
+  phaseRef.current = phase;
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [draft, setDraft] = useState("");
   const [issue, setIssue] = useState<string | null>(null);
@@ -1054,6 +1057,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     const onPageHide = () => {
       stopVoiceRef.current();
       flushMetricsRef.current();
+      if (pageHideCancelsTurn(phaseRef.current)) void stopTurnRef.current();
     };
     discardAudio.current = false;
     window.addEventListener("pagehide", onPageHide);

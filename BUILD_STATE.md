@@ -172,6 +172,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T101 | Escape closes the citation sheet before it stops a waiting turn | T100 | DONE | ADR 0044. Red: `escapeStopsTurn("thinking", false)` was false. Green: web unit 636; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T102 | Typing a follow-up does not stop the playing reply | T101 | DONE | ADR 0045. Red: `composerTypingStopsVoice()` was true. Green: web unit 637; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T103 | A failed question returns to the empty composer | T102 | DONE | ADR 0046. Red: `restoreFailedDraft` left the composer empty. Green: web unit 639; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
+| T104 | Hiding the page cancels a waiting turn | T103 | DONE | ADR 0047. Red: `pageHideCancelsTurn("thinking")` was false. Green: web unit 641; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 
 ## Blockers (external)
 
