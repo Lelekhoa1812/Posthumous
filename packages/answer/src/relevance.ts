@@ -298,6 +298,12 @@ export function questionTouchesTexts(question: string, texts: readonly string[])
   return false;
 }
 
+/** A planner abstain gets one more look when the question has topic words and the pack has text, even if those words do not overlap. */
+export function abstainRecheckWorthwhile(question: string, texts: readonly string[]): boolean {
+  if (topicWords(question).size === 0) return false;
+  return texts.some((text) => text.trim().length > 0);
+}
+
 /**
  * Applies the verdicts. Unrelated lines are dropped. Neither a partial verdict nor a dropped extra line adds a gap: the planner owns that.
  *

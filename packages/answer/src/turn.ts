@@ -24,7 +24,7 @@ import { conflictUnitIds, dropRepeatedLines, includeConflictSides } from "./conf
 import { retrieveWithEmbedFallback } from "./embed-guard";
 import { answerEnvelope, appendNarrator, clarifyEnvelope, refusalEnvelope, abstainEnvelope } from "./envelope";
 import { groundFacts } from "./ground";
-import { applyRelevance, isTagQuestion, checkRelevance, questionTouchesTexts } from "./relevance";
+import { abstainRecheckWorthwhile, applyRelevance, isTagQuestion, checkRelevance } from "./relevance";
 import { chooseAnswerLanguage, evidenceLanguages, languageCaption, sentenceLanguage, textLanguage } from "./language";
 import { TRANSLATE_DEADLINE_MS, type TranslateFn } from "./translate";
 import { BLOCK_REVIEW_DEADLINE_MS, escalationRoute, SOFT_NEUTRAL_REASONS, socialReason, TRIAGE_DEADLINE_MS, TRIAGE_LATE_DEADLINE_MS, type BlockReviewFn, type TriageAttempt, type TriageFn } from "./triage";
@@ -943,7 +943,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     // One more look when the planner abstained on a pack that touches the question: a miss here costs a family an answer
     // that is in the record. A question that shares no topic word with the pack is a true "not in the stories" and keeps its
     // quick abstain. The second plan goes through the same verification, entailment and relevance checks as any other.
-    if (plan.outcome === "ABSTAIN" && !decision.highRisk && !stop.signal.aborted && questionTouchesTexts(question, pack.units.map((unit) => unit.text))) {
+    if (plan.outcome === "ABSTAIN" && !decision.highRisk && !stop.signal.aborted && abstainRecheckWorthwhile(question, pack.units.map((unit) => unit.text))) {
       draftGap();
       const second = await repairPlan(7, [{ id: "p1", failures: ["ABSTAIN_RECHECK"] }]);
       repairedOnce = true;

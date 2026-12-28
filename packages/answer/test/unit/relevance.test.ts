@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Reply, Router } from "@posthumous/router";
-import { applyRelevance, checkRelevance, questionTouchesTexts, RELEVANCE_PROMPT, relevanceSystemPrompt, relevanceUserText, surroundingSnippet } from "../../src/relevance";
+import { abstainRecheckWorthwhile, applyRelevance, checkRelevance, questionTouchesTexts, RELEVANCE_PROMPT, relevanceSystemPrompt, relevanceUserText, surroundingSnippet } from "../../src/relevance";
 import { verifyPlan } from "../../src/verify";
 import { fakeRouter } from "./fake-router";
 import { pack, prop, unit } from "./pack";
@@ -136,6 +136,9 @@ describe("relevance failure class (diagnostic only)", () => {
     expect(questionTouchesTexts("Cay chanh phai tuoi vao ngay nao?", ["Cây chanh này tôi trồng năm 2021."])).toBe(true);
     expect(questionTouchesTexts("What was her favourite colour?", [cat])).toBe(false);
     expect(questionTouchesTexts("", [cat])).toBe(false);
+    expect(abstainRecheckWorthwhile("What was her favourite colour?", [cat])).toBe(true);
+    expect(abstainRecheckWorthwhile("", [cat])).toBe(false);
+    expect(abstainRecheckWorthwhile("What was her favourite colour?", [])).toBe(false);
   });
 
   it("leaves failure unset when verdicts arrive", async () => {

@@ -10,7 +10,7 @@ export { composeStyle, templateLine, driftReasons, addressAllowed, signatureAllo
 export { unknownLine, abstainLine, refusalText, catalogTexts, catalogPairs, stoppedLine, listenerMiss, bridgeLine, deixisFrame, languageNote, translationCaption, shownAsWritten, disagreementLine, conflictBridge, conflictAttributedSpeak, thinkingCue, thinkingCueCount } from "./templates";
 export { includeConflictSides, visibleConflict, disagreementSpeech, conflictSpeech, conflictUnitIds, asksSingleTruth } from "./conflict";
 export { suggestFromTitles, suggestQuestions } from "./suggest";
-export { RELEVANCE_PROMPT, checkRelevance, applyRelevance, surroundingSnippet, questionTouchesTexts, type RelevanceVerdict, type RelevanceResult } from "./relevance";
+export { RELEVANCE_PROMPT, checkRelevance, applyRelevance, surroundingSnippet, questionTouchesTexts, abstainRecheckWorthwhile, type RelevanceVerdict, type RelevanceResult } from "./relevance";
 export { answerEnvelope, appendNarrator, refusalEnvelope, abstainEnvelope, memorialMode } from "./envelope";
 export { EMBED_MS, runTurn, startConversation, loadApprovedStyle, ConversationUnavailable, packCommitted, readCommitted } from "./turn";
 export type { TurnDeps, TurnInput, TurnListener, RetrieveFn, TurnDeadlines } from "./turn";

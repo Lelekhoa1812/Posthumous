@@ -179,6 +179,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T108 | A year span may be said when both cited dates are already in the sentence | T107 | DONE | ADR 0051. Red: full-date “cách nhau hơn một năm” still flagged `derived_span`. Green: answer unit 1104; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T109 | A second hop may search a single given name | T108 | DONE | ADR 0052. Red: `namesIn("Dear Hà, On Monday I went to the shop.")` was `[]`. Green: answer unit 1104; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T110 | The planner may copy three facts when the question asks for them | T109 | DONE | ADR 0053. Red: planner version was 17. Green: answer unit 1104; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
+| T111 | A planner abstain gets a second look even when the question shares no topic word | T110 | DONE | ADR 0054. Red: `abstainRecheckWorthwhile` was false for a paraphrased question. Green: answer unit 1104; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 
 ## Blockers (external)
 

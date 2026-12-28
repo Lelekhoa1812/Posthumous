@@ -710,7 +710,7 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(framed.envelope.utterances[0]?.text).not.toBe("Grandma's first cat was a grey kitten called Mướp.");
   });
 
-  it("looks once more when the planner abstains on a pack that touches the question, and keeps the quick abstain when it does not (v16 recheck)", async () => {
+  it("looks once more when the planner abstains on a pack with text, even when the question shares no topic word (v16 recheck)", async () => {
     const told = "Our first cat was a grey kitten we called Mướp.";
     const evidence = pack([unit({ unitId: "cat", text: told })]);
     const abstainPlan = async () => ({ plan: { outcome: "ABSTAIN" as const, clipUnitId: null, propositions: [] }, provider: "nim", model: "test-model" });
@@ -725,11 +725,12 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(answered.envelope.outcome).toBe("ANSWER");
     expect(touching.requests[0]?.userText).toContain("The previous plan abstained.");
 
-    // Nothing in the pack shares a topic word with the question: no second plan, no model call at all.
-    const apart = makeSpyRouter([]);
+    // The question shares no topic word with the pack, but the pack still has text, so the second look still runs.
+    const apart = makeSpyRouter([{ payload: { outcome: "ABSTAIN", clipUnitId: null, propositions: [] }, provider: "nim" }]);
     const unknown = await runTurn({ ...makeDeps({ router: apart.router, evidence }), plan: abstainPlan }, { ...input, requestId: "req-recheck-apart", text: "What was her favourite colour?" });
     expect(unknown.envelope.outcome).toBe("ABSTAIN");
-    expect(apart.requests).toHaveLength(0);
+    expect(apart.requests).toHaveLength(1);
+    expect(apart.requests[0]?.userText).toContain("The previous plan abstained.");
 
     // A second abstain stays an abstain, and the second plan is asked for only once.
     const again = makeSpyRouter([{ payload: { outcome: "ABSTAIN", clipUnitId: null, propositions: [] }, provider: "nim" }]);
@@ -1000,7 +1001,7 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     const historyRows = withHistory
       ? [{ request_id: "r0", input_text: "What was your first cat called?", output_envelope: { outcome: "ANSWER", utterances: [{ kind: "DIRECT", text: told, evidence: [{ segmentId: SEG }] }] } }]
       : [];
-    const { router } = makeSpyRouter([]);
+    const { router } = makeSpyRouter([{ payload: { outcome: "ABSTAIN", clipUnitId: null, propositions: [] }, provider: "test" }]);
     const deps: TurnDeps = {
       ...makeDeps({ router, evidence, historyRows }),
       plan: async () => ({ plan: { outcome: "ABSTAIN", clipUnitId: null, propositions: [] }, provider: "test", model: "test-model" }),
