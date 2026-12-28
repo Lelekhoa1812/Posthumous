@@ -1254,6 +1254,44 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect((result.relevance?.afterRepair as { combined: string | null } | undefined)?.combined).toBe("answers");
   });
 
+  it("retries once when the relevance repair judge returns no verdict", async () => {
+    const wrong = "I planted a lemon tree in the back yard on 3 March 2021.";
+    const right = "The label says Eureka.";
+    const evidence = pack([
+      unit({ unitId: "planting", text: wrong, sourceTitle: "Garden letter" }),
+      unit({ unitId: "label", text: right, sourceTitle: "Garden letter" }),
+    ]);
+    const spy = makeSpyRouter([
+      { payload: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: wrong, support: [{ unitId: "planting", quote: wrong }] })] }, provider: "nim" },
+      { payload: { results: [{ id: "p1", verdict: "unrelated", reason: "a planting date, not the label" }], combinedVerdict: "unrelated" }, provider: "nim" },
+      { payload: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: right, support: [{ unitId: "label", quote: right }] })] }, provider: "nim" },
+      { payload: { results: [{ id: "p1", verdict: "answers", reason: "states the label" }], combinedVerdict: "answers" }, provider: "nim" },
+    ]);
+    let relevanceCalls = 0;
+    const router = {
+      ...spy.router,
+      complete: async (opts: Parameters<typeof spy.router.complete>[0]) => {
+        if (opts.schemaName === "relevance") {
+          relevanceCalls += 1;
+          if (relevanceCalls === 2) throw new Error("deadline");
+        }
+        return spy.router.complete(opts);
+      },
+    };
+
+    const result = await runTurn(makeDeps({ router, evidence }), {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-repair-relevance-retry",
+      text: "What does the label on the lemon tree say?",
+      locale: "en",
+    });
+
+    expect(relevanceCalls).toBe(3);
+    expect(result.envelope.outcome).toBe("ANSWER");
+    expect(result.envelope.utterances.map((u) => u.text).join(" ")).toContain(right);
+  });
+
   it("asks for one more relevance repair when the first repair returns no plan", async () => {
     const wrong = "I planted a lemon tree in the back yard on 3 March 2021.";
     const right = "The label says Eureka.";
@@ -1639,6 +1677,30 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
       sessionId: SESSION_ID,
       requestId: "req-retrieve-budget",
       text: "When did she start teaching at Wattle Creek?",
+      locale: "en",
+    });
+
+    expect(seen?.retrieveBudgetMs).toBe(8_000);
+  });
+
+  it("passes the turn retrieve deadline into warm retrieval", async () => {
+    const quote = "I love you, and I am proud of you.";
+    const evidence = pack([unit({ unitId: "warm", text: quote })]);
+    const thanks = async () => ({ concern: null, asks: "past" as const, act: "thanks" as const, provider: "mock", model: "mock" });
+    let seen: { retrieveBudgetMs?: number } | undefined;
+    const deps = makeDeps({ router: makeSpyRouter([]).router, evidence });
+    deps.deadlines = { retrieveMs: 8_000 };
+    deps.triage = thanks;
+    deps.retrieve = async (_tx, _scope, _query, _vector, opts) => {
+      seen = opts;
+      return evidence;
+    };
+
+    await runTurn(deps, {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-warm-retrieve-budget",
+      text: "Thank you for Sunday lunch",
       locale: "en",
     });
 

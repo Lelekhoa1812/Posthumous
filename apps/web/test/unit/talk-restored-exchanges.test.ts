@@ -68,4 +68,10 @@ describe("restored talk exchanges", () => {
     const [exchange] = exchangesFromRestored([{ ...turn, view: { ...turn.view, outcome: "ABSTAIN" } }]);
     expect(exchange!.outcome).toBe("ABSTAIN");
   });
+
+  it("keeps a clarify outcome so the room can offer Ask differently after reload", () => {
+    const turn = restored(REQUEST_A, TURN_A, "Which market?", "Do you mean the Sunday market or the river market?", "TEXT_ONLY");
+    const [exchange] = exchangesFromRestored([{ ...turn, view: { ...turn.view, outcome: "CLARIFY" } }]);
+    expect(exchange!.outcome).toBe("CLARIFY");
+  });
 });

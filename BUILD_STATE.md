@@ -257,6 +257,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T186 | Say the cited passage is opening on the first citation tap | T185 | DONE | ADR 0129. Red: `talkCopy("en").sheetOpening` was undefined. Green: web unit 729; web typecheck clean. Not deployed (402). Browser check blocked by 402. Does not need a side-by-side VI eval |
 | T187 | Name the cited passage when that passage cannot open | T186 | DONE | ADR 0130. Red: sheet error copy still said `That story could not open`. Green: web unit 730; web typecheck clean. Not deployed (402). Browser check blocked by 402. Does not need a side-by-side VI eval |
 | T188 | Treat a clean accepted stream end with no answer as an unknown outcome | T187 | DONE | ADR 0131. Red: `missingAnswerIssue(true, null)` still returned `turn_failed`. Green: web unit 734; web typecheck clean. Not deployed (402). Browser check blocked by 402. Does not need a side-by-side VI eval |
+| T189 | Retry once when the relevance repair judge returns no verdict | T188 | DONE | ADR 0132. Red: the repair path called the relevance judge twice in total, then stopped. Green: answer unit 1130; answer typecheck clean. Warm retrieve deadline and restored clarify outcome are locked by unit tests. Not deployed (402). Pair59 snapshot `5f8ed33` does not include this. Side-by-side VI eval still required before deploy |
 
 ## Blockers (external)
 

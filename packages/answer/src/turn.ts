@@ -1194,13 +1194,24 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       verified = { ...verified, propositions: dropRepeatedLines(regrounded.propositions) };
       if (verified.propositions.length === 0) return;
       const retryStart = deps.clock.now();
-      const retryOutcome = await checkRelevance(
+      let retryOutcome = await checkRelevance(
         deps.router,
         { question: question, context, propositions: verified.propositions, pack, subjectName },
         { signal: stop.signal, deadlineMs: limits.relevance },
       );
       timings.verify = (timings.verify ?? 0) + (deps.clock.now() - retryStart);
       note("answer_relevance", retryOutcome.provider, retryOutcome.model);
+      // A missed repair judge is not a verdict. One retry on the repaired lines, then failClosed still drops if there is still no verdict.
+      if (retryOutcome.verdicts === null && verified.propositions.length > 0 && !stop.signal.aborted) {
+        const repairRetryStart = deps.clock.now();
+        retryOutcome = await checkRelevance(
+          deps.router,
+          { question: question, context, propositions: verified.propositions, pack, subjectName },
+          { signal: stop.signal, deadlineMs: limits.relevance },
+        );
+        timings.verify = (timings.verify ?? 0) + (deps.clock.now() - repairRetryStart);
+        note("answer_relevance", retryOutcome.provider, retryOutcome.model);
+      }
       afterRepair = {
         verdicts: verified.propositions.map((prop) => retryOutcome.verdicts?.get(prop.id) ?? ("none" as const)),
         combined: retryOutcome.combinedVerdict ?? null,
