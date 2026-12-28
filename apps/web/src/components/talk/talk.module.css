@@ -192,6 +192,13 @@
   color: #c3b8cf;
 }
 
+.composerCount {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #c3b8cf;
+  font-size: 0.9rem;
+}
+
 .send,
 .hold,
 .stop {

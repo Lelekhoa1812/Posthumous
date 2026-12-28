@@ -34,8 +34,9 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - Thinking elapsed seconds stay visible beside the thinking sentence and are not announced every second (ADR 0030, T87).
 - Rate-limit wait shows remaining seconds beside a still wait sentence; Try again still appears only after the wait (ADR 0031, T88).
 - When that wait ends, the status line says the listener can ask again (ADR 0032, T89).
+- The composer shows remaining characters when 50 or fewer remain of the 500 cap (ADR 0033, T90).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
-- Commits `dabb513`, `d4f3f96`, `ffbac86`, `1f7fff6`, `5873115`, `d2cf413`, `c702325`, `67603d5`, `f0c2de7`, `fc10270` and `5582a3e` are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
+- Commits `dabb513`, `d4f3f96`, `ffbac86`, `1f7fff6`, `5873115`, `d2cf413`, `c702325`, `67603d5`, `f0c2de7`, `fc10270`, `5582a3e` and `7b078ba` are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
 - Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 is an answer-pipeline change and needs its own side-by-side run against live `433e387` after pair55 finishes.
 
 **Git/environment**

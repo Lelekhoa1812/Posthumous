@@ -61,6 +61,7 @@ import { shouldFollowTranscript } from "@/lib/talk/follow-transcript";
 import { splitCitedExcerpt } from "@/lib/talk/cited-excerpt";
 import { copyReplyText } from "@/lib/talk/copy-reply";
 import { quoteReplyDraft, quoteReplyForComposer } from "@/lib/talk/quote-reply";
+import { COMPOSER_MAX, composerCountVisible, composerRemaining } from "@/lib/talk/composer-count";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -492,6 +493,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const copy = talkCopy(locale);
   const autoplayCopy = autoplayRecoveryCopy(locale);
   const askId = useId();
+  const composerCountId = useId();
   const titleId = useId();
   const storyTitleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -2899,6 +2901,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     issue === "rate_limited" && retryReadyAt !== null && !rateLimitReady
       ? retryWaitLabel(retryWaitRemainingSeconds(retryReadyAt, nowMs))
       : null;
+  const composerLeft = composerRemaining(draft.length);
+  const showComposerCount = composerCountVisible(composerLeft);
 
   const ended = phase === "goodbye" || phase === "closed";
   // A long shared silence after an answer: a quiet on-screen nudge, never a voice (owner decision 2026-12-09).
@@ -3179,9 +3183,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             ref={askRef}
             className={styles.ask}
             value={draft}
-            maxLength={500}
+            maxLength={COMPOSER_MAX}
             rows={2}
             placeholder={copy.placeholder}
+            aria-describedby={showComposerCount ? composerCountId : undefined}
             onChange={(event) => {
               stopVoice();
               setDraft(event.target.value);
@@ -3193,6 +3198,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               }
             }}
           />
+          {showComposerCount ? (
+            <p id={composerCountId} className={styles.composerCount}>
+              {copy.composerLeft.replace("{n}", String(composerLeft))}
+            </p>
+          ) : null}
           {phase === "thinking" ? (
             <button type="button" className={`${styles.stop} ${styles.control}`} onClick={() => void stopTurn()}>
               {copy.stop}

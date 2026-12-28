@@ -106,6 +106,8 @@ export type TalkCopy = {
   breakOfferStay: string;
   askLabel: string;
   placeholder: string;
+  /** Remaining composer characters, shown only near the 500 cap. `{n}` is replaced. */
+  composerLeft: string;
   opening: string;
   openFailed: string;
   retry: string;
@@ -207,6 +209,7 @@ const EN: TalkCopy = {
   breakOfferStay: "Keep talking",
   askLabel: "Your question",
   placeholder: "Ask about a story",
+  composerLeft: "{n} characters left",
   opening: "Opening the room…",
   openFailed: "The room could not open.",
   retry: "Try again",
@@ -323,6 +326,7 @@ const VI: TalkCopy = {
   breakOfferStay: "Tiếp tục trò chuyện",
   askLabel: "Câu hỏi của bạn",
   placeholder: "Hỏi về một câu chuyện",
+  composerLeft: "Còn {n} ký tự",
   opening: "Đang mở phòng…",
   openFailed: "Chưa mở được phòng.",
   retry: "Thử lại",
