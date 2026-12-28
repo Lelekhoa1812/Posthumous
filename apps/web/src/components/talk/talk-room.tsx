@@ -547,6 +547,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const originalRun = useRef(0);
   const originalClipUrls = useRef(new Map<string, string>());
   const [playingOriginal, setPlayingOriginal] = useState<string | null>(null);
+  const [originalOpening, setOriginalOpening] = useState(false);
   /** Lazily initialised AudioWorklet PCM player reused across turns in this room. */
   const pcmPlayer = useRef<PcmStreamPlayer | null>(null);
   const pcmAudioContext = useRef<AudioContext | null>(null);
@@ -1385,6 +1386,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       originalAudio.current.currentTime = 0;
     }
     setPlayingOriginal(null);
+    setOriginalOpening(false);
   }
 
   /** Plays or stops an original archive recording clip (ADR 0007 Rule 1 — never labelled AI). */
@@ -1396,6 +1398,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     stopVoice();
     const run = ++originalRun.current;
     if (leftoverStopIssue(issue)) setIssue(null);
+    setOriginalOpening(true);
     setNote(copy.originalOpening);
     try {
       let objectUrl = originalClipUrls.current.get(clip.audioUrl);
@@ -1408,12 +1411,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           response.headers.get("x-ai-generated") !== null ||
           response.headers.get("content-credentials") !== null
         ) {
+          setOriginalOpening(false);
           setNote(copy.originalFailed);
           return;
         }
         objectUrl = URL.createObjectURL(await response.blob());
         if (discardAudio.current) {
           URL.revokeObjectURL(objectUrl);
+          setOriginalOpening(false);
           return;
         }
         originalClipUrls.current.set(clip.audioUrl, objectUrl);
@@ -1434,17 +1439,20 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         player.removeEventListener("error", onError);
         if (run === originalRun.current) {
           setPlayingOriginal(null);
+          setOriginalOpening(false);
           setNote(copy.originalFailed);
         }
       };
       player.addEventListener("ended", onDone);
       player.addEventListener("error", onError);
       setPlayingOriginal(turnId);
+      setOriginalOpening(false);
       setNote((current) => (current === copy.originalOpening ? "" : current));
       await player.play();
     } catch {
       if (run === originalRun.current) {
         setPlayingOriginal(null);
+        setOriginalOpening(false);
         setNote(copy.originalFailed);
       }
     }
@@ -3154,7 +3162,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   );
 
   return (
-    <section className={styles.room} data-text-size={textSize} aria-labelledby={titleId} aria-busy={talkRoomBusy(phase, hands.transcribing || holdTranscribing || holdMicStarting)}>
+    <section className={styles.room} data-text-size={textSize} aria-labelledby={titleId} aria-busy={talkRoomBusy(phase, hands.transcribing || holdTranscribing || holdMicStarting, originalOpening || closing)}>
       <Monogram name={displayName} deceased={deceased} size="lg" />
       <h1 id={titleId} className={styles.name}>
         {displayName}

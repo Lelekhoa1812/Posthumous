@@ -23,6 +23,17 @@ describe("talkRoomBusy", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("talkRoomBusy(phase, hands.transcribing || holdTranscribing || holdMicStarting)")).toBe(true);
+    expect(talkRoom.includes("talkRoomBusy(phase, hands.transcribing || holdTranscribing || holdMicStarting, originalOpening || closing)")).toBe(true);
+  });
+
+  it("is busy while an original recording is opening or goodbye is being confirmed", () => {
+    expect(talkRoomBusy("ready", false, true)).toBe(true);
+  });
+
+  it("is used by the talk room during original-clip opening and goodbye confirmation", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("talkRoomBusy(phase, hands.transcribing || holdTranscribing || holdMicStarting, originalOpening || closing)")).toBe(true);
   });
 });
