@@ -27,9 +27,10 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - Talk room follows new lines only when the reader is at the end; answering is distinct from thinking; the citation sheet marks the cited span (ADR 0024, T80).
 - Talk room: an answered non-crisis reply can be copied (ADR 0025, T81).
 - Talk room: an answered non-crisis reply can be quoted into the composer as a follow-up draft (ADR 0026, T82).
+- Relevance judge: one retry when the first check returns no verdict; fail-closed still drops the lines if the retry also misses (ADR 0027, T83).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
-- Commits `dabb513`, `d4f3f96`, `ffbac86` and `1f7fff6` are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
-- Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Quote reply is a talk-room-only change and does not alter that comparison.
+- Commits `dabb513`, `d4f3f96`, `ffbac86`, `1f7fff6` and `5873115` are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
+- Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Quote reply is a talk-room-only change and does not alter that comparison. T83 is an answer-pipeline change and needs its own side-by-side run against live `433e387` after pair55 finishes.
 
 **Git/environment**
 - Work on `main`. After this handoff is committed, confirm `main` matches `origin/main`.
@@ -69,7 +70,7 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 4. Raise coverage: 100 to 109 of 128 measured, gate needs about 112. Misses are compound questions, planner abstentions and relevance timeouts; no single cause found.
 5. Cut reply time (about 20 s typical, 27 to 50 s on a slow evening; the main planner is the slow part).
 6. `ct-02` contradiction (fact stated, then "not found"): prompt changed, never reproduced on demand.
-7. Remaining live rigidity to measure before loosening: `composeProblems` `unverified_order` refuses an order the sentence cannot date-check; NIM `failClosed` relevance drops every line when the judge returns no verdict; empty `states` from the relevance judge forces a line to unrelated. Do not loosen these without a side-by-side VI eval.
+7. Remaining live rigidity to measure before loosening: `composeProblems` `unverified_order` refuses an order the sentence cannot date-check; empty `states` from the relevance judge forces a line to unrelated. NIM `failClosed` still drops every line when the judge returns no verdict after one retry (ADR 0027). Do not loosen fail-closed, empty `states`, or `unverified_order` without a side-by-side VI eval.
 - Owner to-dos: replace the three refused Gemini keys; native speaker read of Vietnamese. Unchosen feature: start answering before the question ends.
 
 Definition of done for any answer change: a side-by-side full VI run shows no regression, CI green, then push and deploy.

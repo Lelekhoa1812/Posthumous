@@ -1331,4 +1331,87 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(result.abstainAt).toBe("relevance");
     expect(recordedSteps.filter((step) => step.task === "answer_planning_repair")).toHaveLength(1);
   });
+
+  it("asks the relevance judge once more when the first check times out, instead of dropping a verified NIM line", async () => {
+    const line = "Our first cat was a grey kitten we called Mướp.";
+    const evidence = pack([unit({ unitId: "cat", text: line })]);
+    const spy = makeSpyRouter([
+      {
+        payload: {
+          outcome: "ANSWER",
+          clipUnitId: null,
+          propositions: [prop({ id: "p1", text: line, support: [{ unitId: "cat", quote: line }] })],
+        },
+        provider: "nim",
+      },
+      {
+        payload: {
+          results: [{ id: "p1", states: "Mướp", verdict: "answers", reason: "names the cat" }],
+          combinedVerdict: "answers",
+        },
+        provider: "nim",
+      },
+    ]);
+    let relevanceCalls = 0;
+    const router = {
+      ...spy.router,
+      complete: async (opts: Parameters<typeof spy.router.complete>[0]) => {
+        if (opts.schemaName === "relevance") {
+          relevanceCalls += 1;
+          if (relevanceCalls === 1) throw new Error("deadline");
+        }
+        return spy.router.complete(opts);
+      },
+    };
+
+    const result = await runTurn(makeDeps({ router, evidence }), {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-relevance-retry",
+      text: "What was your first cat called?",
+      locale: "en",
+    });
+
+    expect(relevanceCalls).toBe(2);
+    expect(result.envelope.outcome).toBe("ANSWER");
+    expect(result.envelope.utterances.map((u) => u.text).join(" ")).toContain("Mướp");
+  });
+
+  it("still fail-closes a NIM plan when the relevance retry also times out", async () => {
+    const line = "Our first cat was a grey kitten we called Mướp.";
+    const evidence = pack([unit({ unitId: "cat", text: line })]);
+    const spy = makeSpyRouter([
+      {
+        payload: {
+          outcome: "ANSWER",
+          clipUnitId: null,
+          propositions: [prop({ id: "p1", text: line, support: [{ unitId: "cat", quote: line }] })],
+        },
+        provider: "nim",
+      },
+    ]);
+    let relevanceCalls = 0;
+    const router = {
+      ...spy.router,
+      complete: async (opts: Parameters<typeof spy.router.complete>[0]) => {
+        if (opts.schemaName === "relevance") {
+          relevanceCalls += 1;
+          throw new Error("deadline");
+        }
+        return spy.router.complete(opts);
+      },
+    };
+
+    const result = await runTurn(makeDeps({ router, evidence }), {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-relevance-retry-fail",
+      text: "What was your first cat called?",
+      locale: "en",
+    });
+
+    expect(relevanceCalls).toBe(2);
+    expect(result.envelope.outcome).toBe("ABSTAIN");
+    expect(result.abstainAt).toBe("relevance");
+  });
 });

@@ -1122,8 +1122,28 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     const speculative = clipUnitIdFor(grounded, plan) === null ? startCompose(verified.propositions, earlyGap) : null;
     let styled = await runStyle(verified.propositions, 9);
     note("style_composition", styled.provider, styled.model);
-    const judged = await relevancePromise;
+    let judged = await relevancePromise;
     note("answer_relevance", judged.provider, judged.model);
+    // A missed judge is not a verdict. One retry on the same verified lines, then failClosed still drops if there is still
+    // no verdict. Topic-word fallback stays off for hedge plans.
+    if (judged.verdicts === null && toJudge.length > 0 && !stop.signal.aborted) {
+      const retryStart = deps.clock.now();
+      const retryOutcome = await checkRelevance(
+        deps.router,
+        { question: question, context, propositions: toJudge, pack, subjectName },
+        { signal: stop.signal, deadlineMs: limits.relevance },
+      );
+      timings.verify = (timings.verify ?? 0) + (deps.clock.now() - retryStart);
+      note("answer_relevance", retryOutcome.provider, retryOutcome.model);
+      judged = {
+        verdicts: retryOutcome.verdicts ? [...retryOutcome.verdicts] : null,
+        combinedVerdict: retryOutcome.combinedVerdict ?? null,
+        provider: retryOutcome.provider,
+        model: retryOutcome.model,
+        failure: retryOutcome.failure ?? null,
+        failureName: retryOutcome.failureName ?? null,
+      };
+    }
     // The weaker hedge model's plans are fail-closed: if the relevance judge gave no verdict, the turn abstains instead of
     // falling back to topic words (both measured abstention misses on the US Borman run were hedge plans).
     const tagQuestion = isTagQuestion(question);

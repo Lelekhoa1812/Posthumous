@@ -151,6 +151,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T80 | Talk room follows the transcript only at the end; answering is distinct from thinking; the citation sheet marks the cited span | T79 | DONE | ADR 0024. web unit 586; contracts 283; services 333; eslint and tsc clean; render-safety scan 0 high. Not deployed (402) |
 | T81 | Talk room: an answered non-crisis reply can be copied | T80 | DONE | ADR 0025. `copy-reply.ts`; web unit 589; eslint and tsc clean; render-safety scan 0 high. Not deployed (402). No answer-pipeline change |
 | T82 | Talk room: an answered non-crisis reply can be quoted into the composer as a follow-up draft | T81 | DONE | ADR 0026. `quote-reply.ts`; web unit 592; eslint and tsc clean; render-safety scan 0 high. Not deployed (402). No answer-pipeline change |
+| T83 | Retry the relevance judge once when the first check returns no verdict; fail-closed stays if the retry also misses | T82 | DONE | ADR 0027. Red: `relevanceCalls` expected 2, received 1. Green: answer unit 1102; `@posthumous/answer` typecheck clean. Fail-closed, empty `states`, and `unverified_order` unchanged. Not deployed (402). Side-by-side VI eval still required before deploy |
 
 ## Blockers (external)
 
