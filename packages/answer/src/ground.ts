@@ -340,6 +340,22 @@ function adoptFromUnit(pack: EvidencePack, unit: EvidenceUnit, quote: string, id
   };
 }
 
+function chatSpeakerNamesAsked(unitText: string, quote: string, questionNames: string[]): boolean {
+  if (questionNames.length === 0) return false;
+  const body = quote.replace(CHAT_LINE_PREFIX, "").trim() || quote;
+  for (const rawLine of unitText.split(/\n+/)) {
+    const lineBody = rawLine.replace(CHAT_LINE_PREFIX, "").trim();
+    if (lineBody !== body && !lineBody.includes(body) && !rawLine.includes(quote)) continue;
+    const speaker = rawLine.match(/^\[[^\]]+\]\s*([^:\n]{1,60}):/)?.[1];
+    if (!speaker) continue;
+    const foldedSpeaker = fold(speaker);
+    if (questionNames.some((name) => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(foldedSpeaker))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function unitSentencesWithoutChatPrefix(text: string): string[] {
   const out: string[] = [];
   for (const rawLine of text.split(/\n+/)) {
@@ -410,6 +426,7 @@ export function resolveUnnamedSpeakerQuotes(
         ? questionNames.some((name) => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(foldedBody))
         : hasMultiWordProperName(body);
     if (alreadyNamesAsked) return prop;
+    if (chatSpeakerNamesAsked(unit.text, quote, questionNames)) return prop;
     const qTokens = quoteContentTokens(body);
     if (qTokens.size === 0) return prop;
     const minShared = Math.min(2, qTokens.size);

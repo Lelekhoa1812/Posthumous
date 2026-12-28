@@ -62,10 +62,25 @@ describe("Wave 11A: speaker-name resolution, contemporaneous date binding and mi
     };
   }
 
-  it("replaces an unnamed first-person chat quote with the named sentence in the same unit for who/which questions (EN & VI)", () => {
+  it("keeps a first-person chat quote when that line's speaker prefix names the asked person", () => {
     const chat = [
       "[15/03/2022, 10:14:02] Ada Nguyen: David Tran, please bring the blue teapot to Sunday lunch.",
       "[15/03/2022, 10:14:40] David Tran: I will bring the blue teapot, Mum.",
+    ].join("\n");
+    const pk = pack([unit({ unitId: "chat", text: chat, authoredBySubject: false, assertionKind: "THIRD_PARTY" })]);
+    const bare = verified("chat", SEG, "I will bring the blue teapot, Mum.", "CORROBORATED");
+    expect(resolveUnnamedSpeakerQuotes("Which David will bring the blue teapot?", pk, [bare])[0]?.text).toBe(
+      "I will bring the blue teapot, Mum.",
+    );
+    expect(resolveUnnamedSpeakerQuotes("David nào sẽ mang ấm trà màu xanh?", pk, [bare])[0]?.text).toBe(
+      "I will bring the blue teapot, Mum.",
+    );
+  });
+
+  it("replaces an unnamed first-person chat quote with the named sentence in the same unit for who/which questions (EN & VI)", () => {
+    const chat = [
+      "David Tran, please bring the blue teapot to Sunday lunch.",
+      "I will bring the blue teapot, Mum.",
     ].join("\n");
     const pk = pack([unit({ unitId: "chat", text: chat, authoredBySubject: false, assertionKind: "THIRD_PARTY" })]);
     const bare = verified("chat", SEG, "I will bring the blue teapot, Mum.", "CORROBORATED");
@@ -76,13 +91,18 @@ describe("Wave 11A: speaker-name resolution, contemporaneous date binding and mi
     const vi = resolveUnnamedSpeakerQuotes("David nào sẽ mang ấm trà màu xanh?", pk, [bare]);
     expect(vi[0]?.text).toBe("David Tran, please bring the blue teapot to Sunday lunch.");
 
-    // Chat-export lines that include the raw "[timestamp] Speaker:" prefix still resolve to the clean named sentence.
-    const prefixed = verified("chat", SEG, "[15/03/2022, 10:14:40] David Tran: I will bring the blue teapot, Mum.", "CORROBORATED");
-    expect(resolveUnnamedSpeakerQuotes("David nào sẽ mang ấm trà màu xanh?", pk, [prefixed])[0]?.text).toBe(
-      "David Tran, please bring the blue teapot to Sunday lunch.",
+    // A chat-export quote whose speaker prefix names the asked person stays as that person's sentence.
+    const prefixedChat = [
+      "[15/03/2022, 10:14:02] Ada Nguyen: David Tran, please bring the blue teapot to Sunday lunch.",
+      "[15/03/2022, 10:14:40] David Tran: I will bring the blue teapot, Mum.",
+    ].join("\n");
+    const prefixedPk = pack([unit({ unitId: "prefixed", text: prefixedChat, authoredBySubject: false, assertionKind: "THIRD_PARTY" })]);
+    const prefixed = verified("prefixed", SEG, "[15/03/2022, 10:14:40] David Tran: I will bring the blue teapot, Mum.", "CORROBORATED");
+    expect(resolveUnnamedSpeakerQuotes("David nào sẽ mang ấm trà màu xanh?", prefixedPk, [prefixed])[0]?.text).toBe(
+      prefixed.text,
     );
-    expect(resolveUnnamedSpeakerQuotes("Which David will bring the blue teapot?", pk, [prefixed])[0]?.text).toBe(
-      "David Tran, please bring the blue teapot to Sunday lunch.",
+    expect(resolveUnnamedSpeakerQuotes("Which David will bring the blue teapot?", prefixedPk, [prefixed])[0]?.text).toBe(
+      prefixed.text,
     );
 
     // If no separate named prose sentence exists in the unit, the chat-prefixed line stays untouched.

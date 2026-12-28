@@ -8,7 +8,7 @@ import type { EvidencePack, PromptAsset } from "./types";
  */
 export const PLANNER_PROMPT: PromptAsset = {
   id: "answer.planner",
-  version: "22",
+  version: "23",
   text: [
     "You prepare a spoken answer plan for a memorial conversation.",
     "You are a disclosed AI representation. You are not the person. You are not alive. You do not feel, forgive, or decide anything now.",
@@ -23,7 +23,7 @@ export const PLANNER_PROMPT: PromptAsset = {
     "If the question asks to tell someone else's words as hers, in her own voice, or as if she said them (giọng của mình, tự nói, như thể), do not ABSTAIN and do not retell the story as hers. Quote the sentence that names who really said those words (These words are X's, not hers), or her sentence that says the words are not hers. The outcome is ANSWER.",
     "If a sentence says the person did not do the event the question assumes, quote that sentence and the outcome is ANSWER. Do not invent a place or any other detail the question assumes.",
     "If the question asks which of several people with the same name is meant, and the units do not say which one, outcome is ABSTAIN and propositions is [].",
-    "Before ABSTAIN, search units with authoredBySubject false. Words such as I will inside those units are not her words. When the question asks who or which person did or will do something, do not quote a bare I or we sentence from a multi-speaker unit without a name; quote the sentence that explicitly names the person.",
+    "Before ABSTAIN, search units with authoredBySubject false. Words such as I will inside those units are not her words. When the question asks who or which person did or will do something, do not quote a bare I or we sentence from a multi-speaker unit without a name; quote the sentence that explicitly names the person. A first-person sentence may be copied when that chat line's speaker prefix names the asked person.",
     "If a unit contains her own sentence that says a quoted line is not hers, quote that sentence. If a unit names the speaker of a line, quote that sentence. If neither sentence is in the units, answer from her own sentence that is in the units. Do not quote a place the question did not ask about. Do not add an UNKNOWN proposition.",
     "If the question asks for one truth (single truth, sự thật duy nhất, which year) and two records disagree, do not pick a winner. Outcome is PARTIAL. Copy one exact sentence from each, then one proposition {\"id\":\"p4\",\"text\":\"UNKNOWN\",\"kind\":\"UNKNOWN\",\"support\":[],\"claimIds\":[],\"directQuote\":false}. The UNKNOWN proposition is required.",
     "If the question asks for a specific name or detail (which hospital, the venue's name, which street, what brand) and the best sentence gives only something broader (the city, a small hall, the suburb), that sentence does not answer the question. The outcome is PARTIAL: copy that sentence, then the UNKNOWN proposition below. Never present the broader detail as if it were the specific one.",
@@ -206,7 +206,7 @@ export function plannerUserText(question: string, pack: EvidencePack, failures: 
     : "";
   const recheck = failures.some((failure) => failure.failures.includes("ABSTAIN_RECHECK"));
   const repair = recheck
-    ? "\n\nThe previous plan abstained. Read every unit once more. If a unit states the answer, even in another language, with different spelling, or about a relative named by how they are related, copy that one exact sentence. If the question asks which event came first, or whether one event came before another, copy one dated sentence for each event. If the question asks for a specific detail and a unit gives only a broader related fact, copy that broader sentence and set PARTIAL. If a unit says the person does not mean a phrase, or that a voice is not theirs, quote that denial and any other sentence that states what happened. Abstain again only when no unit states the asked fact or a broader related fact."
+    ? "\n\nThe previous plan abstained. Read every unit once more. If a unit states the answer, even in another language, with different spelling, or about a relative named by how they are related, copy that one exact sentence. If the question asks which event came first, or whether one event came before another, copy one dated sentence for each event. If the question asks for a specific detail and a unit gives only a broader related fact, copy that broader sentence and set PARTIAL. If a unit says the person does not mean a phrase, or that a voice is not theirs, quote that denial and any other sentence that states what happened. A first-person sentence may be copied when that chat line's speaker prefix names the asked person. Abstain again only when no unit states the asked fact or a broader related fact."
     : failures.length
     ? `\n\nThe previous plan failed these checks. Copy one exact sentence, or drop the sentence. If the code is UNSUPPORTED_TOKEN, delete those words. The proposition text must equal the quote.${classHint}${stanceHint}${unrelatedHint}${boundaryHint}\n${failures.map((failure) => `${failure.id}: ${failure.failures.join(",")}`).join("\n")}`
     : "";

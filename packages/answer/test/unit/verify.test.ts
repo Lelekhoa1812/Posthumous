@@ -334,7 +334,8 @@ describe("quote-boundary and multi-sentence guards", () => {
   });
 
   it("includes planner rules for unrelated disclaimers and shorter sentences, plus targeted repair hints", () => {
-    expect(PLANNER_PROMPT.version).toBe("22");
+    expect(PLANNER_PROMPT.version).toBe("23");
+    expect(PLANNER_PROMPT.text).toContain("speaker prefix names the asked person");
     expect(PLANNER_PROMPT.text).toContain("quote the sentence that says they do not mean it");
     expect(PLANNER_PROMPT.text).not.toContain("If the person writes that they do not mean a phrase, or that a voice is not theirs, outcome is ABSTAIN");
     expect(PLANNER_PROMPT.text).toContain("at most 3 propositions");
