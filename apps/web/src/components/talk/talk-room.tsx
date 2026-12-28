@@ -65,6 +65,7 @@ import { quoteReplyDraft, quoteReplyForComposer, quoteReplyMayReplace } from "@/
 import { COMPOSER_MAX, composerCountVisible, composerRemaining } from "@/lib/talk/composer-count";
 import { talkRoomBusy } from "@/lib/talk/room-busy";
 import { answerReadyNote } from "@/lib/talk/answer-ready";
+import { restoreMissNote } from "@/lib/talk/restore-miss-note";
 import { thinkingNoteVisible } from "@/lib/talk/thinking-note";
 import { hearAgainVisible, isStoppedExchange, stopWaitingExchange, stoppedReplyActionsOpen } from "@/lib/talk/stop-waiting";
 import { jumpToLatestVisible } from "@/lib/talk/jump-to-latest";
@@ -2834,6 +2835,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       return;
     }
     setIssue(failed);
+    setNote((current) => restoreMissNote(current, [copy.keptDuringRestore, copy.droppedDuringRestore]));
     setDraft((current) => restoreFailedDraft(question, current));
     setThinkingStartedAt(null);
     setPhase("ready");
