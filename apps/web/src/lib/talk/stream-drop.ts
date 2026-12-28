@@ -1,5 +1,4 @@
-/** A dropped talk-room stream is a network failure, whether or not the server had already accepted the question. */
-export function streamDropIssue(accepted: boolean): "network" {
-  void accepted;
-  return "network";
+/** A drop before the server accepted the question is a network failure. After accept, the outcome is unknown. */
+export function streamDropIssue(accepted: boolean): "network" | "turn_unknown" {
+  return accepted ? "turn_unknown" : "network";
 }
