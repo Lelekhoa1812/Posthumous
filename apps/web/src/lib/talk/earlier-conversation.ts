@@ -9,3 +9,8 @@ export function markEarlierConversation(exchanges: readonly Exchange[]): Exchang
 export function mergeEarlierConversation(earlier: readonly Exchange[], restored: readonly Exchange[]): Exchange[] {
   return [...earlier, ...restored];
 }
+
+/** True when this visit has not asked yet, even if earlier lines stay on screen. */
+export function thisVisitEmpty(exchanges: readonly Exchange[]): boolean {
+  return exchanges.every((item) => item.earlier);
+}

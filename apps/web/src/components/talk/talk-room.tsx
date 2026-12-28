@@ -80,7 +80,7 @@ import { transcriptSpeaker } from "@/lib/talk/speaker-label";
 import { composerPrimaryKind } from "@/lib/talk/composer-primary";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
 import { waitingAskBlocked } from "@/lib/talk/waiting-ask";
-import { markEarlierConversation, mergeEarlierConversation } from "@/lib/talk/earlier-conversation";
+import { markEarlierConversation, mergeEarlierConversation, thisVisitEmpty } from "@/lib/talk/earlier-conversation";
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
 import { askDifferentlyDraft, askDifferentlyVisible } from "@/lib/talk/ask-differently";
@@ -3021,7 +3021,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       <span className={styles.ai}>{copy.aiTextLabel}</span>
       {/* CX-06: with the voice on, the memorial voice already speaks each line; a polite log would read it again over it. */}
       <div ref={transcriptRef} className={styles.live} role="log" aria-live={transcriptLive(voiceOn, voiceAvailable, restoreSettled)} aria-relevant="additions text" aria-label={copy.transcript}>
-        {exchanges.length === 0 && phase === "ready" ? (
+        {thisVisitEmpty(exchanges) && phase === "ready" ? (
           <div className={styles.emptyState}>
             <p className={styles.empty}>{emptyStarterCopy(locale)}</p>
             {starters.length > 0 ? (
@@ -3330,7 +3330,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             key={sessionId}
             sessionId={sessionId}
             copy={copy}
-            showEarlier={exchanges.length === 0 && phase === "ready"}
+            showEarlier={thisVisitEmpty(exchanges) && phase === "ready"}
             askBlocked={offlineAskBlocked(online)}
             onAsk={(question) => {
               if (waitingAskBlocked(phase) || offlineAskBlocked(online)) return;
@@ -3476,6 +3476,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             onClick={() => {
               if (!sessionId || !sheetSource) return;
               const seq = ++sheetSeq.current;
+              setSheetNote(copy.sheetLoading);
               void (async () => {
                 try {
                   const params = new URLSearchParams({

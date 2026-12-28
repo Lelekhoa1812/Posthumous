@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { markEarlierConversation, mergeEarlierConversation } from "../../src/lib/talk/earlier-conversation";
+import { markEarlierConversation, mergeEarlierConversation, thisVisitEmpty } from "../../src/lib/talk/earlier-conversation";
 import type { Exchange } from "../../src/lib/talk/restored-exchanges";
+
+const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
 
 const line = (requestId: string): Exchange => ({
   requestId,
@@ -23,5 +27,14 @@ describe("earlier conversation", () => {
     expect(merged.map((item) => item.requestId)).toEqual(["a", "b"]);
     expect(merged[0]?.earlier).toBe(true);
     expect(merged[1]?.earlier).toBeUndefined();
+  });
+
+  it("treats a new conversation as empty while earlier lines stay on screen", () => {
+    expect(thisVisitEmpty(markEarlierConversation([line("a")]))).toBe(true);
+    expect(thisVisitEmpty([line("b")])).toBe(false);
+  });
+
+  it("shows the opening starters again after Start again", () => {
+    expect(talkRoom.includes("thisVisitEmpty(exchanges)")).toBe(true);
   });
 });

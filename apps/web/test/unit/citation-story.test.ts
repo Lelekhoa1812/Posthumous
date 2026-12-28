@@ -53,4 +53,11 @@ describe("citation sheet story open", () => {
     expect(citationSheetErrorVisible(true, "")).toBe(false);
     expect(talkRoom.includes("citationSheetErrorVisible")).toBe(true);
   });
+
+  it("says the story is opening while more of it is loading", () => {
+    const openAt = talkRoom.indexOf("copy.openStory");
+    const openBlock = talkRoom.slice(openAt - 1300, openAt);
+    expect(openAt).toBeGreaterThan(-1);
+    expect(openBlock.includes("setSheetNote(copy.sheetLoading)")).toBe(true);
+  });
 });
