@@ -338,11 +338,18 @@ function notOwnMemory(prop: Proposition, spans: SupportSpan[]): boolean {
 
 function deniedBySource(proposition: string, spans: SupportSpan[]): boolean {
   if (isNegative(proposition)) return false;
+  const denial = /do not mean|don't mean|voice is not mine|that voice is not|do not treat this date/;
+  // An exact report of what someone wrote is not the literal reading the denial rejects.
+  for (const span of spans) {
+    for (const sentence of span.unit.text.split(/(?<=[.!?])\s+|\n+/)) {
+      if (!denial.test(fold(sentence)) && sameWords(sentence, proposition)) return false;
+    }
+  }
   const propTokens = new Set(contentTokens(proposition));
   for (const span of spans) {
     for (const sentence of span.unit.text.split(/(?<=[.!?])\s+|\n+/)) {
       const folded = fold(sentence);
-      if (!/do not mean|don't mean|voice is not mine|that voice is not|do not treat this date/.test(folded)) continue;
+      if (!denial.test(folded)) continue;
       let shared = 0;
       for (const token of contentTokens(sentence)) if (propTokens.has(token)) shared += 1;
       if (shared >= 2) return true;

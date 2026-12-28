@@ -205,14 +205,19 @@ describe("verifier", () => {
     expect(exact.accepted).toBe(true);
   });
 
-  it("rejects a literal reading that the same unit denies", () => {
+  it("keeps the sentence that reports what the department wrote when the same unit denies the joke", () => {
     const text = "The department wrote that the roof is almost new. I do not mean that the roof is new.";
     const roof = pack([unit({ unitId: "roof", text })]);
-    const check = checkProposition(
+    const report = checkProposition(
       prop({ text: "The department wrote that the roof is almost new.", support: [{ unitId: "roof", quote: "The department wrote that the roof is almost new." }] }),
       roof,
     );
-    expect(check.failures).toEqual(["DENIED_IN_SOURCE"]);
+    expect(report.accepted).toBe(true);
+    const literal = checkProposition(
+      prop({ text: "The roof is new.", support: [{ unitId: "roof", quote: "The department wrote that the roof is almost new." }] }),
+      roof,
+    );
+    expect(literal.failures).toEqual(["DENIED_IN_SOURCE"]);
   });
 
   it("does not use a documented unit as DIRECT", () => {
