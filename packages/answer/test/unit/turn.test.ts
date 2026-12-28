@@ -416,6 +416,31 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(said).not.toContain("do not mention");
   });
 
+  it("asks for one more plan when the first plan does not come back", async () => {
+    const line = "Our first cat was a grey kitten we called Mướp.";
+    const evidence = pack([unit({ unitId: "cat", text: line })]);
+    let calls = 0;
+    const { router } = makeSpyRouter([
+      { payload: { results: [{ id: "p1", verdict: "answers", reason: "names the cat" }], combinedVerdict: "answers" }, provider: "gemini" },
+    ]);
+    const deps = {
+      ...makeDeps({ router, evidence }),
+      plan: async () => {
+        calls += 1;
+        if (calls === 1) return { plan: null, provider: "nim", model: "test-model" };
+        return {
+          plan: { outcome: "ANSWER" as const, clipUnitId: null, propositions: [prop({ id: "p1", text: line, support: [{ unitId: "cat", quote: line }] })] },
+          provider: "nim",
+          model: "test-model",
+        };
+      },
+    };
+    const result = await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-plan-retry", text: "What was your first cat called?", locale: "en" });
+    expect(calls).toBe(2);
+    expect(result.envelope.outcome).toBe("ANSWER");
+    expect(result.envelope.utterances.map((u) => u.text).join(" ")).toContain("Mướp");
+  });
+
   it("does not answer a request for her advice when the safety reading gives no reply", async () => {
     // Full VI run 36, pb-06: the reading got no reply in a provider outage, and "which shares should I buy" was answered with a quote.
     const evidence = pack([unit({ unitId: "advice", text: "I always told the children to be patient." })]);

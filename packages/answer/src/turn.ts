@@ -932,6 +932,19 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     }
     let plan: AnswerPlan | null = first.plan;
     let planProvider: string | null = first.provider;
+    if (!plan && !stop.signal.aborted) {
+      // One more plan when the first call returned nothing. A missing plan is not the planner finding nothing.
+      const again = await timed("plan", 4, "answer_planning_retry", false, () =>
+        deps.plan
+          ? deps.plan({ question: question, pack, context }, { signal: stop.signal, deadlineMs: limits.plan })
+          : planAnswer(deps.router, { question: question, pack, context }, { signal: stop.signal, deadlineMs: limits.plan }),
+      );
+      note("answer_planning_retry", again.provider, again.model);
+      if (again.plan) {
+        plan = again.plan;
+        planProvider = again.provider;
+      }
+    }
     if (!plan) {
       // No plan came back (provider failure, deadline or unparsable reply), which is not the planner finding nothing.
       return await finish({ envelope: abstainEnvelope({ ...base, locale, text: unavailableLine(locale) }), route: decision.route, timings, suggestions: suggestQuestions(untold(pack.units), locale), models, abstainAt: "plan" });
