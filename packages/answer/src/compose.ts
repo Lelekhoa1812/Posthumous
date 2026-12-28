@@ -408,6 +408,40 @@ function datesIn(text: string): DateMark[] {
   return marks;
 }
 
+const SPAN_YEARS: Record<string, number> = {
+  một: 1, hai: 2, ba: 3, bốn: 4, năm: 5, sáu: 6, bảy: 7, tám: 8, chín: 9, mười: 10,
+  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+};
+
+/**
+ * A worked-out year span is allowed when the sentence already writes both dated events from the cited quotes and the
+ * span matches those dates. Year-only dates cannot prove "more than a year", so that case stays refused.
+ */
+function spanSupportedByDates(sentence: string, source: string): boolean {
+  const plain = outsideQuotes(sentence).normalize("NFC");
+  const dates = datesIn(plain);
+  if (dates.length < 2) return false;
+  const sourceDates = datesIn(source);
+  const known = dates.every((date) => sourceDates.some((item) => item.key[0] === date.key[0] && (date.key[1] === 0 || item.key[1] === date.key[1]) && (date.key[2] === 0 || item.key[2] === date.key[2])));
+  if (!known) return false;
+  const claimed = plain.toLowerCase().match(/(?:hơn\s+|khoảng\s+|gần\s+|more than\s+|about\s+|nearly\s+)?(một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten)\s+(năm|years?)(?!\s+\d{4})/u);
+  if (!claimed) return false;
+  const years = SPAN_YEARS[claimed[1]!] ?? Number(claimed[1]);
+  if (!Number.isFinite(years) || years <= 0) return false;
+  const more = /(?:hơn|more than|over)\s+/iu.test(plain);
+  const earlier = dates[0]!.key;
+  const later = dates[dates.length - 1]!.key;
+  const ordered = compareDates(earlier, later);
+  if (ordered === null || ordered > 0) return false;
+  if (earlier[1] > 0 && later[1] > 0) {
+    let months = (later[0] - earlier[0]) * 12 + (later[1] - earlier[1]);
+    if (earlier[2] > 0 && later[2] > 0 && later[2] < earlier[2]) months -= 1;
+    return more ? months > years * 12 : months >= years * 12 && months < (years + 1) * 12;
+  }
+  const gap = later[0] - earlier[0];
+  return more ? gap > years : gap === years;
+}
+
 /** -1, 0 or 1 when two dates can be ordered; null when they share a year and a part is missing. */
 function compareDates(a: [number, number, number], b: [number, number, number]): number | null {
   for (let i = 0; i < 3; i++) {
@@ -530,7 +564,7 @@ export function composeProblems(draft: ComposedAnswer, input: ComposeInput): str
     // A negation the quote does not spell out is left to the entailment reading: people answer "with whom?" from "alone"
     // with "nobody". Refusing it here threw that away on every model, while the reading passed no invented
     // negation on any of three models (bench compose-check, 2026-12-22).
-    if (DERIVED_SPAN.test(outsideQuotes(text)) && !DERIVED_SPAN.test(source)) problems.add("derived_span");
+    if (DERIVED_SPAN.test(outsideQuotes(text)) && !DERIVED_SPAN.test(source) && !spanSupportedByDates(text, source)) problems.add("derived_span");
     if (orderProblem(text)) problems.add("unverified_order");
     if (quotes.every((quote) => quote!.byPerson) && ATTRIBUTION.test(text)) problems.add("self_attribution");
     if (kinCollision(text, input.personWord, quotes as ComposeQuote[])) problems.add("kin_collision");

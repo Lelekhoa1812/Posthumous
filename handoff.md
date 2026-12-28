@@ -52,9 +52,10 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - A restored reply keeps its earlier feedback rating and shows the thanks instead of the chips (ADR 0048, T105).
 - After a network failure, a returned connection says the listener can try again (ADR 0049, T106).
 - A two-part question still hops when the first retrieval was slower than 500 ms, as long as 400 ms of the 1,500 ms retrieve budget remains (ADR 0050, T107).
+- A narrator line may say two fully dated events are more than a year apart when both cited dates are already in the sentence (ADR 0051, T108).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
-- Commits through T106 (`c1a5731`) are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
-- Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 is an answer-pipeline change and needs its own side-by-side run against live `433e387` after pair55 finishes.
+- Commits through T107 (`4a991c2`) are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
+- Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83, T107 and T108 are answer-pipeline changes and need their own side-by-side run against live `433e387` after pair55 finishes.
 
 **Git/environment**
 - Work on `main`. After this handoff is committed, confirm `main` matches `origin/main`.

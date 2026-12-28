@@ -69,6 +69,7 @@ describe("composeProblems", () => {
     expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1981. Câu trả lời này dựa trên lời kể của Mai Linh.", cites: ["p1", "p2"] }] }, input)).toContain("meta");
     expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1981, con trai ra đời sau đó một năm.", cites: ["p1", "p2"] }] }, input)).toContain("derived_span");
     expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1981, con trai ra đời năm 1982, cách nhau hơn một năm.", cites: ["p1", "p2"] }] }, input)).toContain("derived_span");
+    expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa ngày 21 tháng 3 năm 1981, con trai ra đời ngày 4 tháng 5 năm 1982, cách nhau hơn một năm.", cites: ["p1", "p2"] }] }, input)).not.toContain("derived_span");
     expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1981, con trai ra đời năm 1982, theo lời Mai Linh.", cites: ["p1", "p2"] }] }, input)).toContain("self_attribution");
     expect(composeProblems({ ...good, sentences: [{ text: "Mai Linh cưới Hòa năm 1981, con trai ra đời năm 1982 (theo thư).", cites: ["p1", "p2"] }] }, input)).toContain("markup");
     // Dates on both sides of "trước" are not a worked-out span.
