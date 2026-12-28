@@ -303,6 +303,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T232 | Elapsed seconds stay visible with still-working, holding, and misunderstanding notes | T231 | DONE | ADR 0171. Red: talk room did not pass those notes into `waitElapsedVisible`. Green: web unit 805; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T233 | Hands-free matches a more specific restore note | T232 | DONE | ADR 0172. Red: `handsFreeRestoreLine` kept the recovery sentence when a kept-speech note was showing. Green: web unit 806; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T234 | Original recording failure notes stay visible while thinking or restoring | T233 | DONE | ADR 0173. Red: talk room did not pass `copy.originalFailed` into `thinkingNoteVisible`. Green: web unit 807; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T235 | Hands-free failure notes stay visible while thinking or restoring | T234 | DONE | ADR 0174. Red: talk room did not pass hands-free failure notes into `thinkingNoteVisible`. Green: web unit 809; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
