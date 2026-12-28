@@ -2,9 +2,7 @@
 
 _Written: 2026-12-28. Focus for next session: general continuation._
 
-**Start here:** two urgent problems.
-(1) The live site is **down**: every path answers HTTP 402 `DEPLOYMENT_DISABLED` ("Payment required"). The owner must check billing or usage for the Vercel team; code cannot fix it.
-(2) `main` holds **undeployed** commits with a rule that refuses about 1 in 6 answerable questions (section 4). **Do not deploy `main` as it is.**
+**Start here:** the live site is **down**: every path answers HTTP 402 `DEPLOYMENT_DISABLED` ("Payment required"). The owner must check billing or usage for the Vercel team; code cannot fix it. `main` is green (`d164ff9`) and not deployed.
 
 ## 1. Goal & Scope
 - Make the Listening room talk like a person while every fact stays cited, and close platform gaps.
@@ -26,10 +24,10 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - Barge-in backoff and continuation merge-rate logging in `talk-room.tsx`; TTFA harness `scripts/ui/talk-ttfa-harness.mjs`; ADRs 0018 to 0020.
 - No side-by-side eval run for these commits was found under `.goal-loop/`.
 
-**Checks on `10af299`, run 2026-12-28**
-- Passed: `pnpm -s typecheck`; unit tests answer 1096, router 116, services 341, evaluation 175, contracts 329, web 577.
+**Fixed 2026-12-28 (`d164ff9`)**
+- The wrong-person refusal is removed from `turn.ts`, which is identical to `433e387` again; a test in `test/unit/turn.test.ts` fails if it returns.
+- Unused lint directive removed. GitHub CI passed: checks, integration and browser end-to-end.
 - `packages/answer/src/two-hop.test.ts` (21 tests) passes when run directly but is outside `vitest run --dir test/unit`, so CI never runs it.
-- **CI is red**: `eslint src/ --max-warnings=0` fails in `apps/web` on an unused `eslint-disable` at `talk-room.tsx:902`. Integration and browser jobs were skipped, so they are unverified for these commits.
 
 **Git/environment**
 - `main` level with `origin/main` before this handoff commit. Second worktree `../posthumous-ship` (`embed-gemini`): leave it alone.
@@ -42,7 +40,8 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - A rate-limit router change and a qwen4 second look were dropped: no gain, or worse (`BUILD_STATE.md` T73, T74).
 
 ## 4. Failed Attempts & Gotchas
-**Wrong-person block (not deployed)**
+**Wrong-person block (removed from the live turn; still in the two-hop service)**
+- `packages/services/src/talk-voice-two-hop.ts` still calls `personBlock`; do not wire it to the UI until the rule is replaced.
 - `person-block.ts` refuses when the question has a capitalised "entity" different from the subject's display name and any word such as `sinh`, `born`, `làm`, `work`, `married`.
 - Measured by calling `personBlock(extractQuery(q).entities)` on the answerable questions of `hard.vi.jsonl`: 19 of 128 blocked with display name "Mai Linh", 21 with a full name. Examples: "Mai Linh sinh ở đâu, và con trai sinh ở thành phố nào?", "Em ơi, cháu trai sinh ở Melbourne năm 1982 tên là gì?" ("Em", "Melbourne" count as people).
 - Unverified: the end-to-end effect (no eval run). Its unit tests pass, so tests alone do not show this.
@@ -64,8 +63,8 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 
 ## 5. Next Steps
 1. Owner: restore the Vercel project (billing or usage on the team), then check `/` and `/api/ready` return 200. The last deployment should serve again (unverified).
-2. Fix or remove the wrong-person block in `turn.ts` and `person-block.ts`. Re-run the count above, then a side-by-side VI run against `433e387`.
-3. Fix CI: delete the unused directive at `talk-room.tsx:902`; let integration and browser jobs run.
+2. Before the first deploy of `main`: run a side-by-side VI run of `main` against `433e387` (the 2026-12-27 talk and two-hop commits have had none).
+3. Deploy `main` if there is no regression.
 4. Before deploying the two-hop work: review the route (input limits, what the client may assert), move `two-hop.test.ts` under `test/unit`, run the side-by-side eval.
 5. Raise coverage: 100 to 109 of 128 measured, gate needs about 112. Misses are compound questions, planner abstentions and relevance timeouts; no single cause found.
 6. Cut reply time (about 20 s typical, 27 to 50 s on a slow evening; the main planner is the slow part).
