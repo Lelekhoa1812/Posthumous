@@ -27,6 +27,11 @@ describe("waitElapsedVisible", () => {
     expect(waitElapsedVisible(kept, thinking, answering, recovering, [kept])).toBe(true);
   });
 
+  it("keeps elapsed seconds visible while a combined wait-exit note is showing", () => {
+    const failed = "The original recording could not play. The words are still here to read.";
+    expect(waitElapsedVisible(`${failed} The typed words stay. The spoken words were not kept.`, thinking, answering, recovering, [failed])).toBe(true);
+  });
+
   it("keeps elapsed seconds visible while a copy confirmation is showing", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");

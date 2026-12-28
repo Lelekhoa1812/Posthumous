@@ -50,14 +50,14 @@ describe("askAgainVisible", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("note === copy.checkWords || note === copy.lateSpokenDropped || note === copy.lateSpokenKept")).toBe(true);
+    expect(talkRoom.includes("waitExitNoteActive(note, [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept, copy.originalFailed, copy.missed, copy.handsFreeMicBlocked, copy.handsFreeFailed])")).toBe(true);
   });
 
   it("is used by the talk room while check-words is the current listener action", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("note === copy.checkWords")).toBe(true);
+    expect(talkRoom.includes("waitExitNoteActive(note, [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept, copy.originalFailed, copy.missed, copy.handsFreeMicBlocked, copy.handsFreeFailed])")).toBe(true);
   });
 
   it("is used by the talk room while goodbye is waiting or unconfirmed", async () => {

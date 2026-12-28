@@ -368,6 +368,17 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T297 | Missed transcript during a named wait is named after the wait | T296 | DONE | ADR 0226. Red: showMissedNote did not record the miss. Green: web unit 928; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T298 | Hands-free or voice failure during a named wait is named after the wait | T297 | DONE | ADR 0226. Red: hands-free failure during a wait was not recorded. Green: web unit 928; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T299 | Listening still names an original-opening wait | T298 | DONE | ADR 0226. Red: listening status covered originalOpening. Green: web unit 928; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T300 | Thinking keeps a combined wait-exit note | T299 | DONE | ADR 0227. Red: thinkingNoteVisible hid a concatenated original-fail note. Green: thinking-note unit passed. Not deployed (402). Browser check blocked by 402 |
+| T301 | Elapsed seconds stay with a combined wait-exit note | T300 | DONE | ADR 0227. Red: waitElapsedVisible hid a concatenated original-fail note. Green: wait-elapsed unit passed. Not deployed (402). Browser check blocked by 402 |
+| T302 | Combined wait-exit notes count as the named wait sentence | T301 | DONE | ADR 0227. Red: waitExitNoteActive returned false for a concatenated original-fail note. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
+| T303 | Ask again stays hidden beside a combined wait-exit note | T302 | DONE | ADR 0227. Red: talk room did not call waitExitNoteActive for Ask again. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
+| T304 | Emptying the composer clears a combined wait-exit note | T303 | DONE | ADR 0227. Red: composerWaitNoteCleared kept a concatenated check-words note. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
+| T305 | Stopping an opening original recording names wait extras | T304 | DONE | ADR 0227. Red: stopOriginalClip did not call nameOriginalWaitExit. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
+| T306 | Silence nudge and break offer wait during goodbye, original-clip opening, and hands-free start | T305 | DONE | ADR 0227. Red: silenceIdle omitted those waits. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
+| T307 | Listening names goodbye waiting and original-clip fail | T306 | DONE | ADR 0227. Red: listening status covered goodbyeWaiting and originalFailed. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
+| T308 | A successful Hear again resume clears a recorded autoplay block | T307 | DONE | ADR 0227. Red: resumeBlockedPlayback left failedDuringWaitRef set. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
+| T309 | Emptying the composer keeps a still-needed wait-outcome sentence | T308 | DONE | ADR 0227. Red: composerWaitNoteCleared kept the concatenated drop sentence. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
+| T310 | Talk room keeps the wait-outcome sentence after emptying a concatenated drop note | T309 | DONE | ADR 0227. Red: talk room did not pass originalFailed and goodbyeNotConfirmed as keep notes. Green: web unit 937; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

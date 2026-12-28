@@ -67,12 +67,20 @@ export function currentNoteOverLeftoverStop(note: string, issue: string | null, 
 }
 
 /** Clearing the composer ends a check-words or kept-typed-words wait. */
-export function composerWaitNoteCleared(note: string, draft: string, waitingNotes: readonly string[]): string {
-  if (draft.trim().length === 0 && waitingNotes.includes(note)) return "";
+export function composerWaitNoteCleared(note: string, draft: string, waitingNotes: readonly string[], keepNotes: readonly string[] = []): string {
+  if (draft.trim().length !== 0) return note;
+  const kept = keepNotes.find((item) => note === item || note.startsWith(`${item} `));
+  if (kept) return kept;
+  if (waitingNotes.some((item) => note === item || note.startsWith(`${item} `))) return "";
   return note;
 }
 
 /** Ask again stays hidden while waiting composer words remain, even if a later note replaces the wait sentence. */
 export function composerWaitActive(waiting: boolean, draft: string): boolean {
   return waiting === true && draft.trim().length > 0;
+}
+
+/** A combined wait-exit note still counts as the named wait sentence. */
+export function waitExitNoteActive(note: string, notes: readonly string[]): boolean {
+  return notes.some((item) => note === item || note.startsWith(`${item} `));
 }

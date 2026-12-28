@@ -12,6 +12,10 @@ describe("thinkingNoteVisible", () => {
     expect(thinkingNoteVisible("Thinking about their stories…", allowed)).toBe(false);
   });
 
+  it("shows a combined wait-exit note when the first sentence is a listener action", () => {
+    expect(thinkingNoteVisible("The original recording could not play. The words are still here to read. The typed words stay. The spoken words were not kept.", ["The original recording could not play. The words are still here to read."])).toBe(true);
+  });
+
   it("shows a voice failure while the reply is still arriving", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askAllowedDuringHoldWait, composerWaitActive, composerWaitNoteCleared, currentNoteOverLeftoverStop, handsFreeTranscribeVisible, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, composerWaitActive, composerWaitNoteCleared, currentNoteOverLeftoverStop, handsFreeTranscribeVisible, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, typedAskAllowed, waitExitNoteActive, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
 
 describe("waitingAskBlocked", () => {
   it("blocks a new typed question or suggestion while the room is waiting", () => {
@@ -139,6 +139,13 @@ describe("typedAskAllowed", () => {
     expect(talkRoom.includes("missedDuringWaitRef.current = true;")).toBe(true);
   });
 
+  it("is used by the talk room so a successful Hear again resume does not keep a recorded autoplay block", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;")).toBe(true);
+  });
+
   it("is used by the talk room so a hands-free failure during a named wait is recorded", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
@@ -150,7 +157,21 @@ describe("typedAskAllowed", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("note === copy.lateSpokenKeptListening || note === copy.lateSpokenDropped || note === copy.originalOpening ? note : copy.listening")).toBe(true);
+    expect(talkRoom.includes("waitExitNoteActive(note, [copy.lateSpokenKeptListening, copy.lateSpokenDropped, copy.originalOpening, copy.goodbyeWaiting, copy.originalFailed]) ? note : copy.listening")).toBe(true);
+  });
+
+  it("is used by the talk room so the silence nudge waits during goodbye, original-clip opening, and hands-free start", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("!holdMicStarting &&\n    !originalOpening &&\n    !closing &&\n    handsState !== \"starting\" &&\n    draft.trim() === \"\";")).toBe(true);
+  });
+
+  it("is used by the talk room so stopping an opening original recording names wait extras", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("function stopOriginalClip() {\n    originalRun.current += 1;\n    if (originalAudio.current) {\n      originalAudio.current.pause();\n      originalAudio.current.currentTime = 0;\n    }\n    setPlayingOriginal(null);\n    markOriginalOpening(false);\n    nameOriginalWaitExit();")).toBe(true);
   });
 
   it("is used by the talk room so hands-free failure keeps a named goodbye or original-opening wait", async () => {
@@ -263,7 +284,7 @@ describe("lateSpokenKeptNote", () => {
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
     expect(talkRoom.includes("lateSpokenKeptNote(phaseRef.current, copy.lateSpokenKept, copy.lateSpokenKeptListening)")).toBe(true);
-    expect(talkRoom.includes("note === copy.lateSpokenKeptListening || note === copy.lateSpokenDropped")).toBe(true);
+    expect(talkRoom.includes("waitExitNoteActive(note, [copy.lateSpokenKeptListening, copy.lateSpokenDropped, copy.originalOpening, copy.goodbyeWaiting, copy.originalFailed]) ? note : copy.listening")).toBe(true);
   });
 });
 
@@ -481,11 +502,32 @@ describe("composerWaitNoteCleared", () => {
     expect(composerWaitNoteCleared("Check the words, then send.", "", ["Check the words, then send.", "The typed words stay. The spoken words were not kept."])).toBe("");
   });
 
+  it("clears a combined wait-exit note when the composer is emptied", () => {
+    expect(composerWaitNoteCleared("Check the words, then send. I didn't catch that. You can try again, or type.", "", ["Check the words, then send."])).toBe("");
+  });
+
+  it("keeps the wait-outcome sentence after emptying a concatenated drop note", () => {
+    expect(composerWaitNoteCleared("The original recording could not play. The words are still here to read. The typed words stay. The spoken words were not kept.", "", ["Check the words, then send.", "The typed words stay. The spoken words were not kept."], ["The original recording could not play. The words are still here to read."])).toBe("The original recording could not play. The words are still here to read.");
+  });
+
   it("is used by the talk room composer", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("composerWaitNoteCleared(current, next, [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept])")).toBe(true);
+    expect(talkRoom.includes("composerWaitNoteCleared(current, next, [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept], [copy.originalFailed, copy.goodbyeNotConfirmed])")).toBe(true);
+  });
+});
+
+describe("waitExitNoteActive", () => {
+  it("treats a combined original-fail note as the named wait sentence", () => {
+    expect(waitExitNoteActive("The original recording could not play. The words are still here to read. The typed words stay. The spoken words were not kept.", ["The original recording could not play. The words are still here to read."])).toBe(true);
+  });
+
+  it("is used by the talk room so Ask again stays hidden beside a combined wait-exit note", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("waitExitNoteActive(note, [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept, copy.originalFailed, copy.missed, copy.handsFreeMicBlocked, copy.handsFreeFailed])")).toBe(true);
   });
 });
 
@@ -502,7 +544,7 @@ describe("composerWaitActive", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("setDraft(\"\");\n      setNote((current) => composerWaitNoteCleared(current, \"\", [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept]));\n      setComposerWait(false);")).toBe(true);
+    expect(talkRoom.includes("setDraft(\"\");\n      setNote((current) => composerWaitNoteCleared(current, \"\", [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept], [copy.originalFailed, copy.goodbyeNotConfirmed]));\n      setComposerWait(false);")).toBe(true);
   });
 
   it("is used by the talk room when restore keeps spoken words in the composer", async () => {

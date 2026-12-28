@@ -82,7 +82,7 @@ import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
 import { composerPrimaryKind } from "@/lib/talk/composer-primary";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
-import { askAllowedDuringHoldWait, composerWaitActive, composerWaitNoteCleared, currentNoteOverLeftoverStop, handsFreeTranscribeVisible, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, lateHandsFreeTranscript, lateSpokenKeptNote, typedAskAllowed } from "@/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, composerWaitActive, composerWaitNoteCleared, currentNoteOverLeftoverStop, handsFreeTranscribeVisible, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, lateHandsFreeTranscript, lateSpokenKeptNote, typedAskAllowed, waitExitNoteActive } from "@/lib/talk/waiting-ask";
 import { markEarlierConversation, mergeEarlierConversation, thisVisitAnswered, thisVisitEmpty } from "@/lib/talk/earlier-conversation";
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
@@ -567,6 +567,21 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     droppedSpokenDuringWaitRef.current = false;
     missedDuringWaitRef.current = false;
     failedDuringWaitRef.current = null;
+  };
+  const nameOriginalWaitExit = () => {
+    const extras = [
+      droppedSpokenDuringWaitRef.current ? copy.lateSpokenDropped : null,
+      missedDuringWaitRef.current ? copy.missed : null,
+      failedDuringWaitRef.current,
+    ].filter((item): item is string => item !== null);
+    droppedSpokenDuringWaitRef.current = false;
+    missedDuringWaitRef.current = false;
+    failedDuringWaitRef.current = null;
+    setNote((current) => {
+      if (extras.length) return extras.join(" ");
+      if (current === copy.originalOpening) return draftRef.current.trim() ? copy.checkWords : "";
+      return current;
+    });
   };
   const [composerWait, setComposerWait] = useState(false);
   /** Lazily initialised AudioWorklet PCM player reused across turns in this room. */
@@ -1436,6 +1451,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     }
     setPlayingOriginal(null);
     markOriginalOpening(false);
+    nameOriginalWaitExit();
   }
 
   /** Plays or stops an original archive recording clip (ADR 0007 Rule 1 — never labelled AI). */
@@ -1468,6 +1484,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         if (discardAudio.current) {
           URL.revokeObjectURL(objectUrl);
           markOriginalOpening(false);
+          nameOriginalWaitExit();
           return;
         }
         originalClipUrls.current.set(clip.audioUrl, objectUrl);
@@ -2460,6 +2477,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     const blocked = blockedPlayback;
     if (!blocked) return;
     setBlockedPlayback(null);
+    if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;
     setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : "");
     // Unlock the Web Audio context inside the tap gesture (handles both "suspended" and iOS "interrupted").
     const ctx = pcmAudioContext.current;
@@ -2940,7 +2958,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     // Typed text takes the same not-a-question routes as speech: "what?" replays, "thanks" is kept (audit D9).
     if (routeRepair(text) || routeComplaint(text) || routeAcknowledgement(text)) {
       setDraft("");
-      setNote((current) => composerWaitNoteCleared(current, "", [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept]));
+      setNote((current) => composerWaitNoteCleared(current, "", [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept], [copy.originalFailed, copy.goodbyeNotConfirmed]));
       setComposerWait(false);
       return;
     }
@@ -3176,7 +3194,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const lastFailed = [...exchanges].reverse().find((item) => item.status === "failed");
   const handsState: "off" | "starting" | "listening" | "hearing" | "thinking" =
     !handsFreeOn || roomClosed || offlineAskBlocked(online) || sessionId === null ? "off" : !hands.active ? "starting" : hands.hearing ? "hearing" : hands.transcribing ? "thinking" : "listening";
-  const failedAskAgainOffered = Boolean(lastFailed && askAgainVisible(issue, true, phase, hands.transcribing || holdTranscribing || holdMicStarting || handsState === "starting", note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed || note.startsWith(`${copy.goodbyeNotConfirmed} `), composerWaitActive(composerWait, draft) || note === copy.checkWords || note === copy.lateSpokenDropped || note === copy.lateSpokenKept, originalOpening, currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.askDifferentlyKeepDraft])));
+  const failedAskAgainOffered = Boolean(lastFailed && askAgainVisible(issue, true, phase, hands.transcribing || holdTranscribing || holdMicStarting || handsState === "starting", note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed || note.startsWith(`${copy.goodbyeNotConfirmed} `), composerWaitActive(composerWait, draft) || waitExitNoteActive(note, [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept, copy.originalFailed, copy.missed, copy.handsFreeMicBlocked, copy.handsFreeFailed]), originalOpening, currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.askDifferentlyKeepDraft])));
   const rateLimitReady = issue === "rate_limited" && retryReadyAt !== null && nowMs >= retryReadyAt;
   const canRetry = Boolean(issue) && lastFailed != null && (
     rateLimitReady || !["session_unavailable", "rate_limited", "turn_cancelled", "turn_cancel_unconfirmed", "request_conflict", "turn_unknown", "network"].includes(issue ?? "")
@@ -3202,7 +3220,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                     ? copy.answering
                     : copy.thinking
             : phase === "listening"
-              ? (note === copy.lateSpokenKeptListening || note === copy.lateSpokenDropped || note === copy.originalOpening ? note : copy.listening)
+              ? (waitExitNoteActive(note, [copy.lateSpokenKeptListening, copy.lateSpokenDropped, copy.originalOpening, copy.goodbyeWaiting, copy.originalFailed]) ? note : copy.listening)
               : thinkingNoteVisible(note, [copy.originalOpening, copy.goodbyeWaiting])
                 ? note
               : holdTranscribeVisible(holdTranscribing, phase) || handsFreeTranscribeVisible(hands.transcribing, phase)
@@ -3260,12 +3278,15 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     !hands.transcribing &&
     !holdTranscribing &&
     !holdMicStarting &&
+    !originalOpening &&
+    !closing &&
+    handsState !== "starting" &&
     draft.trim() === "";
   const silenceNudge = useSilenceNudge(silenceIdle);
   const breakOffer = useBreakOffer(
     !ended && sessionId !== null,
     lastAnswered !== undefined,
-    phase === "ready" && speaking === null && !cue.playing && playingOriginal === null && !hands.hearing && !hands.transcribing && !holdTranscribing && !holdMicStarting,
+    phase === "ready" && speaking === null && !cue.playing && playingOriginal === null && !hands.hearing && !hands.transcribing && !holdTranscribing && !holdMicStarting && !originalOpening && !closing && handsState !== "starting",
   );
 
   return (
@@ -3384,7 +3405,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 {copy.hearAgain}
               </button>
             ) : null}
-            {askDifferentlyVisible(item.outcome, item.status, phase, hands.transcribing || holdTranscribing || holdMicStarting || handsState === "starting", note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed || note.startsWith(`${copy.goodbyeNotConfirmed} `), composerWaitActive(composerWait, draft) || note === copy.checkWords || note === copy.lateSpokenDropped || note === copy.lateSpokenKept, originalOpening, currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.askDifferentlyKeepDraft])) && !unavailableAskAgainVisible(item.outcome, item.lines, phase) && !ended && !item.earlier ? (
+            {askDifferentlyVisible(item.outcome, item.status, phase, hands.transcribing || holdTranscribing || holdMicStarting || handsState === "starting", note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed || note.startsWith(`${copy.goodbyeNotConfirmed} `), composerWaitActive(composerWait, draft) || waitExitNoteActive(note, [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept, copy.originalFailed, copy.missed, copy.handsFreeMicBlocked, copy.handsFreeFailed]), originalOpening, currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.askDifferentlyKeepDraft])) && !unavailableAskAgainVisible(item.outcome, item.lines, phase) && !ended && !item.earlier ? (
               <button
                 type="button"
                 className={`${styles.voiceToggle} ${styles.control}`}
@@ -3481,7 +3502,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           {copy.askAgain}
         </button>
       ) : null}
-      {lastAnswered && unavailableAskAgainVisible(lastAnswered.outcome, lastAnswered.lines, phase, hands.transcribing || holdTranscribing || holdMicStarting || handsState === "starting", note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed || note.startsWith(`${copy.goodbyeNotConfirmed} `), composerWaitActive(composerWait, draft) || note === copy.checkWords || note === copy.lateSpokenDropped || note === copy.lateSpokenKept, originalOpening, lastFailed != null && exchanges.indexOf(lastFailed) > exchanges.indexOf(lastAnswered), currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.askDifferentlyKeepDraft])) && !ended ? (
+      {lastAnswered && unavailableAskAgainVisible(lastAnswered.outcome, lastAnswered.lines, phase, hands.transcribing || holdTranscribing || holdMicStarting || handsState === "starting", note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed || note.startsWith(`${copy.goodbyeNotConfirmed} `), composerWaitActive(composerWait, draft) || waitExitNoteActive(note, [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept, copy.originalFailed, copy.missed, copy.handsFreeMicBlocked, copy.handsFreeFailed]), originalOpening, lastFailed != null && exchanges.indexOf(lastFailed) > exchanges.indexOf(lastAnswered), currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.askDifferentlyKeepDraft])) && !ended ? (
         <button type="button" className={`${styles.retry} ${styles.control}`} disabled={offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting || (handsFreeOn && !hands.active) || closing || originalOpening)} onClick={() => { if (!typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting || (handsFreeOn && !hands.active) || closing || originalOpening)) return; void ask(lastAnswered.asked, newId()); }}>
           {copy.askAgain}
         </button>
@@ -3622,7 +3643,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               if (composerTypingStopsVoice()) stopVoice();
               const next = event.target.value;
               setDraft(next);
-              setNote((current) => composerWaitNoteCleared(current, next, [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept]));
+              setNote((current) => composerWaitNoteCleared(current, next, [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept], [copy.originalFailed, copy.goodbyeNotConfirmed]));
               if (next.trim().length === 0) setComposerWait(false);
             }}
             onKeyDown={(event) => {
