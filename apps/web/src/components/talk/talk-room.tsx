@@ -63,6 +63,7 @@ import { copyReplyText } from "@/lib/talk/copy-reply";
 import { quoteReplyDraft, quoteReplyForComposer } from "@/lib/talk/quote-reply";
 import { COMPOSER_MAX, composerCountVisible, composerRemaining } from "@/lib/talk/composer-count";
 import { talkRoomBusy } from "@/lib/talk/room-busy";
+import { answerReadyNote } from "@/lib/talk/answer-ready";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -2583,8 +2584,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       );
       setThinkingStartedAt(null);
       setPhase("ready");
-      // The answer is here: "still finding that" no longer applies (audit D1).
-      setNote((current) => (current === copy.stillWorking ? "" : current));
+      // The answer is here: announce once, and clear "still finding that" (audit D1).
+      setNote((current) => answerReadyNote(current, copy.answerReady, copy.stillWorking));
       // Keep any in-flight autoplay recovery or held/paused resume pointed at the complete turn view,
       // and recompute unheard line indices across the full line list.
       setBlockedPlayback((prev) => (prev && prev.requestId === requestId ? { ...prev, view: answered } : prev));
