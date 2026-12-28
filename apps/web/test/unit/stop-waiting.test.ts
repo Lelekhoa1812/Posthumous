@@ -33,6 +33,14 @@ describe("stopWaitingExchange", () => {
   it("opens copy and quote for an unknown drop that already showed lines", () => {
     expect(stoppedReplyActionsOpen("failed", "turn_unknown", "NONE")).toBe(true);
   });
+
+  it("opens copy and quote for a waiting reply that already showed verified lines", () => {
+    expect(stoppedReplyActionsOpen("waiting", null, "NONE", 2)).toBe(true);
+  });
+
+  it("keeps copy and quote closed for a waiting reply with no lines", () => {
+    expect(stoppedReplyActionsOpen("waiting", null, "NONE", 0)).toBe(false);
+  });
 });
 
 describe("hearAgainVisible", () => {
@@ -46,5 +54,9 @@ describe("hearAgainVisible", () => {
 
   it("lets the listener hear verified lines after a network drop", () => {
     expect(hearAgainVisible("failed", "network", "NONE")).toBe(true);
+  });
+
+  it("lets the listener hear verified lines while a dropped answer is still being restored", () => {
+    expect(hearAgainVisible("waiting", null, "NONE", 2)).toBe(true);
   });
 });

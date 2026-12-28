@@ -39,6 +39,21 @@ export function announceKeptSpeechDuringRestore(restoring: boolean): boolean {
   return restoring === true;
 }
 
+/** Repair, complaint, and pause wait while a restore lookup is still finishing the previous question. */
+export function repairAllowedDuringRestore(restoring: boolean): boolean {
+  return restoring !== true;
+}
+
+/** When the composer already has text, restore speech is not kept, and that is announced. */
+export function announceDroppedSpeechDuringRestore(restoring: boolean, draftOccupied: boolean): boolean {
+  return restoring === true && draftOccupied === true;
+}
+
+/** The restore lookup names that the previous answer is being recovered. */
+export function restoreStatusVisible(restoring: boolean): boolean {
+  return restoring === true;
+}
+
 /** A restore lookup may write only while that turn is current and the listener is still in the room. */
 export function restoreWritesAllowed(turnCurrent: boolean, roomOpen: boolean): boolean {
   return turnCurrent === true && roomOpen === true;

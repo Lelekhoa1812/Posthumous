@@ -74,7 +74,7 @@ import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { draftAfterCommittedRestore, restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { pageHideCancelsTurn, stopVoiceOnPageHide } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
-import { announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeListeningDuringRestore, missingAnswerIssue, RESTORE_LOOKUP_MS, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
+import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeListeningDuringRestore, missingAnswerIssue, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
 import { offlineAskBlocked, roomOfflineNotice } from "@/lib/talk/room-offline";
 import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
@@ -718,6 +718,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
    * request goes is decided by repairRoute (false-barge-in.ts).
    */
   function routeRepair(text: string): boolean {
+    if (!repairAllowedDuringRestore(restoringDropRef.current)) return false;
     const repairLast = [...exchanges]
       .reverse()
       .find((item) => item.status === "answered" && item.turnId !== null && item.lines.some((line) => line.voice === "SPEAK"));
@@ -776,6 +777,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   function routeComplaint(text: string): boolean {
+    if (!repairAllowedDuringRestore(restoringDropRef.current)) return false;
     if (!isMisunderstandingComplaint(text)) return false;
     // The first answer counts too, while it is being prepared or voiced (audit D2).
     const hasAnswer = exchanges.some((item) => item.status === "answered" || item.status === "waiting");
@@ -840,6 +842,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
    * request acts on it ("what?" replays the answer). Any other short sound is ignored, as before.
    */
   function onShortSound(text: string) {
+    if (!repairAllowedDuringRestore(restoringDropRef.current)) return;
     routeRepair(text);
   }
 
@@ -878,6 +881,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     onShortSound,
     onTranscript: (text) => {
       userHearingRef.current = false;
+      // A restore lookup is still recovering the previous answer. Keep the spoken words and do not
+      // replay an earlier answer, pause kept playback, or confirm a barge-in.
+      if (!speechAllowedDuringRestore(restoringDropRef.current) || !repairAllowedDuringRestore(restoringDropRef.current)) {
+        pendingSpokenTurnRef.current = null;
+        const draftOccupied = draft.trim().length > 0;
+        setDraft((current) => (current.trim() ? current : text));
+        if (announceDroppedSpeechDuringRestore(restoringDropRef.current, draftOccupied)) setNote(copy.droppedDuringRestore);
+        else if (announceKeptSpeechDuringRestore(restoringDropRef.current)) setNote(copy.keptDuringRestore);
+        return;
+      }
       // 1. Pure backchannel or non-speech during a held barge-in: resume playback immediately without calling ask().
       if (held.current && isBackchannelOrNonSpeech(text, locale)) {
         pendingSpokenTurnRef.current = null;
@@ -931,14 +944,6 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       if (routeComplaint(text)) return;
       // 3d. "Thank you", "okay", "that's lovely": not a question. Nothing is sent and no answer is cancelled.
       if (routeAcknowledgement(text)) return;
-      // A restore lookup is still recovering the previous answer. Keep the spoken words and do not
-      // confirm a barge-in that would stop playback the lookup is about to continue.
-      if (!speechAllowedDuringRestore(restoringDropRef.current)) {
-        pendingSpokenTurnRef.current = null;
-        setDraft((current) => (current.trim() ? current : text));
-        if (announceKeptSpeechDuringRestore(restoringDropRef.current)) setNote(copy.keptDuringRestore);
-        return;
-      }
       // 4. Real question/interruption: finalise any held or locally paused turn and submit to ask().
       const sttCommitMs = monotonicMs();
       if (pendingSpokenTurnRef.current) {
@@ -3039,11 +3044,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             ? copy.opening
             : phase === "thinking"
               ? // A note said in answer to the listener shows while the answer is prepared (audit D1).
-                note === copy.stillWorking || note === copy.holdingAnswer || note === copy.misheard || note === copy.acknowledged
+                note === copy.stillWorking || note === copy.holdingAnswer || note === copy.misheard || note === copy.acknowledged || note === copy.keptDuringRestore || note === copy.droppedDuringRestore
                 ? note
-                : exchanges.some((item) => item.status === "waiting" && item.lines.length > 0)
-                  ? copy.answering
-                  : copy.thinking
+                : restoreStatusVisible(restoringDrop)
+                  ? copy.recoveringAnswer
+                  : exchanges.some((item) => item.status === "waiting" && item.lines.length > 0)
+                    ? copy.answering
+                    : copy.thinking
             : phase === "listening"
               ? copy.listening
               : issue === "rate_limited"
@@ -3182,17 +3189,17 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 </button>
               </div>
             ) : null}
-            {stoppedReplyActionsOpen(item.status, item.code, item.safety) && copyReplyText(item.lines, item.safety) ? (
+            {stoppedReplyActionsOpen(item.status, item.code, item.safety, item.lines.length) && copyReplyText(item.lines, item.safety) ? (
               <button type="button" className={`${styles.voiceToggle} ${styles.control}`} onClick={() => void copyReply(item)}>
                 {copy.copyReply}
               </button>
             ) : null}
-            {stoppedReplyActionsOpen(item.status, item.code, item.safety) && quoteReplyDraft(item.lines, item.safety) ? (
+            {stoppedReplyActionsOpen(item.status, item.code, item.safety, item.lines.length) && quoteReplyDraft(item.lines, item.safety) ? (
               <button type="button" className={`${styles.voiceToggle} ${styles.control}`} onClick={() => quoteReply(item)}>
                 {copy.quoteReply}
               </button>
             ) : null}
-            {hearAgainVisible(item.status, item.code, item.safety) &&
+            {hearAgainVisible(item.status, item.code, item.safety, item.lines.length) &&
             item.turnId &&
             voiceOn &&
             voiceAvailable &&
@@ -3306,7 +3313,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           {copy.startAgain}
         </button>
       ) : null}
-      {exchanges.some((item) => stoppedReplyActionsOpen(item.status, item.code, item.safety) && item.lines.length > 0) ? (
+      {exchanges.some((item) => stoppedReplyActionsOpen(item.status, item.code, item.safety, item.lines.length) && item.lines.length > 0) ? (
         <button type="button" className={`${styles.retry} ${styles.control}`} onClick={saveConversation}>
           {copy.saveConversation}
         </button>

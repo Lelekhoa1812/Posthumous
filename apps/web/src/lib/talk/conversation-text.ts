@@ -28,7 +28,7 @@ export function conversationText(exchanges: readonly Exchange[], labels: Convers
   let sawEarlier = false;
   let wroteDivider = false;
   for (const item of exchanges) {
-    if (!stoppedReplyActionsOpen(item.status, item.code, item.safety) || item.lines.length === 0) continue;
+    if (!stoppedReplyActionsOpen(item.status, item.code, item.safety, item.lines.length) || item.lines.length === 0) continue;
     if (item.earlier) sawEarlier = true;
     if (sawEarlier && !item.earlier && !wroteDivider) {
       out.push("", labels.newConversation);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeListeningDuringRestore, missingAnswerIssue, RESTORE_LOOKUP_MS, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
+import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeListeningDuringRestore, missingAnswerIssue, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
 
 describe("streamDropIssue", () => {
   it("treats a drop after the server accepted the question as an unknown outcome", () => {
@@ -85,6 +85,36 @@ describe("announceKeptSpeechDuringRestore", () => {
   });
 });
 
+describe("restoreStatusVisible", () => {
+  it("names that the previous answer is being recovered during a restore lookup", () => {
+    expect(restoreStatusVisible(true)).toBe(true);
+  });
+
+  it("does not name recovery after the lookup finishes", () => {
+    expect(restoreStatusVisible(false)).toBe(false);
+  });
+});
+
+describe("announceDroppedSpeechDuringRestore", () => {
+  it("announces that spoken words were not kept when the composer already has text", () => {
+    expect(announceDroppedSpeechDuringRestore(true, true)).toBe(true);
+  });
+
+  it("does not announce dropped speech when the composer is empty", () => {
+    expect(announceDroppedSpeechDuringRestore(true, false)).toBe(false);
+  });
+});
+
+describe("repairAllowedDuringRestore", () => {
+  it("does not replay or stop kept playback for a repair during a restore lookup", () => {
+    expect(repairAllowedDuringRestore(true)).toBe(false);
+  });
+
+  it("still allows a repair after the lookup finishes", () => {
+    expect(repairAllowedDuringRestore(false)).toBe(true);
+  });
+});
+
 describe("restoreWritesAllowed", () => {
   it("does not write a restore result after the listener has left the room", () => {
     expect(restoreWritesAllowed(true, false)).toBe(false);
@@ -130,6 +160,11 @@ describe("talk room missing answer", () => {
     expect(talkRoom.includes("handsFreeListeningDuringRestore")).toBe(true);
     expect(talkRoom.includes("announceKeptSpeechDuringRestore")).toBe(true);
     expect(talkRoom.includes("copy.keptDuringRestore")).toBe(true);
+    expect(talkRoom.includes("repairAllowedDuringRestore")).toBe(true);
+    expect(talkRoom.includes("announceDroppedSpeechDuringRestore")).toBe(true);
+    expect(talkRoom.includes("copy.droppedDuringRestore")).toBe(true);
+    expect(talkRoom.includes("restoreStatusVisible")).toBe(true);
+    expect(talkRoom.includes("copy.recoveringAnswer")).toBe(true);
     expect(talkRoom.includes("AbortSignal.timeout(RESTORE_LOOKUP_MS)")).toBe(true);
   });
 });

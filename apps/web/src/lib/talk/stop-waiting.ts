@@ -26,15 +26,17 @@ export function isStoppedExchange(code: string | null): boolean {
 }
 
 /** Copy and quote stay available for a stopped reply that already has lines. Crisis wording stays closed. */
-export function stoppedReplyActionsOpen(status: string, code: string | null, safety: string): boolean {
+export function stoppedReplyActionsOpen(status: string, code: string | null, safety: string, lineCount = 0): boolean {
   if (safety === "CRISIS") return false;
   if (status === "answered") return true;
+  if (status === "waiting" && lineCount > 0) return true;
   return status === "failed" && (code === "turn_stopped" || code === "turn_stop_unconfirmed" || code === "network" || code === "turn_unknown");
 }
 
 /** Hear again stays open for verified spoken lines after an unknown or network drop. Crisis wording stays closed. */
-export function hearAgainVisible(status: string, code: string | null, safety: string): boolean {
+export function hearAgainVisible(status: string, code: string | null, safety: string, lineCount = 0): boolean {
   if (safety === "CRISIS") return false;
   if (status === "answered") return true;
+  if (status === "waiting" && lineCount > 0) return true;
   return status === "failed" && (code === "turn_unknown" || code === "network");
 }

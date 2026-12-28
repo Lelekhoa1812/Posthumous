@@ -287,6 +287,10 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T216 | Hands-free does not say it is listening during restore | T215 | DONE | ADR 0156. Red: `handsFreeListeningDuringRestore(true)` was true. Green: web unit 780; web typecheck and eslint clean. The indicator uses the thinking sentence. Not deployed (402). Browser check blocked by 402 |
 | T217 | Record the measured pnd-14 prior-segment pack miss | T216 | DONE | Isolated retrieve kept gold at rank 12 of 12 on five repeats. The same retrieve with the pair59 cand pnd-13 capture segment as `priorSegmentIds` dropped gold from the pack on five repeats. Ranking unchanged. |
 | T218 | Announce spoken words kept during restore | T217 | DONE | ADR 0157. Red: `announceKeptSpeechDuringRestore(true)` was false. Green: web unit 782; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T219 | Repair and complaint wait during a restore lookup | T218 | DONE | ADR 0158. Red: `repairAllowedDuringRestore(true)` was true. Green: web unit 791; web typecheck and eslint clean. Pause and short-sound repair wait too. Not deployed (402). Browser check blocked by 402 |
+| T220 | Announce restore speech that was not kept | T219 | DONE | ADR 0159. Red: `announceDroppedSpeechDuringRestore(true, true)` was false. Green: web unit 791; web typecheck and eslint clean. The typed draft stays. Not deployed (402). Browser check blocked by 402 |
+| T221 | Name restore recovery on the status line | T220 | DONE | ADR 0160. Red: `restoreStatusVisible(true)` was false. Green: web unit 791; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T222 | Copy, quote, save, and Hear again for waiting verified lines | T221 | DONE | ADR 0161. Red: `stoppedReplyActionsOpen("waiting", null, "NONE", 2)` was false. Green: web unit 791; web typecheck and eslint clean. Crisis wording stays closed. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
