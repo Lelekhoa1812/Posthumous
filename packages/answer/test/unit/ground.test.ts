@@ -145,6 +145,28 @@ describe("groundFacts", () => {
     expect(grounded.propositions.some((item) => item.text.includes("1950"))).toBe(false);
   });
 
+  it("keeps her denial when the question asks how she answered a birth-year record", () => {
+    const denial = "Tôi không sinh năm 1949.";
+    const evidence = pack([
+      unit({ unitId: "hers", text: `${BORN} ${denial}` }),
+      unit({
+        unitId: "cousin",
+        text: COUSIN,
+        segmentId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        assertionKind: "THIRD_PARTY",
+        authoredBySubject: false,
+        contributorRelation: "cousin",
+      }),
+    ]);
+    const grounded = groundFacts({
+      question: "Có tài liệu nào ghi Mai Linh sinh năm 1949 không, và cô ấy đã trả lời thế nào?",
+      pack: evidence,
+      propositions: [],
+    });
+    expect(grounded.propositions.map((item) => item.text)).toContain(denial);
+    expect(grounded.gap).toBe(false);
+  });
+
   it("plays the clinic note without speaking it", () => {
     const evidence = pack([
       unit({ unitId: "clinic", text: CLINIC, assertionKind: "DOCUMENTED", authoredBySubject: false, timeFrom: "2016-05-12" }),

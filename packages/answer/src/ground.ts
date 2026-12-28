@@ -156,6 +156,24 @@ function birthQuotes(question: string, pack: EvidencePack): Array<{ quote: strin
   return years.map((year) => ({ quote: best.get(year)?.quote ?? "", year })).filter((item) => item.quote.length > 0);
 }
 
+function asksHowSheAnswered(question: string): boolean {
+  const q = fold(question);
+  return /\btra loi\b|\banswered\b|\bdid she say\b|\bhow she\b/.test(q);
+}
+
+function birthDenials(question: string, pack: EvidencePack): string[] {
+  const asked: string[] = fold(question).match(/\b((?:19|20)\d{2})\b/g) ?? [];
+  const quotes: string[] = [];
+  for (const unit of pack.units) {
+    for (const sentence of sentences(unit.text)) {
+      if (!isNegative(sentence) || !/born|sinh/i.test(sentence)) continue;
+      const year = sentence.match(/\b((?:19|20)\d{2})\b/)?.[1];
+      if (year && asked.includes(year) && !quotes.includes(sentence)) quotes.push(sentence);
+    }
+  }
+  return quotes;
+}
+
 function dispute(question: string, pack: EvidencePack): Grounding | null {
   const q = fold(question);
   const single = asksSingleTruth(question);
@@ -166,7 +184,15 @@ function dispute(question: string, pack: EvidencePack): Grounding | null {
   const asked = q.match(/\b((?:19|20)\d{2})\b/g) ?? [];
   const conflicts = sides.length >= 2 || asked.some((year) => sides.every((side) => side.year !== year));
   if (!conflicts && !single) return null;
-  return done(adoptAll(pack, sides.map((side) => side.quote)), true);
+  const quotes = sides.map((side) => side.quote);
+  let keptDenial = false;
+  if (asksHowSheAnswered(question)) {
+    for (const denial of birthDenials(question, pack)) {
+      if (!quotes.includes(denial)) quotes.push(denial);
+      keptDenial = true;
+    }
+  }
+  return done(adoptAll(pack, quotes), !keptDenial);
 }
 
 
