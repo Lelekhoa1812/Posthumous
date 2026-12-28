@@ -69,6 +69,7 @@ import { isStoppedExchange, stopWaitingExchange, stoppedReplyActionsOpen } from 
 import { jumpToLatestVisible } from "@/lib/talk/jump-to-latest";
 import { askAgainVisible } from "@/lib/talk/ask-again";
 import { escapeStopsTurn } from "@/lib/talk/escape-stop";
+import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
@@ -3231,7 +3232,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             placeholder={copy.placeholder}
             aria-describedby={showComposerCount ? composerCountId : undefined}
             onChange={(event) => {
-              stopVoice();
+              if (composerTypingStopsVoice()) stopVoice();
               setDraft(event.target.value);
             }}
             onKeyDown={(event) => {

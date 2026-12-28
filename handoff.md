@@ -46,8 +46,9 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - Copy reply prefixes the clipboard text with the same AI label shown in the room (ADR 0042, T99). Quote reply still copies only the line texts.
 - Elapsed seconds stay visible beside both thinking and answering (ADR 0043, T100).
 - Escape closes an open citation sheet before it stops a waiting turn (ADR 0044, T101).
+- Typing a follow-up in the composer leaves the playing reply alone (ADR 0045, T102).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
-- Commits through T100 (`93e3c29`) are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
+- Commits through T101 (`d8e73be`) are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
 - Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 is an answer-pipeline change and needs its own side-by-side run against live `433e387` after pair55 finishes.
 
 **Git/environment**
