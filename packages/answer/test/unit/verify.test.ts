@@ -385,6 +385,7 @@ describe("quote-boundary and multi-sentence guards", () => {
     expect(recheck).toContain("what someone brought to a meal");
     expect(recheck).toContain("dates the death");
     expect(recheck).toContain("dates the trip");
+    expect(recheck).toContain("which class someone taught");
     expect(recheck).toContain("where a letter was written");
     expect(recheck).toContain("who wrote");
     const stanceRepair = plannerUserText("So you were pleased, yes?", pk, [{ id: "p1", failures: ["RELEVANCE_PARTIAL_STANCE"] }]);
