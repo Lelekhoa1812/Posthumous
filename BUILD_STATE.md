@@ -340,6 +340,10 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T269 | Ask again waits while a leftover-stop current note is showing | T268 | DONE | ADR 0208. Red: `askAgainVisible("turn_cancelled", true, "ready", false, false, false, false, true)` was true. Green: web unit 895; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T270 | The talk room is busy while hands-free opens the microphone | T269 | DONE | ADR 0209. Red: talk room `aria-busy` did not include `handsState === "starting"`. Green: web unit 896; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T271 | Ask again waits while waiting composer words remain | T270 | DONE | ADR 0210. Red: `composerWaitActive(true, "")` was true. Green: web unit 898; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T272 | Unavailable-search Ask again waits while a later failed question offers Ask again | T271 | DONE | ADR 0211. Red: unavailable Ask again stayed true when a later failed question was present. Green: web unit 905; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T273 | Reconnect copy invites Ask again only while that control is offered | T272 | DONE | ADR 0212. Red: `onlineResumeReady("network", true, "ready", false)` was true. Green: web unit 905; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T274 | Ask again waits while hands-free opens the microphone | T273 | DONE | ADR 0213. Red: talk room did not pass `handsState === "starting"` into Ask again. Green: web unit 905; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T275 | Unavailable-search Ask again waits beside a leftover-stop current note | T274 | DONE | ADR 0214. Red: unavailable Ask again stayed true while a leftover-stop current note was showing. Green: web unit 905; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

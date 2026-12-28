@@ -15,8 +15,19 @@ describe("onlineResumeReady", () => {
     expect(onlineResumeReady("turn_failed", true, "ready")).toBe(false);
   });
 
+  it("does not invite Ask again while that control is hidden", () => {
+    expect(onlineResumeReady("network", true, "ready", false)).toBe(false);
+  });
+
   it("names Ask again, the control the room actually offers after a drop", () => {
     expect(talkCopy("en").onlineReady).toContain("Ask that again");
     expect(talkCopy("vi").onlineReady).toContain("Hỏi lại câu đó");
+  });
+
+  it("is used by the talk room only while Ask again is offered", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("onlineResumeReady(issue, online, phase, failedAskAgainOffered)")).toBe(true);
   });
 });

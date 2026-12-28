@@ -39,6 +39,13 @@ describe("askAgainVisible", () => {
     expect(askAgainVisible("turn_cancelled", true, "ready", false, false, false, false, true)).toBe(false);
   });
 
+  it("is used by the talk room while hands-free is opening the microphone", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("hands.transcribing || holdTranscribing || holdMicStarting || handsState === \"starting\"")).toBe(true);
+  });
+
   it("is used by the talk room while kept typed words stay after a hold transcript", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");

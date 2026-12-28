@@ -3080,13 +3080,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   const lastAnswered = thisVisitAnswered(exchanges);
   const lastFailed = [...exchanges].reverse().find((item) => item.status === "failed");
+  const handsState: "off" | "starting" | "listening" | "hearing" | "thinking" =
+    !handsFreeOn || roomClosed || offlineAskBlocked(online) || sessionId === null ? "off" : !hands.active ? "starting" : hands.hearing ? "hearing" : hands.transcribing ? "thinking" : "listening";
+  const failedAskAgainOffered = Boolean(lastFailed && askAgainVisible(issue, true, phase, hands.transcribing || holdTranscribing || holdMicStarting || handsState === "starting", note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed, composerWaitActive(composerWait, draft) || note === copy.checkWords || note === copy.lateSpokenDropped || note === copy.lateSpokenKept, originalOpening, currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.askDifferentlyKeepDraft])));
   const rateLimitReady = issue === "rate_limited" && retryReadyAt !== null && nowMs >= retryReadyAt;
   const canRetry = Boolean(issue) && lastFailed != null && (
     rateLimitReady || !["session_unavailable", "rate_limited", "turn_cancelled", "turn_cancel_unconfirmed", "request_conflict", "turn_unknown", "network"].includes(issue ?? "")
   );
 
-  const handsState: "off" | "starting" | "listening" | "hearing" | "thinking" =
-    !handsFreeOn || roomClosed || offlineAskBlocked(online) || sessionId === null ? "off" : !hands.active ? "starting" : hands.hearing ? "hearing" : hands.transcribing ? "thinking" : "listening";
   const handsIndicatorState = handsFreeHoldMuteState(!handsFreeListeningDuringHoldMute(holdMicStarting, phase === "listening", holdTranscribing), handsState);
   const display =
     phase === "closed" && closedCode
@@ -3120,7 +3121,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                     copy.rateLimitReady,
                     retryReadyAt === null ? 0 : retryWaitRemainingSeconds(retryReadyAt, nowMs),
                   )
-                : onlineResumeReady(issue, online, phase)
+                : onlineResumeReady(issue, online, phase, failedAskAgainOffered)
                   ? copy.onlineReady
                   : issue
                     ? (copy.errors[issue] ?? copy.paused)
@@ -3377,13 +3378,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           {copy.retry}
         </button>
       ) : null}
-      {lastFailed && askAgainVisible(issue, true, phase, hands.transcribing || holdTranscribing || holdMicStarting, note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed, composerWaitActive(composerWait, draft) || note === copy.checkWords || note === copy.lateSpokenDropped || note === copy.lateSpokenKept, originalOpening, currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.askDifferentlyKeepDraft])) ? (
+      {failedAskAgainOffered && lastFailed ? (
         // CX-09: a stopped question, a request conflict, an unknown outcome, or a network drop gets a new request id.
         <button type="button" className={`${styles.retry} ${styles.control}`} disabled={offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting)} onClick={() => { if (!typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting)) return; void ask(lastFailed.asked, newId()); }}>
           {copy.askAgain}
         </button>
       ) : null}
-      {lastAnswered && unavailableAskAgainVisible(lastAnswered.outcome, lastAnswered.lines, phase, hands.transcribing || holdTranscribing || holdMicStarting, note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed, composerWaitActive(composerWait, draft) || note === copy.checkWords || note === copy.lateSpokenDropped || note === copy.lateSpokenKept, originalOpening) && !ended ? (
+      {lastAnswered && unavailableAskAgainVisible(lastAnswered.outcome, lastAnswered.lines, phase, hands.transcribing || holdTranscribing || holdMicStarting || handsState === "starting", note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed, composerWaitActive(composerWait, draft) || note === copy.checkWords || note === copy.lateSpokenDropped || note === copy.lateSpokenKept, originalOpening, lastFailed != null && exchanges.indexOf(lastFailed) > exchanges.indexOf(lastAnswered), currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.askDifferentlyKeepDraft])) && !ended ? (
         <button type="button" className={`${styles.retry} ${styles.control}`} disabled={offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting)} onClick={() => { if (!typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting)) return; void ask(lastAnswered.asked, newId()); }}>
           {copy.askAgain}
         </button>

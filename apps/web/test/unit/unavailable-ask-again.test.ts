@@ -81,6 +81,37 @@ describe("unavailableAskAgainVisible", () => {
       ),
     ).toBe(false);
   });
+
+  it("hides Ask again when a later failed question already offers Ask again", () => {
+    expect(
+      unavailableAskAgainVisible(
+        "ABSTAIN",
+        [{ text: "The stories could not be searched just now. Please ask again in a moment." }],
+        "ready",
+        false,
+        false,
+        false,
+        false,
+        true,
+      ),
+    ).toBe(false);
+  });
+
+  it("hides Ask again while a leftover-stop current note is the status sentence", () => {
+    expect(
+      unavailableAskAgainVisible(
+        "ABSTAIN",
+        [{ text: "The stories could not be searched just now. Please ask again in a moment." }],
+        "ready",
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("talk room unavailable Ask again", () => {
@@ -90,5 +121,13 @@ describe("talk room unavailable Ask again", () => {
 
   it("is used by the talk room while spoken words are still being read", () => {
     expect(talkRoom.includes("composerWaitActive(composerWait, draft)")).toBe(true);
+  });
+
+  it("is used by the talk room when a later failed question already offers Ask again", () => {
+    expect(talkRoom.includes("lastFailed != null && exchanges.indexOf(lastFailed) > exchanges.indexOf(lastAnswered)")).toBe(true);
+  });
+
+  it("is used by the talk room while a leftover-stop current note is showing", () => {
+    expect(talkRoom.includes("lastFailed != null && exchanges.indexOf(lastFailed) > exchanges.indexOf(lastAnswered), currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.askDifferentlyKeepDraft])")).toBe(true);
   });
 });
