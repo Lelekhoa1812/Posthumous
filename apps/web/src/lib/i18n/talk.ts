@@ -34,6 +34,7 @@ export type TalkCopy = {
   handsFreeHearing: string;
   handsFreeTranscribing: string;
   handsFreeStarting: string;
+  handsFreeHoldMuted: string;
   handsFreeMicBlocked: string;
   handsFreeFailed: string;
   /** Marks a reply line the user spoke over. The text stays on screen. */
@@ -187,6 +188,7 @@ const EN: TalkCopy = {
   handsFreeHearing: "Hearing you…",
   handsFreeTranscribing: "Reading your words…",
   handsFreeStarting: "Getting the microphone ready…",
+  handsFreeHoldMuted: "Hands-free is paused while hold-to-talk uses the microphone.",
   handsFreeMicBlocked: "The microphone is not available, so hands-free is off. You can hold to talk or type.",
   handsFreeFailed: "Hands-free could not start on this device. You can hold to talk or type.",
   interrupted: "Interrupted",
@@ -324,6 +326,7 @@ const VI: TalkCopy = {
   handsFreeHearing: "Đang nghe bạn…",
   handsFreeTranscribing: "Đang đọc lời bạn…",
   handsFreeStarting: "Đang chuẩn bị micro…",
+  handsFreeHoldMuted: "Rảnh tay tạm dừng khi giữ để nói đang dùng micro.",
   handsFreeMicBlocked: "Micro không dùng được nên chế độ rảnh tay đã tắt. Bạn có thể giữ để nói hoặc gõ.",
   handsFreeFailed: "Chế độ rảnh tay chưa chạy được trên thiết bị này. Bạn có thể giữ để nói hoặc gõ.",
   interrupted: "Đã ngắt lời",

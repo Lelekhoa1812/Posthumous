@@ -34,6 +34,15 @@ export function handsFreeListeningDuringRestore(restoring: boolean): boolean {
   return restoring !== true;
 }
 
+/** The hands-free indicator does not say it is listening while hold-to-talk has muted it. */
+export function handsFreeListeningDuringHoldMute(
+  holdMicStarting: boolean,
+  listening: boolean,
+  holdTranscribing: boolean,
+): boolean {
+  return holdMicStarting !== true && listening !== true && holdTranscribing !== true;
+}
+
 /** Spoken words kept during a restore lookup are announced, so the listener knows they were not sent. */
 export function announceKeptSpeechDuringRestore(restoring: boolean): boolean {
   return restoring === true;

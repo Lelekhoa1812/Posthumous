@@ -316,6 +316,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T245 | Ask differently keeps typed words | T244 | DONE | ADR 0184. Red: `askDifferentlyMayReplace("And where did she plant it?")` was true. Green: web unit 835; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T246 | Name original-clip, goodbye, and hold microphone waits | T245 | DONE | ADR 0185. Red: hold-to-talk start did not name the microphone wait. Green: web unit 838; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T247 | Block asks while hold-to-talk opens the microphone | T246 | DONE | ADR 0186. Red: talk room did not pass `holdMicStarting` into `typedAskAllowed`. Green: web unit 840; web typecheck and eslint clean. Recording starts only if the hold is still current and the room is still ready. Not deployed (402). Browser check blocked by 402 |
+| T248 | Hands-free does not say it is listening while hold-to-talk has muted it | T247 | DONE | ADR 0187. Red: `handsFreeListeningDuringHoldMute(false, false, true)` was true. Green: web unit 844; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

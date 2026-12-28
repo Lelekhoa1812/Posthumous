@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeIndicatorLine, handsFreeListeningDuringRestore, handsFreeRestoreLine, missingAnswerIssue, prefetchAllowedDuringRestore, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
+import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeIndicatorLine, handsFreeListeningDuringHoldMute, handsFreeListeningDuringRestore, handsFreeRestoreLine, missingAnswerIssue, prefetchAllowedDuringRestore, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
 
 describe("streamDropIssue", () => {
   it("treats a drop after the server accepted the question as an unknown outcome", () => {
@@ -72,6 +72,24 @@ describe("handsFreeListeningDuringRestore", () => {
 
   it("still says hands-free is listening after the lookup finishes", () => {
     expect(handsFreeListeningDuringRestore(false)).toBe(true);
+  });
+});
+
+describe("handsFreeListeningDuringHoldMute", () => {
+  it("does not say hands-free is listening while hold-to-talk is still reading the released words", () => {
+    expect(handsFreeListeningDuringHoldMute(false, false, true)).toBe(false);
+  });
+
+  it("does not say hands-free is listening while hold-to-talk is opening the microphone", () => {
+    expect(handsFreeListeningDuringHoldMute(true, false, false)).toBe(false);
+  });
+
+  it("does not say hands-free is listening while hold-to-talk is recording", () => {
+    expect(handsFreeListeningDuringHoldMute(false, true, false)).toBe(false);
+  });
+
+  it("still says hands-free is listening after hold-to-talk unmutes", () => {
+    expect(handsFreeListeningDuringHoldMute(false, false, false)).toBe(true);
   });
 });
 
@@ -220,6 +238,8 @@ describe("talk room missing answer", () => {
     expect(talkRoom.includes("stopVoiceOnPageHide")).toBe(true);
     expect(talkRoom.includes("duckAllowedDuringRestore")).toBe(true);
     expect(talkRoom.includes("handsFreeListeningDuringRestore")).toBe(true);
+    expect(talkRoom.includes("handsFreeListeningDuringHoldMute(holdMicStarting, phase === \"listening\", holdTranscribing)")).toBe(true);
+    expect(talkRoom.includes("copy.handsFreeHoldMuted")).toBe(true);
     expect(talkRoom.includes("announceKeptSpeechDuringRestore")).toBe(true);
     expect(talkRoom.includes("copy.keptDuringRestore")).toBe(true);
     expect(talkRoom.includes("repairAllowedDuringRestore")).toBe(true);
