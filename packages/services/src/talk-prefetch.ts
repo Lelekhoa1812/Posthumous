@@ -27,6 +27,7 @@ import { redisKeyNamespace } from "@posthumous/store-scope";
 import { z } from "zod";
 import { ServiceError } from "./errors";
 import { talkAccess } from "./talk-access";
+import { talkRetrieveMs } from "./talk-retrieve-ms";
 import type { ServiceActor } from "./types";
 
 /** Ephemeral in-process speculative retrieval cache TTL (ms). */
@@ -368,13 +369,11 @@ export async function prefetchTalkContext(
   const lookupRaw = contextDependent ? retrievalText(validated.text, history, validated.locale) : validated.text;
   const query = extractQuery(lookupRaw);
   const priorSegmentIds = history.length > 0 ? priorSegmentIdsFrom(authContext.historyRows) : [];
-  const retrieveOptions: RetrieveOptions | undefined =
-    history.length > 0 && (contextDependent || priorSegmentIds.length > 0)
-      ? {
-          ...(contextDependent ? { history, locale: validated.locale } : {}),
-          ...(priorSegmentIds.length > 0 ? { priorSegmentIds } : {}),
-        }
-      : undefined;
+  const retrieveOptions: RetrieveOptions = {
+    retrieveBudgetMs: talkRetrieveMs(),
+    ...(history.length > 0 && contextDependent ? { history, locale: validated.locale } : {}),
+    ...(history.length > 0 && priorSegmentIds.length > 0 ? { priorSegmentIds } : {}),
+  };
 
   const retrieveFn: RetrieveFn = testRuntime.retrieve ?? retrieve;
   const loadStyleFn = testRuntime.loadStyle ?? loadApprovedStyle;
@@ -404,7 +403,7 @@ export async function prefetchTalkContext(
       embeddingModelId: authContext.embeddingModelId,
     };
     return withActor(actor, (tx) =>
-      retrieveOptions ? retrieveFn(tx, scope, query, embedding, retrieveOptions) : retrieveFn(tx, scope, query, embedding),
+      retrieveFn(tx, scope, query, embedding, retrieveOptions),
     );
   })();
 

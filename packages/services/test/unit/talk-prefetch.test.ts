@@ -444,6 +444,26 @@ describe("talk-prefetch: validation, talk gate and Invariant 8", () => {
     expect(hit?.lookupRaw).toBe("Who lived next door? Tell me more about him");
   });
 
+  it("passes the talk retrieve deadline into prefetch retrieval so a two-part hop can use that budget", async () => {
+    let seen: { retrieveBudgetMs?: number } | undefined;
+    configureTalkPrefetchForTests({
+      now: () => nowMs,
+      embedQuery: async () => [0.1, 0.2, 0.3],
+      retrieve: async (_tx, _scope, query, _vector, opts) => {
+        seen = opts;
+        return makePack(query.normalized);
+      },
+      loadStyle: async () => mockStyle,
+    });
+
+    await prefetchTalkContext(actorA, SESSION_A, {
+      text: "Who was the card for, and when was that person born?",
+      locale: "en",
+    });
+
+    expect(seen?.retrieveBudgetMs).toBe(8_000);
+  });
+
   it("rejects test runtime injection outside Vitest or in production (Invariant 8)", () => {
     vi.stubEnv("VITEST", "");
     expect(() => configureTalkPrefetchForTests({ now: () => 0 })).toThrow(/rejected/i);

@@ -76,6 +76,7 @@ import {
 } from "@posthumous/voice";
 import { inspectTalkAudio } from "./talk-audio";
 import { talkAccess } from "./talk-access";
+import { talkRetrieveMs } from "./talk-retrieve-ms";
 import { consumePrefetchedTalkContext, normalisePrefetchText, prefetchTalkContext, type TalkPrefetchResponse, type WarmTalkContext } from "./talk-prefetch";
 import { awaitSpeculation, cancelSpeculativePlan, startSpeculativePlan, takeSpeculativePlan } from "./talk-speculate";
 import {
@@ -252,16 +253,7 @@ export async function loadSession(actor: ServiceActor, sessionId: string): Promi
   return { id: row.id, subject_id: row.subject_id, snapshot_id: row.snapshot_id, workspace_id: row.workspace_id };
 }
 
-/**
- * Retrieval deadline for a talk turn. On Vercel the function runs beside the database (cle1, us-east-2), so the
- * product budget of 1.5 s applies. Off Vercel (local dev, integration tests from another region) the round trips
- * alone take seconds, so the default is 8 s. ANSWER_RETRIEVE_MS overrides either.
- */
-export function talkRetrieveMs(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = Number(env.ANSWER_RETRIEVE_MS);
-  if (Number.isFinite(raw) && raw > 0) return raw;
-  return env.VERCEL ? 1_500 : 8_000;
-}
+export { talkRetrieveMs } from "./talk-retrieve-ms";
 
 export async function getTalkGate(actor: ServiceActor, input: { subjectId: string }): Promise<TalkGate> {
   const subjectId = UuidSchema.parse(input.subjectId);
