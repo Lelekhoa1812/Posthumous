@@ -339,7 +339,7 @@ describe("quote-boundary and multi-sentence guards", () => {
   });
 
   it("includes planner rules for unrelated disclaimers and shorter sentences, plus targeted repair hints", () => {
-    expect(PLANNER_PROMPT.version).toBe("32");
+    expect(PLANNER_PROMPT.version).toBe("33");
     expect(PLANNER_PROMPT.text).toContain("copy that distinguishing sentence");
     expect(PLANNER_PROMPT.text).toContain("only a short form");
     expect(PLANNER_PROMPT.text).toContain("not just the short form");
@@ -350,6 +350,7 @@ describe("quote-boundary and multi-sentence guards", () => {
     expect(PLANNER_PROMPT.text).toContain("trước hay sau");
     expect(PLANNER_PROMPT.text).toContain("trước hay");
     expect(PLANNER_PROMPT.text).toContain("dated letter header");
+    expect(PLANNER_PROMPT.text).toContain("where someone lived or stayed");
     expect(PLANNER_PROMPT.text).toContain("who signed");
     expect(PLANNER_PROMPT.text).toContain("copy the pronoun sentence");
     expect(PLANNER_PROMPT.text).toContain("speaker prefix names the asked person");
@@ -382,6 +383,8 @@ describe("quote-boundary and multi-sentence guards", () => {
     expect(unrelatedRepair).toContain("when a named person or a relative was born");
     expect(unrelatedRepair).toContain("where a letter was written");
     expect(unrelatedRepair).toContain("what someone brought to a meal");
+    expect(unrelatedRepair).toContain("where someone lived or stayed");
+    expect(recheck).toContain("where someone lived or stayed");
     expect(recheck).toContain("what someone brought to a meal");
     expect(recheck).toContain("dates the death");
     expect(recheck).toContain("dates the trip");
