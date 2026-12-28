@@ -23,7 +23,7 @@ describe("talkRoomBusy", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("talkRoomBusy(phase, hands.transcribing || holdTranscribing || holdMicStarting, originalOpening || closing)")).toBe(true);
+    expect(talkRoom.includes("talkRoomBusy(phase, hands.transcribing || holdTranscribing || holdMicStarting, originalOpening || closing || handsState === \"starting\")")).toBe(true);
   });
 
   it("is busy while an original recording is opening or goodbye is being confirmed", () => {
@@ -34,6 +34,13 @@ describe("talkRoomBusy", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("talkRoomBusy(phase, hands.transcribing || holdTranscribing || holdMicStarting, originalOpening || closing)")).toBe(true);
+    expect(talkRoom.includes("talkRoomBusy(phase, hands.transcribing || holdTranscribing || holdMicStarting, originalOpening || closing || handsState === \"starting\")")).toBe(true);
+  });
+
+  it("is used by the talk room while hands-free is opening the microphone", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("originalOpening || closing || handsState === \"starting\"")).toBe(true);
   });
 });

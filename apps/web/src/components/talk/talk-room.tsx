@@ -3165,7 +3165,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   );
 
   return (
-    <section className={styles.room} data-text-size={textSize} aria-labelledby={titleId} aria-busy={talkRoomBusy(phase, hands.transcribing || holdTranscribing || holdMicStarting, originalOpening || closing)}>
+    <section className={styles.room} data-text-size={textSize} aria-labelledby={titleId} aria-busy={talkRoomBusy(phase, hands.transcribing || holdTranscribing || holdMicStarting, originalOpening || closing || handsState === "starting")}>
       <Monogram name={displayName} deceased={deceased} size="lg" />
       <h1 id={titleId} className={styles.name}>
         {displayName}

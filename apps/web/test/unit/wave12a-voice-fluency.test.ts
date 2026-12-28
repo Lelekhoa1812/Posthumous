@@ -493,7 +493,7 @@ describe("Wave 12A — TalkRoom PCM inter-segment prefetch & barge-in gap hold",
     expect(source).toContain("copy.rateLimitReady");
     expect(source).toContain("composerCountVisible");
     expect(source).toContain("copy.composerLeft");
-    expect(source).toContain("aria-busy={talkRoomBusy(phase, hands.transcribing || holdTranscribing || holdMicStarting, originalOpening || closing)}");
+    expect(source).toContain("aria-busy={talkRoomBusy(phase, hands.transcribing || holdTranscribing || holdMicStarting, originalOpening || closing || handsState === \"starting\")}");
     expect(source).toContain("answerReadyNote");
     expect(source).toContain("copy.answerReady");
     expect(source).toContain("stopWaitingExchange");
