@@ -99,8 +99,10 @@ export type TalkCopy = {
   keptDuringRestore: string;
   /** Spoken words not kept because the composer already had a typed follow-up. */
   droppedDuringRestore: string;
-  /** Spoken words kept when a late transcript arrives while a question is waiting or the room is recording. */
+  /** Spoken words kept when a late transcript arrives while a question is waiting. */
   lateSpokenKept: string;
+  /** Spoken words kept when a late transcript arrives while hold-to-talk is recording. */
+  lateSpokenKeptListening: string;
   /** Spoken words not kept because the composer already had typed words. */
   lateSpokenDropped: string;
   /** Shown while a dropped answer is being restored. */
@@ -232,6 +234,7 @@ const EN: TalkCopy = {
   keptDuringRestore: "Your words are in the composer. The previous answer is still being recovered.",
   droppedDuringRestore: "The typed words stay. The spoken words were not kept while the previous answer is recovered.",
   lateSpokenKept: "Your words are in the composer. The question already waiting stays.",
+  lateSpokenKeptListening: "Your words are in the composer. The recording stays.",
   lateSpokenDropped: "The typed words stay. The spoken words were not kept.",
   recoveringAnswer: "Recovering the previous answer…",
   answerReady: "The answer is ready.",
@@ -365,6 +368,7 @@ const VI: TalkCopy = {
   keptDuringRestore: "Lời của bạn đang ở ô hỏi. Câu trả lời trước vẫn đang được lấy lại.",
   droppedDuringRestore: "Lời đã gõ vẫn còn. Lời nói không được giữ khi câu trả lời trước đang được lấy lại.",
   lateSpokenKept: "Lời của bạn đang ở ô hỏi. Câu hỏi đang chờ vẫn còn.",
+  lateSpokenKeptListening: "Lời của bạn đang ở ô hỏi. Phần đang thu vẫn còn.",
   lateSpokenDropped: "Lời đã gõ vẫn còn. Lời nói không được giữ.",
   recoveringAnswer: "Đang lấy lại câu trả lời trước…",
   answerReady: "Câu trả lời đã sẵn sàng.",

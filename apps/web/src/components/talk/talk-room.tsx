@@ -82,7 +82,7 @@ import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
 import { composerPrimaryKind } from "@/lib/talk/composer-primary";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
-import { holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, lateHandsFreeTranscript, typedAskAllowed } from "@/lib/talk/waiting-ask";
+import { holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, lateHandsFreeTranscript, lateSpokenKeptNote, typedAskAllowed } from "@/lib/talk/waiting-ask";
 import { markEarlierConversation, mergeEarlierConversation, thisVisitAnswered, thisVisitEmpty } from "@/lib/talk/earlier-conversation";
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
@@ -903,7 +903,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         pendingSpokenTurnRef.current = null;
         const draftOccupied = draft.trim().length > 0;
         setDraft((current) => (current.trim() ? current : text));
-        setNote(draftOccupied ? copy.lateSpokenDropped : copy.lateSpokenKept);
+        setNote(draftOccupied ? copy.lateSpokenDropped : lateSpokenKeptNote(phaseRef.current, copy.lateSpokenKept, copy.lateSpokenKeptListening));
         return;
       }
       // 1. Pure backchannel or non-speech during a held barge-in: resume playback immediately without calling ask().
@@ -2941,7 +2941,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       const occupied = draftRef.current.trim().length > 0;
       if (lateHandsFreeTranscript(phaseRef.current)) {
         setDraft((current) => (current.trim() ? current : transcript));
-        setNote(occupied ? copy.lateSpokenDropped : copy.lateSpokenKept);
+        setNote(occupied ? copy.lateSpokenDropped : lateSpokenKeptNote(phaseRef.current, copy.lateSpokenKept, copy.lateSpokenKeptListening));
         return;
       }
       setDraft((current) => holdTranscriptDraft(current, transcript));
@@ -3077,7 +3077,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                     ? copy.answering
                     : copy.thinking
             : phase === "listening"
-              ? copy.listening
+              ? (note === copy.lateSpokenKeptListening || note === copy.lateSpokenDropped ? note : copy.listening)
               : holdTranscribeVisible(holdTranscribing, phase)
                 ? copy.handsFreeTranscribing
               : issue === "rate_limited"

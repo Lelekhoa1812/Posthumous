@@ -28,3 +28,8 @@ export function holdTranscriptCurrent(started: number, current: number): boolean
 export function holdTranscriptDraft(current: string, transcript: string): string {
   return current.trim() ? current : transcript;
 }
+
+/** Late kept speech names a waiting question, or a recording that is still in progress. */
+export function lateSpokenKeptNote(phase: string, waiting: string, recording: string): string {
+  return phase === "listening" ? recording : waiting;
+}

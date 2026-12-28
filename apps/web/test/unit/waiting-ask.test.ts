@@ -113,3 +113,23 @@ describe("hold transcription mute", () => {
     expect(finish.indexOf("setMuted(false)")).toBeGreaterThan(finish.indexOf("/transcribe"));
   });
 });
+
+describe("lateSpokenKeptNote", () => {
+  it("names a recording when late spoken words arrive while hold-to-talk is listening", async () => {
+    const { lateSpokenKeptNote } = await import("../../src/lib/talk/waiting-ask");
+    expect(lateSpokenKeptNote("listening", "waiting stays", "recording stays")).toBe("recording stays");
+  });
+
+  it("keeps the waiting-question sentence when a question is already waiting", async () => {
+    const { lateSpokenKeptNote } = await import("../../src/lib/talk/waiting-ask");
+    expect(lateSpokenKeptNote("thinking", "waiting stays", "recording stays")).toBe("waiting stays");
+  });
+
+  it("is used by the talk room and shown on the listening status line", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("lateSpokenKeptNote(phaseRef.current, copy.lateSpokenKept, copy.lateSpokenKeptListening)")).toBe(true);
+    expect(talkRoom.includes("note === copy.lateSpokenKeptListening || note === copy.lateSpokenDropped")).toBe(true);
+  });
+});
