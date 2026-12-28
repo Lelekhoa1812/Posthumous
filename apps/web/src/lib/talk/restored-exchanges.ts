@@ -37,6 +37,11 @@ export function restoredDropExchange(turns: readonly TalkRestoredTurn[], request
   return turn ? exchangesFromRestored([turn])[0] ?? null : null;
 }
 
+/** Play a this-visit restored spoken answer unless voice is off, a line already started, or the reply is a crisis. */
+export function shouldPlayRestoredDrop(voiceWanted: boolean, earlyVoiceStarted: boolean, safety: string): boolean {
+  return voiceWanted && !earlyVoiceStarted && safety !== "CRISIS";
+}
+
 /** After a drop lookup: show the stored answer, name an ended conversation, or keep the outcome unknown. */
 export function dropRestoreIssue(found: boolean, restorable: boolean | undefined): "turn_unknown" | "session_unavailable" | null {
   if (found) return null;

@@ -48,5 +48,6 @@ describe("talk room missing answer", () => {
     expect(talkRoom.includes("answerReadyNote(current, copy.answerReady, copy.stillWorking)")).toBe(true);
     expect(talkRoom.includes("stopAllowedDuringRestore")).toBe(true);
     expect(talkRoom.includes("dropRestoreIssue")).toBe(true);
+    expect(talkRoom.includes("shouldPlayRestoredDrop")).toBe(true);
   });
 });

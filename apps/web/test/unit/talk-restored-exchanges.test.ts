@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { TalkRestoredTurn } from "@posthumous/contracts";
-import { dropRestoreIssue, exchangesFromRestored, restoredDropExchange, spokenTurnAfterRestore } from "../../src/lib/talk/restored-exchanges";
+import {
+  dropRestoreIssue,
+  exchangesFromRestored,
+  restoredDropExchange,
+  shouldPlayRestoredDrop,
+  spokenTurnAfterRestore,
+} from "../../src/lib/talk/restored-exchanges";
 
 const REQUEST_A = "018f6b2e-7b6a-7000-8000-0000000000a1";
 const REQUEST_B = "018f6b2e-7b6a-7000-8000-0000000000b1";
@@ -105,6 +111,21 @@ describe("drop restore issue", () => {
 
   it("shows the stored answer when the dropped request was committed", () => {
     expect(dropRestoreIssue(true, true)).toBeNull();
+  });
+});
+
+describe("playback after a restored drop", () => {
+  it("plays a this-visit restored spoken answer when voice is on and no line has started", () => {
+    expect(shouldPlayRestoredDrop(true, false, "NONE")).toBe(true);
+  });
+
+  it("does not replay a restored answer when early line playback already started", () => {
+    expect(shouldPlayRestoredDrop(true, true, "NONE")).toBe(false);
+  });
+
+  it("does not play a restored answer when voice is off or the reply is a crisis", () => {
+    expect(shouldPlayRestoredDrop(false, false, "NONE")).toBe(false);
+    expect(shouldPlayRestoredDrop(true, false, "CRISIS")).toBe(false);
   });
 });
 

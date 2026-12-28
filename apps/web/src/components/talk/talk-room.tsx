@@ -12,7 +12,7 @@ import type {
 } from "@posthumous/contracts";
 import { Monogram } from "@/components/app/monogram";
 import { TALK_TERMINAL_CODES, talkCopy, type TalkLocale } from "@/lib/i18n/talk";
-import { dropRestoreIssue, exchangesFromRestored, restoredDropExchange, spokenTurnAfterRestore, type Exchange } from "@/lib/talk/restored-exchanges";
+import { dropRestoreIssue, exchangesFromRestored, restoredDropExchange, shouldPlayRestoredDrop, spokenTurnAfterRestore, type Exchange } from "@/lib/talk/restored-exchanges";
 import { leadFirst } from "@/lib/talk/lead-first";
 import { talkLatency } from "@/lib/talk/latency";
 import { createConversationMetricsTracker } from "@/lib/talk/conversation-metrics";
@@ -2747,8 +2747,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         const response = await fetch(`/api/v1/talk/${sessionId}/turns/restore`);
         if (response.ok && seq === turnSeq.current) {
           const body = (await response.json().catch(() => null)) as { turns?: TalkRestoredTurn[]; restorable?: boolean } | null;
-          const restored = restoredDropExchange(Array.isArray(body?.turns) ? body.turns : [], requestId);
-          if (restored && seq === turnSeq.current) {
+          const turns = Array.isArray(body?.turns) ? body.turns : [];
+          const restoredTurn = turns.find((item) => item.requestId === requestId);
+          const restored = restoredDropExchange(turns, requestId);
+          if (restored && restoredTurn && seq === turnSeq.current) {
             setExchanges((prev) => prev.map((item) => (item.requestId === requestId ? { ...item, ...restored, asked: item.asked } : item)));
             openSpokenTurnRef.current = spokenTurnAfterRestore(openSpokenTurnRef.current, requestId);
             setIssue(null);
@@ -2756,6 +2758,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             setNote((current) => answerReadyNote(current, copy.answerReady, copy.stillWorking));
             setThinkingStartedAt(null);
             setPhase("ready");
+            if (shouldPlayRestoredDrop(voiceWanted.current, earlyVoiceStarted, restoredTurn.view.safety)) {
+              void playAnswer(requestId, restoredTurn.view);
+            }
             return;
           }
           failed = dropRestoreIssue(false, body?.restorable) ?? failed;
