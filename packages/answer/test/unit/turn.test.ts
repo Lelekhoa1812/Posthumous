@@ -1292,6 +1292,43 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(result.envelope.utterances.map((u) => u.text).join(" ")).toContain(right);
   });
 
+  it("still fail-closes a NIM repair when the repair relevance retry also times out", async () => {
+    const wrong = "I planted a lemon tree in the back yard on 3 March 2021.";
+    const right = "The label says Eureka.";
+    const evidence = pack([
+      unit({ unitId: "planting", text: wrong, sourceTitle: "Garden letter" }),
+      unit({ unitId: "label", text: right, sourceTitle: "Garden letter" }),
+    ]);
+    const spy = makeSpyRouter([
+      { payload: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: wrong, support: [{ unitId: "planting", quote: wrong }] })] }, provider: "nim" },
+      { payload: { results: [{ id: "p1", verdict: "unrelated", reason: "a planting date, not the label" }], combinedVerdict: "unrelated" }, provider: "nim" },
+      { payload: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: right, support: [{ unitId: "label", quote: right }] })] }, provider: "nim" },
+    ]);
+    let relevanceCalls = 0;
+    const router = {
+      ...spy.router,
+      complete: async (opts: Parameters<typeof spy.router.complete>[0]) => {
+        if (opts.schemaName === "relevance") {
+          relevanceCalls += 1;
+          if (relevanceCalls >= 2) throw new Error("deadline");
+        }
+        return spy.router.complete(opts);
+      },
+    };
+
+    const result = await runTurn(makeDeps({ router, evidence }), {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-repair-relevance-retry-fail",
+      text: "What does the label on the lemon tree say?",
+      locale: "en",
+    });
+
+    expect(relevanceCalls).toBe(3);
+    expect(result.envelope.outcome).toBe("ABSTAIN");
+    expect(result.abstainAt).toBe("relevance");
+  });
+
   it("asks for one more relevance repair when the first repair returns no plan", async () => {
     const wrong = "I planted a lemon tree in the back yard on 3 March 2021.";
     const right = "The label says Eureka.";
