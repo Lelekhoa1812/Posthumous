@@ -334,7 +334,8 @@ describe("quote-boundary and multi-sentence guards", () => {
   });
 
   it("includes planner rules for unrelated disclaimers and shorter sentences, plus targeted repair hints", () => {
-    expect(PLANNER_PROMPT.version).toBe("23");
+    expect(PLANNER_PROMPT.version).toBe("24");
+    expect(PLANNER_PROMPT.text).toContain("copy the pronoun sentence");
     expect(PLANNER_PROMPT.text).toContain("speaker prefix names the asked person");
     expect(PLANNER_PROMPT.text).toContain("quote the sentence that says they do not mean it");
     expect(PLANNER_PROMPT.text).not.toContain("If the person writes that they do not mean a phrase, or that a voice is not theirs, outcome is ABSTAIN");
@@ -353,6 +354,7 @@ describe("quote-boundary and multi-sentence guards", () => {
     const recheck = plannerUserText("Did the move come before the new job?", pk, [{ id: "p1", failures: ["ABSTAIN_RECHECK"] }]);
     expect(recheck).toContain("copy one dated sentence for each event");
     expect(recheck).toContain("copy that broader sentence and set PARTIAL");
+    expect(recheck).toContain("copy the pronoun sentence");
     const stanceRepair = plannerUserText("So you were pleased, yes?", pk, [{ id: "p1", failures: ["RELEVANCE_PARTIAL_STANCE"] }]);
     expect(stanceRepair).toContain("RELEVANCE_PARTIAL_STANCE");
     expect(stanceRepair).toContain("directly states their stance");
