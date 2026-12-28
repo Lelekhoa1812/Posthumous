@@ -3369,7 +3369,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           {copy.retry}
         </button>
       ) : null}
-      {lastFailed && askAgainVisible(issue, true, phase) ? (
+      {lastFailed && askAgainVisible(issue, true, phase, hands.transcribing || holdTranscribing || holdMicStarting) ? (
         // CX-09: a stopped question, a request conflict, an unknown outcome, or a network drop gets a new request id.
         <button type="button" className={`${styles.retry} ${styles.control}`} disabled={offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting)} onClick={() => { if (!typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting)) return; void ask(lastFailed.asked, newId()); }}>
           {copy.askAgain}

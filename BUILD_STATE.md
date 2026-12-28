@@ -329,6 +329,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T258 | The talk room is busy while an original recording opens or goodbye is confirmed | T257 | DONE | ADR 0197. Red: `talkRoomBusy("ready", false, true)` was false. Green: web unit 872; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T259 | A network drop stays visible over a check-words note | T258 | DONE | ADR 0198. Red: `currentNoteOverLeftoverStop("Check the words, then send.", "network", ...)` was true. Green: web unit 875; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T260 | Hands-free transcription is named on the status line | T259 | DONE | ADR 0199. Red: `handsFreeTranscribeVisible(true, "ready")` was false. Green: web unit 878; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T261 | Ask again waits while spoken words are still being read | T260 | DONE | ADR 0200. Red: `askAgainVisible("turn_cancelled", true, "ready", true)` was true. Green: web unit 880; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
