@@ -17,6 +17,15 @@ describe("askDifferentlyVisible", () => {
   it("does not offer Ask differently after a full answer", () => {
     expect(askDifferentlyVisible("ANSWER", "answered", "ready")).toBe(false);
   });
+
+  it("offers Ask differently after a clarify so the listener can rephrase", () => {
+    expect(askDifferentlyVisible("CLARIFY", "answered", "ready")).toBe(true);
+  });
+
+  it("does not offer Ask differently after a blocked or neutral reply", () => {
+    expect(askDifferentlyVisible("BLOCK", "answered", "ready")).toBe(false);
+    expect(askDifferentlyVisible("NEUTRAL", "answered", "ready")).toBe(false);
+  });
 });
 
 describe("askDifferentlyDraft", () => {

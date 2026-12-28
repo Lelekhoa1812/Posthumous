@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { talkCopy } from "../../src/lib/i18n/talk";
 import { citationSheetErrorVisible, citationSheetText, citationStoryOpenable, citationStoryText } from "../../src/lib/talk/citation-story";
 import { splitCitedExcerpt } from "../../src/lib/talk/cited-excerpt";
 
@@ -59,5 +60,12 @@ describe("citation sheet story open", () => {
     const openBlock = talkRoom.slice(openAt - 1300, openAt);
     expect(openAt).toBeGreaterThan(-1);
     expect(openBlock.includes("setSheetNote(copy.sheetLoading)")).toBe(true);
+  });
+
+  it("names more of the cited passage instead of promising the whole story", () => {
+    expect(talkCopy("en").openStory).toBe("Open more of this passage");
+    expect(talkCopy("vi").openStory).toBe("Mở thêm đoạn này");
+    expect(talkCopy("en").sheetLoading).toBe("Opening more of this passage…");
+    expect(talkCopy("vi").sheetLoading).toBe("Đang mở thêm đoạn này…");
   });
 });
