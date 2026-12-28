@@ -548,6 +548,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const originalClipUrls = useRef(new Map<string, string>());
   const [playingOriginal, setPlayingOriginal] = useState<string | null>(null);
   const [originalOpening, setOriginalOpening] = useState(false);
+  const originalOpeningRef = useRef(false);
+  const markOriginalOpening = (opening: boolean) => {
+    originalOpeningRef.current = opening;
+    setOriginalOpening(opening);
+  };
   const [composerWait, setComposerWait] = useState(false);
   /** Lazily initialised AudioWorklet PCM player reused across turns in this room. */
   const pcmPlayer = useRef<PcmStreamPlayer | null>(null);
@@ -899,6 +904,15 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         setDraft((current) => (current.trim() ? current : text));
         if (announceDroppedSpeechDuringRestore(restoringDropRef.current, draftOccupied)) setNote(copy.droppedDuringRestore);
         else if (announceKeptSpeechDuringRestore(restoringDropRef.current)) setNote(copy.keptDuringRestore);
+        setComposerWait(true);
+        return;
+      }
+      // Spoken words during original-clip opening stay in the composer and do not cancel that opening.
+      if (originalOpeningRef.current) {
+        pendingSpokenTurnRef.current = null;
+        const draftOccupied = draft.trim().length > 0;
+        setDraft((current) => (current.trim() ? current : text));
+        setNote(draftOccupied ? copy.lateSpokenDropped : copy.lateSpokenKept);
         setComposerWait(true);
         return;
       }
@@ -1389,7 +1403,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       originalAudio.current.currentTime = 0;
     }
     setPlayingOriginal(null);
-    setOriginalOpening(false);
+    markOriginalOpening(false);
   }
 
   /** Plays or stops an original archive recording clip (ADR 0007 Rule 1 — never labelled AI). */
@@ -1401,7 +1415,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     stopVoice();
     const run = ++originalRun.current;
     if (leftoverStopIssue(issue)) setIssue(null);
-    setOriginalOpening(true);
+    markOriginalOpening(true);
     setNote(copy.originalOpening);
     try {
       let objectUrl = originalClipUrls.current.get(clip.audioUrl);
@@ -1414,14 +1428,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           response.headers.get("x-ai-generated") !== null ||
           response.headers.get("content-credentials") !== null
         ) {
-          setOriginalOpening(false);
+          markOriginalOpening(false);
           setNote(copy.originalFailed);
           return;
         }
         objectUrl = URL.createObjectURL(await response.blob());
         if (discardAudio.current) {
           URL.revokeObjectURL(objectUrl);
-          setOriginalOpening(false);
+          markOriginalOpening(false);
           return;
         }
         originalClipUrls.current.set(clip.audioUrl, objectUrl);
@@ -1442,20 +1456,20 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         player.removeEventListener("error", onError);
         if (run === originalRun.current) {
           setPlayingOriginal(null);
-          setOriginalOpening(false);
+          markOriginalOpening(false);
           setNote(copy.originalFailed);
         }
       };
       player.addEventListener("ended", onDone);
       player.addEventListener("error", onError);
       setPlayingOriginal(turnId);
-      setOriginalOpening(false);
+      markOriginalOpening(false);
       setNote((current) => (current === copy.originalOpening ? "" : current));
       await player.play();
     } catch {
       if (run === originalRun.current) {
         setPlayingOriginal(null);
-        setOriginalOpening(false);
+        markOriginalOpening(false);
         setNote(copy.originalFailed);
       }
     }
@@ -2465,6 +2479,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (!askAllowedDuringRestore(restoringDropRef.current)) return;
     if (!askAllowedDuringHoldWait(holdMicStarting, holdTranscribing)) return;
     if (closingRef.current) return;
+    if (originalOpeningRef.current) return;
     if (offlineAskBlocked(online)) return;
     // A typed question, a retry or a suggestion is not a continuation of the last spoken one.
     if (openSpokenTurnRef.current?.requestId !== requestId) openSpokenTurnRef.current = null;

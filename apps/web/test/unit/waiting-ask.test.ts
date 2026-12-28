@@ -26,6 +26,13 @@ describe("typedAskAllowed", () => {
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
     expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting || (handsFreeOn && !hands.active) || closing || originalOpening)")).toBe(true);
   });
+
+  it("is used by the talk room so spoken asks wait while an original recording is opening", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("if (originalOpeningRef.current) return;")).toBe(true);
+  });
 });
 
 describe("lateHandsFreeTranscript", () => {
