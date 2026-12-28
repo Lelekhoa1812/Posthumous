@@ -50,7 +50,7 @@ describe("citation sheet story open", () => {
   });
 
   it("shows the open-story error even when the sheet already has an excerpt", () => {
-    expect(citationSheetErrorVisible(true, "That story could not open. Try again.")).toBe(true);
+    expect(citationSheetErrorVisible(true, "That passage could not open. Try again.")).toBe(true);
     expect(citationSheetErrorVisible(true, "")).toBe(false);
     expect(talkRoom.includes("citationSheetErrorVisible")).toBe(true);
   });
@@ -75,5 +75,12 @@ describe("citation sheet story open", () => {
     const firstOpen = talkRoom.slice(talkRoom.indexOf("async function openSource"), talkRoom.indexOf("async function openSource") + 400);
     expect(firstOpen.includes("setSheetNote(copy.sheetOpening)")).toBe(true);
     expect(firstOpen.includes("setSheetNote(copy.sheetLoading)")).toBe(false);
+  });
+
+  it("names the cited passage when that passage cannot open", () => {
+    expect(talkCopy("en").sheetError).toBe("That passage could not open. Try again.");
+    expect(talkCopy("vi").sheetError).toBe("Chưa mở được đoạn đó. Hãy thử lại.");
+    expect(talkCopy("en").storyHidden).toBe("That passage is not open to you.");
+    expect(talkCopy("vi").storyHidden).toBe("Đoạn đó chưa mở cho bạn.");
   });
 });

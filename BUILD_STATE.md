@@ -255,6 +255,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T184 | Offer Ask differently after a clarify | T183 | DONE | ADR 0127. Red: `askDifferentlyVisible("CLARIFY", "answered", "ready")` was false. Green: web unit 728; web typecheck clean. Not deployed (402). Browser check blocked by 402. Does not need a side-by-side VI eval |
 | T185 | Treat a stream drop after accept as an unknown outcome | T184 | DONE | ADR 0128. Red: `streamDropIssue(true)` still returned `network`. Green: web unit 728; web typecheck clean. Not deployed (402). Browser check blocked by 402. Does not need a side-by-side VI eval |
 | T186 | Say the cited passage is opening on the first citation tap | T185 | DONE | ADR 0129. Red: `talkCopy("en").sheetOpening` was undefined. Green: web unit 729; web typecheck clean. Not deployed (402). Browser check blocked by 402. Does not need a side-by-side VI eval |
+| T187 | Name the cited passage when that passage cannot open | T186 | DONE | ADR 0130. Red: sheet error copy still said `That story could not open`. Green: web unit 730; web typecheck clean. Not deployed (402). Browser check blocked by 402. Does not need a side-by-side VI eval |
 
 ## Blockers (external)
 

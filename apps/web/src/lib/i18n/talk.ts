@@ -243,8 +243,8 @@ const EN: TalkCopy = {
   newConversation: "New conversation",
   sheetOpening: "Opening this passage…",
   sheetLoading: "Opening more of this passage…",
-  sheetError: "That story could not open. Try again.",
-  storyHidden: "That story is not open to you.",
+  sheetError: "That passage could not open. Try again.",
+  storyHidden: "That passage is not open to you.",
   openStory: "Open more of this passage",
   crisisTitle: "If you are not safe, get help now.",
   crisisLines: [
@@ -370,8 +370,8 @@ const VI: TalkCopy = {
   newConversation: "Cuộc trò chuyện mới",
   sheetOpening: "Đang mở đoạn này…",
   sheetLoading: "Đang mở thêm đoạn này…",
-  sheetError: "Chưa mở được câu chuyện đó. Hãy thử lại.",
-  storyHidden: "Câu chuyện đó chưa mở cho bạn.",
+  sheetError: "Chưa mở được đoạn đó. Hãy thử lại.",
+  storyHidden: "Đoạn đó chưa mở cho bạn.",
   openStory: "Mở thêm đoạn này",
   crisisTitle: "Nếu bạn không an toàn, hãy tìm sự giúp đỡ ngay.",
   crisisLines: [
