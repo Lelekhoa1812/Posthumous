@@ -26,6 +26,16 @@ describe("askDifferentlyVisible", () => {
     expect(askDifferentlyVisible("BLOCK", "answered", "ready")).toBe(false);
     expect(askDifferentlyVisible("NEUTRAL", "answered", "ready")).toBe(false);
   });
+
+  it("hides Ask differently while spoken words are still being read", () => {
+    expect(askDifferentlyVisible("ABSTAIN", "answered", "ready", true)).toBe(false);
+  });
+});
+
+describe("talk room Ask differently", () => {
+  it("is used by the talk room while spoken words are still being read", () => {
+    expect(talkRoom.includes("askDifferentlyVisible(item.outcome, item.status, phase, hands.transcribing || holdTranscribing || holdMicStarting || handsState === \"starting\"")).toBe(true);
+  });
 });
 
 describe("askDifferentlyDraft", () => {

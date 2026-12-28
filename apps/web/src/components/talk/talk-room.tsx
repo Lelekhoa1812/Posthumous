@@ -3289,7 +3289,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 {copy.hearAgain}
               </button>
             ) : null}
-            {askDifferentlyVisible(item.outcome, item.status, phase) && !unavailableAskAgainVisible(item.outcome, item.lines, phase) && !ended && !item.earlier ? (
+            {askDifferentlyVisible(item.outcome, item.status, phase, hands.transcribing || holdTranscribing || holdMicStarting || handsState === "starting", note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed, composerWaitActive(composerWait, draft) || note === copy.checkWords || note === copy.lateSpokenDropped || note === copy.lateSpokenKept, originalOpening, currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.askDifferentlyKeepDraft])) && !unavailableAskAgainVisible(item.outcome, item.lines, phase) && !ended && !item.earlier ? (
               <button
                 type="button"
                 className={`${styles.voiceToggle} ${styles.control}`}
