@@ -3090,6 +3090,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               ? (note === copy.lateSpokenKeptListening || note === copy.lateSpokenDropped ? note : copy.listening)
               : holdTranscribeVisible(holdTranscribing, phase)
                 ? copy.handsFreeTranscribing
+              : thinkingNoteVisible(note, [copy.handsFreeStarting, copy.originalOpening, copy.goodbyeWaiting])
+                ? note
               : issue === "rate_limited"
                 ? rateLimitStatus(
                     copy.errors.rate_limited,

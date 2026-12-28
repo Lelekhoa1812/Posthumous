@@ -249,3 +249,12 @@ describe("holdReleaseClearsWait", () => {
     expect(talkRoom.includes("holdReleaseClearsWait(recorder.current?.state === \"recording\", holdMicStarting)")).toBe(true);
   });
 });
+
+describe("short wait over leftover issue", () => {
+  it("shows a named short wait even when an earlier issue is still present", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("thinkingNoteVisible(note, [copy.handsFreeStarting, copy.originalOpening, copy.goodbyeWaiting])")).toBe(true);
+  });
+});
