@@ -306,6 +306,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T235 | Hands-free failure notes stay visible while thinking or restoring | T234 | DONE | ADR 0174. Red: talk room did not pass hands-free failure notes into `thinkingNoteVisible`. Green: web unit 809; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T236 | Missed-speech notes stay visible while thinking or restoring | T235 | DONE | ADR 0175. Red: talk room did not pass `copy.missed` into `thinkingNoteVisible`. Green: web unit 811; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T237 | Hands-free transcription is not announced as memorial thinking | T236 | DONE | ADR 0176. Red: `handsFreeIndicatorLine` returned the thinking sentence before a question was sent. Green: web unit 814; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T238 | A finished answer replaces a missed-speech note with ready | T237 | DONE | ADR 0177. Red: talk room did not pass `copy.missed` into `answerReadyNote`. Green: web unit 815; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

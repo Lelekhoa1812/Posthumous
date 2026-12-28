@@ -2720,7 +2720,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       setThinkingStartedAt(null);
       setPhase("ready");
       // The answer is here: announce once, and clear "still finding that" (audit D1).
-      setNote((current) => answerReadyNote(current, copy.answerReady, copy.stillWorking));
+      setNote((current) => answerReadyNote(current, copy.answerReady, copy.stillWorking, [copy.missed]));
       // Keep any in-flight autoplay recovery or held/paused resume pointed at the complete turn view,
       // and recompute unheard line indices across the full line list.
       mergeAnswerIntoPlayback(requestId, answered);
@@ -2791,7 +2791,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             openSpokenTurnRef.current = spokenTurnAfterRestore(openSpokenTurnRef.current, requestId);
             setIssue(null);
             setDraft((current) => draftAfterCommittedRestore(current));
-            setNote((current) => answerReadyNote(current, copy.answerReady, copy.stillWorking, [copy.keptDuringRestore, copy.droppedDuringRestore]));
+            setNote((current) => answerReadyNote(current, copy.answerReady, copy.stillWorking, [copy.keptDuringRestore, copy.droppedDuringRestore, copy.missed]));
             setThinkingStartedAt(null);
             setPhase("ready");
             mergeAnswerIntoPlayback(requestId, restoredTurn.view);
