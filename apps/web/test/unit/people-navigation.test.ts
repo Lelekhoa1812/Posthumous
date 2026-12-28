@@ -9,7 +9,7 @@ vi.mock("@/lib/client-api", () => ({
 }));
 
 const { completeLeaveMemorial } = await import("@/components/people/leave-memorial");
-const { completeInviteAccept } = await import("@/components/people/invite-accept");
+const { completeInviteAccept, completeInviteAcceptDetailed } = await import("@/components/people/invite-accept");
 
 const WEB_ROOT = resolve(import.meta.dirname, "../..");
 const SUBJECT_ID = "00000000-0000-4000-8000-000000000501";
@@ -69,5 +69,21 @@ describe("Wave 14C people components Next.js router navigation", () => {
     ).resolves.toBe(false);
     expect(router.push).not.toHaveBeenCalled();
     expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("returns invitation_email_mismatch so the invite page can name the wrong account", async () => {
+    const router = { push: vi.fn(), refresh: vi.fn() };
+    mockApi.mockResolvedValueOnce({ ok: false, status: 403, code: "invitation_email_mismatch" });
+
+    await expect(
+      completeInviteAcceptDetailed({ token: "invite-token-123", disclosureVersion: "2026-01" }, router),
+    ).resolves.toEqual({ ok: false, code: "invitation_email_mismatch" });
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("names the invited email when the signed-in account does not match", () => {
+    const src = readFileSync(resolve(WEB_ROOT, "src/components/people/invite-accept.tsx"), "utf8");
+    expect(src).toContain('result.code === "invitation_email_mismatch" ? copy.acceptEmailMismatch : copy.acceptInvalid');
   });
 });

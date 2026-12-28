@@ -260,6 +260,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T189 | Retry once when the relevance repair judge returns no verdict | T188 | DONE | ADR 0132. Red: the repair path called the relevance judge twice in total, then stopped. Green: answer unit 1130; answer typecheck clean. Warm retrieve deadline and restored clarify outcome are locked by unit tests. Not deployed (402). Pair59 snapshot `5f8ed33` does not include this. Side-by-side VI eval still required before deploy |
 | T190 | Stop a prefetch retrieve at the talk retrieve deadline | T189 | DONE | ADR 0133. Red: a hanging prefetch retrieve timed out the test at 2000 ms. Green: services unit 338; services and answer typecheck clean. Not deployed (402). Does not change answers |
 | T191 | Pass the eval retrieve deadline into the planner-models bench | T190 | DONE | ADR 0134. Red: the bench retrieve call had no retrieve budget. Green: evaluation unit 150; evaluation typecheck clean. Not deployed (402). Does not change answers |
+| T192 | Name the invited email when invite accept hits a mismatched account | T191 | DONE | Mission v6 R6 was already in the page. Locked by unit tests: `completeInviteAcceptDetailed` returns `invitation_email_mismatch`, and the page maps that code to `acceptEmailMismatch`. Web unit 737. Not deployed (402). Browser check blocked by 402. Does not change answers |
 
 ## Blockers (external)
 

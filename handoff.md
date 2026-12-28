@@ -134,6 +134,7 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - A relevance repair retries the judge once when the first repair judge returns no verdict (ADR 0132, T189). Fail-closed still drops the repaired lines if that retry also misses.
 - Prefetch retrieval is raced against the talk retrieve deadline (ADR 0133, T190). A missed speculative retrieve stores nothing; the real question still retrieves on its own.
 - The planner-models bench retrieves with the eval retrieve allowance so a two-part hop can run (ADR 0134, T191).
+- Invite accept already names a mismatched account email (T192, mission v6 R6). Unit tests now lock that mapping.
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
 - T157 CI run `52281054097` completed success. T158 CI run `52285386093` completed success.
 - Side-by-side VI pair55: snapshot `cand` at `1f7fff6` finished 242/242. The first live `433e387` run was invalid (three statement timeouts). The live re-run alone finished 242/242 with no timeouts. Live coverage 86/128, citation precision 113/119, unsupported 3/112, abstention 80/82. Cand coverage 99/128, citation precision 165/170, unsupported 4/160, abstention 82/82. Cand gained 27 covered items and lost 14.
@@ -142,7 +143,7 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - Pair58 snapshot `0a59b2e` finished 242/242 with no timeouts. Coverage 89/128, citation precision 138/145, unsupported 5/136, abstention 82/82, recall 127/128. Live `433e387` coverage 86/128, citation precision 113/119, unsupported 3/112, abstention 80/82, recall 128/128. Cand gained 21 covered items and lost 18. Unsupported and recall are worse than live, so this is not a clean no-regression. T169 to T183 are later than that snapshot.
 
 **Git/environment**
-- Work on `main`. T182 `5f8ed33` is on `origin/main`. CI run `52322652176` for `5f8ed33` completed success. T183 to T191 are committed locally through the planner-models retrieve allowance and are not pushed. Pair59 of snapshot `5f8ed33` vs live `433e387` is running; do not push while that eval uses the Neon test branch.
+- Work on `main`. T182 `5f8ed33` is on `origin/main`. CI run `52322652176` for `5f8ed33` completed success. T183 to T192 are committed locally through the invite-mismatch lock and are not pushed. Pair59 of snapshot `5f8ed33` vs live `433e387` is running; do not push while that eval uses the Neon test branch.
 - Pair58 finished valid. Pair58 pnd-14 missed retrieval on the snapshot: gold 0/1, pack 12. Current HEAD retrieve of `Me nghi day vao ngay nao?` keeps the gold retirement span at pack rank 12 of 12 on five repeats; forcing live English ranking puts it at rank 11. The gold unit is vector rank 16 and is absent from the lexical paths. A later HEAD turn also kept gold in pack, then once asked which date was meant and once quoted the Huế airport memory after repair. Pair58 pnd-15 gold stayed in pack at rank 1; the snapshot abstained at plan with planner null after 19,634 ms; a later HEAD turn answered from the Huế month sentence. Pair58 cand and live retrieves were all slower than 1,100 ms, so two-part hops never ran on those evals. Do not deploy while live is 402. Do not stack more planner rules without a new side-by-side.
 
 ## 3. Key Decisions & Rationale
