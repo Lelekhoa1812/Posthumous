@@ -43,7 +43,7 @@ describe("askAgainVisible", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("note === copy.checkWords || note === copy.lateSpokenDropped")).toBe(true);
+    expect(talkRoom.includes("note === copy.checkWords || note === copy.lateSpokenDropped || note === copy.lateSpokenKept")).toBe(true);
   });
 
   it("is used by the talk room while check-words is the current listener action", async () => {
@@ -65,7 +65,7 @@ describe("askAgainVisible", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("askAgainVisible(issue, true, phase, hands.transcribing || holdTranscribing || holdMicStarting, note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed, note === copy.checkWords || note === copy.lateSpokenDropped, originalOpening, currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.askDifferentlyKeepDraft]))")).toBe(true);
+    expect(talkRoom.includes("composerWaitActive(composerWait, draft)")).toBe(true);
   });
 
   it("does not promise that Ask again after an unknown outcome will skip a second ask", () => {

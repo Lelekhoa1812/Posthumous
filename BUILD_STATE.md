@@ -339,6 +339,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T268 | Ask again waits while an original recording is opening | T267 | DONE | ADR 0207. Red: `askAgainVisible("network", true, "ready", false, false, false, true)` was true. Green: web unit 894; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T269 | Ask again waits while a leftover-stop current note is showing | T268 | DONE | ADR 0208. Red: `askAgainVisible("turn_cancelled", true, "ready", false, false, false, false, true)` was true. Green: web unit 895; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T270 | The talk room is busy while hands-free opens the microphone | T269 | DONE | ADR 0209. Red: talk room `aria-busy` did not include `handsState === "starting"`. Green: web unit 896; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T271 | Ask again waits while waiting composer words remain | T270 | DONE | ADR 0210. Red: `composerWaitActive(true, "")` was true. Green: web unit 898; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

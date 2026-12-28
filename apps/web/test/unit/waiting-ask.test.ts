@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askAllowedDuringHoldWait, composerWaitNoteCleared, currentNoteOverLeftoverStop, handsFreeTranscribeVisible, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, composerWaitActive, composerWaitNoteCleared, currentNoteOverLeftoverStop, handsFreeTranscribeVisible, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
 
 describe("waitingAskBlocked", () => {
   it("blocks a new typed question or suggestion while the room is waiting", () => {
@@ -352,6 +352,16 @@ describe("composerWaitNoteCleared", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("composerWaitNoteCleared(current, next, [copy.checkWords, copy.lateSpokenDropped])")).toBe(true);
+    expect(talkRoom.includes("composerWaitNoteCleared(current, next, [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept])")).toBe(true);
+  });
+});
+
+describe("composerWaitActive", () => {
+  it("keeps a composer wait while waiting words remain in the composer", () => {
+    expect(composerWaitActive(true, "kept words")).toBe(true);
+  });
+
+  it("ends a composer wait when the composer is emptied", () => {
+    expect(composerWaitActive(true, "")).toBe(false);
   });
 });

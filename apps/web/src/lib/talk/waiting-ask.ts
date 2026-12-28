@@ -71,3 +71,8 @@ export function composerWaitNoteCleared(note: string, draft: string, waitingNote
   if (draft.trim().length === 0 && waitingNotes.includes(note)) return "";
   return note;
 }
+
+/** Ask again stays hidden while waiting composer words remain, even if a later note replaces the wait sentence. */
+export function composerWaitActive(waiting: boolean, draft: string): boolean {
+  return waiting === true && draft.trim().length > 0;
+}

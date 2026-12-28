@@ -89,6 +89,6 @@ describe("talk room unavailable Ask again", () => {
   });
 
   it("is used by the talk room while spoken words are still being read", () => {
-    expect(talkRoom.includes("unavailableAskAgainVisible(lastAnswered.outcome, lastAnswered.lines, phase, hands.transcribing || holdTranscribing || holdMicStarting, note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed, note === copy.checkWords || note === copy.lateSpokenDropped, originalOpening)")).toBe(true);
+    expect(talkRoom.includes("composerWaitActive(composerWait, draft)")).toBe(true);
   });
 });
