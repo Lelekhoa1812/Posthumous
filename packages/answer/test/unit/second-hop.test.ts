@@ -100,6 +100,12 @@ describe("second hop: time left", () => {
   it("keeps a caller override when the eval database is slow", () => {
     expect(hopElapsedCap(1_500, 2_000)).toBe(2_000);
   });
+
+  it("lets a hop use the eval retrieve allowance instead of the live 1,500 ms budget", async () => {
+    const { hopFirstBudgetMs } = await import("../../src/retrieve/retrieve");
+    expect(hopFirstBudgetMs()).toBe(1_100);
+    expect(hopFirstBudgetMs(8_000)).toBe(7_600);
+  });
 });
 
 describe("second hop: merging", () => {

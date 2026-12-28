@@ -1608,4 +1608,40 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect(result.envelope.utterances.map((u) => u.text).join(" ")).toContain(gold);
     expect(result.envelope.utterances.some((u) => u.kind === "UNKNOWN")).toBe(false);
   });
+
+  it("passes the turn retrieve deadline into retrieval so a two-part hop can use that budget", async () => {
+    const quote = "I started teaching at Wattle Creek Primary School in 1988.";
+    const evidence = pack([unit({ unitId: "school", text: quote })]);
+    const { router } = makeSpyRouter([
+      {
+        payload: {
+          outcome: "ANSWER",
+          clipUnitId: null,
+          propositions: [prop({ id: "p1", text: quote, support: [{ unitId: "school", quote }] })],
+        },
+        provider: "gemini",
+      },
+      {
+        payload: { results: [{ id: "p1", verdict: "answers", reason: "states the school and year" }], combinedVerdict: "answers" },
+        provider: "gemini",
+      },
+    ]);
+    let seen: { retrieveBudgetMs?: number } | undefined;
+    const deps = makeDeps({ router, evidence });
+    deps.deadlines = { retrieveMs: 8_000 };
+    deps.retrieve = async (_tx, _scope, _query, _vector, opts) => {
+      seen = opts;
+      return evidence;
+    };
+
+    await runTurn(deps, {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-retrieve-budget",
+      text: "When did she start teaching at Wattle Creek?",
+      locale: "en",
+    });
+
+    expect(seen?.retrieveBudgetMs).toBe(8_000);
+  });
 });

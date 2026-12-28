@@ -4,6 +4,7 @@ export {
   applyPriorSegmentPenalty,
   explainRetrieval,
   retrieve,
+  hopFirstBudgetMs,
 } from "./retrieve";
 export type { RetrieveOptions, RetrievalPlans, RetrievalTimings, RetrievalTrace, StatementSample } from "./retrieve";
 export {

@@ -640,7 +640,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
       const warmPack = await timed<EvidencePack | null>("retrieve", 3, "retrieve", true, async () => {
         try {
           return plain(await withDeadline(limits.retrieve, stop.signal, () =>
-            retrieveWithEmbedFallback(warmVector, (vector) => deps.run((tx) => warmRetrieve(tx, warmScope, warmQuery, vector))),
+            retrieveWithEmbedFallback(warmVector, (vector) => deps.run((tx) => warmRetrieve(tx, warmScope, warmQuery, vector, { retrieveBudgetMs: limits.retrieve }))),
           ));
         } catch (error) {
           if (error instanceof SessionUnavailable) throw error;
@@ -821,20 +821,18 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     let told = new Set<string>(priorSegmentIds);
     /** Suggestions never offer a story already told this session (audit B7). */
     const untold = (units: EvidencePack["units"]) => units.filter((unit) => !told.has(unit.segmentId));
-    const retrieveOptions: retrieval.RetrieveOptions | undefined =
-      history.length > 0 && (contextDep || priorSegmentIds.length > 0)
-        ? {
-            ...(contextDep ? { history, locale } : {}),
-            // A follow-up that points back ("when was she born?") often needs the same story read on, so it is not
-            // pushed down for having been quoted; "tell me more" still prefers a story not yet told.
-            ...(priorSegmentIds.length > 0 && !(contextDep && !asksForMore) ? { priorSegmentIds } : {}),
-          }
-        : undefined;
+    const retrieveOptions: retrieval.RetrieveOptions = {
+      retrieveBudgetMs: limits.retrieve,
+      ...(history.length > 0 && contextDep ? { history, locale } : {}),
+      // A follow-up that points back ("when was she born?") often needs the same story read on, so it is not
+      // pushed down for having been quoted; "tell me more" still prefers a story not yet told.
+      ...(history.length > 0 && priorSegmentIds.length > 0 && !(contextDep && !asksForMore) ? { priorSegmentIds } : {}),
+    };
     const retrieved = await timed<EvidencePack | null>("retrieve", 3, "retrieve", true, async () => {
       try {
         return plain(await withDeadline(limits.retrieve, stop.signal, () =>
           retrieveWithEmbedFallback(embedding, (vector) =>
-            deps.run((tx) => (retrieveOptions ? retrieve(tx, scope, query, vector, retrieveOptions) : retrieve(tx, scope, query, vector))),
+            deps.run((tx) => retrieve(tx, scope, query, vector, retrieveOptions)),
           ),
         ));
       } catch (error) {

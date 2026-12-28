@@ -342,7 +342,7 @@ async function askWithSession(
   // The turn returns the pack it retrieved. A separate retrieval runs only when it did not, so a normal item hydrates once, not twice.
   const seen =
     result.evidence ??
-    (await db.withActor({ accountId: viewer }, async (tx) => retrieve(tx, scope, query, await embedQuery(item.question))));
+    (await db.withActor({ accountId: viewer }, async (tx) => retrieve(tx, scope, query, await embedQuery(item.question), { retrieveBudgetMs: productDeadlines().retrieveMs ?? 1_500 })));
   const pack = seen.units.map((unit) => {
     // Each pack draft is one segment: map it by its own segment span, so recall measures the text the planner saw.
     const span = loaded.segments.get(unit.segmentId) ?? loaded.units.get(unit.unitId);

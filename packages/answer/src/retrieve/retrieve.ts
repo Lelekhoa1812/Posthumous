@@ -85,6 +85,8 @@ export type RetrieveOptions = {
   timings?: RetrievalTimings;
   /** Set false to skip the code-run second hop. RETRIEVE_SECOND_HOP=off turns it off everywhere. */
   secondHop?: boolean;
+  /** Turn retrieve deadline. The hop uses this budget when it is set, so an eval allowance can still hop. */
+  retrieveBudgetMs?: number;
 };
 
 /** Soft diversity multiplier applied to units whose segments were already spoken in earlier turns of the same session. */
@@ -927,7 +929,7 @@ export async function retrieve(
   if (first.units.length === 0 || !isTwoPartQuestion(query.raw)) return first;
   // The hop runs inside the turn's retrieval deadline. Skip it only when too little of that deadline remains.
   // A hop that pushed the turn past its deadline would turn an answer into "the stories could not be searched".
-  if (Date.now() - started > hopFirstBudgetMs()) return first;
+  if (Date.now() - started > hopFirstBudgetMs(opts?.retrieveBudgetMs)) return first;
   const names = hopNames(query.raw, first);
   if (names.length === 0) return first;
   const hopQuery = extractQuery(hopQueryText(names, query));
@@ -950,9 +952,11 @@ export async function retrieve(
 /** Matches the turn retrieve deadline. The hop runs only when at least HOP_MIN_MS of that budget remains. */
 const RETRIEVE_BUDGET_MS = 1_500;
 
-function hopFirstBudgetMs(): number {
+/** How long the first retrieval may take before the hop is skipped. */
+export function hopFirstBudgetMs(retrieveBudgetMs = RETRIEVE_BUDGET_MS): number {
   const raw = Number(process.env.RETRIEVE_HOP_FIRST_MS);
-  return hopElapsedCap(RETRIEVE_BUDGET_MS, Number.isFinite(raw) && raw > 0 ? raw : undefined);
+  const budget = Number.isFinite(retrieveBudgetMs) && retrieveBudgetMs > 0 ? retrieveBudgetMs : RETRIEVE_BUDGET_MS;
+  return hopElapsedCap(budget, Number.isFinite(raw) && raw > 0 ? raw : undefined);
 }
 
 async function retrieveOnce(
