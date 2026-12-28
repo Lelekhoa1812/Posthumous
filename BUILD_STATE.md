@@ -319,6 +319,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T248 | Hands-free does not say it is listening while hold-to-talk has muted it | T247 | DONE | ADR 0187. Red: `handsFreeListeningDuringHoldMute(false, false, true)` was true. Green: web unit 844; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T249 | Idle offers wait while hold-to-talk is still using the microphone | T248 | DONE | ADR 0188. Red: talk room silence nudge and break offer did not wait for `holdTranscribing`. Green: web unit 845; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T250 | A question does not start while hold-to-talk still has the microphone | T249 | DONE | ADR 0189. Red: `askAllowedDuringHoldWait(false, true)` was true. Green: web unit 849; web typecheck and eslint clean. Hands-free transcription can still send the spoken question. Not deployed (402). Browser check blocked by 402 |
+| T251 | The room is busy while spoken words are still being read | T250 | DONE | ADR 0190. Red: `talkRoomBusy("ready", true)` was false. Green: web unit 851; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

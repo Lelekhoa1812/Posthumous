@@ -14,4 +14,15 @@ describe("talkRoomBusy", () => {
     expect(talkRoomBusy("ready")).toBe(false);
     expect(talkRoomBusy("listening")).toBe(false);
   });
+
+  it("is busy while spoken words are still being read", () => {
+    expect(talkRoomBusy("ready", true)).toBe(true);
+  });
+
+  it("is used by the talk room while hands-free or hold-to-talk is reading words", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("talkRoomBusy(phase, hands.transcribing || holdTranscribing || holdMicStarting)")).toBe(true);
+  });
 });
