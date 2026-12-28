@@ -334,7 +334,7 @@ describe("quote-boundary and multi-sentence guards", () => {
   });
 
   it("includes planner rules for unrelated disclaimers and shorter sentences, plus targeted repair hints", () => {
-    expect(PLANNER_PROMPT.version).toBe("18");
+    expect(PLANNER_PROMPT.version).toBe("19");
     expect(PLANNER_PROMPT.text).toContain("at most 3 propositions");
     expect(PLANNER_PROMPT.text).toContain("copy only that sentence");
     expect(PLANNER_PROMPT.text).toContain("unless the question asks for one truth");
@@ -343,6 +343,8 @@ describe("quote-boundary and multi-sentence guards", () => {
     expect(PLANNER_PROMPT.text).toContain("I don't know");
     expect(PLANNER_PROMPT.text).toContain("under 30 words");
     expect(PLANNER_PROMPT.text).toContain("explicitly names the person");
+    expect(PLANNER_PROMPT.text).toContain("Copy that line when the question asks who was at that meal");
+    expect(PLANNER_PROMPT.text).not.toContain("leave it out when the first sentence already names the person or fact asked");
     const pk = pack([unit({ unitId: "u1", text: "I didn't think that was funny at all." })]);
     const stanceRepair = plannerUserText("So you were pleased, yes?", pk, [{ id: "p1", failures: ["RELEVANCE_PARTIAL_STANCE"] }]);
     expect(stanceRepair).toContain("RELEVANCE_PARTIAL_STANCE");
