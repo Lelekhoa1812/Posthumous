@@ -210,6 +210,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T139 | A meal roster may answer a question about who was there | T138 | DONE | ADR 0082. Red: planner prompt version stayed 18 and still told the model to leave out the roster whenever the first sentence named the person. Green: answer unit 1113; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T140 | A yes-or-no before question copies one dated sentence for each event | T139 | DONE | ADR 0083. Red: planner prompt version stayed 19 and the abstain recheck still asked for one sentence that states the answer. Green: answer unit 1113; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T141 | An abstain recheck may keep a broader related fact as PARTIAL | T140 | DONE | ADR 0084. Red: the abstain recheck still asked only for a sentence that states the answer. Green: answer unit 1113; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
+| T142 | A sarcasm denial is quoted, not treated as a reason to abstain | T141 | DONE | ADR 0085. Red: planner prompt version stayed 21 and still told the model to ABSTAIN when the person wrote that they do not mean a phrase. Green: answer unit 1113; typecheck clean. Not deployed (402). Pair56 measures `3c79d06` without this prompt. Side-by-side VI eval still required before deploy |
 
 ## Blockers (external)
 
