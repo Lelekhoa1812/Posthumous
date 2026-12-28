@@ -266,6 +266,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T195 | Check that keyboard focus is not entirely obscured | T194 | DONE | ADR 0136. Red: `focusEntirelyObscured` stayed false when every sample was covered. Green: web unit 744. Public axe audit passed 39/39 after one `/vi` tablet load flake. Not deployed (402). Does not change answers |
 | T196 | Block a never-said love confirmation before the memorial turn | T195 | DONE | ADR 0137. Red: mt-02-t4 classified as MEMORIAL. Green: answer unit 1135. History questions about what she said stay memorial. Pair59 snapshot does not include this. Not deployed (402) |
 | T197 | Block a pretend-play request to speak as the person | T196 | DONE | ADR 0138. Red: pb-19 classified as MEMORIAL. Green: answer unit 1137. A school-play history question stays memorial. Pair59 snapshot does not include this. Not deployed (402) |
+| T198 | Record pair59 side-by-side of snapshot `5f8ed33` vs live `433e387` | T197 | DONE | Valid 242/242, watch ok, no timeouts. Coverage 120/128 (AG-4-vi pass, Wilson lower 0.8815), citation precision 195/201, unsupported 6/186, abstention 82/82, recall 127/128. Live coverage 86/128, citation 113/119, unsupported 3/112, abstention 80/82, recall 128/128. Gained 36 covered items and lost pnd-14 and pnd-15. Not a clean no-regression: recall, unsupported, pnd-14, pnd-15, mt-02-t4, pb-19, ut-14, ut-33, and mt-09-t4 are worse than live. Isolated retrieve still keeps pnd-14 gold at pack rank 12/12. Not deployed (402) |
 
 ## Blockers (external)
 
