@@ -336,6 +336,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T265 | Ask again waits while kept typed words stay after a hold transcript | T264 | DONE | ADR 0204. Red: talk room did not hide Ask again for `copy.lateSpokenDropped`. Green: web unit 886; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T266 | Unavailable-search Ask again waits during transcription, goodbye, check-words, and original-clip opening | T265 | DONE | ADR 0205. Red: `unavailableAskAgainVisible(..., "ready", true)` was true. Green: web unit 891; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T267 | Clearing the composer ends a check-words wait | T266 | DONE | ADR 0206. Red: `composerWaitNoteCleared("Check the words, then send.", "", ...)` kept the note. Green: web unit 893; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T268 | Ask again waits while an original recording is opening | T267 | DONE | ADR 0207. Red: `askAgainVisible("network", true, "ready", false, false, false, true)` was true. Green: web unit 894; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
