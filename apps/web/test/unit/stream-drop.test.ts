@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeListeningDuringRestore, missingAnswerIssue, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
+import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeListeningDuringRestore, handsFreeRestoreLine, missingAnswerIssue, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
 
 describe("streamDropIssue", () => {
   it("treats a drop after the server accepted the question as an unknown outcome", () => {
@@ -85,6 +85,16 @@ describe("announceKeptSpeechDuringRestore", () => {
   });
 });
 
+describe("handsFreeRestoreLine", () => {
+  it("names restore recovery on the hands-free indicator", () => {
+    expect(handsFreeRestoreLine(true, "Thinking about their stories…", "Recovering the previous answer…")).toBe("Recovering the previous answer…");
+  });
+
+  it("keeps the thinking sentence after the lookup finishes", () => {
+    expect(handsFreeRestoreLine(false, "Thinking about their stories…", "Recovering the previous answer…")).toBe("Thinking about their stories…");
+  });
+});
+
 describe("restoreStatusVisible", () => {
   it("names that the previous answer is being recovered during a restore lookup", () => {
     expect(restoreStatusVisible(true)).toBe(true);
@@ -165,6 +175,7 @@ describe("talk room missing answer", () => {
     expect(talkRoom.includes("copy.droppedDuringRestore")).toBe(true);
     expect(talkRoom.includes("restoreStatusVisible")).toBe(true);
     expect(talkRoom.includes("copy.recoveringAnswer")).toBe(true);
+    expect(talkRoom.includes("handsFreeRestoreLine")).toBe(true);
     expect(talkRoom.includes("AbortSignal.timeout(RESTORE_LOOKUP_MS)")).toBe(true);
   });
 });

@@ -54,6 +54,11 @@ export function restoreStatusVisible(restoring: boolean): boolean {
   return restoring === true;
 }
 
+/** The hands-free indicator names restore recovery while that lookup is in flight. */
+export function handsFreeRestoreLine(restoring: boolean, thinking: string, recovering: string): string {
+  return restoring === true ? recovering : thinking;
+}
+
 /** A restore lookup may write only while that turn is current and the listener is still in the room. */
 export function restoreWritesAllowed(turnCurrent: boolean, roomOpen: boolean): boolean {
   return turnCurrent === true && roomOpen === true;

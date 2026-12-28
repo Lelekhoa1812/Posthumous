@@ -74,7 +74,7 @@ import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { draftAfterCommittedRestore, restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { pageHideCancelsTurn, stopVoiceOnPageHide } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
-import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeListeningDuringRestore, missingAnswerIssue, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
+import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeListeningDuringRestore, handsFreeRestoreLine, missingAnswerIssue, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
 import { offlineAskBlocked, roomOfflineNotice } from "@/lib/talk/room-offline";
 import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
@@ -3030,7 +3030,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         : handsState === "hearing"
           ? copy.handsFreeHearing
           : handsState === "thinking" || !handsFreeListeningDuringRestore(restoringDrop)
-            ? copy.thinking
+            ? handsFreeRestoreLine(restoringDrop, copy.thinking, copy.recoveringAnswer)
             : copy.handsFreeListening;
 
   const display =
@@ -3065,7 +3065,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                     ? (copy.errors[issue] ?? copy.paused)
                     : note;
   const thinkingElapsed =
-    phase === "thinking" && waitElapsedVisible(display, copy.thinking, copy.answering)
+    phase === "thinking" && waitElapsedVisible(display, copy.thinking, copy.answering, copy.recoveringAnswer)
       ? thinkingElapsedLabel(thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))
       : null;
   const rateLimitWait =
