@@ -832,6 +832,19 @@ export interface Turns {
   workspace_id: string;
 }
 
+export interface TurnFeedback {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  rating: string;
+  reason: string | null;
+  session_id: string;
+  shared_with_keeper: Generated<boolean>;
+  turn_id: string;
+  updated_at: Generated<Timestamp>;
+  viewer_id: string;
+  workspace_id: string;
+}
+
 export interface TurnSteps {
   config_sha256: string;
   finished_at: Timestamp | null;
@@ -987,6 +1000,7 @@ export interface DB {
   webauthn_credentials: WebauthnCredentials;
   webauthn_challenges: WebauthnChallenges;
   subjects: Subjects;
+  turn_feedback: TurnFeedback;
   turn_steps: TurnSteps;
   turns: Turns;
   unit_embeddings: UnitEmbeddings;

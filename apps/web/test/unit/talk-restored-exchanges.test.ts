@@ -57,4 +57,9 @@ describe("restored talk exchanges", () => {
     exchangesFromRestored(turns);
     expect(JSON.stringify(turns)).toBe(before);
   });
+
+  it("keeps a prior rating so the room can show that the reply was already noted", () => {
+    const [exchange] = exchangesFromRestored([{ ...restored(REQUEST_A, TURN_A, "Hello?", "Hello there.", "TEXT_ONLY"), rating: "NOT_RIGHT" }]);
+    expect(exchange!.rating).toBe("NOT_RIGHT");
+  });
 });

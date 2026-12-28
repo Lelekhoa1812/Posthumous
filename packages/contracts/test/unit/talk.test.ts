@@ -82,6 +82,13 @@ describe("talk open response", () => {
     const restored = { requestId: TURN, asked: "q", view, audioUrl: "https://example.test/a.wav" };
     expect(TalkOpenResponseSchema.safeParse({ ...open, voiceAvailable: true, turns: [restored] }).success).toBe(false);
   });
+
+  it("carries a prior rating on a restored turn so the room can keep the thanks", () => {
+    const restored = { requestId: TURN, asked: "What did they sell at the market?", view, rating: "HELPFUL" };
+    const parsed = TalkOpenResponseSchema.safeParse({ ...open, voiceAvailable: true, turns: [restored] });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.turns[0]?.rating).toBe("HELPFUL");
+  });
 });
 
 describe("talk line audio request", () => {

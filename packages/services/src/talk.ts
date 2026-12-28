@@ -463,6 +463,16 @@ export async function restoreTalkTurns(actor: ServiceActor, sessionId: string): 
     workspace_id: session.workspace_id,
   };
   return withActor(actor, async (tx) => {
+    const feedback = await tx
+      .selectFrom("turn_feedback")
+      .select(["turn_id", "rating"])
+      .where("session_id", "=", session.id)
+      .execute();
+    const ratingByTurn = new Map(
+      feedback.flatMap((item) =>
+        item.rating === "HELPFUL" || item.rating === "NOT_RIGHT" ? [[item.turn_id, item.rating] as const] : [],
+      ),
+    );
     const out: TalkRestoredTurn[] = [];
     for (const { row, stored } of committed) {
       const plan = parseStoredSpeech(row.speech);
@@ -491,7 +501,13 @@ export async function restoreTalkTurns(actor: ServiceActor, sessionId: string): 
       } catch {
         continue;
       }
-      const parsed = TalkRestoredTurnSchema.safeParse({ requestId: row.request_id, asked: row.input_text, view });
+      const rating = ratingByTurn.get(row.id);
+      const parsed = TalkRestoredTurnSchema.safeParse({
+        requestId: row.request_id,
+        asked: row.input_text,
+        view,
+        ...(rating ? { rating } : {}),
+      });
       if (parsed.success) out.push(parsed.data);
     }
     return out;

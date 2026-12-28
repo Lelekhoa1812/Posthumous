@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { api } from "@/lib/client-api";
 import type { TalkCopy } from "@/lib/i18n/talk";
+import { feedbackAlreadyNoted } from "@/lib/talk/feedback-noted";
 import styles from "./talk.module.css";
 
 type Reason = "WRONG_FACT" | "NOT_WHAT_I_ASKED" | "UPSETTING" | "OTHER";
@@ -13,8 +14,18 @@ type Phase = "idle" | "sending" | "thanked" | "failed";
  * reason only, never the question or the answer and never free text (Invariant 7). A failed send keeps the buttons so
  * the person can try again; the reply itself is never affected.
  */
-export function TurnFeedback({ sessionId, requestId, copy }: { sessionId: string; requestId: string; copy: TalkCopy }) {
-  const [phase, setPhase] = useState<Phase>("idle");
+export function TurnFeedback({
+  sessionId,
+  requestId,
+  copy,
+  rating,
+}: {
+  sessionId: string;
+  requestId: string;
+  copy: TalkCopy;
+  rating?: "HELPFUL" | "NOT_RIGHT";
+}) {
+  const [phase, setPhase] = useState<Phase>(feedbackAlreadyNoted(rating) ? "thanked" : "idle");
   // True once "this isn't right" is chosen; stays true through a send and a failed send so the reasons remain.
   const [asking, setAsking] = useState(false);
 

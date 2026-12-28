@@ -173,6 +173,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T102 | Typing a follow-up does not stop the playing reply | T101 | DONE | ADR 0045. Red: `composerTypingStopsVoice()` was true. Green: web unit 637; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T103 | A failed question returns to the empty composer | T102 | DONE | ADR 0046. Red: `restoreFailedDraft` left the composer empty. Green: web unit 639; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T104 | Hiding the page cancels a waiting turn | T103 | DONE | ADR 0047. Red: `pageHideCancelsTurn("thinking")` was false. Green: web unit 641; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
+| T105 | A restored reply keeps its earlier feedback rating | T104 | DONE | ADR 0048. Red: restored turn rating was undefined. Green: contracts 284; services 334; web unit 645; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 
 ## Blockers (external)
 

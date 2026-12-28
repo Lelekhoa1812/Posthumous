@@ -91,6 +91,8 @@ export const TalkRestoredTurnSchema = z.strictObject({
   requestId: UuidSchema,
   asked: z.string().min(1).max(500),
   view: TalkAnswerViewSchema,
+  /** The listener's earlier rating of this turn, when they already sent one. */
+  rating: z.enum(["HELPFUL", "NOT_RIGHT"]).optional(),
 });
 export type TalkRestoredTurn = z.infer<typeof TalkRestoredTurnSchema>;
 

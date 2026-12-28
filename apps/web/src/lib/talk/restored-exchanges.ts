@@ -13,6 +13,8 @@ export type Exchange = {
   turnId: string | null;
   /** Original archive recording metadata for `ORIGINAL_PLAYBACK` turns (ADR 0007 Rule 1). */
   originalClip?: TalkOriginalClip;
+  /** The listener's earlier rating, restored with the turn. */
+  rating?: "HELPFUL" | "NOT_RIGHT";
 };
 
 /**
@@ -31,5 +33,6 @@ export function exchangesFromRestored(turns: readonly TalkRestoredTurn[]): Excha
     suggestions: turn.view.suggestions,
     turnId: turn.view.turnId,
     ...(turn.view.originalClip ? { originalClip: turn.view.originalClip } : {}),
+    ...(turn.rating ? { rating: turn.rating } : {}),
   }));
 }

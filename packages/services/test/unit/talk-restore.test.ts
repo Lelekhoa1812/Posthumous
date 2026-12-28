@@ -202,4 +202,11 @@ describe("restoring a talk room after a reload (C10)", () => {
     expect(opened.sessionId).toBe(SESSION);
     expect(opened.turns.map((item) => item.asked)).toEqual(["Hello?", "Who ran the stall?", "What about the market?"]);
   });
+
+  it("carries a prior rating on the restored turn that was rated", async () => {
+    fake.rows.turn_feedback = [{ turn_id: turnId(1), rating: "HELPFUL", session_id: SESSION }];
+    const turns = await restoreTalkTurns(actor, SESSION);
+    expect(turns[0]?.rating).toBe("HELPFUL");
+    expect(turns[1]?.rating).toBeUndefined();
+  });
 });
