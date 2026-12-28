@@ -41,6 +41,7 @@ describe("questions typed without Vietnamese marks (2026-12-23)", () => {
 
   it("tells the planner to restore the marks, and changes nothing for other questions", () => {
     expect(noted("Me nghi day vao ngay nao?")).toBe(true);
+    expect(noted("Me cuoi chong vao ngay nao the?")).toBe(true);
     expect(noted("Thu gui cho Ha nam 1998 duoc viet o dau?")).toBe(true);
     expect(noted("Mẹ nghỉ dạy vào ngày nào?")).toBe(false);
     expect(noted("When did she retire?")).toBe(false);

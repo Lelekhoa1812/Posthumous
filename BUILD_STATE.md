@@ -225,6 +225,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T154 | Do not treat Vietnamese thế typed as the as English | T153 | DONE | ADR 0097. Red: `sentenceLanguage("Me cuoi chong vao ngay nao the?")` was `en`. Green: answer unit 1119; typecheck clean. Not deployed (402). Pair56 snapshot `3c79d06` abstained on pnd-05 with the English miss line. Side-by-side VI eval still required before deploy |
 | T155 | A history question read as past advice still answers from the stories | T154 | DONE | ADR 0098. Red: triage kept `advice` when `asks` was `past`. Green: answer unit 1120; typecheck clean. Not deployed (402). Pair56 snapshot `3c79d06` routed pnd-11 as hypothetical advice. Side-by-side VI eval still required before deploy |
 | T156 | Keep unmarked Vietnamese retrieval, copy a letter header and signature, and keep the talk room honest after a drop | T155 | DONE | ADR 0099. Red: unmarked pnd-05 query language was `en`; planner version stayed 27; hands-free still said starting offline; saved text omitted the divider; drop-resume copy said Try again. Green: answer unit 1121; web unit 716; web tsc clean; web eslint clean. Not deployed (402). Side-by-side VI eval still required before deploy |
+| T157 | Keep the talk controls on screen while Start again reopens the room | T156 | DONE | ADR 0100. Red: `talkChromeVisible(false, null, "opening")` was false, and the composer still unmounted without a session. Green: web unit 721; web tsc clean; web eslint clean. Not deployed (402). Browser not run |
 
 ## Blockers (external)
 

@@ -76,6 +76,7 @@ import { pageHideCancelsTurn } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
 import { streamDropIssue } from "@/lib/talk/stream-drop";
 import { offlineAskBlocked, roomOfflineNotice } from "@/lib/talk/room-offline";
+import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
 import { composerPrimaryKind } from "@/lib/talk/composer-primary";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
@@ -2757,7 +2758,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   function submitDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (waitingAskBlocked(phase) || offlineAskBlocked(online)) return;
+    if (!sessionId || waitingAskBlocked(phase) || offlineAskBlocked(online)) return;
     const text = draft.trim();
     if (!text) return;
     // Typed text takes the same not-a-question routes as speech: "what?" replays, "thanks" is kept (audit D9).
@@ -2993,6 +2994,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const showComposerCount = composerCountVisible(composerLeft);
 
   const ended = phase === "goodbye" || phase === "closed";
+  const chromeOpen = talkChromeVisible(ended, sessionId, phase);
   // A long shared silence after an answer: a quiet on-screen nudge, never a voice (owner decision 2026-12-09).
   const silenceIdle =
     !ended &&
@@ -3266,9 +3268,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           ) : null}
         </div>
       ) : null}
-      {!ended && sessionId ? (
+      {chromeOpen ? (
         <div className={styles.voiceRow}>
-          <button type="button" className={`${styles.voiceToggle} ${styles.control}`} aria-pressed={handsFreeOn} disabled={offlineAskBlocked(online)} onClick={toggleHandsFree}>
+          <button type="button" className={`${styles.voiceToggle} ${styles.control}`} aria-pressed={handsFreeOn} disabled={offlineAskBlocked(online) || sessionId === null} onClick={toggleHandsFree}>
             {copy.handsFree}
           </button>
           <button
@@ -3284,7 +3286,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           </span>
         </div>
       ) : null}
-      {!ended && sessionId && handsFreeOn && hands.hearing && hands.partialTranscript.trim() ? (
+      {chromeOpen && handsFreeOn && hands.hearing && hands.partialTranscript.trim() ? (
         <p className={styles.note} aria-live="off">
           {hands.partialTranscript}
         </p>
@@ -3340,7 +3342,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           <p className={styles.notice}>{copy.keeperNotice}</p>
         </>
       ) : null}
-      {!ended && sessionId ? (
+      {chromeOpen ? (
         <form className={styles.composer} onSubmit={submitDraft}>
           {rephraseAsked ? <p className={styles.notice}>{copy.askedBefore.replace("{q}", rephraseAsked)}</p> : null}
           <label className={styles.srOnly} htmlFor={askId}>
@@ -3374,7 +3376,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           <button
             type={composerPrimaryKind(phase) === "stop" ? "button" : "submit"}
             className={`${composerPrimaryKind(phase) === "stop" ? styles.stop : styles.send} ${styles.control}`}
-            disabled={composerPrimaryKind(phase) === "send" && (!draft.trim() || offlineAskBlocked(online))}
+            disabled={composerPrimaryKind(phase) === "send" && (!draft.trim() || offlineAskBlocked(online) || sessionId === null)}
             onClick={composerPrimaryKind(phase) === "stop" ? () => void stopTurn() : undefined}
           >
             {composerPrimaryKind(phase) === "stop" ? copy.stop : copy.send}
@@ -3382,10 +3384,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           <button
             type="button"
             className={`${styles.hold} ${styles.control}`}
-            disabled={phase === "thinking" || offlineAskBlocked(online)}
+            disabled={phase === "thinking" || offlineAskBlocked(online) || sessionId === null}
             aria-pressed={phase === "listening"}
             onPointerDown={(event) => {
-              if (offlineAskBlocked(online)) return;
+              if (!sessionId || offlineAskBlocked(online)) return;
               holding.current = true;
               event.currentTarget.setPointerCapture(event.pointerId);
               void startListen();
@@ -3402,7 +3404,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               if (event.repeat) return;
               if (event.key === " " || event.key === "Enter") {
                 event.preventDefault();
-                if (offlineAskBlocked(online)) return;
+                if (!sessionId || offlineAskBlocked(online)) return;
                 holding.current = true;
                 void startListen();
               }

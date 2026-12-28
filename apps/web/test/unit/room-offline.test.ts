@@ -54,7 +54,7 @@ describe("talk room offline wiring", () => {
   });
 
   it("does not start hold-to-talk while the browser is offline", () => {
-    expect(talkRoom.includes('disabled={phase === "thinking" || offlineAskBlocked(online)}')).toBe(true);
+    expect(talkRoom.includes('disabled={phase === "thinking" || offlineAskBlocked(online) || sessionId === null}')).toBe(true);
   });
 
   it("does not keep hands-free listening while the browser is offline", () => {
