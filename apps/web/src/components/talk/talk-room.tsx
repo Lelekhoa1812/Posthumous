@@ -61,7 +61,7 @@ import { cancelConfirmed } from "@/lib/talk/cancel-confirmed";
 import { shouldFollowTranscript } from "@/lib/talk/follow-transcript";
 import { splitCitedExcerpt } from "@/lib/talk/cited-excerpt";
 import { copyReplyText } from "@/lib/talk/copy-reply";
-import { quoteReplyDraft, quoteReplyForComposer } from "@/lib/talk/quote-reply";
+import { quoteReplyDraft, quoteReplyForComposer, quoteReplyMayReplace } from "@/lib/talk/quote-reply";
 import { COMPOSER_MAX, composerCountVisible, composerRemaining } from "@/lib/talk/composer-count";
 import { talkRoomBusy } from "@/lib/talk/room-busy";
 import { answerReadyNote } from "@/lib/talk/answer-ready";
@@ -74,6 +74,7 @@ import { restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { pageHideCancelsTurn } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
+import { waitingAskBlocked } from "@/lib/talk/waiting-ask";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -1462,6 +1463,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   function quoteReply(item: Exchange) {
     const quoted = quoteReplyForComposer(item.lines, item.safety);
     if (!quoted) return;
+    if (!quoteReplyMayReplace(draft)) {
+      setNote(copy.quoteReplyKeepDraft);
+      askRef.current?.focus();
+      return;
+    }
     setDraft(quoted.text);
     if (quoted.cut) setNote(copy.quoteReplyCut);
     askRef.current?.focus();
@@ -2720,6 +2726,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   function submitDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (waitingAskBlocked(phase)) return;
     const text = draft.trim();
     if (!text) return;
     // Typed text takes the same not-a-question routes as speech: "what?" replays, "thanks" is kept (audit D9).
@@ -2893,7 +2900,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const lastFailed = [...exchanges].reverse().find((item) => item.status === "failed");
   const rateLimitReady = issue === "rate_limited" && retryReadyAt !== null && nowMs >= retryReadyAt;
   const canRetry = Boolean(issue) && lastFailed != null && (
-    rateLimitReady || !["session_unavailable", "rate_limited", "turn_cancelled", "turn_cancel_unconfirmed", "request_conflict"].includes(issue ?? "")
+    rateLimitReady || !["session_unavailable", "rate_limited", "turn_cancelled", "turn_cancel_unconfirmed", "request_conflict", "turn_unknown"].includes(issue ?? "")
   );
 
   const handsState: "off" | "starting" | "listening" | "hearing" | "thinking" =
@@ -3225,7 +3232,15 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         <ul className={styles.chips} aria-label={copy.suggestions} data-nudge={silenceNudge ? "on" : undefined}>
           {lastAnswered.suggestions.map((item) => (
             <li key={item.unitId + item.text}>
-              <button type="button" className={`${styles.chip} ${styles.control}`} onClick={() => void ask(item.text, newId())}>
+              <button
+                type="button"
+                className={`${styles.chip} ${styles.control}`}
+                disabled={waitingAskBlocked(phase)}
+                onClick={() => {
+                  if (waitingAskBlocked(phase)) return;
+                  void ask(item.text, newId());
+                }}
+              >
                 {item.text}
               </button>
             </li>
@@ -3234,7 +3249,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       ) : null}
       {!ended && sessionId ? (
         <>
-          <VisitMemory key={sessionId} sessionId={sessionId} copy={copy} showEarlier={exchanges.length === 0 && phase === "ready"} onAsk={(question) => void ask(question, newId())} />
+          <VisitMemory
+            key={sessionId}
+            sessionId={sessionId}
+            copy={copy}
+            showEarlier={exchanges.length === 0 && phase === "ready"}
+            onAsk={(question) => {
+              if (waitingAskBlocked(phase)) return;
+              void ask(question, newId());
+            }}
+          />
           <p className={styles.notice}>{copy.keeperNotice}</p>
         </>
       ) : null}
