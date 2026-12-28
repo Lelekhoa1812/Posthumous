@@ -19,5 +19,15 @@ export function askAllowedDuringRestore(restoring: boolean): boolean {
   return restoring !== true;
 }
 
+/** Hands-free speech waits while a restore lookup is still finishing the previous question. */
+export function speechAllowedDuringRestore(restoring: boolean): boolean {
+  return restoring !== true;
+}
+
+/** A restore lookup may write only while that turn is current and the listener is still in the room. */
+export function restoreWritesAllowed(turnCurrent: boolean, roomOpen: boolean): boolean {
+  return turnCurrent === true && roomOpen === true;
+}
+
 /** A hung restore lookup must not keep the room in thinking with Stop disabled. */
 export const RESTORE_LOOKUP_MS = 4_000;

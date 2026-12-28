@@ -72,9 +72,9 @@ import { unavailableAskAgainVisible } from "@/lib/talk/unavailable-ask-again";
 import { escapeStopsTurn } from "@/lib/talk/escape-stop";
 import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { draftAfterCommittedRestore, restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
-import { pageHideCancelsTurn } from "@/lib/talk/page-hide-cancel";
+import { pageHideCancelsTurn, stopVoiceOnPageHide } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
-import { askAllowedDuringRestore, missingAnswerIssue, RESTORE_LOOKUP_MS, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
+import { askAllowedDuringRestore, missingAnswerIssue, RESTORE_LOOKUP_MS, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
 import { offlineAskBlocked, roomOfflineNotice } from "@/lib/talk/room-offline";
 import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
@@ -866,7 +866,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       // Confirm a held barge-in as soon as a live partial clearly signals a real interruption,
       // EXCEPT pure pause commands ("wait", "hold on", "khoan đã") which wait for final commit
       // so playback stays resumable if the listener only asked to pause.
-      if (held.current !== null && !isPauseCommand(partial, locale) && isDecisiveInterruption(partial, locale)) {
+      if (
+        speechAllowedDuringRestore(restoringDropRef.current) &&
+        held.current !== null &&
+        !isPauseCommand(partial, locale) &&
+        isDecisiveInterruption(partial, locale)
+      ) {
         confirmBargeIn();
       }
     },
@@ -926,6 +931,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       if (routeComplaint(text)) return;
       // 3d. "Thank you", "okay", "that's lovely": not a question. Nothing is sent and no answer is cancelled.
       if (routeAcknowledgement(text)) return;
+      // A restore lookup is still recovering the previous answer. Keep the spoken words and do not
+      // confirm a barge-in that would stop playback the lookup is about to continue.
+      if (!speechAllowedDuringRestore(restoringDropRef.current)) {
+        pendingSpokenTurnRef.current = null;
+        setDraft((current) => (current.trim() ? current : text));
+        return;
+      }
       // 4. Real question/interruption: finalise any held or locally paused turn and submit to ask().
       const sttCommitMs = monotonicMs();
       if (pendingSpokenTurnRef.current) {
@@ -982,6 +994,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       metricsRef.current.recordPrefetchAbort();
     },
     onBargeIn: () => {
+      if (!speechAllowedDuringRestore(restoringDropRef.current)) return;
       // The hold policy lives in holdAction (false-barge-in.ts): a soft hold while the answer plays, else the hard path.
       const action = holdAction({ hold: heldState(), playing: playback.current !== null, event: "possible_interruption" });
       if (action === "start_soft_hold") softBargeIn();
@@ -1082,7 +1095,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     const clipMap = clips.current;
     const originalUrlMap = originalClipUrls.current;
     const onPageHide = () => {
-      stopVoiceRef.current();
+      if (stopVoiceOnPageHide(restoringDropRef.current)) stopVoiceRef.current();
       flushMetricsRef.current();
       if (pageHideCancelsTurn(phaseRef.current)) void stopTurnRef.current();
     };
@@ -1409,6 +1422,32 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         setPlayingOriginal(null);
         setNote(copy.originalFailed);
       }
+    }
+  }
+
+  /** Point blocked, held, and paused playback at the complete committed view. */
+  function mergeAnswerIntoPlayback(requestId: string, answered: TalkAnswerView) {
+    setBlockedPlayback((prev) => (prev && prev.requestId === requestId ? { ...prev, view: answered } : prev));
+    if (held.current?.requestId === requestId) {
+      held.current.unheard = recomputeUnheardIndices(
+        answered.lines,
+        held.current.heard.cutLineIndex,
+        held.current.heard.lastFullLineIndex,
+      );
+      if (held.current.resumePcm) {
+        held.current.resumePcm.view = answered;
+      }
+    }
+    if (localPauseRef.current?.requestId === requestId) {
+      localPauseRef.current.unheard = recomputeUnheardIndices(
+        answered.lines,
+        localPauseRef.current.heard.cutLineIndex,
+        localPauseRef.current.heard.lastFullLineIndex,
+      );
+      if (localPauseRef.current.resumePcm) {
+        localPauseRef.current.resumePcm.view = answered;
+      }
+      if (localPauseRef.current.awaitingAnswer) localPauseRef.current.answer = answered;
     }
   }
 
@@ -2674,28 +2713,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       setNote((current) => answerReadyNote(current, copy.answerReady, copy.stillWorking));
       // Keep any in-flight autoplay recovery or held/paused resume pointed at the complete turn view,
       // and recompute unheard line indices across the full line list.
-      setBlockedPlayback((prev) => (prev && prev.requestId === requestId ? { ...prev, view: answered } : prev));
-      if (held.current?.requestId === requestId) {
-        held.current.unheard = recomputeUnheardIndices(
-          answered.lines,
-          held.current.heard.cutLineIndex,
-          held.current.heard.lastFullLineIndex,
-        );
-        if (held.current.resumePcm) {
-          held.current.resumePcm.view = answered;
-        }
-      }
-      if (localPauseRef.current?.requestId === requestId) {
-        localPauseRef.current.unheard = recomputeUnheardIndices(
-          answered.lines,
-          localPauseRef.current.heard.cutLineIndex,
-          localPauseRef.current.heard.lastFullLineIndex,
-        );
-        if (localPauseRef.current.resumePcm) {
-          localPauseRef.current.resumePcm.view = answered;
-        }
-        if (localPauseRef.current.awaitingAnswer) localPauseRef.current.answer = answered;
-      }
+      mergeAnswerIntoPlayback(requestId, answered);
       if (earlyVoiceStarted) {
         // Early speakable line playback (and cue settlement) was already initiated on `event: line`; `fullAnswerPromise`
         // has merged the complete answer so remaining lines play seamlessly without replaying earlier lines.
@@ -2752,12 +2770,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       setRestoringDrop(true);
       try {
         const response = await fetch(`/api/v1/talk/${sessionId}/turns/restore`, { signal: AbortSignal.timeout(RESTORE_LOOKUP_MS) });
-        if (response.ok && seq === turnSeq.current) {
+        if (response.ok && restoreWritesAllowed(seq === turnSeq.current, !closingRef.current && phaseRef.current !== "goodbye" && phaseRef.current !== "closed")) {
           const body = (await response.json().catch(() => null)) as { turns?: TalkRestoredTurn[]; restorable?: boolean } | null;
           const turns = Array.isArray(body?.turns) ? body.turns : [];
           const restoredTurn = turns.find((item) => item.requestId === requestId);
           const restored = restoredDropExchange(turns, requestId);
-          if (restored && restoredTurn && seq === turnSeq.current) {
+          if (restored && restoredTurn && restoreWritesAllowed(seq === turnSeq.current, !closingRef.current && phaseRef.current !== "goodbye" && phaseRef.current !== "closed")) {
             setExchanges((prev) => prev.map((item) => (item.requestId === requestId ? { ...item, ...restored, asked: item.asked } : item)));
             openSpokenTurnRef.current = spokenTurnAfterRestore(openSpokenTurnRef.current, requestId);
             setIssue(null);
@@ -2765,6 +2783,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             setNote((current) => answerReadyNote(current, copy.answerReady, copy.stillWorking));
             setThinkingStartedAt(null);
             setPhase("ready");
+            mergeAnswerIntoPlayback(requestId, restoredTurn.view);
             if (keepEarlyPlaybackDuringRestore(earlyVoiceStarted)) resolveFullAnswer(restoredTurn.view);
             else if (shouldPlayRestoredDrop(voiceWanted.current, earlyVoiceStarted, restoredTurn.view.safety)) {
               void playAnswer(requestId, restoredTurn.view);
@@ -2780,7 +2799,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         setRestoringDrop(false);
       }
     }
-    if (seq !== turnSeq.current) {
+    if (!restoreWritesAllowed(seq === turnSeq.current, !closingRef.current && phaseRef.current !== "goodbye" && phaseRef.current !== "closed")) {
       if (keepEarlyPlaybackDuringRestore(earlyVoiceStarted)) {
         resolveFullAnswer(null);
         stopVoice();

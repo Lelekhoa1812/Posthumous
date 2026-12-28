@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askAllowedDuringRestore, missingAnswerIssue, RESTORE_LOOKUP_MS, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
+import { askAllowedDuringRestore, missingAnswerIssue, RESTORE_LOOKUP_MS, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
 
 describe("streamDropIssue", () => {
   it("treats a drop after the server accepted the question as an unknown outcome", () => {
@@ -45,6 +45,30 @@ describe("askAllowedDuringRestore", () => {
   });
 });
 
+describe("speechAllowedDuringRestore", () => {
+  it("does not treat hands-free speech as a new question during a restore lookup", () => {
+    expect(speechAllowedDuringRestore(true)).toBe(false);
+  });
+
+  it("still accepts hands-free speech after the lookup finishes", () => {
+    expect(speechAllowedDuringRestore(false)).toBe(true);
+  });
+});
+
+describe("restoreWritesAllowed", () => {
+  it("does not write a restore result after the listener has left the room", () => {
+    expect(restoreWritesAllowed(true, false)).toBe(false);
+  });
+
+  it("does not write a restore result after the turn is no longer current", () => {
+    expect(restoreWritesAllowed(false, true)).toBe(false);
+  });
+
+  it("writes a restore result while the turn is current and the room is still open", () => {
+    expect(restoreWritesAllowed(true, true)).toBe(true);
+  });
+});
+
 describe("restore lookup deadline", () => {
   it("stops waiting for a hung restore lookup", () => {
     expect(RESTORE_LOOKUP_MS).toBeGreaterThan(0);
@@ -68,6 +92,10 @@ describe("talk room missing answer", () => {
     expect(talkRoom.includes("shouldPlayRestoredDrop")).toBe(true);
     expect(talkRoom.includes("keepEarlyPlaybackDuringRestore")).toBe(true);
     expect(talkRoom.includes("askAllowedDuringRestore")).toBe(true);
+    expect(talkRoom.includes("speechAllowedDuringRestore")).toBe(true);
+    expect(talkRoom.includes("restoreWritesAllowed")).toBe(true);
+    expect(talkRoom.includes("mergeAnswerIntoPlayback")).toBe(true);
+    expect(talkRoom.includes("stopVoiceOnPageHide")).toBe(true);
     expect(talkRoom.includes("AbortSignal.timeout(RESTORE_LOOKUP_MS)")).toBe(true);
   });
 });
