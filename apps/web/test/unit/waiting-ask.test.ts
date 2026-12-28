@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askAllowedDuringHoldWait, holdReleaseClearsWait, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, holdButtonLabel, holdReleaseClearsWait, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
 
 describe("waitingAskBlocked", () => {
   it("blocks a new typed question or suggestion while the room is waiting", () => {
@@ -256,5 +256,26 @@ describe("short wait over leftover issue", () => {
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
     expect(talkRoom.includes("thinkingNoteVisible(note, [copy.handsFreeStarting, copy.originalOpening, copy.goodbyeWaiting])")).toBe(true);
+  });
+});
+
+describe("holdButtonLabel", () => {
+  it("names the microphone wait on the hold button while hold-to-talk is still opening", () => {
+    expect(holdButtonLabel(false, true, "I'm listening…", "Getting the microphone ready…", "Hold to talk")).toBe("Getting the microphone ready…");
+  });
+
+  it("still names recording on the hold button while hold-to-talk is listening", () => {
+    expect(holdButtonLabel(true, false, "I'm listening…", "Getting the microphone ready…", "Hold to talk")).toBe("I'm listening…");
+  });
+
+  it("still invites a hold when the microphone is idle", () => {
+    expect(holdButtonLabel(false, false, "I'm listening…", "Getting the microphone ready…", "Hold to talk")).toBe("Hold to talk");
+  });
+
+  it("is used by the talk room hold button", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("holdButtonLabel(phase === \"listening\", holdMicStarting, copy.listening, copy.handsFreeStarting, copy.hold)")).toBe(true);
   });
 });

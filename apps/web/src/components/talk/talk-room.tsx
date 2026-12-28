@@ -82,7 +82,7 @@ import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
 import { composerPrimaryKind } from "@/lib/talk/composer-primary";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
-import { askAllowedDuringHoldWait, holdReleaseClearsWait, holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, lateHandsFreeTranscript, lateSpokenKeptNote, typedAskAllowed } from "@/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, holdButtonLabel, holdReleaseClearsWait, holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, lateHandsFreeTranscript, lateSpokenKeptNote, typedAskAllowed } from "@/lib/talk/waiting-ask";
 import { markEarlierConversation, mergeEarlierConversation, thisVisitAnswered, thisVisitEmpty } from "@/lib/talk/earlier-conversation";
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
@@ -3564,7 +3564,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               }
             }}
           >
-            {phase === "listening" ? copy.listening : copy.hold}
+            {holdButtonLabel(phase === "listening", holdMicStarting, copy.listening, copy.handsFreeStarting, copy.hold)}
           </button>
         </form>
       ) : null}

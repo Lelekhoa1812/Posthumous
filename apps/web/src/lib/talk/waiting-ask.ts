@@ -43,3 +43,10 @@ export function askAllowedDuringHoldWait(holdMicStarting: boolean, holdTranscrib
 export function holdReleaseClearsWait(recording: boolean, opening: boolean): boolean {
   return recording === true || opening === true;
 }
+
+/** The hold button names the microphone wait instead of inviting another hold. */
+export function holdButtonLabel(listening: boolean, opening: boolean, listeningCopy: string, openingCopy: string, holdCopy: string): string {
+  if (listening === true) return listeningCopy;
+  if (opening === true) return openingCopy;
+  return holdCopy;
+}

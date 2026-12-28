@@ -322,6 +322,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T251 | The room is busy while spoken words are still being read | T250 | DONE | ADR 0190. Red: `talkRoomBusy("ready", true)` was false. Green: web unit 851; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T252 | Keyboard hold-to-talk can still release while the microphone is opening | T251 | DONE | ADR 0191. Red: hold button disabled expression included `holdMicStarting`. Green: web unit 856; web typecheck and eslint clean. Blur before recording starts ends the in-flight hold. Not deployed (402). Browser check blocked by 402 |
 | T253 | Named short waits stay visible over a leftover issue | T252 | DONE | ADR 0192. Red: talk room did not prefer `handsFreeStarting`, `originalOpening`, or `goodbyeWaiting` over a leftover issue. Green: web unit 857; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T254 | The hold button names the microphone wait | T253 | DONE | ADR 0193. Red: `holdButtonLabel(false, true, ...)` returned “Hold to talk”. Green: web unit 861; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
