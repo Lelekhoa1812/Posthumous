@@ -13,6 +13,7 @@ export { suggestFromTitles, suggestQuestions } from "./suggest";
 export { RELEVANCE_PROMPT, checkRelevance, applyRelevance, surroundingSnippet, questionTouchesTexts, abstainRecheckWorthwhile, type RelevanceVerdict, type RelevanceResult } from "./relevance";
 export { answerEnvelope, appendNarrator, refusalEnvelope, abstainEnvelope, memorialMode } from "./envelope";
 export { EMBED_MS, runTurn, startConversation, loadApprovedStyle, ConversationUnavailable, packCommitted, readCommitted } from "./turn";
+export { withDeadline } from "./deadline";
 export type { TurnDeps, TurnInput, TurnListener, RetrieveFn, TurnDeadlines } from "./turn";
 export {
   HISTORY_TURNS,

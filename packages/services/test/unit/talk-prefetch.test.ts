@@ -464,6 +464,34 @@ describe("talk-prefetch: validation, talk gate and Invariant 8", () => {
     expect(seen?.retrieveBudgetMs).toBe(8_000);
   });
 
+  it("stops a prefetch retrieve that runs past the talk retrieve deadline", async () => {
+    vi.stubEnv("ANSWER_RETRIEVE_MS", "80");
+    configureTalkPrefetchForTests({
+      now: () => nowMs,
+      embedQuery: async () => [0.1, 0.2, 0.3],
+      retrieve: () => new Promise(() => undefined),
+      loadStyle: async () => mockStyle,
+    });
+
+    const started = Date.now();
+    await expect(
+      prefetchTalkContext(actorA, SESSION_A, {
+        text: "Who was the card for, and when was that person born?",
+        locale: "en",
+      }),
+    ).rejects.toMatchObject({ code: "conflict", message: "turn_cancelled" });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(
+      consumePrefetchedTalkContext({
+        accountId: VIEWER_A,
+        sessionId: SESSION_A,
+        policyEpoch: 3,
+        lastTurnId: null,
+        text: "Who was the card for, and when was that person born?",
+      }),
+    ).toBeNull();
+  });
+
   it("rejects test runtime injection outside Vitest or in production (Invariant 8)", () => {
     vi.stubEnv("VITEST", "");
     expect(() => configureTalkPrefetchForTests({ now: () => 0 })).toThrow(/rejected/i);

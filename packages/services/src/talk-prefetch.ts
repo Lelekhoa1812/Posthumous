@@ -12,6 +12,7 @@ import {
   priorTurnsFrom,
   retrievalText,
   retrieve,
+  withDeadline,
   type EvidencePack,
   type PriorTurn,
   type PriorTurnRow,
@@ -402,9 +403,16 @@ export async function prefetchTalkContext(
       policyEpoch: authContext.policyEpoch,
       embeddingModelId: authContext.embeddingModelId,
     };
-    return withActor(actor, (tx) =>
-      retrieveFn(tx, scope, query, embedding, retrieveOptions),
-    );
+    try {
+      return await withDeadline(talkRetrieveMs(), opts?.signal, () =>
+        withActor(actor, (tx) => retrieveFn(tx, scope, query, embedding, retrieveOptions)),
+      );
+    } catch (error) {
+      // A missed speculative retrieve is not a turn. The real question still retrieves on its own.
+      if (opts?.signal?.aborted) return null;
+      if (error instanceof Error && error.message === "deadline") return null;
+      throw error;
+    }
   })();
 
   const [pack, style] = await Promise.all([packPromise, stylePromise]);
