@@ -89,6 +89,41 @@ describe("typedAskAllowed", () => {
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
     expect(talkRoom.includes("if (draftRef.current.trim()) droppedSpokenDuringWaitRef.current = true;")).toBe(true);
   });
+
+  it("is used by the talk room so an unconfirmed goodbye still names that goodbye was not confirmed", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("closingRef.current = false;\n      setClosing(false);\n      droppedSpokenDuringWaitRef.current = false;\n      setNote(copy.goodbyeNotConfirmed);")).toBe(true);
+  });
+
+  it("is used by the talk room so a missed transcript keeps a named goodbye or original-opening wait", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("if (closingRef.current || originalOpeningRef.current) {\n      setNote(closingRef.current ? copy.goodbyeWaiting : copy.originalOpening);\n      return;\n    }\n    showTimedNote(copy.missed, MISSED_NOTE_CLEAR_MS);")).toBe(true);
+  });
+
+  it("is used by the talk room so a named wait stays on the status line while spoken words are being read", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("thinkingNoteVisible(note, [copy.originalOpening, copy.goodbyeWaiting])\n                ? note\n              : holdTranscribeVisible(holdTranscribing, phase) || handsFreeTranscribeVisible(hands.transcribing, phase)")).toBe(true);
+  });
+
+  it("is used by the talk room so original-clip fail names spoken words dropped during that opening", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("if (droppedSpokenDuringWaitRef.current) {\n      droppedSpokenDuringWaitRef.current = false;\n      setNote(copy.lateSpokenDropped);\n      return;\n    }\n    setNote(copy.originalFailed);")).toBe(true);
+  });
+
+  it("is used by the talk room so hands-free failure keeps a named goodbye or original-opening wait", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : reason === \"mic\" ? copy.handsFreeMicBlocked : copy.handsFreeFailed);")).toBe(true);
+  });
 });
 
 describe("lateHandsFreeTranscript", () => {

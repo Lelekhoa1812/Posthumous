@@ -554,6 +554,15 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     originalOpeningRef.current = opening;
     setOriginalOpening(opening);
   };
+  const nameOriginalFail = () => {
+    markOriginalOpening(false);
+    if (droppedSpokenDuringWaitRef.current) {
+      droppedSpokenDuringWaitRef.current = false;
+      setNote(copy.lateSpokenDropped);
+      return;
+    }
+    setNote(copy.originalFailed);
+  };
   const [composerWait, setComposerWait] = useState(false);
   /** Lazily initialised AudioWorklet PCM player reused across turns in this room. */
   const pcmPlayer = useRef<PcmStreamPlayer | null>(null);
@@ -716,6 +725,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   function showMissedNote() {
+    if (closingRef.current || originalOpeningRef.current) {
+      setNote(closingRef.current ? copy.goodbyeWaiting : copy.originalOpening);
+      return;
+    }
     showTimedNote(copy.missed, MISSED_NOTE_CLEAR_MS);
   }
 
@@ -1073,7 +1086,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     onFailed: (reason) => {
       // Not saved: a blocked microphone on this visit should not switch the mode off for next time.
       setHandsFreePref(false, false);
-      setNote(reason === "mic" ? copy.handsFreeMicBlocked : copy.handsFreeFailed);
+      setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : reason === "mic" ? copy.handsFreeMicBlocked : copy.handsFreeFailed);
     },
   });
 
@@ -1439,8 +1452,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           response.headers.get("x-ai-generated") !== null ||
           response.headers.get("content-credentials") !== null
         ) {
-          markOriginalOpening(false);
-          setNote(copy.originalFailed);
+          nameOriginalFail();
           return;
         }
         objectUrl = URL.createObjectURL(await response.blob());
@@ -1467,8 +1479,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         player.removeEventListener("error", onError);
         if (run === originalRun.current) {
           setPlayingOriginal(null);
-          markOriginalOpening(false);
-          setNote(copy.originalFailed);
+          nameOriginalFail();
         }
       };
       player.addEventListener("ended", onDone);
@@ -1487,8 +1498,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     } catch {
       if (run === originalRun.current) {
         setPlayingOriginal(null);
-        markOriginalOpening(false);
-        setNote(copy.originalFailed);
+        nameOriginalFail();
       }
     }
   }
@@ -2301,14 +2311,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             cancelPrefetchedPcm();
             if (playback.current === state) playback.current = null;
             setSpeaking(null);
-            setNote(copy.voiceQuota);
+            setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : copy.voiceQuota);
             return;
           }
           if (pcmOutcome.kind === "failed_after_start") {
             cancelPrefetchedPcm();
             if (playback.current === state) playback.current = null;
             setSpeaking(null);
-            setNote(copy.voiceFailed);
+            setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : copy.voiceFailed);
             return;
           }
         }
@@ -2325,7 +2335,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         if (!("url" in clip)) {
           if (playback.current === state) playback.current = null;
           setSpeaking(null);
-          setNote(clip.code === "voice_quota_exceeded" ? copy.voiceQuota : copy.voiceFailed);
+          setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : clip.code === "voice_quota_exceeded" ? copy.voiceQuota : copy.voiceFailed);
           return;
         }
         count = clip.segmentCount;
@@ -2385,10 +2395,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           setSpeaking(null);
           if (isAutoplayBlocked(error)) {
             setBlockedPlayback({ requestId, view: state.view, startPosition: position, startSegment: segment, clip });
-            setNote(autoplayCopy.note);
+            setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : autoplayCopy.note);
             return;
           }
-          setNote(copy.voiceFailed);
+          setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : copy.voiceFailed);
           return;
         }
         await ended;
@@ -2431,7 +2441,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     const blocked = blockedPlayback;
     if (!blocked) return;
     setBlockedPlayback(null);
-    setNote("");
+    setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : "");
     // Unlock the Web Audio context inside the tap gesture (handles both "suspended" and iOS "interrupted").
     const ctx = pcmAudioContext.current;
     if (ctx) {
@@ -3125,12 +3135,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     } catch {
       closingRef.current = false;
       setClosing(false);
-      if (droppedSpokenDuringWaitRef.current) {
-        droppedSpokenDuringWaitRef.current = false;
-        setNote(copy.lateSpokenDropped);
-      } else {
-        setNote(copy.goodbyeNotConfirmed);
-      }
+      droppedSpokenDuringWaitRef.current = false;
+      setNote(copy.goodbyeNotConfirmed);
     }
   }
 
@@ -3165,6 +3171,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                     : copy.thinking
             : phase === "listening"
               ? (note === copy.lateSpokenKeptListening || note === copy.lateSpokenDropped ? note : copy.listening)
+              : thinkingNoteVisible(note, [copy.originalOpening, copy.goodbyeWaiting])
+                ? note
               : holdTranscribeVisible(holdTranscribing, phase) || handsFreeTranscribeVisible(hands.transcribing, phase)
                 ? copy.handsFreeTranscribing
               : thinkingNoteVisible(note, [copy.handsFreeStarting, copy.originalOpening, copy.goodbyeWaiting])

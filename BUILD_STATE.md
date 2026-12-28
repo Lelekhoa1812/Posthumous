@@ -358,6 +358,11 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T287 | Original recording waits while goodbye is being confirmed | T286 | DONE | ADR 0224. Red: toggleOriginalClip did not return while closingRef was set. Green: web unit 918; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T288 | Hands-free toggle, copy, and quote keep a named wait | T287 | DONE | ADR 0224. Red: toggleHandsFree cleared the wait note. Green: web unit 918; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T289 | Dropped spoken words during a named wait are named after the wait | T288 | DONE | ADR 0224. Red: keep paths did not record a dropped spoken transcript. Green: web unit 918; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T290 | Unconfirmed goodbye still names that goodbye was not confirmed | T289 | DONE | ADR 0225. Red: goodbye catch wrote lateSpokenDropped in place of goodbyeNotConfirmed. Green: web unit 923; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T291 | Missed transcript keeps a named goodbye or original-opening wait | T290 | DONE | ADR 0225. Red: showMissedNote replaced the named wait. Green: web unit 923; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T292 | Named wait stays on the status line while spoken words are being read | T291 | DONE | ADR 0225. Red: transcription covered the named wait. Green: web unit 923; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T293 | Original-clip fail names spoken words dropped during that opening | T292 | DONE | ADR 0225. Red: original-fail exits wrote originalFailed without naming the drop. Green: web unit 923; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T294 | Hands-free failure and voice notes keep a named wait | T293 | DONE | ADR 0225. Red: hands-free failure replaced the named wait. Green: web unit 923; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
