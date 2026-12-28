@@ -13,3 +13,13 @@ export function typedAskAllowed(phase: string, transcribing: boolean): boolean {
 export function lateHandsFreeTranscript(phase: string): boolean {
   return phase === "thinking" || phase === "listening";
 }
+
+/** After hold-to-talk release, the status line names transcription while the words are still being read. */
+export function holdTranscribeVisible(transcribing: boolean, phase: string): boolean {
+  return transcribing === true && phase === "ready";
+}
+
+/** A hold-to-talk transcript is kept only when no later hold has started. */
+export function holdTranscriptCurrent(started: number, current: number): boolean {
+  return started === current;
+}

@@ -308,6 +308,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T237 | Hands-free transcription is not announced as memorial thinking | T236 | DONE | ADR 0176. Red: `handsFreeIndicatorLine` returned the thinking sentence before a question was sent. Green: web unit 814; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T238 | A finished answer replaces a missed-speech note with ready | T237 | DONE | ADR 0177. Red: talk room did not pass `copy.missed` into `answerReadyNote`. Green: web unit 815; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T239 | Block a second ask while hands-free is still transcribing | T238 | DONE | ADR 0178. Red: `typedAskAllowed("ready", true)` was true. Green: web unit 820; web typecheck and eslint clean. A late transcript keeps a waiting question or a hold-to-talk recording. Not deployed (402). Browser check blocked by 402 |
+| T240 | Name hold-to-talk transcription after release | T239 | DONE | ADR 0179. Red: `holdTranscribeVisible(true, "ready")` was false. Green: web unit 824; web typecheck and eslint clean. A stale transcript is ignored after a later hold starts. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

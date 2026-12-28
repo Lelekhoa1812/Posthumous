@@ -82,7 +82,7 @@ import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
 import { composerPrimaryKind } from "@/lib/talk/composer-primary";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
-import { lateHandsFreeTranscript, typedAskAllowed } from "@/lib/talk/waiting-ask";
+import { holdTranscriptCurrent, holdTranscribeVisible, lateHandsFreeTranscript, typedAskAllowed } from "@/lib/talk/waiting-ask";
 import { markEarlierConversation, mergeEarlierConversation, thisVisitAnswered, thisVisitEmpty } from "@/lib/talk/earlier-conversation";
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
@@ -538,6 +538,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const turnSeq = useRef(0);
   const sheetSeq = useRef(0);
   const holding = useRef(false);
+  const holdSeq = useRef(0);
   const discardAudio = useRef(false);
   /** One audio element for blob fallback playback. Each playback run has a number; stopping bumps it so a stale run goes quiet. */
   const audioPlayer = useRef<HTMLAudioElement | null>(null);
@@ -579,6 +580,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>("opening");
+  const [holdTranscribing, setHoldTranscribing] = useState(false);
   const [restoringDrop, setRestoringDrop] = useState(false);
   const restoringDropRef = useRef(false);
   const phaseRef = useRef<Phase>("opening");
@@ -2910,6 +2912,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   async function finishRecording(mime: string) {
+    const started = holdSeq.current;
     setMuted(false);
     const blob = new Blob(chunks.current, { type: mime || "audio/webm" });
     chunks.current = [];
@@ -2919,12 +2922,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       showMissedNote();
       return;
     }
+    setHoldTranscribing(true);
     try {
       const response = await fetch(`/api/v1/talk/${sessionId}/transcribe?locale=${locale}`, {
         method: "POST",
         headers: { "content-type": blob.type || "audio/webm" },
         body: blob,
       });
+      if (!holdTranscriptCurrent(started, holdSeq.current)) return;
       const body = (await response.json().catch(() => null)) as { text?: string } | null;
       if (!response.ok || !body?.text) {
         showMissedNote();
@@ -2933,7 +2938,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       setDraft(body.text);
       setNote(copy.checkWords);
     } catch {
+      if (!holdTranscriptCurrent(started, holdSeq.current)) return;
       showMissedNote();
+    } finally {
+      if (holdTranscriptCurrent(started, holdSeq.current)) setHoldTranscribing(false);
     }
   }
 
@@ -2969,6 +2977,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       };
       rec.start();
       recorder.current = rec;
+      holdSeq.current += 1;
+      setHoldTranscribing(false);
       setPhase("listening");
       setNote("");
       stopTimer.current = window.setTimeout(() => stopRecorder(), 60_000);
@@ -3056,6 +3066,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                     : copy.thinking
             : phase === "listening"
               ? copy.listening
+              : holdTranscribeVisible(holdTranscribing, phase)
+                ? copy.handsFreeTranscribing
               : issue === "rate_limited"
                 ? rateLimitStatus(
                     copy.errors.rate_limited,

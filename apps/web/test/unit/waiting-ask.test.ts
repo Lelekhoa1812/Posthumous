@@ -45,3 +45,30 @@ describe("lateHandsFreeTranscript", () => {
     expect(talkRoom.includes("copy.lateSpokenDropped")).toBe(true);
   });
 });
+
+describe("holdTranscribeVisible", () => {
+  it("names hold-to-talk transcription after release while the room is ready", async () => {
+    const { holdTranscribeVisible } = await import("../../src/lib/talk/waiting-ask");
+    expect(holdTranscribeVisible(true, "ready")).toBe(true);
+  });
+
+  it("does not name hold-to-talk transcription when the room is idle", async () => {
+    const { holdTranscribeVisible } = await import("../../src/lib/talk/waiting-ask");
+    expect(holdTranscribeVisible(false, "ready")).toBe(false);
+  });
+
+  it("ignores a stale hold-to-talk transcript after a later hold started", async () => {
+    const { holdTranscriptCurrent } = await import("../../src/lib/talk/waiting-ask");
+    expect(holdTranscriptCurrent(1, 2)).toBe(false);
+    expect(holdTranscriptCurrent(2, 2)).toBe(true);
+  });
+
+  it("is used by the talk room after hold-to-talk release", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("holdTranscribeVisible(holdTranscribing, phase)")).toBe(true);
+    expect(talkRoom.includes("holdTranscriptCurrent(started, holdSeq.current)")).toBe(true);
+    expect(talkRoom.includes("copy.handsFreeTranscribing")).toBe(true);
+  });
+});
