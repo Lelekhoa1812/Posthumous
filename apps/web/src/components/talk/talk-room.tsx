@@ -1445,9 +1445,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     askRef.current?.focus();
   }
 
-  /** Copies the visible words of one answered reply. Crisis wording is never copied. */
+  /** Copies the AI label and the visible words of one answered reply. Crisis wording is never copied. */
   async function copyReply(item: Exchange) {
-    const text = copyReplyText(item.lines, item.safety);
+    const text = copyReplyText(item.lines, item.safety, copy.aiTextLabel);
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);

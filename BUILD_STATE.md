@@ -167,6 +167,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T96 | A failed question shows its error beside the question | T95 | DONE | ADR 0039. Red: `failedExchangeNote` returned null for `turn_failed`. Green: web unit 628; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T97 | Mark a cited span only when it is unique in the window | T96 | DONE | ADR 0040. Red: repeated `yes.` was marked at the first match. Green: web unit 629; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T98 | Thinking barge-in uses the same cleanup as Stop | T97 | DONE | ADR 0041. Red: barge-in source slice lacked `cancelPrefetch()`. Green: web unit 629; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
+| T99 | A copied reply keeps the AI label | T98 | DONE | ADR 0042. Red: `copyReplyText` omitted the AI label. Green: web unit 630; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 
 ## Blockers (external)
 

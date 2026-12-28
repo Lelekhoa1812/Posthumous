@@ -19,4 +19,14 @@ describe("copyReplyText", () => {
     expect(copyReplyText([], "NONE")).toBeNull();
     expect(copyReplyText([{ text: "   " }], "NONE")).toBeNull();
   });
+
+  it("puts the AI label above the copied reply", () => {
+    expect(
+      copyReplyText(
+        [{ text: "She planted the lemon tree in 1995." }],
+        "NONE",
+        "AI-generated replies, made from their stories",
+      ),
+    ).toBe("AI-generated replies, made from their stories\n\nShe planted the lemon tree in 1995.");
+  });
 });
