@@ -536,7 +536,7 @@ export function composeProblems(draft: ComposedAnswer, input: ComposeInput): str
     const text = sentence.text.trim();
     if (!text) problems.add("empty");
     if (text.split(/\s+/).length > 40) problems.add("too_long");
-    if (/[*#`|<>()[\]]|\n/.test(text)) problems.add("markup");
+    if (/[*#`|<>[\]]|\n/.test(text)) problems.add("markup");
     if (META.test(text)) problems.add("meta");
     const written = sentenceLanguage(text);
     if (written && written !== input.locale) problems.add("wrong_language");
