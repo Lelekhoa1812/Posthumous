@@ -74,7 +74,7 @@ import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { draftAfterCommittedRestore, restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { pageHideCancelsTurn, stopVoiceOnPageHide } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
-import { askAllowedDuringRestore, duckAllowedDuringRestore, missingAnswerIssue, RESTORE_LOOKUP_MS, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
+import { askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeListeningDuringRestore, missingAnswerIssue, RESTORE_LOOKUP_MS, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
 import { offlineAskBlocked, roomOfflineNotice } from "@/lib/talk/room-offline";
 import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
@@ -3023,7 +3023,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         ? copy.handsFreeStarting
         : handsState === "hearing"
           ? copy.handsFreeHearing
-          : handsState === "thinking"
+          : handsState === "thinking" || !handsFreeListeningDuringRestore(restoringDrop)
             ? copy.thinking
             : copy.handsFreeListening;
 

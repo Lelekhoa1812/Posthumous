@@ -29,6 +29,11 @@ export function duckAllowedDuringRestore(restoring: boolean): boolean {
   return restoring !== true;
 }
 
+/** The hands-free indicator does not say it is listening while a restore lookup is in flight. */
+export function handsFreeListeningDuringRestore(restoring: boolean): boolean {
+  return restoring !== true;
+}
+
 /** A restore lookup may write only while that turn is current and the listener is still in the room. */
 export function restoreWritesAllowed(turnCurrent: boolean, roomOpen: boolean): boolean {
   return turnCurrent === true && roomOpen === true;

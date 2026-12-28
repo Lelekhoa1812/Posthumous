@@ -284,6 +284,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T213 | Restore success updates blocked, held, and paused playback | T212 | DONE | ADR 0153. Red: talk room did not name `mergeAnswerIntoPlayback`. Green: web unit 776; web typecheck and eslint clean. Streamed and restored answers share that merge. Not deployed (402). Browser check blocked by 402 |
 | T214 | Page hide does not stop playback during a restore lookup | T213 | DONE | ADR 0154. Red: `stopVoiceOnPageHide(true)` was true. Green: web unit 776; web typecheck and eslint clean. Metrics still flush. Not deployed (402). Browser check blocked by 402 |
 | T215 | A possible interruption does not lower playback during restore | T214 | DONE | ADR 0155. Red: `duckAllowedDuringRestore(true)` was true. Green: web unit 778; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T216 | Hands-free does not say it is listening during restore | T215 | DONE | ADR 0156. Red: `handsFreeListeningDuringRestore(true)` was true. Green: web unit 780; web typecheck and eslint clean. The indicator uses the thinking sentence. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
