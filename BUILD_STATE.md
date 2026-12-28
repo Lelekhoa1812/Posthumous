@@ -174,6 +174,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T103 | A failed question returns to the empty composer | T102 | DONE | ADR 0046. Red: `restoreFailedDraft` left the composer empty. Green: web unit 639; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T104 | Hiding the page cancels a waiting turn | T103 | DONE | ADR 0047. Red: `pageHideCancelsTurn("thinking")` was false. Green: web unit 641; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T105 | A restored reply keeps its earlier feedback rating | T104 | DONE | ADR 0048. Red: restored turn rating was undefined. Green: contracts 284; services 334; web unit 645; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
+| T106 | A returned connection says the listener can try again | T105 | DONE | ADR 0049. Red: `onlineResumeReady("network", true, "ready")` was false. Green: web unit 648; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 
 ## Blockers (external)
 

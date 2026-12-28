@@ -117,6 +117,8 @@ export type TalkCopy = {
   retry: string;
   /** Shown once a rate-limit wait has ended and Try again is available. */
   rateLimitReady: string;
+  /** Shown once a dropped connection is back and Try again is available. */
+  onlineReady: string;
   /** After Stop: send the same question again as a new turn (CX-09). */
   askAgain: string;
   startAgain: string;
@@ -220,6 +222,7 @@ const EN: TalkCopy = {
   openFailed: "The room could not open.",
   retry: "Try again",
   rateLimitReady: "You can ask again.",
+  onlineReady: "The connection is back. You can try again.",
   askAgain: "Ask that again",
   startAgain: "Start again",
   sheetLoading: "Opening their story…",
@@ -339,6 +342,7 @@ const VI: TalkCopy = {
   openFailed: "Chưa mở được phòng.",
   retry: "Thử lại",
   rateLimitReady: "Bạn có thể hỏi lại.",
+  onlineReady: "Kết nối đã trở lại. Bạn có thể thử lại.",
   askAgain: "Hỏi lại câu đó",
   startAgain: "Bắt đầu lại",
   sheetLoading: "Đang mở câu chuyện…",

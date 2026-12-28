@@ -72,6 +72,7 @@ import { escapeStopsTurn } from "@/lib/talk/escape-stop";
 import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { pageHideCancelsTurn } from "@/lib/talk/page-hide-cancel";
+import { onlineResumeReady } from "@/lib/talk/online-resume";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
@@ -569,6 +570,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const [draft, setDraft] = useState("");
   const [issue, setIssue] = useState<string | null>(null);
   const [retryReadyAt, setRetryReadyAt] = useState<number | null>(null);
+  const [online, setOnline] = useState(true);
   const [thinkingStartedAt, setThinkingStartedAt] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [closedCode, setClosedCode] = useState<string | null>(null);
@@ -1136,6 +1138,17 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [retryReadyAt]);
+
+  useEffect(() => {
+    const sync = () => setOnline(navigator.onLine);
+    sync();
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    return () => {
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+    };
+  }, []);
 
   useEffect(() => {
     if (phase !== "thinking" || thinkingStartedAt === null) return;
@@ -2918,9 +2931,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                     copy.rateLimitReady,
                     retryReadyAt === null ? 0 : retryWaitRemainingSeconds(retryReadyAt, nowMs),
                   )
-                : issue
-                  ? (copy.errors[issue] ?? copy.paused)
-                  : note;
+                : onlineResumeReady(issue, online, phase)
+                  ? copy.onlineReady
+                  : issue
+                    ? (copy.errors[issue] ?? copy.paused)
+                    : note;
   const thinkingElapsed =
     phase === "thinking" && waitElapsedVisible(display, copy.thinking, copy.answering)
       ? thinkingElapsedLabel(thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))
