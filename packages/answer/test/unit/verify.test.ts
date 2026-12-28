@@ -339,7 +339,7 @@ describe("quote-boundary and multi-sentence guards", () => {
   });
 
   it("includes planner rules for unrelated disclaimers and shorter sentences, plus targeted repair hints", () => {
-    expect(PLANNER_PROMPT.version).toBe("31");
+    expect(PLANNER_PROMPT.version).toBe("32");
     expect(PLANNER_PROMPT.text).toContain("copy that distinguishing sentence");
     expect(PLANNER_PROMPT.text).toContain("only a short form");
     expect(PLANNER_PROMPT.text).toContain("not just the short form");
@@ -364,6 +364,7 @@ describe("quote-boundary and multi-sentence guards", () => {
     expect(PLANNER_PROMPT.text).toContain("under 30 words");
     expect(PLANNER_PROMPT.text).toContain("explicitly names the person");
     expect(PLANNER_PROMPT.text).toContain("Copy that line when the question asks who was at that meal");
+    expect(PLANNER_PROMPT.text).toContain("what someone brought to a meal");
     expect(PLANNER_PROMPT.text).not.toContain("leave it out when the first sentence already names the person or fact asked");
     expect(PLANNER_PROMPT.text).toContain("A yes-or-no question about whether one event came before another");
     const pk = pack([unit({ unitId: "u1", text: "I didn't think that was funny at all." })]);
@@ -380,6 +381,8 @@ describe("quote-boundary and multi-sentence guards", () => {
     const unrelatedRepair = plannerUserText("Con trai me sinh ngay nao?", pk, [{ id: "p1", failures: ["RELEVANCE_UNRELATED"] }]);
     expect(unrelatedRepair).toContain("when a named person or a relative was born");
     expect(unrelatedRepair).toContain("where a letter was written");
+    expect(unrelatedRepair).toContain("what someone brought to a meal");
+    expect(recheck).toContain("what someone brought to a meal");
     expect(recheck).toContain("where a letter was written");
     expect(recheck).toContain("who wrote");
     const stanceRepair = plannerUserText("So you were pleased, yes?", pk, [{ id: "p1", failures: ["RELEVANCE_PARTIAL_STANCE"] }]);
