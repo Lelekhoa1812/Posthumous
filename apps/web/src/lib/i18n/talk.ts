@@ -81,6 +81,7 @@ export type TalkCopy = {
   copyReplyFailed: string;
   /** Puts one answered reply into the composer as a quote. Crisis wording is never offered. */
   quoteReply: string;
+  quoteReplyCut: string;
   /** "A conversation with {name}" file heading; `{name}` is replaced. */
   savedTitle: string;
   savedYou: string;
@@ -183,6 +184,7 @@ const EN: TalkCopy = {
   copyReplyDone: "Reply copied.",
   copyReplyFailed: "That reply could not be copied. You can still select the words.",
   quoteReply: "Quote reply",
+  quoteReplyCut: "The quote was cut to fit the question box. Copy reply still has the full words.",
   savedTitle: "A conversation with {name}",
   savedYou: "You",
   savedReply: "Reply",
@@ -297,6 +299,7 @@ const VI: TalkCopy = {
   copyReplyDone: "Đã sao chép câu trả lời.",
   copyReplyFailed: "Chưa sao chép được. Bạn vẫn có thể chọn lời để sao chép.",
   quoteReply: "Trích câu trả lời",
+  quoteReplyCut: "Đoạn trích đã bị cắt cho vừa ô hỏi. Sao chép câu trả lời vẫn giữ đủ lời.",
   savedTitle: "Cuộc trò chuyện với {name}",
   savedYou: "Bạn",
   savedReply: "Trả lời",

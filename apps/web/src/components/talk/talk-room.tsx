@@ -60,7 +60,7 @@ import { cancelConfirmed } from "@/lib/talk/cancel-confirmed";
 import { shouldFollowTranscript } from "@/lib/talk/follow-transcript";
 import { splitCitedExcerpt } from "@/lib/talk/cited-excerpt";
 import { copyReplyText } from "@/lib/talk/copy-reply";
-import { quoteReplyDraft } from "@/lib/talk/quote-reply";
+import { quoteReplyDraft, quoteReplyForComposer } from "@/lib/talk/quote-reply";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -1428,9 +1428,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   /** Puts one answered reply into the composer as a quote the listener can edit into a follow-up. */
   function quoteReply(item: Exchange) {
-    const text = quoteReplyDraft(item.lines, item.safety);
-    if (!text) return;
-    setDraft(text.slice(0, 500));
+    const quoted = quoteReplyForComposer(item.lines, item.safety);
+    if (!quoted) return;
+    setDraft(quoted.text);
+    if (quoted.cut) setNote(copy.quoteReplyCut);
     askRef.current?.focus();
   }
 

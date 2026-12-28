@@ -152,6 +152,8 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T81 | Talk room: an answered non-crisis reply can be copied | T80 | DONE | ADR 0025. `copy-reply.ts`; web unit 589; eslint and tsc clean; render-safety scan 0 high. Not deployed (402). No answer-pipeline change |
 | T82 | Talk room: an answered non-crisis reply can be quoted into the composer as a follow-up draft | T81 | DONE | ADR 0026. `quote-reply.ts`; web unit 592; eslint and tsc clean; render-safety scan 0 high. Not deployed (402). No answer-pipeline change |
 | T83 | Retry the relevance judge once when the first check returns no verdict; fail-closed stays if the retry also misses | T82 | DONE | ADR 0027. Red: `relevanceCalls` expected 2, received 1. Green: answer unit 1102; `@posthumous/answer` typecheck clean. Fail-closed, empty `states`, and `unverified_order` unchanged. Not deployed (402). Side-by-side VI eval still required before deploy |
+| T84 | Eval Redis lease opt-in reads the passed env, so a unit test without UPSTASH keys throws even when the host process has them | T83 | DONE | `memory-lease.ts`; evaluation unit 149. The previous test failed on this machine because `LeaseStore.fromEnv` read process.env |
+| T85 | Quote reply leaves a blank line for the follow-up and says when the draft was cut to 500 characters | T84 | DONE | ADR 0028. Red: `quoteReplyForComposer` returned null. Green: web unit 595; eslint and tsc clean; render-safety scan 0 high. Not deployed (402). No answer-pipeline change |
 
 ## Blockers (external)
 

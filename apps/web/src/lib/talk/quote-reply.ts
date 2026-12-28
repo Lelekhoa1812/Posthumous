@@ -9,3 +9,16 @@ export function quoteReplyDraft(lines: readonly { text: string }[], safety: stri
     .map((line) => (line.length > 0 ? `> ${line}` : ">"))
     .join("\n");
 }
+
+/** Quote plus a blank line for the follow-up. Cuts to the composer limit and says so. */
+export function quoteReplyForComposer(
+  lines: readonly { text: string }[],
+  safety: string,
+  max = 500,
+): { text: string; cut: boolean } | null {
+  const quoted = quoteReplyDraft(lines, safety);
+  if (!quoted) return null;
+  const ready = `${quoted}\n\n`;
+  if (ready.length <= max) return { text: ready, cut: false };
+  return { text: quoted.slice(0, max), cut: true };
+}
