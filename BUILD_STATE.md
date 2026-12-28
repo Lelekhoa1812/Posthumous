@@ -188,6 +188,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T117 | Enter and suggestions do not stop a waiting question | T116 | DONE | ADR 0060. Red: waitingAskBlocked was false while thinking. Green: web unit 653. Not deployed (402) |
 | T118 | Quote reply keeps a follow-up already in the composer | T117 | DONE | ADR 0061. Red: quote replaced a typed draft. Green: web unit 653. Not deployed (402) |
 | T119 | Ask again after an unknown outcome uses a new request id | T118 | DONE | ADR 0062. Red: Ask again was hidden after turn_unknown. Green: web unit 653. Not deployed (402) |
+| T120 | A talk session stays alive while asking, and earlier lines stay on screen | T119 | DONE | ADR 0063. Owner chose slide-and-keep. Red: expiry did not slide; earlier lines were dropped. Green: runtime and web unit. Not deployed (402) |
 
 ## Blockers (external)
 

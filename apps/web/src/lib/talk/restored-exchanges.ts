@@ -15,6 +15,8 @@ export type Exchange = {
   originalClip?: TalkOriginalClip;
   /** The listener's earlier rating, restored with the turn. */
   rating?: "HELPFUL" | "NOT_RIGHT";
+  /** Lines kept on screen from a conversation that has already ended. */
+  earlier?: boolean;
 };
 
 /**

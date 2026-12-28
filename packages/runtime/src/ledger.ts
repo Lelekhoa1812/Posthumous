@@ -8,6 +8,9 @@
 import { sql, type Tx } from "@posthumous/db";
 import { canonicalJson, hashJson } from "./canonical";
 import type { Lease, LeaseStore } from "./lease";
+import { slideSessionExpiry } from "./session-slide";
+
+const SESSION_SLIDE_MINUTES = 30;
 
 export type Run = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
 
@@ -65,6 +68,11 @@ export async function acceptTurn(tx: Tx, input: { sessionId: string; requestId: 
     return { turn: existing, replay: true as const };
   }
   if (session.state !== "ACTIVE" || session.expires_at.getTime() <= Date.now()) throw new SessionUnavailable(`session ${session.state.toLowerCase()}`);
+  await tx
+    .updateTable("sessions")
+    .set({ expires_at: slideSessionExpiry(Date.now(), SESSION_SLIDE_MINUTES) })
+    .where("id", "=", session.id)
+    .execute();
 
   const { next } = await tx.selectFrom("turns").select(sql<number>`coalesce(max(seq), 0) + 1`.as("next"))
     .where("session_id", "=", input.sessionId).executeTakeFirstOrThrow();

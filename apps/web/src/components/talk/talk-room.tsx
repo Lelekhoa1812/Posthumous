@@ -75,6 +75,7 @@ import { pageHideCancelsTurn } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
 import { waitingAskBlocked } from "@/lib/talk/waiting-ask";
+import { markEarlierConversation, mergeEarlierConversation } from "@/lib/talk/earlier-conversation";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -568,6 +569,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const phaseRef = useRef<Phase>("opening");
   phaseRef.current = phase;
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
+  const earlierConversation = useRef<Exchange[]>([]);
   const [draft, setDraft] = useState("");
   const [issue, setIssue] = useState<string | null>(null);
   const [retryReadyAt, setRetryReadyAt] = useState<number | null>(null);
@@ -1041,7 +1043,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         setSessionId(body.sessionId);
         setVoiceAvailable(body.voiceAvailable === true);
         // The committed turns of a reused session, so a reload shows the conversation so far. They are not played.
-        setExchanges(exchangesFromRestored(Array.isArray(body.turns) ? body.turns : []));
+        setExchanges(mergeEarlierConversation(earlierConversation.current, exchangesFromRestored(Array.isArray(body.turns) ? body.turns : [])));
         setStarters(Array.isArray(body.starters) ? body.starters.slice(0, 3) : []);
         setPhase("ready");
       } catch {
@@ -2769,6 +2771,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     pendingSpokenTurnRef.current = null;
     turnMetricsRef.current.clear();
     metricsRef.current.reset();
+    if (exchanges.length > 0) earlierConversation.current = markEarlierConversation(exchanges);
     setSessionId(null);
     setAttempt((value) => value + 1);
   }
@@ -2990,7 +2993,15 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               <ul className={styles.chips} aria-label={copy.suggestions}>
                 {starters.map((item) => (
                   <li key={item.unitId + item.text}>
-                    <button type="button" className={`${styles.chip} ${styles.control}`} onClick={() => void ask(item.text, newId())}>
+                    <button
+                      type="button"
+                      className={`${styles.chip} ${styles.control}`}
+                      disabled={waitingAskBlocked(phase)}
+                      onClick={() => {
+                        if (waitingAskBlocked(phase)) return;
+                        void ask(item.text, newId());
+                      }}
+                    >
                       {item.text}
                     </button>
                   </li>
@@ -2999,8 +3010,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             ) : null}
           </div>
         ) : null}
-        {exchanges.map((item) => (
-          <div className={styles.exchange} key={item.requestId}>
+        {exchanges.map((item, index) => (
+          <div className={styles.exchange} key={`${item.earlier ? "earlier" : "now"}-${item.requestId}`}>
+            {index > 0 && exchanges[index - 1]?.earlier && !item.earlier ? (
+              <p className={styles.notice}>{copy.newConversation}</p>
+            ) : null}
             <p className={styles.asked}>{item.asked}</p>
             {item.status === "failed" && isStoppedExchange(item.code) ? (
               <span className={styles.interrupted}>{copy.stopped}</span>
@@ -3067,12 +3081,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             voiceAvailable &&
             !ended &&
             speaking?.requestId !== item.requestId &&
-            item.lines.some((line) => line.voice === "SPEAK") ? (
+            item.lines.some((line) => line.voice === "SPEAK") &&
+            !item.earlier ? (
               <button type="button" className={`${styles.voiceToggle} ${styles.control}`} onClick={() => hearAgain(item)}>
                 {copy.hearAgain}
               </button>
             ) : null}
-            {item.status === "answered" && item.safety !== "CRISIS" && sessionId ? (
+            {item.status === "answered" && item.safety !== "CRISIS" && sessionId && !item.earlier ? (
               <TurnFeedback sessionId={sessionId} requestId={item.requestId} copy={copy} rating={item.rating} />
             ) : null}
             {item.status === "answered" && item.safety === "CRISIS" ? (
@@ -3088,6 +3103,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             ) : null}
           </div>
         ))}
+        {exchanges.length > 0 && exchanges.every((item) => item.earlier) ? (
+          <p className={styles.notice}>{copy.newConversation}</p>
+        ) : null}
         <div ref={transcriptEndRef} />
       </div>
       {jumpToLatestVisible(followingTranscript, exchanges.length) ? (

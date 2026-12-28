@@ -123,6 +123,7 @@ export type TalkCopy = {
   /** After Stop: send the same question again as a new turn (CX-09). */
   askAgain: string;
   startAgain: string;
+  newConversation: string;
   sheetLoading: string;
   sheetError: string;
   storyHidden: string;
@@ -227,6 +228,7 @@ const EN: TalkCopy = {
   onlineReady: "The connection is back. You can try again.",
   askAgain: "Ask that again",
   startAgain: "Start again",
+  newConversation: "New conversation",
   sheetLoading: "Opening their story…",
   sheetError: "That story could not open. Try again.",
   storyHidden: "That story is not open to you.",
@@ -348,6 +350,7 @@ const VI: TalkCopy = {
   onlineReady: "Kết nối đã trở lại. Bạn có thể thử lại.",
   askAgain: "Hỏi lại câu đó",
   startAgain: "Bắt đầu lại",
+  newConversation: "Cuộc trò chuyện mới",
   sheetLoading: "Đang mở câu chuyện…",
   sheetError: "Chưa mở được câu chuyện đó. Hãy thử lại.",
   storyHidden: "Câu chuyện đó chưa mở cho bạn.",
