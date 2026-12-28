@@ -61,8 +61,9 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - Speed budgets now ignore machine load: classify uses CPU time, and router abort waits use 500 ms (ADR 0057, T114).
 - A semicolon still joins a two-part question for the second hop (ADR 0058, T115).
 - An extra unknown line does not drop a passing narrator when the quotes already answered the question (ADR 0059, T116).
+- Enter and suggestions no longer stop a waiting question (ADR 0060, T117). Quote reply keeps a typed follow-up (ADR 0061, T118). Ask again after `turn_unknown` uses a new request id (ADR 0062, T119).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
-- Commits through T115 (`c56f80e`) are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
+- Commits through T116 (`df0f20e`) are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
 - Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 and T107 to T116 are answer-pipeline changes and need their own side-by-side run against live `433e387` after pair55 finishes.
 
 **Git/environment**
