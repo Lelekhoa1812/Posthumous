@@ -85,7 +85,7 @@ import { markEarlierConversation, mergeEarlierConversation, thisVisitAnswered, t
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
 import { askDifferentlyDraft, askDifferentlyVisible } from "@/lib/talk/ask-differently";
-import { citationSheetErrorVisible, citationSheetText, citationStoryOpenable } from "@/lib/talk/citation-story";
+import { citationSheetErrorVisible, citationSheetStatus, citationSheetText, citationSheetTitle, citationStoryOpenable } from "@/lib/talk/citation-story";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -3478,7 +3478,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           setSheetStoryOpen(false);
         }}
       >
-        <h2 id={storyTitleId}>{sheet?.label ?? copy.fromStories}</h2>
+        <h2 id={storyTitleId}>{citationSheetTitle(sheet?.label, sheetSource?.label, copy.fromStories, copy.fromStory)}</h2>
         {sheet?.date ? <p className={styles.date}>{sheet.date}</p> : null}
         <p className={styles.excerpt}>
           {citationSheetText(sheet, sheetStoryOpen)
@@ -3494,13 +3494,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                   </>
                 );
               })()
-            : sheetNote}
+            : null}
         </p>
-        {citationSheetErrorVisible(Boolean(citationSheetText(sheet, sheetStoryOpen)), sheetNote) ? (
-          <p className={styles.notice} role="status">
-            {sheetNote}
-          </p>
-        ) : null}
+        <p className={styles.notice} role="status">
+          {citationSheetStatus(Boolean(citationSheetText(sheet, sheetStoryOpen)), sheetNote)}
+        </p>
         {citationStoryOpenable(sheet?.storyId) && !sheetStoryOpen ? (
           <button
             type="button"

@@ -2,7 +2,14 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { talkCopy } from "../../src/lib/i18n/talk";
-import { citationSheetErrorVisible, citationSheetText, citationStoryOpenable, citationStoryText } from "../../src/lib/talk/citation-story";
+import {
+  citationSheetErrorVisible,
+  citationSheetText,
+  citationSheetStatus,
+  citationSheetTitle,
+  citationStoryOpenable,
+  citationStoryText,
+} from "../../src/lib/talk/citation-story";
 import { splitCitedExcerpt } from "../../src/lib/talk/cited-excerpt";
 
 const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
@@ -75,6 +82,16 @@ describe("citation sheet story open", () => {
     const firstOpen = talkRoom.slice(talkRoom.indexOf("async function openSource"), talkRoom.indexOf("async function openSource") + 400);
     expect(firstOpen.includes("setSheetNote(copy.sheetOpening)")).toBe(true);
     expect(firstOpen.includes("setSheetNote(copy.sheetLoading)")).toBe(false);
+    expect(talkRoom.includes("citationSheetStatus")).toBe(true);
+    expect(talkRoom.includes("citationSheetTitle")).toBe(true);
+  });
+
+  it("uses the citation story label on the dialog title while the passage is opening", () => {
+    expect(citationSheetTitle(undefined, "Garden letter", "From their stories", (label) => `From ${label}`)).toBe("From Garden letter");
+  });
+
+  it("announces first-open loading in the sheet status", () => {
+    expect(citationSheetStatus(false, "Opening this passage…")).toBe("Opening this passage…");
   });
 
   it("names the cited passage when that passage cannot open", () => {

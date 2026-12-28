@@ -272,6 +272,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T201 | Keep copy, quote, and save for verified lines after an unknown drop | T200 | DONE | ADR 0141. Red: `stoppedReplyActionsOpen("failed", "turn_unknown", "NONE")` was false. Green: web unit 749; web typecheck clean. Crisis wording stays closed. Not deployed (402). Browser check blocked by 402 |
 | T202 | Keep Stop from cancelling a restore lookup after a dropped answer | T201 | DONE | ADR 0142. Red: `stopAllowedDuringRestore(true)` was true. Green: web unit 751; web typecheck clean. Stop, Escape, and page hide wait until the lookup finishes. Not deployed (402). Browser check blocked by 402 |
 | T203 | Name an ended conversation when a drop restore can no longer read the session | T202 | DONE | ADR 0143. Red: `dropRestoreIssue(false, false)` was `turn_unknown`, and an expired session still reported restorable. Green: web unit 754; services unit 340; services and web typecheck clean. An uncommitted drop on an open session stays unknown. Not deployed (402). Browser check blocked by 402 |
+| T204 | Announce first citation open loading in a status region | T203 | DONE | ADR 0144. Red: the dialog title ignored the citation label already on the line, and first-open loading was not in the sheet status. Green: web unit 756; web typecheck clean. Citation containment is unchanged. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

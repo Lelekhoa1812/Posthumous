@@ -25,3 +25,24 @@ export function citationSheetText(
   if (storyOpen && sheet?.storyText) return sheet.storyText;
   return sheet?.excerpt ?? "";
 }
+
+const GENERIC_SHEET_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
+
+/** Loading and error notes for the citation sheet status region. */
+export function citationSheetStatus(hasText: boolean, note: string): string {
+  if (!note) return "";
+  if (!hasText) return note;
+  return citationSheetErrorVisible(hasText, note) ? note : "";
+}
+
+/** The dialog title uses the opened story label, or the citation label already on the line. */
+export function citationSheetTitle(
+  sheetLabel: string | null | undefined,
+  sourceLabel: string | null | undefined,
+  fromStories: string,
+  fromStory: (label: string) => string,
+): string {
+  const label = sheetLabel || sourceLabel || "";
+  if (!label || GENERIC_SHEET_LABELS.has(label)) return fromStories;
+  return fromStory(label);
+}
