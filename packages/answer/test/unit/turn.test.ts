@@ -70,7 +70,7 @@ const MEDIUM_PROFILE: StyleProfile = {
   evidenceManifestSha256: "ab".repeat(32),
 };
 
-function makeFakeDbRun(personaVersionId: string | null = null, historyRows: unknown[] = []): TurnDeps["run"] {
+function makeFakeDbRun(personaVersionId: string | null = null, historyRows: unknown[] = [], subjectName: string | null = null): TurnDeps["run"] {
   const sessionRow = {
     id: SESSION_ID,
     workspace_id: WORKSPACE_ID,
@@ -103,6 +103,7 @@ function makeFakeDbRun(personaVersionId: string | null = null, historyRows: unkn
       executeTakeFirst: async () => {
         if (table === "sessions") return sessionRow;
         if (table === "snapshots") return snapshotRow;
+        if (table === "subjects" && subjectName) return { display_name: subjectName };
         return undefined;
       },
     };
@@ -373,6 +374,18 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
       { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-poll", text: "What was the first cat called?", locale: "en" },
     );
     expect(most).toBe(1);
+  });
+
+  it("does not replace the answer to a question that names another person and asks about a birth", async () => {
+    const evidence = pack([unit({ unitId: "born", text: "I was born in Hu\u1ebf, and my son was born in Melbourne." })]);
+    const deps = {
+      ...makeDeps({ router: makeSpyRouter([]).router, evidence }),
+      run: makeFakeDbRun(null, [], "Mai Linh"),
+      plan: async () => ({ plan: null, provider: "nim", model: "test-model" }),
+    };
+    const result = await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-other-person", text: "Where was Mai Linh born, and where was her son Minh born?", locale: "en" });
+    // Whatever the pipeline itself says (here: the search failed) must reach the listener unchanged.
+    expect(result.envelope.utterances.map((u) => u.text).join(" ")).toContain("could not be searched just now");
   });
 
   it("says the stories could not be searched, not that they say nothing, when no plan comes back", async () => {

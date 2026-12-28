@@ -899,7 +899,6 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       const merge = continuationMergeRate();
       if (Number.isFinite(merge.mergeRate) && merge.totalDecisions % 5 === 0) {
         // Logged so the adaptive patience window can be tuned from the listener's actual resumed pauses.
-        // eslint-disable-next-line no-console
         console.log("[talk] continuation merge rate", merge);
       }
       if (decision.merge === true && open) {
