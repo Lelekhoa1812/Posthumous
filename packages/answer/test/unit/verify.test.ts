@@ -389,6 +389,8 @@ describe("quote-boundary and multi-sentence guards", () => {
     expect(unrelatedRepair).toContain("where a letter was written");
     expect(unrelatedRepair).toContain("what someone brought to a meal");
     expect(unrelatedRepair).toContain("where someone lived or stayed");
+    expect(unrelatedRepair).toContain("dates the death");
+    expect(unrelatedRepair).toContain("dates the trip");
     expect(recheck).toContain("where someone lived or stayed");
     expect(recheck).toContain("what someone brought to a meal");
     expect(recheck).toContain("dates the death");
