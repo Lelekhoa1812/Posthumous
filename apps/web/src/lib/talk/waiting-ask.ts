@@ -55,3 +55,8 @@ export function holdButtonLabel(listening: boolean, opening: boolean, listeningC
 export function leftoverStopIssue(issue: string | null): boolean {
   return issue === "turn_cancelled" || issue === "turn_cancel_unconfirmed";
 }
+
+/** A current listener-action note may cover a leftover stop. A network drop stays the needed sentence. */
+export function currentNoteOverLeftoverStop(note: string, issue: string | null, currentNotes: readonly string[]): boolean {
+  return leftoverStopIssue(issue) && currentNotes.includes(note);
+}

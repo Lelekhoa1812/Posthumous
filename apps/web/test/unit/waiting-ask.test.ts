@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askAllowedDuringHoldWait, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, currentNoteOverLeftoverStop, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
 
 describe("waitingAskBlocked", () => {
   it("blocks a new typed question or suggestion while the room is waiting", () => {
@@ -255,7 +255,7 @@ describe("short wait over leftover issue", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("thinkingNoteVisible(note, [copy.handsFreeStarting, copy.originalOpening, copy.goodbyeWaiting, copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed])")).toBe(true);
+    expect(talkRoom.includes("thinkingNoteVisible(note, [copy.handsFreeStarting, copy.originalOpening, copy.goodbyeWaiting])")).toBe(true);
   });
 });
 
@@ -298,6 +298,23 @@ describe("leftoverStopIssue", () => {
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
     expect(talkRoom.includes("if (leftoverStopIssue(issue)) setIssue(null);")).toBe(true);
-    expect(talkRoom.includes("copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed")).toBe(true);
+    expect(talkRoom.includes("currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed])")).toBe(true);
+  });
+});
+
+describe("currentNoteOverLeftoverStop", () => {
+  it("does not hide a network drop behind a check-words note", () => {
+    expect(currentNoteOverLeftoverStop("Check the words, then send.", "network", ["Check the words, then send."])).toBe(false);
+  });
+
+  it("keeps a check-words note over a leftover stop", () => {
+    expect(currentNoteOverLeftoverStop("Check the words, then send.", "turn_cancelled", ["Check the words, then send."])).toBe(true);
+  });
+
+  it("is used by the talk room so a current note covers only a leftover stop", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed])")).toBe(true);
   });
 });

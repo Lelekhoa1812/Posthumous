@@ -82,7 +82,7 @@ import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
 import { composerPrimaryKind } from "@/lib/talk/composer-primary";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
-import { askAllowedDuringHoldWait, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, lateHandsFreeTranscript, lateSpokenKeptNote, typedAskAllowed } from "@/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, currentNoteOverLeftoverStop, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, lateHandsFreeTranscript, lateSpokenKeptNote, typedAskAllowed } from "@/lib/talk/waiting-ask";
 import { markEarlierConversation, mergeEarlierConversation, thisVisitAnswered, thisVisitEmpty } from "@/lib/talk/earlier-conversation";
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
@@ -3102,7 +3102,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               ? (note === copy.lateSpokenKeptListening || note === copy.lateSpokenDropped ? note : copy.listening)
               : holdTranscribeVisible(holdTranscribing, phase)
                 ? copy.handsFreeTranscribing
-              : thinkingNoteVisible(note, [copy.handsFreeStarting, copy.originalOpening, copy.goodbyeWaiting, copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed])
+              : thinkingNoteVisible(note, [copy.handsFreeStarting, copy.originalOpening, copy.goodbyeWaiting])
+                ? note
+              : currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed])
                 ? note
               : issue === "rate_limited"
                 ? rateLimitStatus(
