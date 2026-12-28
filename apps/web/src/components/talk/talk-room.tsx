@@ -65,6 +65,7 @@ import { quoteReplyDraft, quoteReplyForComposer, quoteReplyMayReplace } from "@/
 import { COMPOSER_MAX, composerCountVisible, composerRemaining } from "@/lib/talk/composer-count";
 import { talkRoomBusy } from "@/lib/talk/room-busy";
 import { answerReadyNote } from "@/lib/talk/answer-ready";
+import { thinkingNoteVisible } from "@/lib/talk/thinking-note";
 import { hearAgainVisible, isStoppedExchange, stopWaitingExchange, stoppedReplyActionsOpen } from "@/lib/talk/stop-waiting";
 import { jumpToLatestVisible } from "@/lib/talk/jump-to-latest";
 import { askAgainVisible } from "@/lib/talk/ask-again";
@@ -2789,7 +2790,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             openSpokenTurnRef.current = spokenTurnAfterRestore(openSpokenTurnRef.current, requestId);
             setIssue(null);
             setDraft((current) => draftAfterCommittedRestore(current));
-            setNote((current) => answerReadyNote(current, copy.answerReady, copy.stillWorking));
+            setNote((current) => answerReadyNote(current, copy.answerReady, copy.stillWorking, [copy.keptDuringRestore, copy.droppedDuringRestore]));
             setThinkingStartedAt(null);
             setPhase("ready");
             mergeAnswerIntoPlayback(requestId, restoredTurn.view);
@@ -3046,7 +3047,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             ? copy.opening
             : phase === "thinking"
               ? // A note said in answer to the listener shows while the answer is prepared (audit D1).
-                note === copy.stillWorking || note === copy.holdingAnswer || note === copy.misheard || note === copy.acknowledged || note === copy.keptDuringRestore || note === copy.droppedDuringRestore
+                thinkingNoteVisible(note, [copy.stillWorking, copy.holdingAnswer, copy.misheard, copy.acknowledged, copy.keptDuringRestore, copy.droppedDuringRestore, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut])
                 ? note
                 : restoreStatusVisible(restoringDrop)
                   ? copy.recoveringAnswer
@@ -3067,7 +3068,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                     ? (copy.errors[issue] ?? copy.paused)
                     : note;
   const thinkingElapsed =
-    phase === "thinking" && waitElapsedVisible(display, copy.thinking, copy.answering, copy.recoveringAnswer)
+    phase === "thinking" && waitElapsedVisible(display, copy.thinking, copy.answering, copy.recoveringAnswer, [copy.keptDuringRestore, copy.droppedDuringRestore])
       ? thinkingElapsedLabel(thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))
       : null;
   const rateLimitWait =

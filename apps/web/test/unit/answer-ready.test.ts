@@ -17,4 +17,15 @@ describe("answerReadyNote", () => {
       "The quote was cut.",
     );
   });
+
+  it("replaces a restore-speech note once the restored answer is here", () => {
+    expect(
+      answerReadyNote(
+        "Your words are in the composer. The previous answer is still being recovered.",
+        "The answer is ready.",
+        "Still finding that…",
+        ["Your words are in the composer. The previous answer is still being recovered."],
+      ),
+    ).toBe("The answer is ready.");
+  });
 });

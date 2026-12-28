@@ -187,6 +187,9 @@ describe("talk room missing answer", () => {
     expect(talkRoom.includes("copy.recoveringAnswer")).toBe(true);
     expect(talkRoom.includes("handsFreeRestoreLine")).toBe(true);
     expect(talkRoom.includes("prefetchAllowedDuringRestore")).toBe(true);
+    expect(talkRoom.includes("copy.keptDuringRestore, copy.droppedDuringRestore")).toBe(true);
+    expect(talkRoom.includes("thinkingNoteVisible")).toBe(true);
+    expect(talkRoom.includes("copy.copyReplyDone")).toBe(true);
     expect(talkRoom.includes("cancelPrefetch()")).toBe(true);
     expect(talkRoom.includes("AbortSignal.timeout(RESTORE_LOOKUP_MS)")).toBe(true);
   });

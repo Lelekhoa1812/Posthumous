@@ -21,4 +21,9 @@ describe("waitElapsedVisible", () => {
   it("keeps elapsed seconds visible while a dropped answer is being recovered", () => {
     expect(waitElapsedVisible(recovering, thinking, answering, recovering)).toBe(true);
   });
+
+  it("keeps elapsed seconds visible while restore speech notes are showing", () => {
+    const kept = "Your words are in the composer. The previous answer is still being recovered.";
+    expect(waitElapsedVisible(kept, thinking, answering, recovering, [kept])).toBe(true);
+  });
 });

@@ -294,6 +294,9 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T223 | Keep elapsed seconds visible during restore recovery | T222 | DONE | ADR 0162. Red: `waitElapsedVisible` hid seconds for the recovery sentence. Green: web unit 794; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T224 | Hands-free names restore recovery | T223 | DONE | ADR 0163. Red: `handsFreeRestoreLine(true, thinking, recovering)` returned the thinking sentence. Green: web unit 794; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T225 | Speculative prefetch waits during restore | T224 | DONE | ADR 0164. Red: `prefetchAllowedDuringRestore(true)` was true. Green: web unit 796; web typecheck and eslint clean. An in-flight prefetch is cancelled when the lookup starts. Not deployed (402). Browser check blocked by 402 |
+| T226 | A restored answer replaces restore-speech notes | T225 | DONE | ADR 0165. Red: `answerReadyNote` kept the restore-speech note. Green: web unit 800; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T227 | Elapsed seconds stay visible with restore-speech notes | T226 | DONE | ADR 0166. Red: `waitElapsedVisible` hid seconds for the kept-speech note. Green: web unit 800; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T228 | Copy and quote confirmations stay visible while thinking or restoring | T227 | DONE | ADR 0167. Red: `thinkingNoteVisible("Reply copied.", allowed)` was false. Green: web unit 800; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
