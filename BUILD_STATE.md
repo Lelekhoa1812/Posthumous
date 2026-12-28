@@ -162,6 +162,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T91 | Talk room is marked busy while opening or answering | T90 | DONE | ADR 0034. Red: `talkRoomBusy("thinking")` was false. Green: web unit 611; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T92 | A finished answer is announced once as ready | T91 | DONE | ADR 0035. Red: `answerReadyNote` left the still-working note in place. Green: web unit 614; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T93 | Stop keeps a partial reply that already arrived | T92 | DONE | ADR 0036. Red: `stopWaitingExchange(1, true)` returned `turn_cancelled`. Green: web unit 620; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
+| T94 | Jump to latest when the reader has left the end | T93 | DONE | ADR 0037. Red: `jumpToLatestVisible(false, 2)` was false. Green: web unit 623; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 
 ## Blockers (external)
 

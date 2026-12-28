@@ -38,8 +38,9 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - The talk room is marked busy while opening or answering (ADR 0034, T91).
 - A finished answer is announced once as ready (ADR 0035, T92).
 - Stop keeps a partial reply that already arrived, and Copy, Quote, and Save stay available for those lines (ADR 0036, T93).
+- Jump to latest appears when the reader has scrolled away from the newest lines (ADR 0037, T94).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
-- Commits through T92 are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
+- Commits through T93 (`0108f5f`) are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
 - Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 is an answer-pipeline change and needs its own side-by-side run against live `433e387` after pair55 finishes.
 
 **Git/environment**

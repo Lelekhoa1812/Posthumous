@@ -110,6 +110,8 @@ export type TalkCopy = {
   placeholder: string;
   /** Remaining composer characters, shown only near the 500 cap. `{n}` is replaced. */
   composerLeft: string;
+  /** Shown when the reader has scrolled away from the newest lines. */
+  jumpToLatest: string;
   opening: string;
   openFailed: string;
   retry: string;
@@ -213,6 +215,7 @@ const EN: TalkCopy = {
   askLabel: "Your question",
   placeholder: "Ask about a story",
   composerLeft: "{n} characters left",
+  jumpToLatest: "Jump to latest",
   opening: "Opening the room…",
   openFailed: "The room could not open.",
   retry: "Try again",
@@ -331,6 +334,7 @@ const VI: TalkCopy = {
   askLabel: "Câu hỏi của bạn",
   placeholder: "Hỏi về một câu chuyện",
   composerLeft: "Còn {n} ký tự",
+  jumpToLatest: "Xuống câu mới nhất",
   opening: "Đang mở phòng…",
   openFailed: "Chưa mở được phòng.",
   retry: "Thử lại",

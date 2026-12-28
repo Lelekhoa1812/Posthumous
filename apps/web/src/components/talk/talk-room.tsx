@@ -65,6 +65,7 @@ import { COMPOSER_MAX, composerCountVisible, composerRemaining } from "@/lib/tal
 import { talkRoomBusy } from "@/lib/talk/room-busy";
 import { answerReadyNote } from "@/lib/talk/answer-ready";
 import { isStoppedExchange, stopWaitingExchange, stoppedReplyActionsOpen } from "@/lib/talk/stop-waiting";
+import { jumpToLatestVisible } from "@/lib/talk/jump-to-latest";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -508,6 +509,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const turnRequest = useRef<string | null>(null);
   const stopTurnRef = useRef<() => Promise<void>>(async () => undefined);
   const followTranscript = useRef(true);
+  const [followingTranscript, setFollowingTranscript] = useState(true);
   const closingRef = useRef(false);
   const userHearingRef = useRef(false);
   const turnSeq = useRef(0);
@@ -1091,11 +1093,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   useEffect(() => {
     function onScroll() {
-      followTranscript.current = shouldFollowTranscript({
+      const following = shouldFollowTranscript({
         scrollY: window.scrollY,
         innerHeight: window.innerHeight,
         scrollHeight: document.documentElement.scrollHeight,
       });
+      followTranscript.current = following;
+      setFollowingTranscript(following);
     }
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
@@ -2354,6 +2358,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     setThinkingStartedAt(started);
     setNowMs(started);
     followTranscript.current = true;
+    setFollowingTranscript(true);
     setPhase("thinking");
     cue.begin(cueLocale(question, locale));
     setExchanges((rows) => {
@@ -3044,6 +3049,25 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         ))}
         <div ref={transcriptEndRef} />
       </div>
+      {jumpToLatestVisible(followingTranscript, exchanges.length) ? (
+        <button
+          type="button"
+          className={`${styles.jumpLatest} ${styles.control}`}
+          onClick={() => {
+            followTranscript.current = true;
+            setFollowingTranscript(true);
+            const node = transcriptEndRef.current;
+            if (!node || typeof node.scrollIntoView !== "function") return;
+            const reduceMotion =
+              typeof window !== "undefined" &&
+              typeof window.matchMedia === "function" &&
+              window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            node.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "end" });
+          }}
+        >
+          {copy.jumpToLatest}
+        </button>
+      ) : null}
       <p className={styles.status} role="status" aria-live="polite">
         {display}
         {thinkingElapsed ? (
