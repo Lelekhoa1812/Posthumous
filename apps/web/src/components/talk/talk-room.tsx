@@ -75,6 +75,7 @@ import { pageHideCancelsTurn } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
 import { streamDropIssue } from "@/lib/talk/stream-drop";
 import { idleOfflineNotice } from "@/lib/talk/idle-offline";
+import { transcriptSpeaker } from "@/lib/talk/speaker-label";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
 import { waitingAskBlocked } from "@/lib/talk/waiting-ask";
 import { markEarlierConversation, mergeEarlierConversation } from "@/lib/talk/earlier-conversation";
@@ -3019,12 +3020,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             {index > 0 && exchanges[index - 1]?.earlier && !item.earlier ? (
               <p className={styles.notice}>{copy.newConversation}</p>
             ) : null}
+            <p className={styles.speaker} data-role="asked">{transcriptSpeaker("asked", copy.savedYou, displayName)}</p>
             <p className={styles.asked}>{item.asked}</p>
             {item.status === "failed" && isStoppedExchange(item.code) ? (
               <span className={styles.interrupted}>{copy.stopped}</span>
             ) : null}
             {failedExchangeNote(item.status, item.code, copy.errors, copy.paused) ? (
               <p className={styles.interrupted}>{failedExchangeNote(item.status, item.code, copy.errors, copy.paused)}</p>
+            ) : null}
+            {item.lines.length > 0 ? (
+              <p className={styles.speaker} data-role="reply">{transcriptSpeaker("reply", copy.savedYou, displayName)}</p>
             ) : null}
             {leadFirst(item.lines).map(({ line, index }) => (
               <div className={isPlaying(item.requestId, index) ? `${styles.line} ${styles.playing}` : styles.line} key={`${index}-${line.kind}`}>

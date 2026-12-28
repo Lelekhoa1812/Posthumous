@@ -96,6 +96,21 @@
   line-height: 1.45;
 }
 
+.speaker {
+  margin: 0 0 0.2rem;
+  color: #d9cfe2;
+  font-size: 0.85rem;
+  letter-spacing: 0.02em;
+}
+
+.speaker[data-role="asked"] {
+  text-align: right;
+}
+
+.speaker[data-role="reply"] {
+  margin-top: 0.35rem;
+}
+
 .asked {
   margin: 0 0 0.8rem;
   color: #c3b8cf;

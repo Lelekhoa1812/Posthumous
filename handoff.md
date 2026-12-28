@@ -69,6 +69,7 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - An abstain recheck does not consume the later relevance repair (ADR 0067, T124).
 - A mid-answer disconnect is labelled as a network failure (ADR 0068, T125).
 - The idle talk room says when the browser is offline (ADR 0069, T126).
+- Transcript lines name who is speaking (ADR 0070, T127).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
 - A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
 - Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 and T107 to T124 are answer-pipeline changes and need their own side-by-side run against live `433e387` after pair55 finishes.

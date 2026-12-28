@@ -195,6 +195,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T124 | An abstain recheck does not consume the relevance repair | T123 | DONE | ADR 0067. Red: after abstain recheck and an unrelated second plan, the turn stayed ABSTAIN. Green: answer unit 1108; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T125 | A mid-answer disconnect is labelled as a network failure | T124 | DONE | ADR 0068. Red: `streamDropIssue(true)` was `turn_failed`. Green: web unit 657. Not deployed (402) |
 | T126 | The idle talk room says when the browser is offline | T125 | DONE | ADR 0069. Red: `idleOfflineNotice` stayed false while offline. Green: web unit 660. Not deployed (402) |
+| T127 | Transcript lines name who is speaking | T126 | DONE | ADR 0070. Red: `transcriptSpeaker` returned empty. Green: web unit 662; typecheck and lint clean. Not deployed (402) |
 
 ## Blockers (external)
 
