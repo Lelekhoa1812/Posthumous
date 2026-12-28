@@ -130,6 +130,46 @@ describe("composeProblems", () => {
     expect(composeProblems({ ...good, unknown: "Các câu chuyện không kể ai làm phù dâu vì trời mưa to." }, partial)).toContain("unknown_new_words");
     expect(composeProblems({ ...good, unknown: "Các câu chuyện không kể ai làm phù dâu." }, input)).toContain("unknown_without_gap");
   });
+
+  it("refuses a gap sentence that restates the previous question when this question stands alone", () => {
+    const standalone: ComposeInput = {
+      ...input,
+      gap: true,
+      question: "Mai Linh đến Melbourne trước hay bức thư ngày 18 tháng 2 năm 1979 được viết trước?",
+      earlierQuestion: "Việc nào xảy ra trước: Mai Linh cưới Hòa hay con trai Minh Khang ra đời?",
+      quotes: [{ id: "p1", text: "I arrived in Melbourne on 14 February 1979.", byPerson: true, teller: null, source: null }],
+    };
+    expect(
+      composeProblems(
+        {
+          sentences: [{ text: "Mai Linh đến Melbourne ngày 14 tháng 2 năm 1979.", cites: ["p1"] }],
+          unknown: "Không tìm thấy trong các câu chuyện ngày cưới của cô với Hòa.",
+          quoteId: null,
+        },
+        standalone,
+      ),
+    ).toContain("unknown_new_words");
+  });
+
+  it("lets a follow-up gap sentence use the earlier question's words", () => {
+    const follow: ComposeInput = {
+      ...input,
+      gap: true,
+      question: "Lúc đó mẹ ở đâu?",
+      earlierQuestion: "Mẹ trồng cây chanh khi nào?",
+      quotes: [{ id: "p1", text: "I am staying in Footscray.", byPerson: true, teller: null, source: null }],
+    };
+    expect(
+      composeProblems(
+        {
+          sentences: [{ text: "Lúc đó Mai Linh ở Footscray.", cites: ["p1"] }],
+          unknown: "Không tìm thấy trong các câu chuyện mẹ trồng cây chanh ở đâu.",
+          quoteId: null,
+        },
+        follow,
+      ),
+    ).not.toContain("unknown_new_words");
+  });
 });
 
 describe("composeAnswer", () => {

@@ -10,6 +10,7 @@
 import { z } from "zod";
 import { completeTask, type Router } from "@posthumous/router";
 import { withDeadline } from "./deadline";
+import { isContextDependent } from "./context";
 import { sentenceLanguage } from "./language";
 import { readModelJson } from "./model-json";
 import { fenceData } from "./prompts";
@@ -585,7 +586,9 @@ export function composeProblems(draft: ComposedAnswer, input: ComposeInput): str
     if (!input.gap) problems.add("unknown_without_gap");
     else {
       const allQuotes = input.quotes.map((quote) => quote.text).join(" ");
-      for (const code of gapLineProblems(draft.unknown, input.question, `${input.earlierQuestion ?? ""} ${allQuotes} ${input.personWord}`)) problems.add(`unknown_${code}`);
+      // A question that stands on its own must not let the gap line restate the previous question.
+      const earlier = isContextDependent(input.question, input.locale) ? (input.earlierQuestion ?? "") : "";
+      for (const code of gapLineProblems(draft.unknown, input.question, `${earlier} ${allQuotes} ${input.personWord}`)) problems.add(`unknown_${code}`);
     }
   }
   return [...problems];
