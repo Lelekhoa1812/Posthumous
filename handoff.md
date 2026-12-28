@@ -54,9 +54,10 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - A two-part question still hops when the first retrieval was slower than 500 ms, as long as 400 ms of the 1,500 ms retrieve budget remains (ADR 0050, T107).
 - A narrator line may say two fully dated events are more than a year apart when both cited dates are already in the sentence (ADR 0051, T108).
 - A two-part question can hop on a single given name such as "Hà" (ADR 0052, T109).
+- The planner may copy three facts when the question asks for them (ADR 0053, T110).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
-- Commits through T108 (`f0fcf21`) are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
-- Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83, T107, T108 and T109 are answer-pipeline changes and need their own side-by-side run against live `433e387` after pair55 finishes.
+- Commits through T109 (`721644c`) are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
+- Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 and T107 to T110 are answer-pipeline changes and need their own side-by-side run against live `433e387` after pair55 finishes.
 
 **Git/environment**
 - Work on `main`. After this handoff is committed, confirm `main` matches `origin/main`.
