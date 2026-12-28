@@ -38,3 +38,8 @@ export function lateSpokenKeptNote(phase: string, waiting: string, recording: st
 export function askAllowedDuringHoldWait(holdMicStarting: boolean, holdTranscribing: boolean): boolean {
   return holdMicStarting !== true && holdTranscribing !== true;
 }
+
+/** A hold release still ends the wait when the microphone is opening and recording has not started. */
+export function holdReleaseClearsWait(recording: boolean, opening: boolean): boolean {
+  return recording === true || opening === true;
+}

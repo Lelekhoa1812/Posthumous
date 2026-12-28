@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askAllowedDuringHoldWait, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, holdReleaseClearsWait, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
 
 describe("waitingAskBlocked", () => {
   it("blocks a new typed question or suggestion while the room is waiting", () => {
@@ -217,5 +217,35 @@ describe("askAllowedDuringHoldWait", () => {
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
     expect(talkRoom.includes("askAllowedDuringHoldWait(holdMicStarting, holdTranscribing)")).toBe(true);
+  });
+});
+
+describe("keyboard hold release", () => {
+  it("keeps the hold button enabled while hold-to-talk is still opening the microphone", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("className={`${styles.hold} ${styles.control}`}\n            disabled={!typedAskAllowed(phase, hands.transcribing || holdTranscribing) || offlineAskBlocked(online) || sessionId === null}")).toBe(true);
+  });
+});
+
+describe("holdReleaseClearsWait", () => {
+  it("ends a hold-to-talk wait when the button blurs before recording starts", () => {
+    expect(holdReleaseClearsWait(false, true)).toBe(true);
+  });
+
+  it("still ends a hold when recording is already in progress", () => {
+    expect(holdReleaseClearsWait(true, false)).toBe(true);
+  });
+
+  it("does not treat an idle hold button as a release", () => {
+    expect(holdReleaseClearsWait(false, false)).toBe(false);
+  });
+
+  it("is used by the talk room when the hold button blurs", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("holdReleaseClearsWait(recorder.current?.state === \"recording\", holdMicStarting)")).toBe(true);
   });
 });

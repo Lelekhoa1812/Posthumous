@@ -82,7 +82,7 @@ import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
 import { composerPrimaryKind } from "@/lib/talk/composer-primary";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
-import { askAllowedDuringHoldWait, holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, lateHandsFreeTranscript, lateSpokenKeptNote, typedAskAllowed } from "@/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, holdReleaseClearsWait, holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, lateHandsFreeTranscript, lateSpokenKeptNote, typedAskAllowed } from "@/lib/talk/waiting-ask";
 import { markEarlierConversation, mergeEarlierConversation, thisVisitAnswered, thisVisitEmpty } from "@/lib/talk/earlier-conversation";
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
@@ -3523,7 +3523,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           <button
             type="button"
             className={`${styles.hold} ${styles.control}`}
-            disabled={!typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting) || offlineAskBlocked(online) || sessionId === null}
+            disabled={!typedAskAllowed(phase, hands.transcribing || holdTranscribing) || offlineAskBlocked(online) || sessionId === null}
             aria-pressed={phase === "listening"}
             onPointerDown={(event) => {
               if (!sessionId || offlineAskBlocked(online) || !typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting)) return;
@@ -3556,7 +3556,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               }
             }}
             onBlur={() => {
-              if (recorder.current?.state === "recording") {
+              if (holdReleaseClearsWait(recorder.current?.state === "recording", holdMicStarting)) {
                 holding.current = false;
                 stopRecorder();
               }
