@@ -16,11 +16,13 @@ export function VisitMemory({
   copy,
   showEarlier,
   onAsk,
+  askBlocked = false,
 }: {
   sessionId: string;
   copy: TalkCopy;
   showEarlier: boolean;
   onAsk: (question: string) => void;
+  askBlocked?: boolean;
 }) {
   const [memory, setMemory] = useState<Memory | null>(null);
   const [failed, setFailed] = useState(false);
@@ -51,7 +53,7 @@ export function VisitMemory({
           <ul className={styles.chips} aria-label={copy.lastAsked}>
             {memory.earlier.map((question) => (
               <li key={question}>
-                <button type="button" className={`${styles.chip} ${styles.control}`} onClick={() => onAsk(question)}>
+                <button type="button" className={`${styles.chip} ${styles.control}`} disabled={askBlocked} onClick={() => onAsk(question)}>
                   {question}
                 </button>
               </li>

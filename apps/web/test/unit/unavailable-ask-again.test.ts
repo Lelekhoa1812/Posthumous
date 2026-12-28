@@ -1,0 +1,40 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { unavailableAskAgainVisible } from "../../src/lib/talk/unavailable-ask-again";
+
+const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+
+describe("unavailableAskAgainVisible", () => {
+  it("offers Ask again when the stories could not be searched", () => {
+    expect(
+      unavailableAskAgainVisible(
+        "ABSTAIN",
+        [{ text: "The stories could not be searched just now. Please ask again in a moment." }],
+        "ready",
+      ),
+    ).toBe(true);
+  });
+
+  it("offers Ask again when the Vietnamese search-failed line is shown", () => {
+    expect(
+      unavailableAskAgainVisible(
+        "ABSTAIN",
+        [{ text: "Lúc này chưa tra được các câu chuyện. Bạn có thể hỏi lại sau một chút." }],
+        "ready",
+      ),
+    ).toBe(true);
+  });
+
+  it("does not offer Ask again after a true abstain", () => {
+    expect(
+      unavailableAskAgainVisible("ABSTAIN", [{ text: "Their stories do not mention that." }], "ready"),
+    ).toBe(false);
+  });
+});
+
+describe("talk room unavailable Ask again", () => {
+  it("offers Ask again after the stories could not be searched", () => {
+    expect(talkRoom.includes("unavailableAskAgainVisible")).toBe(true);
+  });
+});

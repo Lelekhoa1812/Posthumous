@@ -12,6 +12,11 @@ export function citationStoryText(text: string, max = 8000): string | null {
   return clean.length <= max ? clean : clean.slice(0, max);
 }
 
+/** The open-story error stays visible even when the sheet already shows the cited excerpt. */
+export function citationSheetErrorVisible(hasText: boolean, note: string): boolean {
+  return hasText && note.length > 0;
+}
+
 /** The sheet shows the opened story when the listener asked for more, otherwise the window. */
 export function citationSheetText(
   sheet: { excerpt?: string; storyText?: string } | null | undefined,

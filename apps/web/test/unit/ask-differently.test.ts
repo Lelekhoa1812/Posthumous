@@ -31,4 +31,8 @@ describe("talk room Ask differently", () => {
     expect(talkRoom.includes("copy.askDifferently")).toBe(true);
     expect(talkRoom.includes("askDifferentlyDraft")).toBe(true);
   });
+
+  it("clears the previous question once the rephrased ask is accepted", () => {
+    expect(talkRoom.includes("setRephraseAsked(null)")).toBe(true);
+  });
 });

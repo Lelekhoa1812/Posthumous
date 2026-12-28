@@ -56,4 +56,18 @@ describe("talk room offline wiring", () => {
   it("does not start hold-to-talk while the browser is offline", () => {
     expect(talkRoom.includes('disabled={phase === "thinking" || offlineAskBlocked(online)}')).toBe(true);
   });
+
+  it("does not keep hands-free listening while the browser is offline", () => {
+    expect(talkRoom.includes("enabled: handsFreeOn && sessionId !== null && !roomClosed && !offlineAskBlocked(online)")).toBe(true);
+  });
+
+  it("does not leave starter and suggestion chips tappable while the browser is offline", () => {
+    expect(talkRoom.includes("disabled={waitingAskBlocked(phase) || offlineAskBlocked(online)}")).toBe(true);
+  });
+
+  it("does not leave last-visit questions tappable while the browser is offline", () => {
+    const visitMemory = readFileSync(resolve(__dirname, "../../src/components/talk/visit-memory.tsx"), "utf8");
+    expect(visitMemory.includes("disabled={askBlocked}")).toBe(true);
+    expect(talkRoom.includes("askBlocked={offlineAskBlocked(online)}")).toBe(true);
+  });
 });

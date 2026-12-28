@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { citationSheetText, citationStoryOpenable, citationStoryText } from "../../src/lib/talk/citation-story";
+import { citationSheetErrorVisible, citationSheetText, citationStoryOpenable, citationStoryText } from "../../src/lib/talk/citation-story";
 import { splitCitedExcerpt } from "../../src/lib/talk/cited-excerpt";
 
 const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
@@ -46,5 +46,11 @@ describe("citation sheet story open", () => {
       after: " and a good deal more of the story after it.",
     });
     expect(talkRoom.includes("citationSheetText")).toBe(true);
+  });
+
+  it("shows the open-story error even when the sheet already has an excerpt", () => {
+    expect(citationSheetErrorVisible(true, "That story could not open. Try again.")).toBe(true);
+    expect(citationSheetErrorVisible(true, "")).toBe(false);
+    expect(talkRoom.includes("citationSheetErrorVisible")).toBe(true);
   });
 });

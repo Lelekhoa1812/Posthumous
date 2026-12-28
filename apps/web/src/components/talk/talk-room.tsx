@@ -68,6 +68,7 @@ import { answerReadyNote } from "@/lib/talk/answer-ready";
 import { isStoppedExchange, stopWaitingExchange, stoppedReplyActionsOpen } from "@/lib/talk/stop-waiting";
 import { jumpToLatestVisible } from "@/lib/talk/jump-to-latest";
 import { askAgainVisible } from "@/lib/talk/ask-again";
+import { unavailableAskAgainVisible } from "@/lib/talk/unavailable-ask-again";
 import { escapeStopsTurn } from "@/lib/talk/escape-stop";
 import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
@@ -83,7 +84,7 @@ import { markEarlierConversation, mergeEarlierConversation } from "@/lib/talk/ea
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
 import { askDifferentlyDraft, askDifferentlyVisible } from "@/lib/talk/ask-differently";
-import { citationSheetText, citationStoryOpenable } from "@/lib/talk/citation-story";
+import { citationSheetErrorVisible, citationSheetText, citationStoryOpenable } from "@/lib/talk/citation-story";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -840,7 +841,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   const { status: hands, setMuted, cancelPrefetch, setPatience } = useHandsFree({
-    enabled: handsFreeOn && sessionId !== null && !roomClosed,
+    enabled: handsFreeOn && sessionId !== null && !roomClosed && !offlineAskBlocked(online),
     sessionId,
     locale,
     agentSpeaking: ((speaking !== null || cueToAnswerHandoff) && !pausedForHold) || cue.playing || playingOriginal !== null,
@@ -2515,6 +2516,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               accepted = true;
               talkLatency().mark(requestId, "accepted");
               setDraft((current) => (current.trim() === question ? "" : current));
+              setRephraseAsked(null);
               if (unsent.current?.requestId === requestId) unsent.current = null;
               if (heard && pendingHeard.current === heard) pendingHeard.current = null;
             } else if (item.event === "line") {
@@ -2799,6 +2801,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     turnMetricsRef.current.clear();
     metricsRef.current.reset();
     if (exchanges.length > 0) earlierConversation.current = markEarlierConversation(exchanges);
+    setRephraseAsked(null);
     setSessionId(null);
     setAttempt((value) => value + 1);
   }
@@ -3028,9 +3031,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                     <button
                       type="button"
                       className={`${styles.chip} ${styles.control}`}
-                      disabled={waitingAskBlocked(phase)}
+                      disabled={waitingAskBlocked(phase) || offlineAskBlocked(online)}
                       onClick={() => {
-                        if (waitingAskBlocked(phase)) return;
+                        if (waitingAskBlocked(phase) || offlineAskBlocked(online)) return;
                         void ask(item.text, newId());
                       }}
                     >
@@ -3123,7 +3126,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 {copy.hearAgain}
               </button>
             ) : null}
-            {askDifferentlyVisible(item.outcome, item.status, phase) && !ended && !item.earlier ? (
+            {askDifferentlyVisible(item.outcome, item.status, phase) && !unavailableAskAgainVisible(item.outcome, item.lines, phase) && !ended && !item.earlier ? (
               <button
                 type="button"
                 className={`${styles.voiceToggle} ${styles.control}`}
@@ -3205,13 +3208,18 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         </button>
       ) : null}
       {canRetry ? (
-        <button type="button" className={`${styles.retry} ${styles.control}`} onClick={retryLast}>
+        <button type="button" className={`${styles.retry} ${styles.control}`} disabled={offlineAskBlocked(online)} onClick={retryLast}>
           {copy.retry}
         </button>
       ) : null}
       {lastFailed && askAgainVisible(issue, true, phase) ? (
         // CX-09: a stopped question, a request conflict, an unknown outcome, or a network drop gets a new request id.
-        <button type="button" className={`${styles.retry} ${styles.control}`} onClick={() => void ask(lastFailed.asked, newId())}>
+        <button type="button" className={`${styles.retry} ${styles.control}`} disabled={offlineAskBlocked(online)} onClick={() => void ask(lastFailed.asked, newId())}>
+          {copy.askAgain}
+        </button>
+      ) : null}
+      {lastAnswered && unavailableAskAgainVisible(lastAnswered.outcome, lastAnswered.lines, phase) && !ended ? (
+        <button type="button" className={`${styles.retry} ${styles.control}`} disabled={offlineAskBlocked(online)} onClick={() => void ask(lastAnswered.asked, newId())}>
           {copy.askAgain}
         </button>
       ) : null}
@@ -3260,7 +3268,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       ) : null}
       {!ended && sessionId ? (
         <div className={styles.voiceRow}>
-          <button type="button" className={`${styles.voiceToggle} ${styles.control}`} aria-pressed={handsFreeOn} onClick={toggleHandsFree}>
+          <button type="button" className={`${styles.voiceToggle} ${styles.control}`} aria-pressed={handsFreeOn} disabled={offlineAskBlocked(online)} onClick={toggleHandsFree}>
             {copy.handsFree}
           </button>
           <button
@@ -3304,9 +3312,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               <button
                 type="button"
                 className={`${styles.chip} ${styles.control}`}
-                disabled={waitingAskBlocked(phase)}
+                disabled={waitingAskBlocked(phase) || offlineAskBlocked(online)}
                 onClick={() => {
-                  if (waitingAskBlocked(phase)) return;
+                  if (waitingAskBlocked(phase) || offlineAskBlocked(online)) return;
                   void ask(item.text, newId());
                 }}
               >
@@ -3323,8 +3331,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             sessionId={sessionId}
             copy={copy}
             showEarlier={exchanges.length === 0 && phase === "ready"}
+            askBlocked={offlineAskBlocked(online)}
             onAsk={(question) => {
-              if (waitingAskBlocked(phase)) return;
+              if (waitingAskBlocked(phase) || offlineAskBlocked(online)) return;
               void ask(question, newId());
             }}
           />
@@ -3455,6 +3464,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               })()
             : sheetNote}
         </p>
+        {citationSheetErrorVisible(Boolean(citationSheetText(sheet, sheetStoryOpen)), sheetNote) ? (
+          <p className={styles.notice} role="status">
+            {sheetNote}
+          </p>
+        ) : null}
         {citationStoryOpenable(sheet?.storyId) && !sheetStoryOpen ? (
           <button
             type="button"
