@@ -203,6 +203,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T132 | A second hop may read a name from a later first-hop unit | T131 | DONE | ADR 0075. Red: hop names from the fourth unit were `[]`. Green: answer unit 1111; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T133 | A spaced dash or slash still joins a two-part question | T132 | DONE | ADR 0076. Red: a spaced em dash was not treated as two-part. Green: answer unit 1111; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T134 | A verified fact dropped only for length asks for one repair | T133 | DONE | ADR 0077. Red: `needsRepair` stayed false after `TOO_LONG`. Green: answer unit 1111; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
+| T135 | Three narrator items stay when a split would make four spoken sentences | T134 | DONE | ADR 0078. Red: `composeAnswer` returned null for three items that split into four spoken sentences. Green: answer unit 1112; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 
 ## Blockers (external)
 

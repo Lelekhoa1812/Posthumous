@@ -195,6 +195,38 @@ describe("composeAnswer", () => {
     expect(result.rejected).toBeUndefined();
   });
 
+  it("keeps a passing narrator when three items split into four spoken sentences", async () => {
+    const three: ComposeInput = {
+      ...input,
+      quotes: [
+        ...input.quotes,
+        { id: "p3", text: "Năm 1983 cả nhà chuyển đến Footscray.", byPerson: true, teller: null, source: "letter, 1983" },
+      ],
+    };
+    const draft = JSON.stringify({
+      answer: [
+        { text: "Mai Linh cưới Hòa năm 1981. Đám cưới ở Footscray.", cites: ["p1"] },
+        { text: "Con trai ra đời năm 1982 ở Melbourne.", cites: ["p2"] },
+        { text: "Năm 1983 cả nhà chuyển đến Footscray.", cites: ["p3"] },
+      ],
+      unknown: null,
+      quote_id: null,
+    });
+    const ok = mockRouterSequence([
+      draft,
+      JSON.stringify({
+        results: [
+          { id: "c1", entailed: true, reason: "ok" },
+          { id: "c2", entailed: true, reason: "ok" },
+          { id: "c3", entailed: true, reason: "ok" },
+        ],
+      }),
+    ]);
+    const result = await composeAnswer(ok.router, three);
+    expect(result.answer).not.toBeNull();
+    expect(result.rejected).toBeUndefined();
+  });
+
   it("keeps a passing narrator when quote_id is invalid", async () => {
     const draft = JSON.stringify({
       answer: good.sentences,

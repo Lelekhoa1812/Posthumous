@@ -77,9 +77,10 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - A second hop may read a name from a later first-hop unit (ADR 0075, T132).
 - A spaced dash or slash still joins a two-part question (ADR 0076, T133).
 - A verified fact dropped only for length asks for one repair (ADR 0077, T134).
+- Three narrator items stay when a split would make four spoken sentences (ADR 0078, T135).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
 - A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
-- Side-by-side VI pair55: snapshot `cand` at `1f7fff6` finished 242/242. Snapshot `live` at `433e387` is invalid: three items failed with statement timeouts while both runs shared the Neon test branch. Live is being re-run alone. Cand coverage 99/128 vs the invalid live 90/128; cand citation precision 165/170 and unsupported 4/160 failed their gates. T83 and T107 to T134 are later answer-pipeline changes and need their own side-by-side run against live `433e387`.
+- Side-by-side VI pair55: snapshot `cand` at `1f7fff6` finished 242/242. Snapshot `live` at `433e387` is invalid: three items failed with statement timeouts while both runs shared the Neon test branch. Live is being re-run alone. Cand coverage 99/128 vs the invalid live 90/128; cand citation precision 165/170 and unsupported 4/160 failed their gates. T83 and T107 to T135 are later answer-pipeline changes and need their own side-by-side run against live `433e387`.
 
 **Git/environment**
 - Work on `main`. After this handoff is committed, confirm `main` matches `origin/main`.

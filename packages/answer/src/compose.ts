@@ -530,7 +530,10 @@ export function composeProblems(draft: ComposedAnswer, input: ComposeInput): str
       .map((word) => fold(word)),
   );
   const spoken = draft.sentences.flatMap((sentence) => sentencesIn(sentence.text));
-  if (draft.sentences.length === 0 || spoken.length > 3) problems.add("sentence_count");
+  // Three narrator items may hold four spoken sentences when one item already had two. More than that is still too many.
+  if (draft.sentences.length === 0 || draft.sentences.length > 3 || spoken.length > 4 || (spoken.length > 3 && draft.sentences.length !== 3)) {
+    problems.add("sentence_count");
+  }
   if (new Set(spoken.map((part) => fold(part))).size < spoken.length) problems.add("repeated");
   for (const sentence of draft.sentences) {
     const text = sentence.text.trim();
@@ -633,8 +636,11 @@ export async function composeAnswer(
     model = reply.model;
     const parsed = ComposeOut.safeParse(readModelJson(reply));
     if (!parsed.success) return { answer: null, provider, model, rejected: ["schema"] };
+    const items = parsed.data.answer.map((item) => ({ text: item.text.trim(), cites: [...new Set(item.cites)] }));
+    const split = splitDraft(items);
     const draft: ComposedAnswer = {
-      sentences: splitDraft(parsed.data.answer.map((item) => ({ text: item.text.trim(), cites: [...new Set(item.cites)] }))),
+      // Splitting three items into four spoken sentences used to throw the whole narrator away.
+      sentences: split.length > 3 && items.length <= 3 ? items : split,
       unknown: parsed.data.unknown?.trim() ? parsed.data.unknown.trim() : null,
       quoteId: parsed.data.quote_id?.trim() ? parsed.data.quote_id.trim() : null,
     };
