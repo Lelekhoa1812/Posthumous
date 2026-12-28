@@ -159,6 +159,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T88 | Rate-limit wait shows remaining seconds and does not announce every tick | T87 | DONE | ADR 0031. Red: `retryWaitLabel(12)` returned null. Green: web unit 602; eslint and tsc clean; render-safety scan 0 high. Not deployed (402). No answer-pipeline change |
 | T89 | A finished rate-limit wait says the listener can ask again | T88 | DONE | ADR 0032. Red: `rateLimitStatus` still returned the wait sentence at 0 remaining. Green: web unit 604; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T90 | Composer shows remaining characters when 50 or fewer remain | T89 | DONE | ADR 0033. Red: `composerCountVisible(50)` was false. Green: web unit 608; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
+| T91 | Talk room is marked busy while opening or answering | T90 | DONE | ADR 0034. Red: `talkRoomBusy("thinking")` was false. Green: web unit 611; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 
 ## Blockers (external)
 

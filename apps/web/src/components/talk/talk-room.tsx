@@ -62,6 +62,7 @@ import { splitCitedExcerpt } from "@/lib/talk/cited-excerpt";
 import { copyReplyText } from "@/lib/talk/copy-reply";
 import { quoteReplyDraft, quoteReplyForComposer } from "@/lib/talk/quote-reply";
 import { COMPOSER_MAX, composerCountVisible, composerRemaining } from "@/lib/talk/composer-count";
+import { talkRoomBusy } from "@/lib/talk/room-busy";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -2925,7 +2926,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   );
 
   return (
-    <section className={styles.room} data-text-size={textSize} aria-labelledby={titleId}>
+    <section className={styles.room} data-text-size={textSize} aria-labelledby={titleId} aria-busy={talkRoomBusy(phase)}>
       <Monogram name={displayName} deceased={deceased} size="lg" />
       <h1 id={titleId} className={styles.name}>
         {displayName}
