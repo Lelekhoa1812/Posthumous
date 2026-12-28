@@ -9,6 +9,11 @@ describe("sentenceLanguage", () => {
     // A bare name, or Vietnamese typed without accents, says nothing for certain: the caller keeps the room's language.
     for (const text of ["Huế", "Đà Lạt?", "Bà Linh?", "me sinh nam nao", "Bell Street", ""]) expect(sentenceLanguage(text), text).toBeNull();
   });
+
+  it("does not treat Vietnamese thế typed as the as English", () => {
+    expect(sentenceLanguage("Me cuoi chong vao ngay nao the?")).toBeNull();
+    expect(sentenceLanguage("Me sinh nam nao va o dau the?")).toBeNull();
+  });
 });
 
 describe("listener language", () => {

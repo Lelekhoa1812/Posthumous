@@ -21,8 +21,11 @@ const EN_FUNCTION = new Set("who what when where why how which is was were are d
 export function sentenceLanguage(input: string): Locale | null {
   const words = input.normalize("NFC").split(/[^\p{L}'’]+/u).filter(Boolean);
   const vi = words.filter((word) => !/^\p{Lu}/u.test(word) && /[^\x00-\x7f'’]/.test(word)).length;
-  const en = words.filter((word) => EN_FUNCTION.has(word.toLowerCase())).length;
+  const enWords = words.filter((word) => EN_FUNCTION.has(word.toLowerCase()));
+  const en = enWords.length;
   if (vi === 0 && en === 0) return null;
+  // Vietnamese thế typed without accents is "the", which is also an English function word.
+  if (vi === 0 && enWords.every((word) => word.toLowerCase() === "the") && textLanguage(input) === "vi") return null;
   return vi >= en ? "vi" : "en";
 }
 
