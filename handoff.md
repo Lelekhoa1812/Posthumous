@@ -44,8 +44,9 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - The citation sheet marks a cited span only when those words appear once in the window (ADR 0040, T97).
 - A barge-in while thinking uses the same prefetch and timer cleanup as Stop (ADR 0041, T98).
 - Copy reply prefixes the clipboard text with the same AI label shown in the room (ADR 0042, T99). Quote reply still copies only the line texts.
+- Elapsed seconds stay visible beside both thinking and answering (ADR 0043, T100).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
-- Commits through T98 (`2b077b7`) are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
+- Commits through T99 (`c8b7011`) are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
 - Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 is an answer-pipeline change and needs its own side-by-side run against live `433e387` after pair55 finishes.
 
 **Git/environment**

@@ -56,6 +56,7 @@ import { BASE_PATIENCE_MS, continuationDecision, nextPatience, recordContinuatio
 import { isSendKey } from "@/lib/talk/send-key";
 import { rateLimitStatus, retryAfterSeconds, retryWaitLabel, retryWaitRemainingSeconds } from "@/lib/talk/retry-after";
 import { thinkingElapsedLabel, thinkingElapsedSeconds } from "@/lib/talk/thinking-elapsed";
+import { waitElapsedVisible } from "@/lib/talk/wait-elapsed";
 import { cancelConfirmed } from "@/lib/talk/cancel-confirmed";
 import { shouldFollowTranscript } from "@/lib/talk/follow-transcript";
 import { splitCitedExcerpt } from "@/lib/talk/cited-excerpt";
@@ -2912,7 +2913,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                   ? (copy.errors[issue] ?? copy.paused)
                   : note;
   const thinkingElapsed =
-    phase === "thinking" && display === copy.thinking
+    phase === "thinking" && waitElapsedVisible(display, copy.thinking, copy.answering)
       ? thinkingElapsedLabel(thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))
       : null;
   const rateLimitWait =
