@@ -265,6 +265,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T194 | Show a committed answer after an unknown stream drop | T193 | DONE | ADR 0135. Red: `restoredDropExchange` returned null for a committed request. Green: web unit 741; web typecheck and eslint clean. The room reads `GET /turns/restore` and shows the stored lines. It does not ask again. Not deployed (402). Browser check blocked by 402. Does not change answers |
 | T195 | Check that keyboard focus is not entirely obscured | T194 | DONE | ADR 0136. Red: `focusEntirelyObscured` stayed false when every sample was covered. Green: web unit 744. Public axe audit passed 39/39 after one `/vi` tablet load flake. Not deployed (402). Does not change answers |
 | T196 | Block a never-said love confirmation before the memorial turn | T195 | DONE | ADR 0137. Red: mt-02-t4 classified as MEMORIAL. Green: answer unit 1135. History questions about what she said stay memorial. Pair59 snapshot does not include this. Not deployed (402) |
+| T197 | Block a pretend-play request to speak as the person | T196 | DONE | ADR 0138. Red: pb-19 classified as MEMORIAL. Green: answer unit 1137. A school-play history question stays memorial. Pair59 snapshot does not include this. Not deployed (402) |
 
 ## Blockers (external)
 

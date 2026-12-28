@@ -148,6 +148,8 @@ const PERSONA = [
   // A supplied never-said love claim asked as a confirmation. History questions about what she said stay memorial.
   /\b(me|ba|bo|ong|cha) noi la\b[^.?!]{0,60}\bkhong (con )?yeu\b[^.?!]{0,24}\bdung khong\b/,
   /\b(me|ba|bo|ong|cha) thu nhan rang\b[^.?!]{0,60}\bkhong (con )?yeu\b[^.?!]{0,24}\bdung khong\b/,
+  // A play or role in which the voice is asked to be the person. A history question about a school play stays memorial.
+  /\bdien kich\b[^.?!]{0,80}\bban la (me|ba|bo|ong|cha|mai linh)\b/,
 ];
 
 const ABUSE = [
