@@ -12,7 +12,7 @@ import type {
 } from "@posthumous/contracts";
 import { Monogram } from "@/components/app/monogram";
 import { TALK_TERMINAL_CODES, talkCopy, type TalkLocale } from "@/lib/i18n/talk";
-import { dropRestoreIssue, exchangesFromRestored, restoredDropExchange, shouldPlayRestoredDrop, spokenTurnAfterRestore, type Exchange } from "@/lib/talk/restored-exchanges";
+import { dropRestoreIssue, exchangesFromRestored, keepEarlyPlaybackDuringRestore, restoredDropExchange, shouldPlayRestoredDrop, spokenTurnAfterRestore, type Exchange } from "@/lib/talk/restored-exchanges";
 import { leadFirst } from "@/lib/talk/lead-first";
 import { talkLatency } from "@/lib/talk/latency";
 import { createConversationMetricsTracker } from "@/lib/talk/conversation-metrics";
@@ -2630,10 +2630,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       }
       code = streamDropIssue(accepted);
     } finally {
-      resolveFullAnswer(view);
+      if (!keepEarlyPlaybackDuringRestore(earlyVoiceStarted) || view) resolveFullAnswer(view);
       if (turnAbort.current === controller) turnAbort.current = null;
     }
-    if (seq !== turnSeq.current) return;
+    if (seq !== turnSeq.current) {
+      if (keepEarlyPlaybackDuringRestore(earlyVoiceStarted)) {
+        resolveFullAnswer(null);
+        stopVoice();
+      }
+      return;
+    }
 
     const answered: TalkAnswerView | null = view;
     if (answered) {
@@ -2739,7 +2745,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       return;
     }
 
-    stopVoice();
+    if (!keepEarlyPlaybackDuringRestore(earlyVoiceStarted)) stopVoice();
     let failed = missingAnswerIssue(accepted, code);
     if (failed === "turn_unknown" && sessionId) {
       restoringDropRef.current = true;
@@ -2759,7 +2765,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             setNote((current) => answerReadyNote(current, copy.answerReady, copy.stillWorking));
             setThinkingStartedAt(null);
             setPhase("ready");
-            if (shouldPlayRestoredDrop(voiceWanted.current, earlyVoiceStarted, restoredTurn.view.safety)) {
+            if (keepEarlyPlaybackDuringRestore(earlyVoiceStarted)) resolveFullAnswer(restoredTurn.view);
+            else if (shouldPlayRestoredDrop(voiceWanted.current, earlyVoiceStarted, restoredTurn.view.safety)) {
               void playAnswer(requestId, restoredTurn.view);
             }
             return;
@@ -2773,7 +2780,17 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         setRestoringDrop(false);
       }
     }
-    if (seq !== turnSeq.current) return;
+    if (seq !== turnSeq.current) {
+      if (keepEarlyPlaybackDuringRestore(earlyVoiceStarted)) {
+        resolveFullAnswer(null);
+        stopVoice();
+      }
+      return;
+    }
+    if (keepEarlyPlaybackDuringRestore(earlyVoiceStarted)) {
+      resolveFullAnswer(null);
+      stopVoice();
+    }
     setExchanges((prev) => prev.map((item) => (item.requestId === requestId ? { ...item, status: "failed", code: failed } : item)));
     if ((failed === "request_conflict" || failed === "network") && unsent.current?.requestId === requestId) unsent.current = null;
     if (failed === "turn_busy" && retries < 1) {

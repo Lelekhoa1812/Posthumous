@@ -3,6 +3,7 @@ import type { TalkRestoredTurn } from "@posthumous/contracts";
 import {
   dropRestoreIssue,
   exchangesFromRestored,
+  keepEarlyPlaybackDuringRestore,
   restoredDropExchange,
   shouldPlayRestoredDrop,
   spokenTurnAfterRestore,
@@ -121,6 +122,14 @@ describe("playback after a restored drop", () => {
 
   it("does not replay a restored answer when early line playback already started", () => {
     expect(shouldPlayRestoredDrop(true, true, "NONE")).toBe(false);
+  });
+
+  it("keeps early spoken playback while a dropped answer is being restored", () => {
+    expect(keepEarlyPlaybackDuringRestore(true)).toBe(true);
+  });
+
+  it("does not keep playback when no line has started", () => {
+    expect(keepEarlyPlaybackDuringRestore(false)).toBe(false);
   });
 
   it("does not play a restored answer when voice is off or the reply is a crisis", () => {

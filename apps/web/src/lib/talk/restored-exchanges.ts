@@ -42,6 +42,11 @@ export function shouldPlayRestoredDrop(voiceWanted: boolean, earlyVoiceStarted: 
   return voiceWanted && !earlyVoiceStarted && safety !== "CRISIS";
 }
 
+/** A line that already started stays playing while the room looks up the rest of that answer. */
+export function keepEarlyPlaybackDuringRestore(earlyVoiceStarted: boolean): boolean {
+  return earlyVoiceStarted === true;
+}
+
 /** After a drop lookup: show the stored answer, name an ended conversation, or keep the outcome unknown. */
 export function dropRestoreIssue(found: boolean, restorable: boolean | undefined): "turn_unknown" | "session_unavailable" | null {
   if (found) return null;

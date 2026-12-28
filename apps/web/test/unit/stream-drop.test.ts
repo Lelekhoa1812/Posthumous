@@ -66,6 +66,7 @@ describe("talk room missing answer", () => {
     expect(talkRoom.includes("stopAllowedDuringRestore")).toBe(true);
     expect(talkRoom.includes("dropRestoreIssue")).toBe(true);
     expect(talkRoom.includes("shouldPlayRestoredDrop")).toBe(true);
+    expect(talkRoom.includes("keepEarlyPlaybackDuringRestore")).toBe(true);
     expect(talkRoom.includes("askAllowedDuringRestore")).toBe(true);
     expect(talkRoom.includes("AbortSignal.timeout(RESTORE_LOOKUP_MS)")).toBe(true);
   });

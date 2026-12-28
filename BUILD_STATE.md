@@ -278,6 +278,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T207 | Do not start a new question during a restore lookup | T206 | DONE | ADR 0147. Red: `askAllowedDuringRestore(true)` was true. Green: web unit 763; web typecheck and eslint clean. After the lookup, failure UI writes only if that turn is still current. Not deployed (402). Browser check blocked by 402 |
 | T208 | Stop waiting for a hung restore lookup | T207 | DONE | ADR 0148. Red: `RESTORE_LOOKUP_MS` was 0. Green: web unit 764; web typecheck and eslint clean. A timeout leaves the drop unknown and re-enables Stop. Not deployed (402). Browser check blocked by 402 |
 | T209 | Hear again for verified lines after an unknown or network drop | T208 | DONE | ADR 0149. Red: `hearAgainVisible("failed", "turn_unknown", "NONE")` was false. Green: web unit 767; web typecheck and eslint clean. Crisis wording stays closed. Not deployed (402). Browser check blocked by 402 |
+| T210 | Keep early spoken playback across a restore lookup | T209 | DONE | ADR 0150. Red: `keepEarlyPlaybackDuringRestore(true)` was false. Green: web unit 769; web typecheck and eslint clean. A missed restore still stops the voice. A drop with no line started still plays from the beginning. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
