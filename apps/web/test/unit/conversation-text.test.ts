@@ -36,4 +36,14 @@ describe("conversationText", () => {
     expect(text).not.toContain("a hard moment");
     expect(text).not.toContain("resources");
   });
+
+  it("keeps a stopped reply that already had lines", () => {
+    const text = conversationText(
+      [ex({ asked: "Where did you grow up?", status: "failed", code: "turn_stopped", lines: [line("In a small village by the river.")] })],
+      labels,
+      "2026-12-10",
+    );
+    expect(text).toContain("You: Where did you grow up?");
+    expect(text).toContain("Nana: In a small village by the river.");
+  });
 });

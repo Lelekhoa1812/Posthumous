@@ -1,0 +1,28 @@
+import { describe, expect, it } from "vitest";
+import { isStoppedExchange, stopWaitingExchange, stoppedReplyActionsOpen } from "../../src/lib/talk/stop-waiting";
+
+describe("stopWaitingExchange", () => {
+  it("marks a question with no reply as cancelled", () => {
+    expect(stopWaitingExchange(0, true)).toEqual({ status: "failed", code: "turn_cancelled" });
+  });
+
+  it("keeps a partial reply marked stopped rather than cancelled", () => {
+    expect(stopWaitingExchange(1, true)).toEqual({ status: "failed", code: "turn_stopped" });
+  });
+
+  it("keeps a partial reply marked stopped when cancel is not confirmed", () => {
+    expect(stopWaitingExchange(2, false)).toEqual({ status: "failed", code: "turn_stop_unconfirmed" });
+  });
+
+  it("treats stopped and cancelled codes as a stop mark", () => {
+    expect(isStoppedExchange("turn_stopped")).toBe(true);
+    expect(isStoppedExchange("turn_cancelled")).toBe(true);
+    expect(isStoppedExchange("turn_failed")).toBe(false);
+  });
+
+  it("opens copy and quote for a stopped reply that already has lines", () => {
+    expect(stoppedReplyActionsOpen("failed", "turn_stopped", "NONE")).toBe(true);
+    expect(stoppedReplyActionsOpen("failed", "turn_cancelled", "NONE")).toBe(false);
+    expect(stoppedReplyActionsOpen("answered", null, "CRISIS")).toBe(false);
+  });
+});

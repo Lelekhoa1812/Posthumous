@@ -481,7 +481,7 @@ describe("Wave 12A — TalkRoom PCM inter-segment prefetch & barge-in gap hold",
     const bargeIdx = source.indexOf("function bargeIn()");
     const bargeSlice = source.slice(bargeIdx, bargeIdx + 900);
     expect(bargeSlice).toContain("cancelConfirmed(result.ok, result.status)");
-    expect(bargeSlice).toContain("turn_cancel_unconfirmed");
+    expect(bargeSlice).toContain("stopWaitingExchange(item.lines.length, false)");
     expect(source).not.toContain("console.log(\"[talk] continuation merge rate\"");
     expect(source).toContain("retryAfterSeconds(response.headers.get(\"retry-after\"))");
     expect(source).toContain("rateLimitReady");
@@ -494,6 +494,8 @@ describe("Wave 12A — TalkRoom PCM inter-segment prefetch & barge-in gap hold",
     expect(source).toContain("aria-busy={talkRoomBusy(phase)}");
     expect(source).toContain("answerReadyNote");
     expect(source).toContain("copy.answerReady");
+    expect(source).toContain("stopWaitingExchange");
+    expect(source).toContain("stoppedReplyActionsOpen");
     expect(source).toContain("thinkingElapsedLabel");
     expect(source).toContain('aria-hidden="true"');
     expect(source).toContain("cancelConfirmed");

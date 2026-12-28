@@ -37,8 +37,9 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - The composer shows remaining characters when 50 or fewer remain of the 500 cap (ADR 0033, T90).
 - The talk room is marked busy while opening or answering (ADR 0034, T91).
 - A finished answer is announced once as ready (ADR 0035, T92).
+- Stop keeps a partial reply that already arrived, and Copy, Quote, and Save stay available for those lines (ADR 0036, T93).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
-- Commits `dabb513`, `d4f3f96`, `ffbac86`, `1f7fff6`, `5873115`, `d2cf413`, `c702325`, `67603d5`, `f0c2de7`, `fc10270`, `5582a3e`, `7b078ba`, `8b3cb52` and `df87de2` are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
+- Commits through T92 are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
 - Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 is an answer-pipeline change and needs its own side-by-side run against live `433e387` after pair55 finishes.
 
 **Git/environment**

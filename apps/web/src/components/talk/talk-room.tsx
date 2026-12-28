@@ -64,6 +64,7 @@ import { quoteReplyDraft, quoteReplyForComposer } from "@/lib/talk/quote-reply";
 import { COMPOSER_MAX, composerCountVisible, composerRemaining } from "@/lib/talk/composer-count";
 import { talkRoomBusy } from "@/lib/talk/room-busy";
 import { answerReadyNote } from "@/lib/talk/answer-ready";
+import { isStoppedExchange, stopWaitingExchange, stoppedReplyActionsOpen } from "@/lib/talk/stop-waiting";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -1564,14 +1565,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         turnSeq.current += 1;
         controller.abort();
         setExchanges((prev) =>
-          prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)),
+          prev.map((item) => (item.status === "waiting" ? { ...item, ...stopWaitingExchange(item.lines.length, true) } : item)),
         );
         void cancelOnServer(turnRequest.current).then((result) => {
           const confirmed = cancelConfirmed(result.ok, result.status);
           setExchanges((prev) =>
             prev.map((item) =>
-              item.status === "failed" && item.code === "turn_cancelled" && !confirmed
-                ? { ...item, code: "turn_cancel_unconfirmed" }
+              item.status === "failed" && isStoppedExchange(item.code) && !confirmed
+                ? { ...item, ...stopWaitingExchange(item.lines.length, false) }
                 : item,
             ),
           );
@@ -2295,12 +2296,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     turnSeq.current += 1;
     controller?.abort();
     stopVoice();
-    setExchanges((prev) => prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)));
+    setExchanges((prev) =>
+      prev.map((item) => (item.status === "waiting" ? { ...item, ...stopWaitingExchange(item.lines.length, true) } : item)),
+    );
     const cancel = await cancelOnServer(turnRequest.current);
     const confirmed = cancelConfirmed(cancel.ok, cancel.status);
     if (!confirmed) {
       setExchanges((prev) =>
-        prev.map((item) => (item.status === "failed" && item.code === "turn_cancelled" ? { ...item, code: "turn_cancel_unconfirmed" } : item)),
+        prev.map((item) =>
+          item.status === "failed" && isStoppedExchange(item.code) ? { ...item, ...stopWaitingExchange(item.lines.length, false) } : item,
+        ),
       );
     }
     setIssue(confirmed ? "turn_cancelled" : "turn_cancel_unconfirmed");
@@ -2326,7 +2331,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (previousController) {
       previousController.abort();
       setExchanges((prev) =>
-        prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)),
+        prev.map((item) => (item.status === "waiting" ? { ...item, ...stopWaitingExchange(item.lines.length, true) } : item)),
       );
       // A retry reuses its request id: cancelling it would cancel the retry itself.
       if (previousRequest !== requestId) void cancelOnServer(previousRequest);
@@ -2954,7 +2959,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         {exchanges.map((item) => (
           <div className={styles.exchange} key={item.requestId}>
             <p className={styles.asked}>{item.asked}</p>
-            {item.status === "failed" && (item.code === "turn_cancelled" || item.code === "turn_cancel_unconfirmed") ? (
+            {item.status === "failed" && isStoppedExchange(item.code) ? (
               <span className={styles.interrupted}>{copy.stopped}</span>
             ) : null}
             {leadFirst(item.lines).map(({ line, index }) => (
@@ -2999,12 +3004,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 </button>
               </div>
             ) : null}
-            {item.status === "answered" && item.safety !== "CRISIS" && copyReplyText(item.lines, item.safety) ? (
+            {stoppedReplyActionsOpen(item.status, item.code, item.safety) && copyReplyText(item.lines, item.safety) ? (
               <button type="button" className={`${styles.voiceToggle} ${styles.control}`} onClick={() => void copyReply(item)}>
                 {copy.copyReply}
               </button>
             ) : null}
-            {item.status === "answered" && item.safety !== "CRISIS" && quoteReplyDraft(item.lines, item.safety) ? (
+            {stoppedReplyActionsOpen(item.status, item.code, item.safety) && quoteReplyDraft(item.lines, item.safety) ? (
               <button type="button" className={`${styles.voiceToggle} ${styles.control}`} onClick={() => quoteReply(item)}>
                 {copy.quoteReply}
               </button>
@@ -3082,7 +3087,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           {copy.startAgain}
         </button>
       ) : null}
-      {exchanges.some((item) => item.status === "answered" && item.safety !== "CRISIS") ? (
+      {exchanges.some((item) => stoppedReplyActionsOpen(item.status, item.code, item.safety) && item.lines.length > 0) ? (
         <button type="button" className={`${styles.retry} ${styles.control}`} onClick={saveConversation}>
           {copy.saveConversation}
         </button>
