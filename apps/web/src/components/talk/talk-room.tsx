@@ -549,6 +549,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const [playingOriginal, setPlayingOriginal] = useState<string | null>(null);
   const [originalOpening, setOriginalOpening] = useState(false);
   const originalOpeningRef = useRef(false);
+  const droppedSpokenDuringWaitRef = useRef(false);
   const markOriginalOpening = (opening: boolean) => {
     originalOpeningRef.current = opening;
     setOriginalOpening(opening);
@@ -910,6 +911,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       // Spoken words during goodbye confirmation stay in the composer and do not start a question.
       if (closingRef.current) {
         pendingSpokenTurnRef.current = null;
+        if (draftRef.current.trim()) droppedSpokenDuringWaitRef.current = true;
         setDraft((current) => (current.trim() ? current : text));
         setNote(copy.goodbyeWaiting);
         setComposerWait(true);
@@ -918,6 +920,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       // Spoken words during original-clip opening stay in the composer and do not cancel that opening.
       if (originalOpeningRef.current) {
         pendingSpokenTurnRef.current = null;
+        if (draftRef.current.trim()) droppedSpokenDuringWaitRef.current = true;
         setDraft((current) => (current.trim() ? current : text));
         setNote(copy.originalOpening);
         setComposerWait(true);
@@ -1419,6 +1422,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       stopOriginalClip();
       return;
     }
+    if (closingRef.current) return;
     stopVoice();
     const run = ++originalRun.current;
     if (leftoverStopIssue(issue)) setIssue(null);
@@ -1471,7 +1475,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       player.addEventListener("error", onError);
       setPlayingOriginal(turnId);
       markOriginalOpening(false);
-      setNote((current) => (current === copy.originalOpening ? (draftRef.current.trim() ? copy.checkWords : "") : current));
+      setNote((current) => {
+        if (current !== copy.originalOpening) return current;
+        if (droppedSpokenDuringWaitRef.current) {
+          droppedSpokenDuringWaitRef.current = false;
+          return copy.lateSpokenDropped;
+        }
+        return draftRef.current.trim() ? copy.checkWords : "";
+      });
       await player.play();
     } catch {
       if (run === originalRun.current) {
@@ -1588,12 +1599,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     const quoted = quoteReplyForComposer(item.lines, item.safety);
     if (!quoted) return;
     if (!quoteReplyMayReplace(draft)) {
-      setNote(copy.quoteReplyKeepDraft);
+      setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : copy.quoteReplyKeepDraft);
       askRef.current?.focus();
       return;
     }
     setDraft(quoted.text);
-    if (quoted.cut) setNote(copy.quoteReplyCut);
+    if (quoted.cut) setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : copy.quoteReplyCut);
     askRef.current?.focus();
   }
 
@@ -1603,9 +1614,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
-      setNote(copy.copyReplyDone);
+      setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : copy.copyReplyDone);
     } catch {
-      setNote(copy.copyReplyFailed);
+      setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : copy.copyReplyFailed);
     }
   }
 
@@ -1638,7 +1649,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   function toggleHandsFree() {
     if (!handsFreeOn) unlockAudioForGesture();
     setHandsFreePref(!handsFreeOn, true);
-    setNote("");
+    setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : "");
   }
 
   /** The hold state as the hold policy sees it. */
@@ -2986,6 +2997,20 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         setComposerWait(true);
         return;
       }
+      if (closingRef.current) {
+        if (occupied) droppedSpokenDuringWaitRef.current = true;
+        setDraft((current) => holdTranscriptDraft(current, transcript));
+        setNote(copy.goodbyeWaiting);
+        setComposerWait(true);
+        return;
+      }
+      if (originalOpeningRef.current) {
+        if (occupied) droppedSpokenDuringWaitRef.current = true;
+        setDraft((current) => holdTranscriptDraft(current, transcript));
+        setNote(copy.originalOpening);
+        setComposerWait(true);
+        return;
+      }
       setDraft((current) => holdTranscriptDraft(current, transcript));
       setNote(occupied ? copy.lateSpokenDropped : copy.checkWords);
       setComposerWait(true);
@@ -3093,13 +3118,19 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       setIssue(null);
       setDraft("");
       setComposerWait(false);
+      droppedSpokenDuringWaitRef.current = false;
       unsent.current = null;
       setPhase("goodbye");
       setNote(copy.goodbyeDone);
     } catch {
       closingRef.current = false;
       setClosing(false);
-      setNote(copy.goodbyeNotConfirmed);
+      if (droppedSpokenDuringWaitRef.current) {
+        droppedSpokenDuringWaitRef.current = false;
+        setNote(copy.lateSpokenDropped);
+      } else {
+        setNote(copy.goodbyeNotConfirmed);
+      }
     }
   }
 
@@ -3284,6 +3315,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                   type="button"
                   className={`${styles.originalButton} ${styles.control}`}
                   aria-pressed={playingOriginal === item.turnId}
+                  disabled={closing}
                   onClick={() => void toggleOriginalClip(item.turnId!, item.originalClip!)}
                 >
                   {playingOriginal === item.turnId ? copy.stopOriginal : copy.playOriginal}

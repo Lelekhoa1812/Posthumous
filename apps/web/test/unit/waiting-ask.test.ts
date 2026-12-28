@@ -45,7 +45,49 @@ describe("typedAskAllowed", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("if (originalOpeningRef.current) {\n        pendingSpokenTurnRef.current = null;\n        setDraft((current) => (current.trim() ? current : text));\n        setNote(copy.originalOpening);")).toBe(true);
+    expect(talkRoom.includes("if (originalOpeningRef.current) {\n        pendingSpokenTurnRef.current = null;\n        if (draftRef.current.trim()) droppedSpokenDuringWaitRef.current = true;\n        setDraft((current) => (current.trim() ? current : text));\n        setNote(copy.originalOpening);")).toBe(true);
+  });
+
+  it("is used by the talk room so a hold transcript keeps the goodbye-waiting sentence", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("if (closingRef.current) {\n        if (occupied) droppedSpokenDuringWaitRef.current = true;\n        setDraft((current) => holdTranscriptDraft(current, transcript));\n        setNote(copy.goodbyeWaiting);")).toBe(true);
+  });
+
+  it("is used by the talk room so a hold transcript keeps the original-opening sentence", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("if (originalOpeningRef.current) {\n        if (occupied) droppedSpokenDuringWaitRef.current = true;\n        setDraft((current) => holdTranscriptDraft(current, transcript));\n        setNote(copy.originalOpening);")).toBe(true);
+  });
+
+  it("is used by the talk room so an original recording waits while goodbye is being confirmed", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("if (playingOriginal === turnId) {\n      stopOriginalClip();\n      return;\n    }\n    if (closingRef.current) return;")).toBe(true);
+  });
+
+  it("is used by the talk room so hands-free toggle keeps a named goodbye or original-opening wait", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : \"\");")).toBe(true);
+  });
+
+  it("is used by the talk room so copy and quote keep a named goodbye or original-opening wait", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : copy.copyReplyDone);")).toBe(true);
+  });
+
+  it("is used by the talk room so dropped spoken words during a named wait are recorded", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("if (draftRef.current.trim()) droppedSpokenDuringWaitRef.current = true;")).toBe(true);
   });
 });
 
