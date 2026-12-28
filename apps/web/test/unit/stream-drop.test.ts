@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askAllowedDuringRestore, missingAnswerIssue, RESTORE_LOOKUP_MS, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
+import { askAllowedDuringRestore, duckAllowedDuringRestore, missingAnswerIssue, RESTORE_LOOKUP_MS, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
 
 describe("streamDropIssue", () => {
   it("treats a drop after the server accepted the question as an unknown outcome", () => {
@@ -55,6 +55,16 @@ describe("speechAllowedDuringRestore", () => {
   });
 });
 
+describe("duckAllowedDuringRestore", () => {
+  it("does not lower kept playback while a restore lookup is in flight", () => {
+    expect(duckAllowedDuringRestore(true)).toBe(false);
+  });
+
+  it("still lowers playback for a possible interruption after the lookup finishes", () => {
+    expect(duckAllowedDuringRestore(false)).toBe(true);
+  });
+});
+
 describe("restoreWritesAllowed", () => {
   it("does not write a restore result after the listener has left the room", () => {
     expect(restoreWritesAllowed(true, false)).toBe(false);
@@ -96,6 +106,7 @@ describe("talk room missing answer", () => {
     expect(talkRoom.includes("restoreWritesAllowed")).toBe(true);
     expect(talkRoom.includes("mergeAnswerIntoPlayback")).toBe(true);
     expect(talkRoom.includes("stopVoiceOnPageHide")).toBe(true);
+    expect(talkRoom.includes("duckAllowedDuringRestore")).toBe(true);
     expect(talkRoom.includes("AbortSignal.timeout(RESTORE_LOOKUP_MS)")).toBe(true);
   });
 });

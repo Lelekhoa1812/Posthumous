@@ -24,6 +24,11 @@ export function speechAllowedDuringRestore(restoring: boolean): boolean {
   return restoring !== true;
 }
 
+/** A possible interruption does not lower kept playback while a restore lookup is in flight. */
+export function duckAllowedDuringRestore(restoring: boolean): boolean {
+  return restoring !== true;
+}
+
 /** A restore lookup may write only while that turn is current and the listener is still in the room. */
 export function restoreWritesAllowed(turnCurrent: boolean, roomOpen: boolean): boolean {
   return turnCurrent === true && roomOpen === true;
