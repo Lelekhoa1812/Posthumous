@@ -164,6 +164,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T93 | Stop keeps a partial reply that already arrived | T92 | DONE | ADR 0036. Red: `stopWaitingExchange(1, true)` returned `turn_cancelled`. Green: web unit 620; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T94 | Jump to latest when the reader has left the end | T93 | DONE | ADR 0037. Red: `jumpToLatestVisible(false, 2)` was false. Green: web unit 623; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T95 | Ask again after a request conflict | T94 | DONE | ADR 0038. Red: `askAgainVisible("request_conflict", true, "ready")` was false. Green: web unit 625; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
+| T96 | A failed question shows its error beside the question | T95 | DONE | ADR 0039. Red: `failedExchangeNote` returned null for `turn_failed`. Green: web unit 628; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 
 ## Blockers (external)
 

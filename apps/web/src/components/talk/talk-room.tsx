@@ -67,6 +67,7 @@ import { answerReadyNote } from "@/lib/talk/answer-ready";
 import { isStoppedExchange, stopWaitingExchange, stoppedReplyActionsOpen } from "@/lib/talk/stop-waiting";
 import { jumpToLatestVisible } from "@/lib/talk/jump-to-latest";
 import { askAgainVisible } from "@/lib/talk/ask-again";
+import { failedExchangeNote } from "@/lib/talk/failed-note";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -2967,6 +2968,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             <p className={styles.asked}>{item.asked}</p>
             {item.status === "failed" && isStoppedExchange(item.code) ? (
               <span className={styles.interrupted}>{copy.stopped}</span>
+            ) : null}
+            {failedExchangeNote(item.status, item.code, copy.errors, copy.paused) ? (
+              <p className={styles.interrupted}>{failedExchangeNote(item.status, item.code, copy.errors, copy.paused)}</p>
             ) : null}
             {leadFirst(item.lines).map(({ line, index }) => (
               <div className={isPlaying(item.requestId, index) ? `${styles.line} ${styles.playing}` : styles.line} key={`${index}-${line.kind}`}>
