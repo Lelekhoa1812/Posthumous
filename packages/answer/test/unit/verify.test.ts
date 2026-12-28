@@ -339,10 +339,12 @@ describe("quote-boundary and multi-sentence guards", () => {
   });
 
   it("includes planner rules for unrelated disclaimers and shorter sentences, plus targeted repair hints", () => {
-    expect(PLANNER_PROMPT.version).toBe("29");
+    expect(PLANNER_PROMPT.version).toBe("30");
     expect(PLANNER_PROMPT.text).toContain("copy that distinguishing sentence");
     expect(PLANNER_PROMPT.text).toContain("only a short form");
     expect(PLANNER_PROMPT.text).toContain("not just the short form");
+    expect(PLANNER_PROMPT.text).toContain("when a named person or a relative was born");
+    expect(PLANNER_PROMPT.text).toContain("birth sentence about someone else");
     expect(PLANNER_PROMPT.text).toContain("trước hay sau");
     expect(PLANNER_PROMPT.text).toContain("trước hay");
     expect(PLANNER_PROMPT.text).toContain("dated letter header");
@@ -372,6 +374,9 @@ describe("quote-boundary and multi-sentence guards", () => {
     expect(recheck).toContain("copy the pronoun sentence");
     expect(recheck).toContain("copy that distinguishing sentence");
     expect(recheck).toContain("only a short form");
+    expect(recheck).toContain("when a named person or a relative was born");
+    const unrelatedRepair = plannerUserText("Con trai me sinh ngay nao?", pk, [{ id: "p1", failures: ["RELEVANCE_UNRELATED"] }]);
+    expect(unrelatedRepair).toContain("when a named person or a relative was born");
     const stanceRepair = plannerUserText("So you were pleased, yes?", pk, [{ id: "p1", failures: ["RELEVANCE_PARTIAL_STANCE"] }]);
     expect(stanceRepair).toContain("RELEVANCE_PARTIAL_STANCE");
     expect(stanceRepair).toContain("directly states their stance");
