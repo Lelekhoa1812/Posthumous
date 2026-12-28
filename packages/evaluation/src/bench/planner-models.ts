@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { extractQuery, PLAN_MS, planAnswer, retrieve, verifyPlan } from "@posthumous/answer";
 import { DEFAULT_EMBEDDING_MODEL_ID, routerEmbedder } from "@posthumous/memory";
 import { MemoryStateStore, ROLE_PLANS, createRouter } from "@posthumous/router";
+import { productDeadlines } from "../eval/adapter-live";
 import { loadEvalCorpus } from "../eval/corpus-load";
 import { loadDotEnv } from "../eval/env";
 import { goldSpans } from "../eval/metrics";
@@ -63,7 +64,9 @@ async function main(): Promise<void> {
   const worker = async () => {
     for (let item = queue.shift(); item; item = queue.shift()) {
       const vector = (await embed([item.question], "query").catch(() => []))[0] ?? null;
-      const pack = await db.withActor({ accountId }, (tx) => retrieve(tx, scope, extractQuery(item!.question), vector));
+      const pack = await db.withActor({ accountId }, (tx) =>
+        retrieve(tx, scope, extractQuery(item!.question), vector, { retrieveBudgetMs: productDeadlines().retrieveMs ?? 8_000 }),
+      );
       const from = performance.now();
       const failures = process.argv.includes("--recheck") ? [{ id: "p1", failures: ["ABSTAIN_RECHECK" as const] }] : [];
       const out = await planAnswer(router, { question: item.question, pack, failures }, { deadlineMs: PLAN_MS });
