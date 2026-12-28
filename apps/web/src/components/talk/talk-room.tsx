@@ -3027,17 +3027,6 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   const handsState: "off" | "starting" | "listening" | "hearing" | "thinking" =
     !handsFreeOn || roomClosed || offlineAskBlocked(online) || sessionId === null ? "off" : !hands.active ? "starting" : hands.hearing ? "hearing" : hands.transcribing ? "thinking" : "listening";
-  const handsLine =
-    handsState === "off"
-      ? ""
-      : handsState === "starting"
-        ? copy.handsFreeStarting
-        : handsState === "hearing"
-          ? copy.handsFreeHearing
-          : handsState === "thinking" || !handsFreeListeningDuringRestore(restoringDrop)
-            ? handsFreeRestoreLine(restoringDrop, copy.thinking, copy.recoveringAnswer)
-            : copy.handsFreeListening;
-
   const display =
     phase === "closed" && closedCode
       ? (copy.errors[closedCode] ?? copy.paused)
@@ -3069,6 +3058,16 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                   : issue
                     ? (copy.errors[issue] ?? copy.paused)
                     : note;
+  const handsLine =
+    handsState === "off"
+      ? ""
+      : handsState === "starting"
+        ? copy.handsFreeStarting
+        : handsState === "hearing"
+          ? copy.handsFreeHearing
+          : handsState === "thinking" || !handsFreeListeningDuringRestore(restoringDrop)
+            ? handsFreeRestoreLine(restoringDrop, copy.thinking, copy.recoveringAnswer, display)
+            : copy.handsFreeListening;
   const thinkingElapsed =
     phase === "thinking" && waitElapsedVisible(display, copy.thinking, copy.answering, copy.recoveringAnswer, [copy.keptDuringRestore, copy.droppedDuringRestore, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.stillWorking, copy.holdingAnswer, copy.misheard, copy.voiceFailed, copy.voiceQuota, autoplayCopy.note])
       ? thinkingElapsedLabel(thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))

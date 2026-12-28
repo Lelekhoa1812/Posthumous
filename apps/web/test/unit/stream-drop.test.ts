@@ -93,6 +93,10 @@ describe("handsFreeRestoreLine", () => {
   it("keeps the thinking sentence after the lookup finishes", () => {
     expect(handsFreeRestoreLine(false, "Thinking about their stories…", "Recovering the previous answer…")).toBe("Thinking about their stories…");
   });
+
+  it("matches a more specific restore note on the hands-free indicator", () => {
+    expect(handsFreeRestoreLine(true, "Thinking about their stories…", "Recovering the previous answer…", "Your words are in the composer. The previous answer is still being recovered.")).toBe("Your words are in the composer. The previous answer is still being recovered.");
+  });
 });
 
 describe("restoreStatusVisible", () => {
@@ -186,6 +190,7 @@ describe("talk room missing answer", () => {
     expect(talkRoom.includes("restoreStatusVisible")).toBe(true);
     expect(talkRoom.includes("copy.recoveringAnswer")).toBe(true);
     expect(talkRoom.includes("handsFreeRestoreLine")).toBe(true);
+    expect(talkRoom.includes("handsFreeRestoreLine(restoringDrop, copy.thinking, copy.recoveringAnswer, display)")).toBe(true);
     expect(talkRoom.includes("prefetchAllowedDuringRestore")).toBe(true);
     expect(talkRoom.includes("copy.keptDuringRestore, copy.droppedDuringRestore")).toBe(true);
     expect(talkRoom.includes("thinkingNoteVisible")).toBe(true);

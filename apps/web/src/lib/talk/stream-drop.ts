@@ -54,9 +54,10 @@ export function restoreStatusVisible(restoring: boolean): boolean {
   return restoring === true;
 }
 
-/** The hands-free indicator names restore recovery while that lookup is in flight. */
-export function handsFreeRestoreLine(restoring: boolean, thinking: string, recovering: string): string {
-  return restoring === true ? recovering : thinking;
+/** The hands-free indicator names restore recovery, or a more specific restore note, while that lookup is in flight. */
+export function handsFreeRestoreLine(restoring: boolean, thinking: string, recovering: string, note = ""): string {
+  if (restoring !== true) return thinking;
+  return note !== "" ? note : recovering;
 }
 
 /** Speculative prefetch waits while a restore lookup is still finishing the previous question. */

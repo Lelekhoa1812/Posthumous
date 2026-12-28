@@ -301,6 +301,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T230 | A missed restore clears restore-speech notes | T229 | DONE | ADR 0169. Red: `restoreMissNote` kept the restore-speech note. Green: web unit 803; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T231 | Voice failure notes stay visible while the reply is still arriving | T230 | DONE | ADR 0170. Red: talk room did not pass voice failure, quota, and autoplay notes into `thinkingNoteVisible`. Green: web unit 805; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T232 | Elapsed seconds stay visible with still-working, holding, and misunderstanding notes | T231 | DONE | ADR 0171. Red: talk room did not pass those notes into `waitElapsedVisible`. Green: web unit 805; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T233 | Hands-free matches a more specific restore note | T232 | DONE | ADR 0172. Red: `handsFreeRestoreLine` kept the recovery sentence when a kept-speech note was showing. Green: web unit 806; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
