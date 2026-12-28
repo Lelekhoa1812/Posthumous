@@ -43,7 +43,7 @@ describe("second hop: names", () => {
     expect(namesIn("Written by Mai Linh Tran in 2009")).toEqual(["Mai Linh Tran"]);
     expect(namesIn("Minh Khang, please bring the blue teapot to Sunday lunch.")).toEqual(["Minh Khang"]);
     expect(namesIn("Con gái tôi là Phạm Thu Hà. Cháu sinh ngày 19 tháng 8 năm 1986.")).toEqual(["Phạm Thu Hà"]);
-    expect(namesIn("Dear Hà, On Monday I went to the shop.")).toEqual([]);
+    expect(namesIn("Dear Hà, On Monday I went to the shop.")).toEqual(["Hà"]);
   });
 
   it("keeps names the question lacks and drops names it already asks about", () => {

@@ -44,6 +44,7 @@ const STOP = new Set(
 );
 
 const NAME_RUN = /\p{Lu}[\p{Ll}\p{M}]*(?:[ \t]+\p{Lu}[\p{Ll}\p{M}]*)+/gu;
+const SINGLE_NAME = /(?<![\p{L}])\p{Lu}[\p{Ll}\p{M}]+(?![\p{L}])/gu;
 const TWO_PART = /(?:^|\s)(?:and|và)(?=\s)|,/iu;
 
 /** A question with two parts joined by "and", "và" or a comma. */
@@ -59,12 +60,24 @@ function trimStops(tokens: string[]): string[] {
   return tokens.slice(start, end);
 }
 
-/** Multi-word capitalised names in a text, with leading and trailing stop words removed. */
+/** Capitalised names in a text, with leading and trailing stop words removed. A single given name is kept when it is not a stop word. */
 export function namesIn(text: string): string[] {
   const out: string[] = [];
+  const covered = new Set<string>();
   for (const match of text.matchAll(NAME_RUN)) {
     const tokens = trimStops(match[0].split(/[ \t]+/));
-    if (tokens.length >= 2) out.push(tokens.join(" "));
+    if (tokens.length >= 2) {
+      const name = tokens.join(" ");
+      out.push(name);
+      for (const token of tokens) covered.add(fold(token));
+    }
+  }
+  for (const match of text.matchAll(SINGLE_NAME)) {
+    const token = match[0];
+    const key = fold(token);
+    if (STOP.has(key) || covered.has(key) || key.length < 2) continue;
+    covered.add(key);
+    out.push(token);
   }
   return out;
 }

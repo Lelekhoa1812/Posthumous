@@ -177,6 +177,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T106 | A returned connection says the listener can try again | T105 | DONE | ADR 0049. Red: `onlineResumeReady("network", true, "ready")` was false. Green: web unit 648; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T107 | A two-part question hops when the retrieve budget still has room | T106 | DONE | ADR 0050. Red: `hopElapsedCap(1500)` was 500. Green: answer unit 1104; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T108 | A year span may be said when both cited dates are already in the sentence | T107 | DONE | ADR 0051. Red: full-date “cách nhau hơn một năm” still flagged `derived_span`. Green: answer unit 1104; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
+| T109 | A second hop may search a single given name | T108 | DONE | ADR 0052. Red: `namesIn("Dear Hà, On Monday I went to the shop.")` was `[]`. Green: answer unit 1104; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 
 ## Blockers (external)
 
