@@ -907,12 +907,19 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         setComposerWait(true);
         return;
       }
+      // Spoken words during goodbye confirmation stay in the composer and do not start a question.
+      if (closingRef.current) {
+        pendingSpokenTurnRef.current = null;
+        setDraft((current) => (current.trim() ? current : text));
+        setNote(copy.goodbyeWaiting);
+        setComposerWait(true);
+        return;
+      }
       // Spoken words during original-clip opening stay in the composer and do not cancel that opening.
       if (originalOpeningRef.current) {
         pendingSpokenTurnRef.current = null;
-        const draftOccupied = draft.trim().length > 0;
         setDraft((current) => (current.trim() ? current : text));
-        setNote(draftOccupied ? copy.lateSpokenDropped : copy.lateSpokenKept);
+        setNote(copy.originalOpening);
         setComposerWait(true);
         return;
       }
@@ -1464,7 +1471,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       player.addEventListener("error", onError);
       setPlayingOriginal(turnId);
       markOriginalOpening(false);
-      setNote((current) => (current === copy.originalOpening ? "" : current));
+      setNote((current) => (current === copy.originalOpening ? (draftRef.current.trim() ? copy.checkWords : "") : current));
       await player.play();
     } catch {
       if (run === originalRun.current) {

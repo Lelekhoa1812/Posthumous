@@ -351,6 +351,8 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T280 | Typed and spoken asks wait while goodbye is being confirmed | T279 | DONE | ADR 0219. Red: talk room typed-ask lock did not include goodbye confirmation. Green: web unit 909; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T281 | Typed asks wait while an original recording is opening | T280 | DONE | ADR 0220. Red: talk room typed-ask lock did not include original-clip opening. Green: web unit 909; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T282 | Spoken asks wait while an original recording is opening | T281 | DONE | ADR 0221. Red: talk room `ask()` did not return while `originalOpeningRef` was set. Green: web unit 910; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T283 | Spoken words stay while goodbye is being confirmed | T282 | DONE | ADR 0222. Red: talk room `onTranscript` did not keep words while `closingRef` was set. Green: web unit 912; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T284 | Original-clip opening stays named after spoken words are kept | T283 | DONE | ADR 0223. Red: original-opening keep wrote the late-spoken kept sentence. Green: web unit 912; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

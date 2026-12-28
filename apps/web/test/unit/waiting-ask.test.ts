@@ -33,6 +33,20 @@ describe("typedAskAllowed", () => {
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
     expect(talkRoom.includes("if (originalOpeningRef.current) return;")).toBe(true);
   });
+
+  it("is used by the talk room so spoken words stay while goodbye is being confirmed", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("if (closingRef.current) {\n        pendingSpokenTurnRef.current = null;")).toBe(true);
+  });
+
+  it("is used by the talk room so original-clip opening stays named after spoken words are kept", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("if (originalOpeningRef.current) {\n        pendingSpokenTurnRef.current = null;\n        setDraft((current) => (current.trim() ? current : text));\n        setNote(copy.originalOpening);")).toBe(true);
+  });
 });
 
 describe("lateHandsFreeTranscript", () => {
