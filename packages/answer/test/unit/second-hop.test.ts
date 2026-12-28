@@ -34,6 +34,8 @@ describe("second hop: two-part questions", () => {
     expect(isTwoPartQuestion("Thẻ canh chua cá viết cho ai và người đó sinh năm nào?")).toBe(true);
     expect(isTwoPartQuestion("When was Thu Hà born?")).toBe(false);
     expect(isTwoPartQuestion("Where did you grow up?")).toBe(false);
+    expect(isTwoPartQuestion("Who was the card written for? When was that person born?")).toBe(true);
+    expect(isTwoPartQuestion("Thẻ viết cho ai? Người đó sinh năm nào?")).toBe(true);
   });
 });
 

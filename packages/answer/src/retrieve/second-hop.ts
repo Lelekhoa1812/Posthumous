@@ -47,9 +47,10 @@ const NAME_RUN = /\p{Lu}[\p{Ll}\p{M}]*(?:[ \t]+\p{Lu}[\p{Ll}\p{M}]*)+/gu;
 const SINGLE_NAME = /(?<![\p{L}])\p{Lu}[\p{Ll}\p{M}]+(?![\p{L}])/gu;
 const TWO_PART = /(?:^|\s)(?:and|và)(?=\s)|,/iu;
 
-/** A question with two parts joined by "and", "và" or a comma. */
+/** A question with two parts joined by "and", "và" or a comma, or asked as two questions. */
 export function isTwoPartQuestion(raw: string): boolean {
-  return TWO_PART.test(raw.trim());
+  const text = raw.trim();
+  return TWO_PART.test(text) || (text.match(/\?/gu) ?? []).length >= 2;
 }
 
 function trimStops(tokens: string[]): string[] {
