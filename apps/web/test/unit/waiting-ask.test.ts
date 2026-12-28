@@ -364,4 +364,18 @@ describe("composerWaitActive", () => {
   it("ends a composer wait when the composer is emptied", () => {
     expect(composerWaitActive(true, "")).toBe(false);
   });
+
+  it("is used by the talk room when repair, complaint, or acknowledgement empties the composer", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("setDraft(\"\");\n      setNote((current) => composerWaitNoteCleared(current, \"\", [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept]));\n      setComposerWait(false);")).toBe(true);
+  });
+
+  it("is used by the talk room when restore keeps spoken words in the composer", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("else if (announceKeptSpeechDuringRestore(restoringDropRef.current)) setNote(copy.keptDuringRestore);\n        setComposerWait(true);")).toBe(true);
+  });
 });

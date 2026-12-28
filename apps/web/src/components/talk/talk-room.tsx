@@ -899,6 +899,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         setDraft((current) => (current.trim() ? current : text));
         if (announceDroppedSpeechDuringRestore(restoringDropRef.current, draftOccupied)) setNote(copy.droppedDuringRestore);
         else if (announceKeptSpeechDuringRestore(restoringDropRef.current)) setNote(copy.keptDuringRestore);
+        setComposerWait(true);
         return;
       }
       // A late transcript must not abort a waiting question or a hold-to-talk recording.
@@ -2876,6 +2877,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     // Typed text takes the same not-a-question routes as speech: "what?" replays, "thanks" is kept (audit D9).
     if (routeRepair(text) || routeComplaint(text) || routeAcknowledgement(text)) {
       setDraft("");
+      setNote((current) => composerWaitNoteCleared(current, "", [copy.checkWords, copy.lateSpokenDropped, copy.lateSpokenKept]));
       setComposerWait(false);
       return;
     }
