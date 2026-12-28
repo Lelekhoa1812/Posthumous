@@ -3068,7 +3068,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                     ? (copy.errors[issue] ?? copy.paused)
                     : note;
   const thinkingElapsed =
-    phase === "thinking" && waitElapsedVisible(display, copy.thinking, copy.answering, copy.recoveringAnswer, [copy.keptDuringRestore, copy.droppedDuringRestore])
+    phase === "thinking" && waitElapsedVisible(display, copy.thinking, copy.answering, copy.recoveringAnswer, [copy.keptDuringRestore, copy.droppedDuringRestore, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut])
       ? thinkingElapsedLabel(thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))
       : null;
   const rateLimitWait =

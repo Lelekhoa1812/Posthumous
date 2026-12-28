@@ -26,4 +26,11 @@ describe("waitElapsedVisible", () => {
     const kept = "Your words are in the composer. The previous answer is still being recovered.";
     expect(waitElapsedVisible(kept, thinking, answering, recovering, [kept])).toBe(true);
   });
+
+  it("keeps elapsed seconds visible while a copy confirmation is showing", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("copy.recoveringAnswer, [copy.keptDuringRestore, copy.droppedDuringRestore, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut]")).toBe(true);
+  });
 });
