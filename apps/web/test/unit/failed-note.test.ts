@@ -3,7 +3,7 @@ import { failedExchangeNote } from "../../src/lib/talk/failed-note";
 
 const errors = {
   turn_failed: "That question did not finish. Your words are still here, so you can try again.",
-  network: "The connection dropped before the answer came. Your words are still here.",
+  network: "The connection dropped. Your words are still here.",
 };
 
 describe("failedExchangeNote", () => {

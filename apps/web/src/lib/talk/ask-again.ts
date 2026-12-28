@@ -1,10 +1,11 @@
-/** Ask again after a stop, a request conflict, or an unknown outcome. Those need a new request id. */
+/** Ask again after a stop, a request conflict, an unknown outcome, or a network drop. Those need a new request id. */
 export function askAgainVisible(issue: string | null, hasFailed: boolean, phase: string): boolean {
   if (!hasFailed || phase !== "ready") return false;
   return (
     issue === "turn_cancelled" ||
     issue === "turn_cancel_unconfirmed" ||
     issue === "request_conflict" ||
-    issue === "turn_unknown"
+    issue === "turn_unknown" ||
+    issue === "network"
   );
 }

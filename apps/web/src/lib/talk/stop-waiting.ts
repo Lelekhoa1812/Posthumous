@@ -29,5 +29,5 @@ export function isStoppedExchange(code: string | null): boolean {
 export function stoppedReplyActionsOpen(status: string, code: string | null, safety: string): boolean {
   if (safety === "CRISIS") return false;
   if (status === "answered") return true;
-  return status === "failed" && (code === "turn_stopped" || code === "turn_stop_unconfirmed");
+  return status === "failed" && (code === "turn_stopped" || code === "turn_stop_unconfirmed" || code === "network");
 }

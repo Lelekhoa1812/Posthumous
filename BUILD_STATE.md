@@ -196,6 +196,8 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T125 | A mid-answer disconnect is labelled as a network failure | T124 | DONE | ADR 0068. Red: `streamDropIssue(true)` was `turn_failed`. Green: web unit 657. Not deployed (402) |
 | T126 | The idle talk room says when the browser is offline | T125 | DONE | ADR 0069. Red: `idleOfflineNotice` stayed false while offline. Green: web unit 660. Not deployed (402) |
 | T127 | Transcript lines name who is speaking | T126 | DONE | ADR 0070. Red: `transcriptSpeaker` returned empty. Green: web unit 662; typecheck and lint clean. Not deployed (402) |
+| T128 | Ask again after a network drop uses a new request id | T127 | DONE | ADR 0071. Red: Ask again was hidden after network. Green: web unit 666. Not deployed (402) |
+| T129 | The composer primary button stays mounted while Send becomes Stop | T128 | DONE | ADR 0072. Red: `composerPrimaryKind("thinking")` was `send`. Green: web unit 666. Not deployed (402) |
 
 ## Blockers (external)
 

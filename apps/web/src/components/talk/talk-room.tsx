@@ -76,6 +76,7 @@ import { onlineResumeReady } from "@/lib/talk/online-resume";
 import { streamDropIssue } from "@/lib/talk/stream-drop";
 import { idleOfflineNotice } from "@/lib/talk/idle-offline";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
+import { composerPrimaryKind } from "@/lib/talk/composer-primary";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
 import { waitingAskBlocked } from "@/lib/talk/waiting-ask";
 import { markEarlierConversation, mergeEarlierConversation } from "@/lib/talk/earlier-conversation";
@@ -1618,8 +1619,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 : item,
             ),
           );
+          unsent.current = null;
           setIssue(confirmed ? "turn_cancelled" : "turn_cancel_unconfirmed");
         });
+        unsent.current = null;
         setThinkingStartedAt(null);
         setPhase("ready");
       }
@@ -2351,6 +2354,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         ),
       );
     }
+    unsent.current = null;
     setIssue(confirmed ? "turn_cancelled" : "turn_cancel_unconfirmed");
     setThinkingStartedAt(null);
     setPhase("ready");
@@ -2711,7 +2715,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     stopVoice();
     const failed = code ?? "turn_failed";
     setExchanges((prev) => prev.map((item) => (item.requestId === requestId ? { ...item, status: "failed", code: failed } : item)));
-    if (failed === "request_conflict" && unsent.current?.requestId === requestId) unsent.current = null;
+    if ((failed === "request_conflict" || failed === "network") && unsent.current?.requestId === requestId) unsent.current = null;
     if (failed === "turn_busy" && retries < 1) {
       // The previous turn is still releasing its lease after a stop. One short wait, then the same request.
       await new Promise((resolve) => window.setTimeout(resolve, 900));
@@ -2906,7 +2910,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const lastFailed = [...exchanges].reverse().find((item) => item.status === "failed");
   const rateLimitReady = issue === "rate_limited" && retryReadyAt !== null && nowMs >= retryReadyAt;
   const canRetry = Boolean(issue) && lastFailed != null && (
-    rateLimitReady || !["session_unavailable", "rate_limited", "turn_cancelled", "turn_cancel_unconfirmed", "request_conflict", "turn_unknown"].includes(issue ?? "")
+    rateLimitReady || !["session_unavailable", "rate_limited", "turn_cancelled", "turn_cancel_unconfirmed", "request_conflict", "turn_unknown", "network"].includes(issue ?? "")
   );
 
   const handsState: "off" | "starting" | "listening" | "hearing" | "thinking" =
@@ -3169,7 +3173,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         </button>
       ) : null}
       {lastFailed && askAgainVisible(issue, true, phase) ? (
-        // CX-09: a stopped question or a request conflict gets a new request id, so it is asked afresh.
+        // CX-09: a stopped question, a request conflict, an unknown outcome, or a network drop gets a new request id.
         <button type="button" className={`${styles.retry} ${styles.control}`} onClick={() => void ask(lastFailed.asked, newId())}>
           {copy.askAgain}
         </button>
@@ -3319,15 +3323,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               {copy.composerLeft.replace("{n}", String(composerLeft))}
             </p>
           ) : null}
-          {phase === "thinking" ? (
-            <button type="button" className={`${styles.stop} ${styles.control}`} onClick={() => void stopTurn()}>
-              {copy.stop}
-            </button>
-          ) : (
-            <button type="submit" className={`${styles.send} ${styles.control}`} disabled={!draft.trim()}>
-              {copy.send}
-            </button>
-          )}
+          <button
+            type={composerPrimaryKind(phase) === "stop" ? "button" : "submit"}
+            className={`${composerPrimaryKind(phase) === "stop" ? styles.stop : styles.send} ${styles.control}`}
+            disabled={composerPrimaryKind(phase) === "send" && !draft.trim()}
+            onClick={composerPrimaryKind(phase) === "stop" ? () => void stopTurn() : undefined}
+          >
+            {composerPrimaryKind(phase) === "stop" ? copy.stop : copy.send}
+          </button>
           <button
             type="button"
             className={`${styles.hold} ${styles.control}`}

@@ -13,4 +13,8 @@ describe("askAgainVisible", () => {
   it("offers Ask again after an unknown outcome so the cancelled id is not reused", () => {
     expect(askAgainVisible("turn_unknown", true, "ready")).toBe(true);
   });
+
+  it("offers Ask again after a network drop so the cancelled id is not reused", () => {
+    expect(askAgainVisible("network", true, "ready")).toBe(true);
+  });
 });

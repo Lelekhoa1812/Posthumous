@@ -70,6 +70,8 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - A mid-answer disconnect is labelled as a network failure (ADR 0068, T125).
 - The idle talk room says when the browser is offline (ADR 0069, T126).
 - Transcript lines name who is speaking (ADR 0070, T127).
+- Ask again after a network drop uses a new request id, and cited lines from that drop stay copyable (ADR 0071, T128).
+- The composer primary button stays mounted while Send becomes Stop (ADR 0072, T129).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
 - A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
 - Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 and T107 to T124 are answer-pipeline changes and need their own side-by-side run against live `433e387` after pair55 finishes.

@@ -25,4 +25,8 @@ describe("stopWaitingExchange", () => {
     expect(stoppedReplyActionsOpen("failed", "turn_cancelled", "NONE")).toBe(false);
     expect(stoppedReplyActionsOpen("answered", null, "CRISIS")).toBe(false);
   });
+
+  it("opens copy and quote for a network drop that already showed lines", () => {
+    expect(stoppedReplyActionsOpen("failed", "network", "NONE")).toBe(true);
+  });
 });

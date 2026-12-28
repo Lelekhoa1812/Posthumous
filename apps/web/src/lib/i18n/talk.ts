@@ -256,7 +256,7 @@ const EN: TalkCopy = {
     turn_cancelled: "You stopped that question.",
     turn_cancel_unconfirmed: "The question was stopped here. It may still be finishing.",
     request_conflict: "That question changed while it was sent. Please send it again.",
-    network: "The connection dropped before the answer came. Your words are still here.",
+    network: "The connection dropped. Your words are still here.",
   },
 };
 
@@ -378,7 +378,7 @@ const VI: TalkCopy = {
     turn_cancelled: "Bạn đã dừng câu hỏi đó.",
     turn_cancel_unconfirmed: "Câu hỏi đã dừng ở đây. Máy chủ có thể vẫn đang hoàn tất.",
     request_conflict: "Câu hỏi đã thay đổi khi gửi. Vui lòng gửi lại.",
-    network: "Kết nối bị gián đoạn trước khi có câu trả lời. Lời của bạn vẫn còn đó.",
+    network: "Kết nối bị gián đoạn. Lời của bạn vẫn còn đó.",
   },
 };
 
