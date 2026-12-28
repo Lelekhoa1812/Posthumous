@@ -63,7 +63,7 @@ export function leftoverStopIssue(issue: string | null): boolean {
 
 /** A current listener-action note may cover a leftover stop. A network drop stays the needed sentence. */
 export function currentNoteOverLeftoverStop(note: string, issue: string | null, currentNotes: readonly string[]): boolean {
-  return leftoverStopIssue(issue) && currentNotes.includes(note);
+  return leftoverStopIssue(issue) && currentNotes.some((item) => note === item || note.startsWith(`${item} `));
 }
 
 /** Clearing the composer ends a check-words or kept-typed-words wait. */
