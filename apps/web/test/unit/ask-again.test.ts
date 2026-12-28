@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { talkCopy } from "../../src/lib/i18n/talk";
 import { askAgainVisible } from "../../src/lib/talk/ask-again";
 
 describe("askAgainVisible", () => {
@@ -16,5 +17,12 @@ describe("askAgainVisible", () => {
 
   it("offers Ask again after a network drop so the cancelled id is not reused", () => {
     expect(askAgainVisible("network", true, "ready")).toBe(true);
+  });
+
+  it("does not promise that Ask again after an unknown outcome will skip a second ask", () => {
+    expect(talkCopy("en").errors.turn_unknown).not.toMatch(/asked twice/i);
+    expect(talkCopy("vi").errors.turn_unknown).not.toMatch(/hai lần/i);
+    expect(talkCopy("en").errors.turn_unknown).toMatch(/not sure/i);
+    expect(talkCopy("vi").errors.turn_unknown).toMatch(/Chưa chắc/);
   });
 });
