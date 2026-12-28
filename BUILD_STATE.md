@@ -206,6 +206,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T135 | Three narrator items stay when a split would make four spoken sentences | T134 | DONE | ADR 0078. Red: `composeAnswer` returned null for three items that split into four spoken sentences. Green: answer unit 1112; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T136 | A one-clause who-question still hops for the named person | T135 | DONE | ADR 0079. Red: `isTwoPartQuestion("Who was the card written for?")` was false. Green: answer unit 1113; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T137 | Talk room honesty: mounted live regions, docked Stop and composer, quiet restore, offline busy states, Ask differently, citation story open | T136 | DONE | ADR 0080. Red: hidden live text was still returned; restore announced history; Ask differently was hidden after abstain; citation story id was rejected; opened story dropped the cited mark. Green: web unit 701; contracts talk 21; services citation 13; web/services tsc clean; talk-room eslint clean. Not deployed (402). Browser not run |
+| T138 | Landing and studio copy state the real clone speech minimums | T137 | DONE | ADR 0081. Red: landing still needed a locale type fix; `held_out_short` still said twenty seconds. Green: landing-speech 1/1; held-out-speech 1/1; web unit 701; web tsc clean. Not deployed (402) |
 
 ## Blockers (external)
 

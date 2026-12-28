@@ -24,7 +24,7 @@ const EN = {
     "Posthumous keeps the voice, the stories and the little sayings of someone you love, so your family can sit with them and talk, gently and privately.",
   heroLeadShort:
     "Keep their voice and stories so your family can listen and talk again, gently and in private.",
-  heroFact: "About thirty seconds of clear speech to begin. About ninety seconds, and the voice sounds closer.",
+  heroFact: "About two and a half minutes of clear speech to begin an English voice. A Vietnamese voice needs about four and a half minutes.",
   heroSecondary: "How it begins",
   lanternLabel: "Release a lantern for someone you miss",
   lanternPlaceholder: "Their name",
@@ -35,7 +35,7 @@ const EN = {
   howTitle: "How a memorial comes together",
   howLead: "Three quiet steps. You can take as long as you need between them.",
   how1Title: "Gather what you have",
-  how1Body: "Voicemails, home videos, a birthday message. If they are still with you, they can record new words themselves.",
+  how1Body: "Voicemails, home videos, a birthday message. Gather what they left, in their own voice.",
   how2Title: "Their voice, held with care",
   how2Body: "Each recording is listened to before it is kept, so what returns sounds like them.",
   how3Title: "Family come to listen",
@@ -67,7 +67,7 @@ const EN = {
     "“Have you eaten yet?” The question every Vietnamese grandmother asks. Posthumous speaks English and Tiếng Việt, and keeps the words that belong to your family.",
 
   closeTitle: "Begin with one recording.",
-  closeBody: "A voicemail is enough to start. You can add stories, photographs and more of their voice whenever you are ready.",
+  closeBody: "Clear speech of about two and a half minutes begins an English voice, and about four and a half minutes a Vietnamese voice. You can add stories, photographs and more recordings whenever you are ready.",
 
   footerTag: "A private family memorial in a loved one's own voice.",
   footerProduct: "Product",
@@ -104,7 +104,7 @@ const VI: LandingCopy = {
     "Posthumous giữ lại giọng nói, những câu chuyện và lời quen thuộc của người bạn thương, để cả nhà có thể ngồi bên và trò chuyện, nhẹ nhàng và riêng tư.",
   heroLeadShort:
     "Giữ giọng nói và câu chuyện để gia đình nghe và trò chuyện lại, nhẹ nhàng và riêng tư.",
-  heroFact: "Khoảng ba mươi giây nói rõ là đủ để bắt đầu. Khoảng chín mươi giây thì giọng nghe gần hơn.",
+  heroFact: "Khoảng hai phút rưỡi nói rõ để bắt đầu giọng tiếng Anh. Giọng tiếng Việt cần khoảng bốn phút rưỡi.",
   heroSecondary: "Xem cách bắt đầu",
   lanternLabel: "Thả một chiếc đèn cho người bạn nhớ",
   lanternPlaceholder: "Tên người ấy",
@@ -115,7 +115,7 @@ const VI: LandingCopy = {
   howTitle: "Trang tưởng niệm được tạo thế nào",
   howLead: "Ba bước nhẹ nhàng. Bạn có thể nghỉ bao lâu tuỳ ý giữa các bước.",
   how1Title: "Gom những gì bạn có",
-  how1Body: "Tin nhắn thoại, video gia đình, lời chúc sinh nhật. Nếu người ấy còn bên bạn, họ có thể tự ghi thêm lời.",
+  how1Body: "Tin nhắn thoại, video gia đình, lời chúc sinh nhật. Gom những gì người ấy để lại, bằng chính giọng của họ.",
   how2Title: "Giọng nói được gìn giữ cẩn thận",
   how2Body: "Mỗi bản ghi được lắng nghe trước khi giữ lại, để giọng trở về nghe như chính người ấy.",
   how3Title: "Người thân đến lắng nghe",
@@ -147,7 +147,7 @@ const VI: LandingCopy = {
     "Câu hỏi mà bà nào cũng hỏi. Posthumous nói tiếng Việt và tiếng Anh, và giữ lại những lời thuộc về gia đình bạn.",
 
   closeTitle: "Bắt đầu với một bản ghi.",
-  closeBody: "Một tin nhắn thoại là đủ để bắt đầu. Bạn có thể thêm câu chuyện, hình ảnh và giọng nói bất cứ khi nào bạn sẵn sàng.",
+  closeBody: "Giọng tiếng Anh cần khoảng hai phút rưỡi nói rõ, giọng tiếng Việt khoảng bốn phút rưỡi. Bạn có thể thêm câu chuyện, hình ảnh và bản ghi bất cứ khi nào bạn sẵn sàng.",
 
   footerTag: "Trang tưởng niệm riêng tư bằng chính giọng nói của người thân.",
   footerProduct: "Sản phẩm",
