@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api } from "@/lib/client-api";
 import type { TalkCopy } from "@/lib/i18n/talk";
 import { feedbackAlreadyNoted } from "@/lib/talk/feedback-noted";
+import { liveStatusText } from "@/lib/talk/live-region";
 import styles from "./talk.module.css";
 
 type Reason = "WRONG_FACT" | "NOT_WHAT_I_ASKED" | "UPSETTING" | "OTHER";
@@ -37,48 +38,49 @@ export function TurnFeedback({
     setPhase(result.ok ? "thanked" : "failed");
   }
 
-  if (phase === "thanked") {
-    return (
-      <p className={styles.feedbackNote} role="status">
-        {copy.feedbackThanks}
-      </p>
-    );
-  }
+  const thanks = liveStatusText(phase === "thanked", copy.feedbackThanks);
   const busy = phase === "sending";
   return (
-    <div className={styles.feedback} role="group" aria-label={copy.feedbackLabel}>
-      {asking ? (
-        <>
-          <span className={styles.feedbackNote}>{copy.feedbackShareNote}</span>
-          <span className={styles.feedbackPrompt}>{copy.feedbackWhy}</span>
-          {(
-            [
-              ["WRONG_FACT", copy.feedbackWrongFact],
-              ["NOT_WHAT_I_ASKED", copy.feedbackNotWhatIAsked],
-              ["UPSETTING", copy.feedbackUpsetting],
-              ["OTHER", copy.feedbackOther],
-            ] as const
-          ).map(([reason, label]) => (
-            <button key={reason} type="button" className={`${styles.chip} ${styles.control}`} disabled={busy} onClick={() => void send("NOT_RIGHT", reason)}>
-              {label}
-            </button>
-          ))}
-        </>
-      ) : (
-        <>
-          <button type="button" className={`${styles.chip} ${styles.control}`} disabled={busy} onClick={() => void send("HELPFUL")}>
-            {copy.feedbackHelpful}
-          </button>
-          <button type="button" className={`${styles.chip} ${styles.control}`} disabled={busy} onClick={() => setAsking(true)}>
-            {copy.feedbackNotRight}
-          </button>
-        </>
+    <>
+      <p className={styles.feedbackNote} role="status">
+        {thanks}
+      </p>
+      {phase === "thanked" ? null : (
+        <div className={styles.feedback} role="group" aria-label={copy.feedbackLabel}>
+          {asking ? (
+            <>
+              <span className={styles.feedbackNote}>{copy.feedbackShareNote}</span>
+              <span className={styles.feedbackPrompt}>{copy.feedbackWhy}</span>
+              {(
+                [
+                  ["WRONG_FACT", copy.feedbackWrongFact],
+                  ["NOT_WHAT_I_ASKED", copy.feedbackNotWhatIAsked],
+                  ["UPSETTING", copy.feedbackUpsetting],
+                  ["OTHER", copy.feedbackOther],
+                ] as const
+              ).map(([reason, label]) => (
+                <button key={reason} type="button" className={`${styles.chip} ${styles.control}`} disabled={busy} onClick={() => void send("NOT_RIGHT", reason)}>
+                  {label}
+                </button>
+              ))}
+            </>
+          ) : (
+            <>
+              <button type="button" className={`${styles.chip} ${styles.control}`} disabled={busy} onClick={() => void send("HELPFUL")}>
+                {copy.feedbackHelpful}
+              </button>
+              <button type="button" className={`${styles.chip} ${styles.control}`} disabled={busy} onClick={() => setAsking(true)}>
+                {copy.feedbackNotRight}
+              </button>
+            </>
+          )}
+          {phase === "failed" ? (
+            <span className={styles.feedbackNote} role="alert">
+              {copy.feedbackFailed}
+            </span>
+          ) : null}
+        </div>
       )}
-      {phase === "failed" ? (
-        <span className={styles.feedbackNote} role="alert">
-          {copy.feedbackFailed}
-        </span>
-      ) : null}
-    </div>
+    </>
   );
 }

@@ -139,6 +139,10 @@ export const TalkSourceDetailSchema = z.strictObject({
   date: z.string().min(1).max(40).optional(),
   /** The cited span itself, whitespace collapsed, so the sheet can mark it inside the window. */
   cited: z.string().min(1).max(400).optional(),
+  /** The cited story, when the unit maps to an asset the listener may see. */
+  storyId: UuidSchema.optional(),
+  /** More of the cited story than the sheet window, returned when the listener opens it. */
+  storyText: z.string().min(1).max(8000).optional(),
 });
 export type TalkSourceDetail = z.infer<typeof TalkSourceDetailSchema>;
 

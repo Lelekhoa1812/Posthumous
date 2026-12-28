@@ -62,4 +62,10 @@ describe("restored talk exchanges", () => {
     const [exchange] = exchangesFromRestored([{ ...restored(REQUEST_A, TURN_A, "Hello?", "Hello there.", "TEXT_ONLY"), rating: "NOT_RIGHT" }]);
     expect(exchange!.rating).toBe("NOT_RIGHT");
   });
+
+  it("keeps an abstain outcome so the room can offer Ask differently after reload", () => {
+    const turn = restored(REQUEST_A, TURN_A, "What did they sell?", "Their stories do not say.", "TEXT_ONLY");
+    const [exchange] = exchangesFromRestored([{ ...turn, view: { ...turn.view, outcome: "ABSTAIN" } }]);
+    expect(exchange!.outcome).toBe("ABSTAIN");
+  });
 });

@@ -8,5 +8,6 @@ export async function GET(request: Request, ctx: RouteContext<"/api/v1/talk/[ses
   const locale = params.get("locale") === "vi" ? "vi" : "en";
   const charStart = Number(params.get("start"));
   const charEnd = Number(params.get("end"));
-  return handle(request, async (actor) => json(await readTalkSource(actor, sessionId, unitId, { charStart, charEnd }, locale)));
+  const full = params.get("full") === "1";
+  return handle(request, async (actor) => json(await readTalkSource(actor, sessionId, unitId, { charStart, charEnd }, locale, { full })));
 }

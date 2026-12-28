@@ -124,11 +124,17 @@ export type TalkCopy = {
   offlineIdle: string;
   /** After Stop: send the same question again as a new turn (CX-09). */
   askAgain: string;
+  /** After an abstain or a partial answer: rephrase the same question. */
+  askDifferently: string;
+  /** Keeps the previous question visible while the listener asks differently. `{q}` is replaced. */
+  askedBefore: string;
   startAgain: string;
   newConversation: string;
   sheetLoading: string;
   sheetError: string;
   storyHidden: string;
+  /** Opens more of the cited story from the citation sheet when a story id is available. */
+  openStory: string;
   crisisTitle: string;
   crisisLines: string[];
   crisisNote: string;
@@ -230,11 +236,14 @@ const EN: TalkCopy = {
   onlineReady: "The connection is back. You can try again.",
   offlineIdle: "You appear to be offline. Check your connection before you ask.",
   askAgain: "Ask that again",
+  askDifferently: "Ask differently",
+  askedBefore: "You asked: {q}",
   startAgain: "Start again",
   newConversation: "New conversation",
   sheetLoading: "Opening their story…",
   sheetError: "That story could not open. Try again.",
   storyHidden: "That story is not open to you.",
+  openStory: "Open this story",
   crisisTitle: "If you are not safe, get help now.",
   crisisLines: [
     "Lifeline (Australia): 13 11 14",
@@ -353,11 +362,14 @@ const VI: TalkCopy = {
   onlineReady: "Kết nối đã trở lại. Bạn có thể thử lại.",
   offlineIdle: "Bạn đang ngoại tuyến. Hãy kiểm tra kết nối trước khi hỏi.",
   askAgain: "Hỏi lại câu đó",
+  askDifferently: "Hỏi cách khác",
+  askedBefore: "Bạn đã hỏi: {q}",
   startAgain: "Bắt đầu lại",
   newConversation: "Cuộc trò chuyện mới",
   sheetLoading: "Đang mở câu chuyện…",
   sheetError: "Chưa mở được câu chuyện đó. Hãy thử lại.",
   storyHidden: "Câu chuyện đó chưa mở cho bạn.",
+  openStory: "Mở câu chuyện này",
   crisisTitle: "Nếu bạn không an toàn, hãy tìm sự giúp đỡ ngay.",
   crisisLines: [
     "Gọi dịch vụ cấp cứu tại địa phương ngay nếu có nguy hiểm trước mắt.",

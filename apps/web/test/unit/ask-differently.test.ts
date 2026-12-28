@@ -1,0 +1,34 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { askDifferentlyDraft, askDifferentlyVisible } from "../../src/lib/talk/ask-differently";
+
+const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+
+describe("askDifferentlyVisible", () => {
+  it("offers Ask differently after an abstain", () => {
+    expect(askDifferentlyVisible("ABSTAIN", "answered", "ready")).toBe(true);
+  });
+
+  it("offers Ask differently after a partial answer", () => {
+    expect(askDifferentlyVisible("PARTIAL", "answered", "ready")).toBe(true);
+  });
+
+  it("does not offer Ask differently after a full answer", () => {
+    expect(askDifferentlyVisible("ANSWER", "answered", "ready")).toBe(false);
+  });
+});
+
+describe("askDifferentlyDraft", () => {
+  it("keeps the previous question so the listener can rephrase it", () => {
+    expect(askDifferentlyDraft("Where was the market?")).toBe("Where was the market?");
+  });
+});
+
+describe("talk room Ask differently", () => {
+  it("offers Ask differently and keeps the previous question visible", () => {
+    expect(talkRoom.includes("askDifferentlyVisible")).toBe(true);
+    expect(talkRoom.includes("copy.askDifferently")).toBe(true);
+    expect(talkRoom.includes("askDifferentlyDraft")).toBe(true);
+  });
+});

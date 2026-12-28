@@ -1,0 +1,50 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { citationSheetText, citationStoryOpenable, citationStoryText } from "../../src/lib/talk/citation-story";
+import { splitCitedExcerpt } from "../../src/lib/talk/cited-excerpt";
+
+const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+
+const STORY = "018f6b2e-7b6a-7000-8000-0000000000d1";
+
+describe("citationStoryOpenable", () => {
+  it("lets the listener open the cited story when a story id is available", () => {
+    expect(citationStoryOpenable(STORY)).toBe(true);
+  });
+
+  it("does not offer to open a story when no story id is available", () => {
+    expect(citationStoryOpenable(undefined)).toBe(false);
+  });
+});
+
+describe("citationStoryText", () => {
+  it("returns more of the story than the sheet window", () => {
+    const story = `${"Before. ".repeat(80)}THE CITED SPAN ${"After. ".repeat(80)}`;
+    expect(citationStoryText(story)?.includes("THE CITED SPAN")).toBe(true);
+    expect((citationStoryText(story) ?? "").length).toBeGreaterThan(400);
+  });
+});
+
+describe("citation sheet story open", () => {
+  it("lets the listener open the cited story from the sheet when a story id is available", () => {
+    expect(talkRoom.includes("citationStoryOpenable")).toBe(true);
+    expect(talkRoom.includes("copy.openStory")).toBe(true);
+  });
+
+  it("keeps the cited span markable after more of the story is opened", () => {
+    const sheet = {
+      excerpt: "Before THE CITED SPAN after.",
+      cited: "THE CITED SPAN",
+      storyText: "Long before THE CITED SPAN and a good deal more of the story after it.",
+    };
+    const text = citationSheetText(sheet, true);
+    expect(text).toBe(sheet.storyText);
+    expect(splitCitedExcerpt(text, sheet.cited)).toEqual({
+      before: "Long before ",
+      cited: "THE CITED SPAN",
+      after: " and a good deal more of the story after it.",
+    });
+    expect(talkRoom.includes("citationSheetText")).toBe(true);
+  });
+});

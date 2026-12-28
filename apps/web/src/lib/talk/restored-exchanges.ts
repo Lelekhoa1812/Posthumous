@@ -1,4 +1,4 @@
-import type { TalkAnswerView, TalkLine, TalkOriginalClip, TalkRestoredTurn, TalkSafety } from "@posthumous/contracts";
+import type { ResponseClass, TalkAnswerView, TalkLine, TalkOriginalClip, TalkRestoredTurn, TalkSafety } from "@posthumous/contracts";
 
 /** One question and its answer as the talk room shows them. */
 export type Exchange = {
@@ -17,6 +17,8 @@ export type Exchange = {
   rating?: "HELPFUL" | "NOT_RIGHT";
   /** Lines kept on screen from a conversation that has already ended. */
   earlier?: boolean;
+  /** The committed response class, so an abstain or partial answer can offer Ask differently. */
+  outcome?: ResponseClass;
 };
 
 /**
@@ -34,6 +36,7 @@ export function exchangesFromRestored(turns: readonly TalkRestoredTurn[]): Excha
     safety: turn.view.safety,
     suggestions: turn.view.suggestions,
     turnId: turn.view.turnId,
+    outcome: turn.view.outcome,
     ...(turn.view.originalClip ? { originalClip: turn.view.originalClip } : {}),
     ...(turn.rating ? { rating: turn.rating } : {}),
   }));

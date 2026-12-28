@@ -87,6 +87,8 @@ import {
   segmentSpanInUnit,
   storyCitationKey,
   storyDate,
+  citationStoryId,
+  citationStoryText,
   storyLabel,
   spanExcerpt,
   storyWindow,
@@ -1630,6 +1632,7 @@ export async function readTalkSource(
   unitId: string,
   span: { charStart: number; charEnd: number },
   locale: "en" | "vi" = "en",
+  opts: { full?: boolean } = {},
 ): Promise<TalkSourceDetail> {
   if (!Number.isInteger(span.charStart) || !Number.isInteger(span.charEnd) || span.charStart < 0 || span.charEnd <= span.charStart) {
     throw new ServiceError("invalid", "invalid_span");
@@ -1655,9 +1658,10 @@ export async function readTalkSource(
     const segmentId = unit.source_segment_ids[0];
     let title: string | null = null;
     let written: string | null = null;
+    let assetId: string | null = null;
     if (segmentId) {
-      const meta = await sql<{ source_date_text: string | null; metadata_json: unknown }>`
-        select a.source_date_text, v.metadata_json
+      const meta = await sql<{ asset_id: string; source_date_text: string | null; metadata_json: unknown }>`
+        select a.id as asset_id, a.source_date_text, v.metadata_json
         from segments s
         join assets a on a.id = s.asset_id
         left join lateral (
@@ -1670,13 +1674,18 @@ export async function readTalkSource(
       `.execute(tx);
       title = readTitle(meta.rows[0]?.metadata_json);
       written = meta.rows[0]?.source_date_text ?? null;
+      assetId = meta.rows[0]?.asset_id ?? null;
     }
     const date = storyDate(written, unit.time_from);
+    const storyId = citationStoryId(assetId);
+    const storyText = opts.full ? citationStoryText(unit.text) : undefined;
     return TalkSourceDetailSchema.parse({
       label: storyLabel(title, locale),
       excerpt,
       ...(date ? { date } : {}),
       ...(cited ? { cited } : {}),
+      ...(storyId ? { storyId } : {}),
+      ...(storyText ? { storyText } : {}),
     });
   });
   if (!detail) throw new ServiceError("not_found", "story_not_found");

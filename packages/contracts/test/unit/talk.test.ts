@@ -134,4 +134,14 @@ describe("talk source detail", () => {
   it("still accepts a window with no cited span, for older sheets", () => {
     expect(TalkSourceDetailSchema.safeParse({ label: "Garden letter", excerpt: "Before and after." }).success).toBe(true);
   });
+
+  it("accepts a story id so the sheet can open more of the cited story", () => {
+    expect(
+      TalkSourceDetailSchema.safeParse({
+        label: "Garden letter",
+        excerpt: "Before and after.",
+        storyId: UNIT,
+      }).success,
+    ).toBe(true);
+  });
 });

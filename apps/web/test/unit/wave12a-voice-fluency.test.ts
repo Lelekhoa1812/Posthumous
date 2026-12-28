@@ -473,10 +473,10 @@ describe("Wave 12A — TalkRoom PCM inter-segment prefetch & barge-in gap hold",
     expect(source).toContain("onSpeechStart: () => {");
     expect(source).toContain("clearMissedNote()");
     // Wave 16B: role="log", useId() for story dialog, closing guard, thinking barge-in cancel, local pause/resume.
-    expect(source).toContain('role="log" aria-live={voiceOn && voiceAvailable ? "off" : "polite"} aria-relevant="additions text"');
+    expect(source).toContain('role="log" aria-live={transcriptLive(voiceOn, voiceAvailable, restoreSettled)} aria-relevant="additions text"');
     expect(source).not.toContain('id="story-title"');
     expect(source).toContain("closingRef");
-    expect(source).toContain("disabled={phase === \"thinking\"}");
+    expect(source).toContain("disabled={phase === \"thinking\" || offlineAskBlocked(online)}");
     // A barge-in while the answer is still being prepared cancels that question and offers Ask again.
     const bargeIdx = source.indexOf("function bargeIn()");
     const bargeSlice = source.slice(bargeIdx, bargeIdx + 1400);
@@ -516,7 +516,7 @@ describe("Wave 12A — TalkRoom PCM inter-segment prefetch & barge-in gap hold",
     expect(source).toContain("onlineResumeReady");
     expect(source).toContain("copy.onlineReady");
     expect(source).toContain("streamDropIssue");
-    expect(source).toContain("idleOfflineNotice");
+    expect(source).toContain("roomOfflineNotice");
     expect(source).toContain("copy.offlineIdle");
     expect(source).toContain("transcriptSpeaker");
     expect(source).toContain("composerPrimaryKind");

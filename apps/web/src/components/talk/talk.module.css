@@ -4,7 +4,10 @@
   align-items: center;
   gap: 1.25rem;
   min-height: calc(100dvh - 6rem);
-  padding: clamp(1.5rem, 4vw, 3rem) clamp(1rem, 4vw, 2.5rem) 2.5rem;
+  height: calc(100dvh - 6rem);
+  max-height: calc(100dvh - 6rem);
+  overflow: hidden;
+  padding: clamp(1.5rem, 4vw, 3rem) clamp(1rem, 4vw, 2.5rem) 1.25rem;
   border-radius: 32px;
   background:
     radial-gradient(1.5px 1.5px at 12% 22%, rgba(255, 255, 255, 0.7), transparent),
@@ -50,9 +53,20 @@
 
 .live {
   width: min(40rem, 100%);
-  min-height: 6.5rem;
+  flex: 1 1 auto;
+  min-height: 0;
   margin: 0;
+  overflow-y: auto;
   text-align: left;
+}
+
+.dock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
+  width: 100%;
+  flex: 0 0 auto;
 }
 
 .empty {
@@ -190,6 +204,10 @@
   width: min(40rem, 100%);
 }
 
+.composer .notice {
+  grid-column: 1 / -1;
+}
+
 .ask {
   min-height: 3.25rem;
   padding: 0.75rem 0.9rem;
@@ -292,6 +310,12 @@
   animation: nudge-in 600ms ease-out both;
 }
 
+.nudge:empty {
+  animation: none;
+  height: 0;
+  overflow: hidden;
+}
+
 .chips[data-nudge="on"] .chip {
   box-shadow: 0 0 0 1px rgba(246, 212, 149, 0.35), 0 0 18px rgba(246, 212, 149, 0.12);
   transition: box-shadow 600ms ease-out;
@@ -333,6 +357,8 @@
 
 .excerpt {
   margin: 0;
+  max-height: min(50dvh, 24rem);
+  overflow-y: auto;
   font-size: 1.05rem;
   line-height: 1.55;
   text-align: left;
@@ -468,6 +494,8 @@
 @media (max-width: 700px) {
   .room {
     min-height: calc(100dvh - 5rem);
+    height: calc(100dvh - 5rem);
+    max-height: calc(100dvh - 5rem);
     border-radius: 24px;
     padding-inline: 1rem;
   }
@@ -567,6 +595,17 @@
   animation: handsBlink 1.4s ease-in-out infinite;
 }
 
+.handsIndicator:empty {
+  min-height: 0;
+  padding: 0;
+  width: 0;
+  overflow: hidden;
+}
+
+.handsIndicator:empty::before {
+  display: none;
+}
+
 @keyframes handsPulse {
   0% {
     box-shadow: 0 0 0 0 rgba(233, 182, 92, 0.55);
@@ -632,6 +671,10 @@
 
 .feedbackNote {
   margin: 0.6rem 0 0;
+}
+
+.feedbackNote:empty {
+  margin: 0;
 }
 
 .paceGroup {

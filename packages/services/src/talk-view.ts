@@ -2,6 +2,7 @@ import { sentenceLanguage, textLanguage, type OutputLine } from "@posthumous/ans
 import {
   TalkAnswerViewSchema,
   TalkOriginalClipSchema,
+  UuidSchema,
   type AnswerEnvelope,
   type TalkAnswerView,
   type TalkLine,
@@ -184,6 +185,19 @@ export function segmentSpanInUnit(
 
 export function storyCitationKey(ref: { segmentId: string; charStart?: number; charEnd?: number }): string {
   return `${ref.segmentId}:${ref.charStart ?? "-"}:${ref.charEnd ?? "-"}`;
+}
+
+/** The cited story id, when the unit maps to an asset. */
+export function citationStoryId(assetId: string | null | undefined): string | undefined {
+  const parsed = UuidSchema.safeParse(assetId);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** More of the cited story than the 400-character sheet window. */
+export function citationStoryText(text: string, max = 8000): string | undefined {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return undefined;
+  return clean.length <= max ? clean : clean.slice(0, max);
 }
 
 export function lineLanguage(text: string, locale: "en" | "vi"): "en" | "vi" {

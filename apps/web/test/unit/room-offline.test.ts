@@ -1,0 +1,59 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { offlineAskBlocked, roomOfflineNotice } from "../../src/lib/talk/room-offline";
+
+const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+
+describe("roomOfflineNotice", () => {
+  it("says the room is offline while it is opening", () => {
+    expect(roomOfflineNotice(false, "opening", null)).toBe(true);
+  });
+
+  it("says the room is offline while a question is being answered", () => {
+    expect(roomOfflineNotice(false, "thinking", null)).toBe(true);
+  });
+
+  it("says the room is offline while the listener is speaking", () => {
+    expect(roomOfflineNotice(false, "listening", null)).toBe(true);
+  });
+
+  it("still says the idle room is offline", () => {
+    expect(roomOfflineNotice(false, "ready", null)).toBe(true);
+  });
+
+  it("stays quiet while the browser is online", () => {
+    expect(roomOfflineNotice(true, "thinking", null)).toBe(false);
+  });
+});
+
+describe("offlineAskBlocked", () => {
+  it("blocks a new ask while the browser is offline", () => {
+    expect(offlineAskBlocked(false)).toBe(true);
+  });
+
+  it("lets a new ask start while the browser is online", () => {
+    expect(offlineAskBlocked(true)).toBe(false);
+  });
+});
+
+describe("talk room offline wiring", () => {
+  it("uses the offline notice and refuses a new ask while offline", () => {
+    expect(talkRoom.includes("roomOfflineNotice(online, phase, issue)")).toBe(true);
+    expect(talkRoom.includes("offlineAskBlocked(online)")).toBe(true);
+  });
+
+  it("says the room is offline while opening, thinking, or listening, instead of only the busy line", () => {
+    const displayAt = talkRoom.indexOf("const display");
+    const display = talkRoom.slice(displayAt, talkRoom.indexOf("const thinkingElapsed"));
+    expect(displayAt).toBeGreaterThan(-1);
+    expect(display.indexOf("roomOfflineNotice(online, phase, issue)")).toBeGreaterThan(-1);
+    expect(display.indexOf("roomOfflineNotice(online, phase, issue)")).toBeLessThan(display.indexOf('phase === "opening"'));
+    expect(display.indexOf("roomOfflineNotice(online, phase, issue)")).toBeLessThan(display.indexOf('phase === "thinking"'));
+    expect(display.indexOf("roomOfflineNotice(online, phase, issue)")).toBeLessThan(display.indexOf('phase === "listening"'));
+  });
+
+  it("does not start hold-to-talk while the browser is offline", () => {
+    expect(talkRoom.includes('disabled={phase === "thinking" || offlineAskBlocked(online)}')).toBe(true);
+  });
+});

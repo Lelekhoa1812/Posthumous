@@ -74,12 +74,16 @@ import { restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { pageHideCancelsTurn } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
 import { streamDropIssue } from "@/lib/talk/stream-drop";
-import { idleOfflineNotice } from "@/lib/talk/idle-offline";
+import { offlineAskBlocked, roomOfflineNotice } from "@/lib/talk/room-offline";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
 import { composerPrimaryKind } from "@/lib/talk/composer-primary";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
 import { waitingAskBlocked } from "@/lib/talk/waiting-ask";
 import { markEarlierConversation, mergeEarlierConversation } from "@/lib/talk/earlier-conversation";
+import { liveStatusText } from "@/lib/talk/live-region";
+import { transcriptLive } from "@/lib/talk/transcript-live";
+import { askDifferentlyDraft, askDifferentlyVisible } from "@/lib/talk/ask-differently";
+import { citationSheetText, citationStoryOpenable } from "@/lib/talk/citation-story";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -517,6 +521,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const backRef = useRef<HTMLAnchorElement>(null);
   const transcriptEndRef = useRef<HTMLDivElement>(null);
+  const transcriptRef = useRef<HTMLDivElement>(null);
   const askRef = useRef<HTMLTextAreaElement>(null);
   const turnAbort = useRef<AbortController | null>(null);
   /** Request id of the question turnAbort belongs to, so Stop cancels that question and never its successor (CX-04). */
@@ -584,6 +589,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const [note, setNote] = useState("");
   const [sheet, setSheet] = useState<TalkSourceDetail | null>(null);
   const [sheetNote, setSheetNote] = useState("");
+  const [sheetSource, setSheetSource] = useState<TalkSource | null>(null);
+  const [sheetStoryOpen, setSheetStoryOpen] = useState(false);
+  const [restoreSettled, setRestoreSettled] = useState(false);
+  const [rephraseAsked, setRephraseAsked] = useState<string | null>(null);
   const [voiceAvailable, setVoiceAvailable] = useState(false);
   /** Opening questions from titled stories, shown only until the first question (talk QA 2026-12-12). */
   const [starters, setStarters] = useState<{ text: string; unitId: string }[]>([]);
@@ -1026,6 +1035,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       setPhase("opening");
       setIssue(null);
       setNote("");
+      setRestoreSettled(false);
       try {
         const response = await fetch(`/api/v1/memorials/${subjectId}/talk`, {
           method: "POST",
@@ -1050,6 +1060,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         setExchanges(mergeEarlierConversation(earlierConversation.current, exchangesFromRestored(Array.isArray(body.turns) ? body.turns : [])));
         setStarters(Array.isArray(body.starters) ? body.starters.slice(0, 3) : []);
         setPhase("ready");
+        // Keep the transcript quiet through the restore paint, then allow new lines to be announced.
+        window.requestAnimationFrame(() => {
+          if (!controller.signal.aborted) setRestoreSettled(true);
+        });
       } catch {
         failOpen("network");
       }
@@ -1111,17 +1125,21 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }, [handsFreeOn, roomClosed]);
 
   useEffect(() => {
+    const node = transcriptRef.current;
+    if (!node) return;
     function onScroll() {
+      const view = transcriptRef.current;
+      if (!view) return;
       const following = shouldFollowTranscript({
-        scrollY: window.scrollY,
-        innerHeight: window.innerHeight,
-        scrollHeight: document.documentElement.scrollHeight,
+        scrollY: view.scrollTop,
+        innerHeight: view.clientHeight,
+        scrollHeight: view.scrollHeight,
       });
       followTranscript.current = following;
       setFollowingTranscript(following);
     }
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    node.addEventListener("scroll", onScroll, { passive: true });
+    return () => node.removeEventListener("scroll", onScroll);
   }, []);
 
   useEffect(() => {
@@ -2364,6 +2382,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   /** Send one question. The request id is reused for a retry of the same question, so the server replays a committed turn. */
   async function ask(question: string, requestId: string, retries = 0, options: { supersedes?: string } = {}): Promise<void> {
     if (!sessionId || phase === "listening" || phase === "goodbye" || phase === "closed") return;
+    if (offlineAskBlocked(online)) return;
     // A typed question, a retry or a suggestion is not a continuation of the last spoken one.
     if (openSpokenTurnRef.current?.requestId !== requestId) openSpokenTurnRef.current = null;
     cancelPrefetch();
@@ -2630,6 +2649,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 safety: answered.safety,
                 suggestions: answered.suggestions,
                 turnId: answered.turnId,
+                outcome: answered.outcome,
                 ...(answered.originalClip ? { originalClip: answered.originalClip } : {}),
               }
             : item,
@@ -2735,7 +2755,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   function submitDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (waitingAskBlocked(phase)) return;
+    if (waitingAskBlocked(phase) || offlineAskBlocked(online)) return;
     const text = draft.trim();
     if (!text) return;
     // Typed text takes the same not-a-question routes as speech: "what?" replays, "thanks" is kept (audit D9).
@@ -2821,6 +2841,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   async function startListen() {
     if (!sessionId || phase === "thinking" || phase === "listening" || phase === "goodbye" || phase === "closed") return;
+    if (offlineAskBlocked(online)) return;
     unlockAudioForGesture();
     stopVoice();
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
@@ -2864,6 +2885,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     const seq = ++sheetSeq.current;
     setSheet(null);
     setSheetNote(copy.sheetLoading);
+    setSheetSource(source);
+    setSheetStoryOpen(false);
     if (dialogRef.current && !dialogRef.current.open) dialogRef.current.showModal();
     try {
       const params = new URLSearchParams({ locale, start: String(source.charStart), end: String(source.charEnd) });
@@ -2929,17 +2952,19 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const display =
     phase === "closed" && closedCode
       ? (copy.errors[closedCode] ?? copy.paused)
-      : phase === "opening"
-        ? copy.opening
-        : phase === "open-failed"
-          ? copy.openFailed
-          : phase === "thinking"
-            ? // A note said in answer to the listener shows while the answer is prepared (audit D1).
-              note === copy.stillWorking || note === copy.holdingAnswer || note === copy.misheard || note === copy.acknowledged
-              ? note
-              : exchanges.some((item) => item.status === "waiting" && item.lines.length > 0)
-                ? copy.answering
-                : copy.thinking
+      : phase === "open-failed"
+        ? copy.openFailed
+        : roomOfflineNotice(online, phase, issue)
+          ? copy.offlineIdle
+          : phase === "opening"
+            ? copy.opening
+            : phase === "thinking"
+              ? // A note said in answer to the listener shows while the answer is prepared (audit D1).
+                note === copy.stillWorking || note === copy.holdingAnswer || note === copy.misheard || note === copy.acknowledged
+                ? note
+                : exchanges.some((item) => item.status === "waiting" && item.lines.length > 0)
+                  ? copy.answering
+                  : copy.thinking
             : phase === "listening"
               ? copy.listening
               : issue === "rate_limited"
@@ -2950,11 +2975,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                   )
                 : onlineResumeReady(issue, online, phase)
                   ? copy.onlineReady
-                  : idleOfflineNotice(online, phase, issue)
-                    ? copy.offlineIdle
-                    : issue
-                      ? (copy.errors[issue] ?? copy.paused)
-                      : note;
+                  : issue
+                    ? (copy.errors[issue] ?? copy.paused)
+                    : note;
   const thinkingElapsed =
     phase === "thinking" && waitElapsedVisible(display, copy.thinking, copy.answering)
       ? thinkingElapsedLabel(thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))
@@ -2994,7 +3017,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       </h1>
       <span className={styles.ai}>{copy.aiTextLabel}</span>
       {/* CX-06: with the voice on, the memorial voice already speaks each line; a polite log would read it again over it. */}
-      <div className={styles.live} role="log" aria-live={voiceOn && voiceAvailable ? "off" : "polite"} aria-relevant="additions text" aria-label={copy.transcript}>
+      <div ref={transcriptRef} className={styles.live} role="log" aria-live={transcriptLive(voiceOn, voiceAvailable, restoreSettled)} aria-relevant="additions text" aria-label={copy.transcript}>
         {exchanges.length === 0 && phase === "ready" ? (
           <div className={styles.emptyState}>
             <p className={styles.empty}>{emptyStarterCopy(locale)}</p>
@@ -3100,6 +3123,19 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 {copy.hearAgain}
               </button>
             ) : null}
+            {askDifferentlyVisible(item.outcome, item.status, phase) && !ended && !item.earlier ? (
+              <button
+                type="button"
+                className={`${styles.voiceToggle} ${styles.control}`}
+                onClick={() => {
+                  setRephraseAsked(item.asked);
+                  setDraft(askDifferentlyDraft(item.asked));
+                  askRef.current?.focus();
+                }}
+              >
+                {copy.askDifferently}
+              </button>
+            ) : null}
             {item.status === "answered" && item.safety !== "CRISIS" && sessionId && !item.earlier ? (
               <TurnFeedback sessionId={sessionId} requestId={item.requestId} copy={copy} rating={item.rating} />
             ) : null}
@@ -3140,6 +3176,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           {copy.jumpToLatest}
         </button>
       ) : null}
+      <div className={styles.dock}>
       <p className={styles.status} role="status" aria-live="polite">
         {display}
         {thinkingElapsed ? (
@@ -3234,11 +3271,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           >
             {copy.largerText}
           </button>
-          {handsFreeOn ? (
-            <span className={styles.handsIndicator} data-state={handsState} role="status" aria-live="polite">
-              {handsLine}
-            </span>
-          ) : null}
+          <span className={styles.handsIndicator} data-state={handsState} role="status" aria-live="polite">
+            {liveStatusText(handsFreeOn, handsLine)}
+          </span>
         </div>
       ) : null}
       {!ended && sessionId && handsFreeOn && hands.hearing && hands.partialTranscript.trim() ? (
@@ -3246,19 +3281,22 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           {hands.partialTranscript}
         </p>
       ) : null}
-      {breakOffer.visible ? (
-        <div className={styles.nudge} role="status" aria-live="polite">
-          <p>{copy.breakOffer}</p>
-          <button type="button" className={`${styles.voiceToggle} ${styles.control}`} onClick={breakOffer.dismiss}>
-            {copy.breakOfferStay}
-          </button>
-        </div>
-      ) : null}
-      {silenceNudge && lastAnswered ? (
-        <p className={styles.nudge} role="status" aria-live="polite">
-          {lastAnswered.suggestions.length > 0 ? copy.silenceNudge : copy.silenceNudgeOpen}
-        </p>
-      ) : null}
+      <div className={styles.nudge} role="status" aria-live="polite">
+        {liveStatusText(breakOffer.visible, copy.breakOffer) ? (
+          <>
+            <p>{copy.breakOffer}</p>
+            <button type="button" className={`${styles.voiceToggle} ${styles.control}`} onClick={breakOffer.dismiss}>
+              {copy.breakOfferStay}
+            </button>
+          </>
+        ) : null}
+      </div>
+      <p className={styles.nudge} role="status" aria-live="polite">
+        {liveStatusText(
+          Boolean(silenceNudge && lastAnswered),
+          lastAnswered && lastAnswered.suggestions.length > 0 ? copy.silenceNudge : copy.silenceNudgeOpen,
+        )}
+      </p>
       {lastAnswered && lastAnswered.suggestions.length > 0 && !ended ? (
         <ul className={styles.chips} aria-label={copy.suggestions} data-nudge={silenceNudge ? "on" : undefined}>
           {lastAnswered.suggestions.map((item) => (
@@ -3295,6 +3333,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       ) : null}
       {!ended && sessionId ? (
         <form className={styles.composer} onSubmit={submitDraft}>
+          {rephraseAsked ? <p className={styles.notice}>{copy.askedBefore.replace("{q}", rephraseAsked)}</p> : null}
           <label className={styles.srOnly} htmlFor={askId}>
             {copy.askLabel}
           </label>
@@ -3326,7 +3365,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           <button
             type={composerPrimaryKind(phase) === "stop" ? "button" : "submit"}
             className={`${composerPrimaryKind(phase) === "stop" ? styles.stop : styles.send} ${styles.control}`}
-            disabled={composerPrimaryKind(phase) === "send" && !draft.trim()}
+            disabled={composerPrimaryKind(phase) === "send" && (!draft.trim() || offlineAskBlocked(online))}
             onClick={composerPrimaryKind(phase) === "stop" ? () => void stopTurn() : undefined}
           >
             {composerPrimaryKind(phase) === "stop" ? copy.stop : copy.send}
@@ -3334,9 +3373,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           <button
             type="button"
             className={`${styles.hold} ${styles.control}`}
-            disabled={phase === "thinking"}
+            disabled={phase === "thinking" || offlineAskBlocked(online)}
             aria-pressed={phase === "listening"}
             onPointerDown={(event) => {
+              if (offlineAskBlocked(online)) return;
               holding.current = true;
               event.currentTarget.setPointerCapture(event.pointerId);
               void startListen();
@@ -3353,6 +3393,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               if (event.repeat) return;
               if (event.key === " " || event.key === "Enter") {
                 event.preventDefault();
+                if (offlineAskBlocked(online)) return;
                 holding.current = true;
                 void startListen();
               }
@@ -3385,14 +3426,25 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           {copy.back}
         </a>
       ) : null}
-      <dialog ref={dialogRef} className={styles.sheet} aria-labelledby={storyTitleId} onClose={() => setSheet(null)}>
+      </div>
+      <dialog
+        ref={dialogRef}
+        className={styles.sheet}
+        aria-labelledby={storyTitleId}
+        onClose={() => {
+          setSheet(null);
+          setSheetSource(null);
+          setSheetStoryOpen(false);
+        }}
+      >
         <h2 id={storyTitleId}>{sheet?.label ?? copy.fromStories}</h2>
         {sheet?.date ? <p className={styles.date}>{sheet.date}</p> : null}
         <p className={styles.excerpt}>
-          {sheet?.excerpt
+          {citationSheetText(sheet, sheetStoryOpen)
             ? (() => {
-                const parts = sheet.cited ? splitCitedExcerpt(sheet.excerpt, sheet.cited) : null;
-                if (!parts) return sheet.excerpt;
+                const text = citationSheetText(sheet, sheetStoryOpen);
+                const parts = sheet?.cited ? splitCitedExcerpt(text, sheet.cited) : null;
+                if (!parts) return text;
                 return (
                   <>
                     {parts.before}
@@ -3403,6 +3455,41 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
               })()
             : sheetNote}
         </p>
+        {citationStoryOpenable(sheet?.storyId) && !sheetStoryOpen ? (
+          <button
+            type="button"
+            className={`${styles.close} ${styles.control}`}
+            onClick={() => {
+              if (!sessionId || !sheetSource) return;
+              const seq = ++sheetSeq.current;
+              void (async () => {
+                try {
+                  const params = new URLSearchParams({
+                    locale,
+                    start: String(sheetSource.charStart),
+                    end: String(sheetSource.charEnd),
+                    full: "1",
+                  });
+                  const response = await fetch(`/api/v1/talk/${sessionId}/sources/${sheetSource.unitId}?${params.toString()}`);
+                  if (seq !== sheetSeq.current) return;
+                  if (!response.ok) {
+                    setSheetNote(response.status === 404 || response.status === 403 ? copy.storyHidden : copy.sheetError);
+                    return;
+                  }
+                  const body = (await response.json()) as TalkSourceDetail;
+                  if (seq !== sheetSeq.current) return;
+                  setSheet(body);
+                  setSheetStoryOpen(true);
+                  setSheetNote("");
+                } catch {
+                  if (seq === sheetSeq.current) setSheetNote(copy.sheetError);
+                }
+              })();
+            }}
+          >
+            {copy.openStory}
+          </button>
+        ) : null}
         <button type="button" className={`${styles.close} ${styles.control}`} onClick={() => dialogRef.current?.close()}>
           {copy.close}
         </button>
