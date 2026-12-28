@@ -37,6 +37,12 @@ export class MemoryLeaseRedis {
  * to test the lease itself. EVAL_MEMORY_LEASE=1 is still accepted and means the default.
  */
 export function evalLeases(prefix: string, env: NodeJS.ProcessEnv = process.env): LeaseStore {
-  if (env.EVAL_REDIS_LEASE === "1") return LeaseStore.fromEnv(prefix);
+  if (env.EVAL_REDIS_LEASE === "1") {
+    // The passed env is the authority: a unit test that omits the Redis keys must throw even when the host process has them.
+    if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+      throw new Error("UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN are not set");
+    }
+    return LeaseStore.fromEnv(prefix);
+  }
   return new LeaseStore(new MemoryLeaseRedis() as never, `${prefix}:`);
 }
