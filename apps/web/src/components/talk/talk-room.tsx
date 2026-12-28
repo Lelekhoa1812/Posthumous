@@ -85,7 +85,7 @@ import { markEarlierConversation, mergeEarlierConversation, thisVisitAnswered, t
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
 import { askDifferentlyDraft, askDifferentlyVisible } from "@/lib/talk/ask-differently";
-import { citationButtonExcerpt, citationSheetErrorVisible, citationSheetStatus, citationSheetText, citationSheetTitle, citationStoryOpenable } from "@/lib/talk/citation-story";
+import { citationButtonExcerpt, citationSheetStatus, citationSheetText, citationSheetTitle, citationStoryOpenable } from "@/lib/talk/citation-story";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);

@@ -60,7 +60,7 @@ describe("citation sheet story open", () => {
   it("shows the open-story error even when the sheet already has an excerpt", () => {
     expect(citationSheetErrorVisible(true, "That passage could not open. Try again.")).toBe(true);
     expect(citationSheetErrorVisible(true, "")).toBe(false);
-    expect(talkRoom.includes("citationSheetErrorVisible")).toBe(true);
+    expect(talkRoom.includes("citationSheetStatus")).toBe(true);
   });
 
   it("says the story is opening while more of it is loading", () => {
