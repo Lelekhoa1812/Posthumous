@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { streamDropIssue } from "../../src/lib/talk/stream-drop";
+import { missingAnswerIssue, streamDropIssue } from "../../src/lib/talk/stream-drop";
 
 describe("streamDropIssue", () => {
   it("treats a drop after the server accepted the question as an unknown outcome", () => {
@@ -8,5 +8,28 @@ describe("streamDropIssue", () => {
 
   it("treats a drop before the server accepted the question as a network failure", () => {
     expect(streamDropIssue(false)).toBe("network");
+  });
+});
+
+describe("missingAnswerIssue", () => {
+  it("treats a clean end after accept and no answer as an unknown outcome", () => {
+    expect(missingAnswerIssue(true, null)).toBe("turn_unknown");
+  });
+
+  it("keeps turn_failed when the stream ends before accept and no answer arrives", () => {
+    expect(missingAnswerIssue(false, null)).toBe("turn_failed");
+  });
+
+  it("keeps an already named failure code", () => {
+    expect(missingAnswerIssue(true, "network")).toBe("network");
+  });
+});
+
+describe("talk room missing answer", () => {
+  it("uses the missing-answer issue when a turn ends with no reply", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("missingAnswerIssue(accepted, code)")).toBe(true);
   });
 });

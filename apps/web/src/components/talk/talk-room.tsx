@@ -74,7 +74,7 @@ import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { pageHideCancelsTurn } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
-import { streamDropIssue } from "@/lib/talk/stream-drop";
+import { missingAnswerIssue, streamDropIssue } from "@/lib/talk/stream-drop";
 import { offlineAskBlocked, roomOfflineNotice } from "@/lib/talk/room-offline";
 import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
@@ -2736,7 +2736,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     }
 
     stopVoice();
-    const failed = code ?? "turn_failed";
+    const failed = missingAnswerIssue(accepted, code);
     setExchanges((prev) => prev.map((item) => (item.requestId === requestId ? { ...item, status: "failed", code: failed } : item)));
     if ((failed === "request_conflict" || failed === "network") && unsent.current?.requestId === requestId) unsent.current = null;
     if (failed === "turn_busy" && retries < 1) {
