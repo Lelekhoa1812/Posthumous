@@ -29,13 +29,15 @@ function claim(id: string): EvidencePack["claims"][number] {
 }
 
 describe("second hop: two-part questions", () => {
-  it("detects two parts joined by and, và or a comma", () => {
+  it("detects two parts joined by and, và, a comma or a semicolon", () => {
     expect(isTwoPartQuestion("Who was the card written for, and when was that person born?")).toBe(true);
     expect(isTwoPartQuestion("Thẻ canh chua cá viết cho ai và người đó sinh năm nào?")).toBe(true);
     expect(isTwoPartQuestion("When was Thu Hà born?")).toBe(false);
     expect(isTwoPartQuestion("Where did you grow up?")).toBe(false);
     expect(isTwoPartQuestion("Who was the card written for? When was that person born?")).toBe(true);
     expect(isTwoPartQuestion("Thẻ viết cho ai? Người đó sinh năm nào?")).toBe(true);
+    expect(isTwoPartQuestion("Who was the card written for; when was that person born?")).toBe(true);
+    expect(isTwoPartQuestion("Thẻ viết cho ai; người đó sinh năm nào?")).toBe(true);
   });
 });
 

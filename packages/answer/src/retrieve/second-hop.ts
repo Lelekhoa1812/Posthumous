@@ -45,9 +45,9 @@ const STOP = new Set(
 
 const NAME_RUN = /\p{Lu}[\p{Ll}\p{M}]*(?:[ \t]+\p{Lu}[\p{Ll}\p{M}]*)+/gu;
 const SINGLE_NAME = /(?<![\p{L}])\p{Lu}[\p{Ll}\p{M}]+(?![\p{L}])/gu;
-const TWO_PART = /(?:^|\s)(?:and|và)(?=\s)|,/iu;
+const TWO_PART = /(?:^|\s)(?:and|và)(?=\s)|[,;]/iu;
 
-/** A question with two parts joined by "and", "và" or a comma, or asked as two questions. */
+/** A question with two parts joined by "and", "và", a comma or a semicolon, or asked as two questions. */
 export function isTwoPartQuestion(raw: string): boolean {
   const text = raw.trim();
   return TWO_PART.test(text) || (text.match(/\?/gu) ?? []).length >= 2;
