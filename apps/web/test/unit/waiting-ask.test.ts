@@ -24,7 +24,7 @@ describe("typedAskAllowed", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting || (handsFreeOn && !hands.active))")).toBe(true);
+    expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting || (handsFreeOn && !hands.active) || closing || originalOpening)")).toBe(true);
   });
 });
 
@@ -98,7 +98,7 @@ describe("hold transcription ask lock", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting || (handsFreeOn && !hands.active))")).toBe(true);
+    expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting || (handsFreeOn && !hands.active) || closing || originalOpening)")).toBe(true);
   });
 });
 
@@ -178,7 +178,7 @@ describe("hold microphone ask lock", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting || (handsFreeOn && !hands.active))")).toBe(true);
+    expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting || (handsFreeOn && !hands.active) || closing || originalOpening)")).toBe(true);
   });
 
   it("starts recording only while the hold is current and the room is still ready", async () => {
@@ -225,7 +225,7 @@ describe("keyboard hold release", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("className={`${styles.hold} ${styles.control}`}\n            disabled={!typedAskAllowed(phase, hands.transcribing || holdTranscribing || (handsFreeOn && !hands.active)) || offlineAskBlocked(online) || sessionId === null}")).toBe(true);
+    expect(talkRoom.includes("className={`${styles.hold} ${styles.control}`}\n            disabled={!typedAskAllowed(phase, hands.transcribing || holdTranscribing || (handsFreeOn && !hands.active) || closing || originalOpening) || offlineAskBlocked(online) || sessionId === null}")).toBe(true);
   });
 });
 
