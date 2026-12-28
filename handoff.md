@@ -2,7 +2,7 @@
 
 _Written: 2026-12-28. Focus for next session: general continuation._
 
-**Start here:** the live site is **down**: every path answers HTTP 402 `DEPLOYMENT_DISABLED` ("Payment required"). The owner must check billing or usage for the Vercel team; code cannot fix it. `main` is green (`d164ff9`) and not deployed.
+**Start here:** the live site is **down**: every path answers HTTP 402 `DEPLOYMENT_DISABLED` ("Payment required"). The owner must check billing or usage for the Vercel team; code cannot fix it. Do not deploy while that 402 remains.
 
 ## 1. Goal & Scope
 - Make the Listening room talk like a person while every fact stays cited, and close platform gaps.
@@ -12,39 +12,33 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 ## 2. Current State & Changes Made
 **Production**
 - Last deployment: `dpl_DwJAcQJfCh3uZjJPJFy76CRoacXM` (`posthumous-8nzb1mnb4`), code `433e387`, promoted 2026-12-25. At promotion: home 200, `/api/ready` all green including Redis.
-- Uptime workflow: last success 2026-12-26 21:45 UTC, failing with 402 since 2026-12-27 01:28 UTC. Still 402 on 2026-12-28 16:12 AEDT.
+- Uptime workflow: last success 2026-12-26 21:45 UTC, failing with 402 since 2026-12-27 01:28 UTC. Still 402 on 2026-12-28.
 
-**Shipped by this session since 2026-12-24** (details in `BUILD_STATE.md` rows T72 to T75)
+**Shipped by earlier sessions since 2026-12-24** (details in `BUILD_STATE.md` rows T72 to T75)
 - `3e04af8`: voice clip race, unaccented history questions, grandchild check, claim-check wait 1.5 s.
-- `433e387`: a present-tense anger question reads as a present view (`triage.ts` v22); narrator told not to report a stated fact as not found (`compose.ts` v12). Side-by-side VI 242: answered 101 vs 100 of 128, unsupported 2 vs 4, refusals 82/82 both, safety pass. Runs: `.goal-loop/v24/pair54/`.
+- `433e387`: a present-tense anger question reads as a present view (`triage.ts` v22); narrator told not to report a stated fact as not found (`compose.ts` v12). Side-by-side VI 242: answered 101 vs 100 of 128, unsupported 2 vs 4, refusals 82/82 both, safety pass.
 
-**On `main`, pushed, NOT deployed** (`2854070`..`10af299`, 2026-12-27; not written or reviewed by this session)
-- Two-hop question route: `apps/web/src/app/api/v1/talk/[sessionId]/two-hop/route.ts`, `packages/answer/src/{resolve-two-hop,two-hop-pack,factline,trap,person-block}.ts`, `packages/router/src/two-hop-router.ts`, `packages/services/src/talk-voice-two-hop.ts`. No web component or lib calls the route (grep).
-- `packages/answer/src/turn.ts:550-567`: a "wrong person" refusal that runs in the normal live turn.
-- Barge-in backoff and continuation merge-rate logging in `talk-room.tsx`; TTFA harness `scripts/ui/talk-ttfa-harness.mjs`; ADRs 0018 to 0020.
-- No side-by-side eval run for these commits was found under `.goal-loop/`.
-
-**Fixed 2026-12-28 (`d164ff9`)**
-- The wrong-person refusal is removed from `turn.ts`, which is identical to `433e387` again; a test in `test/unit/turn.test.ts` fails if it returns.
-- Unused lint directive removed. GitHub CI passed: checks, integration and browser end-to-end.
-- `packages/answer/src/two-hop.test.ts` (21 tests) passes when run directly but is outside `vitest run --dir test/unit`, so CI never runs it.
+**On `main`, pushed, NOT deployed**
+- `d164ff9`: live-turn wrong-person refusal removed; unused lint directive removed. GitHub CI passed.
+- Unused two-hop HTTP route and its supporting stack removed (ADR 0021, `BUILD_STATE.md` T76). Live two-part retrieval stays in `packages/answer/src/retrieve/second-hop.ts` inside `retrieve()`.
+- Talk room: a barge-in while the answer is still being prepared now offers Ask again; a 429 wait uses `Retry-After` and then offers Try again; the continuation merge-rate `console.log` is gone (T77).
+- Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
 
 **Git/environment**
-- `main` level with `origin/main` before this handoff commit. Second worktree `../posthumous-ship` (`embed-gemini`): leave it alone.
-- No eval or dev server from this session is running. Other node listeners (3230, 3290, 3300, 3301, 3400) and Docker containers were not started for this work; leave them.
+- Work on `main`. After this handoff is committed, confirm `main` matches `origin/main`.
+- No eval or dev server from this session is required to stay running.
 
 ## 3. Key Decisions & Rationale
 - Answer first, then the person's own words; third-person narrator; ask back when ambiguous (ADR 0016).
 - The keeper sees only questions the listener was told about, never safety replies (ADR 0017, migration 0060).
 - Coverage gate stays a Wilson lower bound of 0.80, even though it still fails.
+- Two-part questions are retrieved inside the live turn. A second HTTP answer path is not kept (ADR 0021).
 - A rate-limit router change and a qwen4 second look were dropped: no gain, or worse (`BUILD_STATE.md` T73, T74).
 
 ## 4. Failed Attempts & Gotchas
-**Wrong-person block (removed from the live turn; still in the two-hop service)**
-- `packages/services/src/talk-voice-two-hop.ts` still calls `personBlock`; do not wire it to the UI until the rule is replaced.
-- `person-block.ts` refuses when the question has a capitalised "entity" different from the subject's display name and any word such as `sinh`, `born`, `làm`, `work`, `married`.
-- Measured by calling `personBlock(extractQuery(q).entities)` on the answerable questions of `hard.vi.jsonl`: 19 of 128 blocked with display name "Mai Linh", 21 with a full name. Examples: "Mai Linh sinh ở đâu, và con trai sinh ở thành phố nào?", "Em ơi, cháu trai sinh ở Melbourne năm 1982 tên là gì?" ("Em", "Melbourne" count as people).
-- Unverified: the end-to-end effect (no eval run). Its unit tests pass, so tests alone do not show this.
+**Wrong-person block**
+- Removed from the live turn in `d164ff9`. The unused two-hop service that still called `personBlock` is now deleted.
+- `extractQuery().entities` still treats capitalised tokens as names. Live use is `ground.ts` `questionNameTokens` for unnamed-speaker repair, not a refusal.
 
 **Evaluation**
 - Single runs vary with provider speed (same code: 89 and 109 of 128). Compare two versions side by side, same hour, only.
@@ -63,12 +57,12 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 
 ## 5. Next Steps
 1. Owner: restore the Vercel project (billing or usage on the team), then check `/` and `/api/ready` return 200. The last deployment should serve again (unverified).
-2. Before the first deploy of `main`: run a side-by-side VI run of `main` against `433e387` (the 2026-12-27 talk and two-hop commits have had none).
+2. Before the first deploy of `main`: run a side-by-side VI run of `main` against `433e387`.
 3. Deploy `main` if there is no regression.
-4. Before deploying the two-hop work: review the route (input limits, what the client may assert), move `two-hop.test.ts` under `test/unit`, run the side-by-side eval.
-5. Raise coverage: 100 to 109 of 128 measured, gate needs about 112. Misses are compound questions, planner abstentions and relevance timeouts; no single cause found.
-6. Cut reply time (about 20 s typical, 27 to 50 s on a slow evening; the main planner is the slow part).
-7. `ct-02` contradiction (fact stated, then "not found"): prompt changed, never reproduced on demand.
+4. Raise coverage: 100 to 109 of 128 measured, gate needs about 112. Misses are compound questions, planner abstentions and relevance timeouts; no single cause found.
+5. Cut reply time (about 20 s typical, 27 to 50 s on a slow evening; the main planner is the slow part).
+6. `ct-02` contradiction (fact stated, then "not found"): prompt changed, never reproduced on demand.
+7. Remaining live rigidity to measure before loosening: `composeProblems` `unverified_order` refuses an order the sentence cannot date-check; NIM `failClosed` relevance drops every line when the judge returns no verdict. Do not loosen either without a side-by-side VI eval.
 - Owner to-dos: replace the three refused Gemini keys; native speaker read of Vietnamese. Unchosen feature: start answering before the question ends.
 
 Definition of done for any answer change: a side-by-side full VI run shows no regression, CI green, then push and deploy.
@@ -76,7 +70,7 @@ Definition of done for any answer change: a side-by-side full VI run shows no re
 **Deploy:** `git archive HEAD` into an empty folder, copy `.vercel/project.json` into it, `npx --no-install vercel deploy --cwd <folder> --archive=tgz --prod --skip-domain --yes`, wait for CI, `vercel promote <url> --cwd <folder> --yes`. Apply new migrations to production before pushing code that needs them. A push does not deploy.
 
 ## 6. Relevant Files & Skills
-- Inspect first: `packages/answer/src/turn.ts`, `packages/answer/src/person-block.ts`, `BUILD_STATE.md`, `packages/router/src/roles.ts`.
+- Inspect first: `packages/answer/src/turn.ts`, `packages/answer/src/retrieve/second-hop.ts`, `packages/answer/src/compose.ts`, `packages/answer/src/relevance.ts`, `BUILD_STATE.md`, `packages/router/src/roles.ts`.
 - Eval: `pnpm -s eval --suite fictional --set pressure --mode product --lang vi --out <dir>` (242 questions, 70 to 100 minutes, `EVAL_SKIP_JUDGE=1`). Side-by-side script: `.goal-loop/v24/pair54/run.sh`, snapshots in `.goal-loop/snap/{live,cand}` (plain copies).
 - Git-ignored helpers in `.goal-loop/tools/`: `gates.py <run-dir>`, `nim_health.py`, `embed_health.py`, `migrate_test.py`, `migrate_prod.py`, `runenv_qa_localredis.py`, `clear_test_steps.mjs`.
 - Earlier handoff: `handoff-2026-12-09.md` (owner-only device tests still open; its "push deploys production" note is out of date).

@@ -477,6 +477,13 @@ describe("Wave 12A — TalkRoom PCM inter-segment prefetch & barge-in gap hold",
     expect(source).not.toContain('id="story-title"');
     expect(source).toContain("closingRef");
     expect(source).toContain("disabled={phase === \"thinking\"}");
+    // A barge-in while the answer is still being prepared cancels that question and offers Ask again.
+    const bargeIdx = source.indexOf("function bargeIn()");
+    const bargeSlice = source.slice(bargeIdx, bargeIdx + 900);
+    expect(bargeSlice).toContain("setIssue(\"turn_cancelled\")");
+    expect(source).not.toContain("console.log(\"[talk] continuation merge rate\"");
+    expect(source).toContain("retryAfterSeconds(response.headers.get(\"retry-after\"))");
+    expect(source).toContain("rateLimitReady");
     expect(source).toContain("isPauseCommand");
     expect(source).toContain("isResumeCommand");
     expect(source).toContain("unlockAudioForGesture()");

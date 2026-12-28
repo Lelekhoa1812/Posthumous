@@ -36,10 +36,3 @@ export {
   type RerankOptions,
   type RerankResult,
 } from "./embed";
-export {
-  routeTwoHop,
-  type TwoHopRouterOutput,
-  type RouterTrap,
-  type ResolveTwoHop,
-  type TwoHopQuestionInput,
-} from "./two-hop-router";

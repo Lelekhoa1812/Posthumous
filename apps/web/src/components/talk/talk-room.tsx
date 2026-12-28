@@ -52,8 +52,9 @@ import { cueLocale } from "@/lib/talk/cue-language";
 import { useSilenceNudge } from "./use-silence-nudge";
 import { useBreakOffer } from "./use-break-offer";
 import { storedChoice } from "@/lib/talk/stored-choice";
-import { BASE_PATIENCE_MS, continuationDecision, continuationMergeRate, nextPatience, recordContinuationDecision, type OpenSpokenTurn } from "@/lib/talk/continuation";
+import { BASE_PATIENCE_MS, continuationDecision, nextPatience, recordContinuationDecision, type OpenSpokenTurn } from "@/lib/talk/continuation";
 import { isSendKey } from "@/lib/talk/send-key";
+import { retryAfterSeconds } from "@/lib/talk/retry-after";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -542,6 +543,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [draft, setDraft] = useState("");
   const [issue, setIssue] = useState<string | null>(null);
+  const [retryReadyAt, setRetryReadyAt] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [closedCode, setClosedCode] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [sheet, setSheet] = useState<TalkSourceDetail | null>(null);
@@ -896,11 +899,6 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       const speechEndMs = pendingSpokenTurnRef.current?.speechEndMs ?? sttCommitMs;
       const requestId = newId();
       recordContinuationDecision(decision.merge === true);
-      const merge = continuationMergeRate();
-      if (Number.isFinite(merge.mergeRate) && merge.totalDecisions % 5 === 0) {
-        // Logged so the adaptive patience window can be tuned from the listener's actual resumed pauses.
-        console.log("[talk] continuation merge rate", merge);
-      }
       if (decision.merge === true && open) {
         if (open.heard && !pendingHeard.current) pendingHeard.current = open.heard;
         metricsRef.current.recordContinuationMerge();
@@ -1090,6 +1088,13 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   useEffect(() => {
     if (phase === "goodbye") backRef.current?.focus();
   }, [phase]);
+
+  useEffect(() => {
+    if (retryReadyAt === null) return;
+    const wait = Math.max(0, retryReadyAt - Date.now());
+    const timer = window.setTimeout(() => setNowMs(Date.now()), wait);
+    return () => window.clearTimeout(timer);
+  }, [retryReadyAt]);
 
   /** True when this browser supports AudioWorklet PCM streaming and it has not failed initialisation. */
   function canUsePcmStream(): boolean {
@@ -1498,6 +1503,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)),
         );
         void cancelOnServer(turnRequest.current);
+        setIssue("turn_cancelled");
         setPhase("ready");
       }
       stopVoice();
@@ -2250,6 +2256,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       missedNoteTimer.current = null;
     }
     setIssue(null);
+    setRetryReadyAt(null);
     setNote("");
     setPhase("thinking");
     cue.begin(cueLocale(question, locale));
@@ -2323,6 +2330,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       if (!response.ok || !response.body) {
         const body = (await response.json().catch(() => null)) as { error?: string } | null;
         code = body?.error ?? "turn_failed";
+        if (response.status === 429 || code === "rate_limited") {
+          const waitSec = retryAfterSeconds(response.headers.get("retry-after"));
+          setRetryReadyAt(Date.now() + waitSec * 1000);
+        }
       } else {
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
@@ -2746,7 +2757,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   const lastAnswered = [...exchanges].reverse().find((item) => item.status === "answered");
   const lastFailed = [...exchanges].reverse().find((item) => item.status === "failed");
-  const canRetry = Boolean(issue) && lastFailed != null && !["session_unavailable", "rate_limited", "turn_cancelled", "request_conflict"].includes(issue ?? "");
+  const rateLimitReady = issue === "rate_limited" && retryReadyAt !== null && nowMs >= retryReadyAt;
+  const canRetry = Boolean(issue) && lastFailed != null && (
+    rateLimitReady || !["session_unavailable", "rate_limited", "turn_cancelled", "request_conflict"].includes(issue ?? "")
+  );
 
   const handsState: "off" | "starting" | "listening" | "hearing" | "thinking" =
     !handsFreeOn || roomClosed ? "off" : !hands.active ? "starting" : hands.hearing ? "hearing" : hands.transcribing ? "thinking" : "listening";

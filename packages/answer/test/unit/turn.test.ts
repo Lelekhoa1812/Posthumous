@@ -377,15 +377,29 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
   });
 
   it("does not replace the answer to a question that names another person and asks about a birth", async () => {
-    const evidence = pack([unit({ unitId: "born", text: "I was born in Hu\u1ebf, and my son was born in Melbourne." })]);
+    const line = "I was born in Hu\u1ebf, and my son was born in Melbourne.";
+    const evidence = pack([unit({ unitId: "born", text: line })]);
+    const { router } = makeSpyRouter([
+      { payload: { results: [{ id: "p1", verdict: "answers", reason: "names both births" }], combinedVerdict: "answers" } },
+    ]);
+    const seen: string[] = [];
     const deps = {
-      ...makeDeps({ router: makeSpyRouter([]).router, evidence }),
+      ...makeDeps({ router, evidence }),
       run: makeFakeDbRun(null, [], "Mai Linh"),
-      plan: async () => ({ plan: null, provider: "nim", model: "test-model" }),
+      plan: async (input: { question: string }) => {
+        seen.push(input.question);
+        return {
+          plan: { outcome: "ANSWER" as const, clipUnitId: null, propositions: [prop({ id: "p1", text: line, support: [{ unitId: "born", quote: line }] })] },
+          provider: "nim",
+          model: "test-model",
+        };
+      },
     };
-    const result = await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-other-person", text: "Where was Mai Linh born, and where was her son Minh born?", locale: "en" });
-    // Whatever the pipeline itself says (here: the search failed) must reach the listener unchanged.
-    expect(result.envelope.utterances.map((u) => u.text).join(" ")).toContain("could not be searched just now");
+    const question = "Where was Mai Linh born, and where was her son Minh born?";
+    const result = await runTurn(deps, { accountId: ACCOUNT_ID, sessionId: SESSION_ID, requestId: "req-other-person", text: question, locale: "en" });
+    expect(seen).toEqual([question]);
+    expect(result.envelope.outcome).toBe("ANSWER");
+    expect(result.envelope.utterances.map((u) => u.text).join(" ")).toContain("Melbourne");
   });
 
   it("says the stories could not be searched, not that they say nothing, when no plan comes back", async () => {
