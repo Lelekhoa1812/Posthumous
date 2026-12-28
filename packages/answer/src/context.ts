@@ -129,11 +129,14 @@ export function isContextDependent(text: string, locale: Locale, history?: reado
   if (locale === "vi" || /[^\x00-\x7f]/.test(text)) {
     const lower = text.normalize("NFC").toLocaleLowerCase("vi").replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
     if (VI_CONTINUE.test(lower) || VI_DEIXIS.test(lower)) return true;
-    if (!named && VI_PRONOUN.test(lower)) return true;
+    // A pronoun still points back when the question also names a place ("Cô ấy sinh ở Melbourne năm nào?").
+    if (VI_PRONOUN.test(lower)) return true;
     if (locale === "vi") return false;
   }
   if (EN_CONTINUE.test(folded) || EN_DEIXIS.test(folded) || EN_IT.test(folded)) return true;
-  return !named && (EN_PRONOUN.test(folded) || /\bthere\b/.test(folded));
+  // A pronoun still points back when the question also names a place ("When was she born in Houston?").
+  if (EN_PRONOUN.test(folded) || (!named && /\bthere\b/.test(folded))) return true;
+  return false;
 }
 
 /**

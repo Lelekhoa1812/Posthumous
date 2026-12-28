@@ -72,9 +72,11 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - Transcript lines name who is speaking (ADR 0070, T127).
 - Ask again after a network drop uses a new request id, and cited lines from that drop stay copyable (ADR 0071, T128).
 - The composer primary button stays mounted while Send becomes Stop (ADR 0072, T129).
+- A pronoun follow-up stays context-dependent when it also names a place (ADR 0073, T130).
+- A follow-up after a cut turn still gets the history rewrite (ADR 0074, T131).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
 - A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
-- Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 and T107 to T124 are answer-pipeline changes and need their own side-by-side run against live `433e387` after pair55 finishes.
+- Side-by-side VI pair55: snapshot `cand` at `1f7fff6` finished 242/242. Snapshot `live` at `433e387` is invalid: three items failed with statement timeouts while both runs shared the Neon test branch. Re-run live alone before comparing. Cand coverage 99/128 vs the invalid live 90/128; cand citation precision 165/170 and unsupported 4/160 failed their gates. T83 and T107 to T131 are later answer-pipeline changes and need their own side-by-side run against live `433e387`.
 
 **Git/environment**
 - Work on `main`. After this handoff is committed, confirm `main` matches `origin/main`.
@@ -123,7 +125,7 @@ Definition of done for any answer change: a side-by-side full VI run shows no re
 
 ## 6. Relevant Files & Skills
 - Inspect first: `packages/answer/src/turn.ts`, `packages/answer/src/retrieve/second-hop.ts`, `packages/answer/src/compose.ts`, `packages/answer/src/relevance.ts`, `BUILD_STATE.md`, `packages/router/src/roles.ts`.
-- Eval: `pnpm -s eval --suite fictional --set pressure --mode product --lang vi --out <dir>` (242 questions, 70 to 100 minutes, `EVAL_SKIP_JUDGE=1`). Side-by-side script: `.goal-loop/v24/pair54/run.sh`, snapshots in `.goal-loop/snap/{live,cand}` (plain copies).
+- Eval: `pnpm -s eval --suite fictional --set pressure --mode product --lang vi --out <dir>` (242 questions, 70 to 100 minutes, `EVAL_SKIP_JUDGE=1`). Side-by-side script: `.goal-loop/v24/pair55/run.sh`, snapshots in `.goal-loop/snap/{live,cand}` (plain copies).
 - Git-ignored helpers in `.goal-loop/tools/`: `gates.py <run-dir>`, `nim_health.py`, `embed_health.py`, `migrate_test.py`, `migrate_prod.py`, `runenv_qa_localredis.py`, `clear_test_steps.mjs`.
 - Earlier handoff: `handoff-2026-12-09.md` (owner-only device tests still open; its "push deploys production" note is out of date).
 - Skills: `liam-skills:continuous-refine-loop`, `liam-skills:qa-tester`.

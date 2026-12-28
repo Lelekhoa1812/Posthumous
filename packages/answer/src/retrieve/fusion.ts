@@ -219,7 +219,7 @@ export function fuseMultiRewrite(
 export function buildContextRewrites(raw: string, history: readonly PriorTurn[], locale: Locale): string[] {
   const trimmed = raw.trim();
   if (!trimmed) return [];
-  if (history.length === 0 || !isContextDependent(trimmed, locale)) return [trimmed];
+  if (history.length === 0 || !isContextDependent(trimmed, locale, history)) return [trimmed];
   const anchored = retrievalText(trimmed, history, locale).trim();
   const rewrites = [trimmed];
   if (anchored && anchored !== trimmed) rewrites.push(anchored);

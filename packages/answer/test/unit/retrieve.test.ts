@@ -336,6 +336,9 @@ describe("Wave 4A: adaptive diversity cap, multi-rewrite RRF (G1), sparse-lexica
     ]);
     // Empty history stays single-rewrite.
     expect(buildContextRewrites("And what about after that?", [], "en")).toEqual(["And what about after that?"]);
+    // After a cut, a follow-up that names a place still gets the history rewrite.
+    const cut = [{ question: "Tell me about Apollo 8", answer: ["We launched in December."], cut: true as const }];
+    expect(buildContextRewrites("Tell me about Houston", cut, "en").length).toBeGreaterThan(1);
 
     const fused = fuseMultiRewrite(
       [

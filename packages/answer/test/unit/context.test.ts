@@ -16,6 +16,8 @@ describe("isContextDependent", () => {
     ["And after that, who was with Thu Hà at her birth?", "en"],
     ["Quang có còn giữ ghi chú đó không?", "vi"],
     ["Cô ấy sinh ngày nào và ở đâu?", "vi"],
+    ["When was she born in Houston?", "en"],
+    ["Cô ấy sinh ở Melbourne năm nào?", "vi"],
     ["Ông ấy thì sao?", "vi"],
     ["Còn mẹ thì sao?", "vi"],
     ["Rồi sao nữa?", "vi"],

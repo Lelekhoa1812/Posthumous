@@ -198,6 +198,8 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T127 | Transcript lines name who is speaking | T126 | DONE | ADR 0070. Red: `transcriptSpeaker` returned empty. Green: web unit 662; typecheck and lint clean. Not deployed (402) |
 | T128 | Ask again after a network drop uses a new request id | T127 | DONE | ADR 0071. Red: Ask again was hidden after network. Green: web unit 666. Not deployed (402) |
 | T129 | The composer primary button stays mounted while Send becomes Stop | T128 | DONE | ADR 0072. Red: `composerPrimaryKind("thinking")` was `send`. Green: web unit 666. Not deployed (402) |
+| T130 | A pronoun follow-up stays context-dependent when it also names a place | T129 | DONE | ADR 0073. Red: `isContextDependent("When was she born in Houston?", "en")` was false. Green: answer unit 1110; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
+| T131 | A follow-up after a cut turn still gets the history rewrite | T130 | DONE | ADR 0074. Red: `buildContextRewrites("Tell me about Houston", cut, "en")` stayed length 1. Green: answer unit 1110; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 
 ## Blockers (external)
 
