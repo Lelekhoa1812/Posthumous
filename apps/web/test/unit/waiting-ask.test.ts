@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askAllowedDuringHoldWait, currentNoteOverLeftoverStop, handsFreeTranscribeVisible, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, composerWaitNoteCleared, currentNoteOverLeftoverStop, handsFreeTranscribeVisible, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
 
 describe("waitingAskBlocked", () => {
   it("blocks a new typed question or suggestion while the room is waiting", () => {
@@ -340,5 +340,18 @@ describe("handsFreeTranscribeVisible", () => {
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
     expect(talkRoom.includes("handsFreeTranscribeVisible(hands.transcribing, phase)")).toBe(true);
+  });
+});
+
+describe("composerWaitNoteCleared", () => {
+  it("clears a check-words note when the composer is emptied", () => {
+    expect(composerWaitNoteCleared("Check the words, then send.", "", ["Check the words, then send.", "The typed words stay. The spoken words were not kept."])).toBe("");
+  });
+
+  it("is used by the talk room composer", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("composerWaitNoteCleared(current, next, [copy.checkWords, copy.lateSpokenDropped])")).toBe(true);
   });
 });

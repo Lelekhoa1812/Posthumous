@@ -65,3 +65,9 @@ export function leftoverStopIssue(issue: string | null): boolean {
 export function currentNoteOverLeftoverStop(note: string, issue: string | null, currentNotes: readonly string[]): boolean {
   return leftoverStopIssue(issue) && currentNotes.includes(note);
 }
+
+/** Clearing the composer ends a check-words or kept-typed-words wait. */
+export function composerWaitNoteCleared(note: string, draft: string, waitingNotes: readonly string[]): string {
+  if (draft.trim().length === 0 && waitingNotes.includes(note)) return "";
+  return note;
+}
