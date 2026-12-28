@@ -8,3 +8,8 @@ export function missingAnswerIssue(accepted: boolean, code: string | null): stri
   if (code) return code;
   return accepted ? "turn_unknown" : "turn_failed";
 }
+
+/** Stop is for work still in flight. A restore lookup of a finished drop is not cancelled. */
+export function stopAllowedDuringRestore(restoring: boolean): boolean {
+  return restoring !== true;
+}

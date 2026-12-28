@@ -270,6 +270,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T199 | Close a restored spoken turn so later speech is a new question | T198 | DONE | ADR 0139. Red: `spokenTurnAfterRestore` kept the restored request open. Green: web unit 746; web typecheck clean. Does not ask again. Not deployed (402). Browser check blocked by 402 |
 | T200 | Keep a typed follow-up and announce a restored answer | T199 | DONE | ADR 0140. Red: `draftAfterCommittedRestore` cleared the follow-up. Green: web unit 749; web typecheck clean. Restore also announces the ready sentence. Not deployed (402). Browser check blocked by 402 |
 | T201 | Keep copy, quote, and save for verified lines after an unknown drop | T200 | DONE | ADR 0141. Red: `stoppedReplyActionsOpen("failed", "turn_unknown", "NONE")` was false. Green: web unit 749; web typecheck clean. Crisis wording stays closed. Not deployed (402). Browser check blocked by 402 |
+| T202 | Keep Stop from cancelling a restore lookup after a dropped answer | T201 | DONE | ADR 0142. Red: `stopAllowedDuringRestore(true)` was true. Green: web unit 751; web typecheck clean. Stop, Escape, and page hide wait until the lookup finishes. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

@@ -74,7 +74,7 @@ import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { draftAfterCommittedRestore, restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { pageHideCancelsTurn } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
-import { missingAnswerIssue, streamDropIssue } from "@/lib/talk/stream-drop";
+import { missingAnswerIssue, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
 import { offlineAskBlocked, roomOfflineNotice } from "@/lib/talk/room-offline";
 import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
@@ -577,6 +577,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>("opening");
+  const [restoringDrop, setRestoringDrop] = useState(false);
+  const restoringDropRef = useRef(false);
   const phaseRef = useRef<Phase>("opening");
   phaseRef.current = phase;
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
@@ -2355,6 +2357,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   async function stopTurn() {
+    if (!stopAllowedDuringRestore(restoringDropRef.current)) return;
     cancelPrefetch();
     if (openSpokenTurnRef.current) openSpokenTurnRef.current.stopped = true;
     const controller = turnAbort.current;
@@ -2738,6 +2741,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     stopVoice();
     const failed = missingAnswerIssue(accepted, code);
     if (failed === "turn_unknown" && sessionId) {
+      restoringDropRef.current = true;
+      setRestoringDrop(true);
       try {
         const response = await fetch(`/api/v1/talk/${sessionId}/turns/restore`);
         if (response.ok && seq === turnSeq.current) {
@@ -2756,6 +2761,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         }
       } catch {
         // The drop stays unknown when the committed lines cannot be read.
+      } finally {
+        restoringDropRef.current = false;
+        setRestoringDrop(false);
       }
     }
     setExchanges((prev) => prev.map((item) => (item.requestId === requestId ? { ...item, status: "failed", code: failed } : item)));
@@ -3397,7 +3405,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           <button
             type={composerPrimaryKind(phase) === "stop" ? "button" : "submit"}
             className={`${composerPrimaryKind(phase) === "stop" ? styles.stop : styles.send} ${styles.control}`}
-            disabled={composerPrimaryKind(phase) === "send" && (!draft.trim() || offlineAskBlocked(online) || sessionId === null)}
+            disabled={(composerPrimaryKind(phase) === "send" && (!draft.trim() || offlineAskBlocked(online) || sessionId === null)) || restoringDrop}
             onClick={composerPrimaryKind(phase) === "stop" ? () => void stopTurn() : undefined}
           >
             {composerPrimaryKind(phase) === "stop" ? copy.stop : copy.send}
