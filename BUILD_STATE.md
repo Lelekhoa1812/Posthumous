@@ -209,6 +209,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T138 | Landing and studio copy state the real clone speech minimums | T137 | DONE | ADR 0081. Red: landing still needed a locale type fix; `held_out_short` still said twenty seconds. Green: landing-speech 1/1; held-out-speech 1/1; web unit 701; web tsc clean. Not deployed (402) |
 | T139 | A meal roster may answer a question about who was there | T138 | DONE | ADR 0082. Red: planner prompt version stayed 18 and still told the model to leave out the roster whenever the first sentence named the person. Green: answer unit 1113; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T140 | A yes-or-no before question copies one dated sentence for each event | T139 | DONE | ADR 0083. Red: planner prompt version stayed 19 and the abstain recheck still asked for one sentence that states the answer. Green: answer unit 1113; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
+| T141 | An abstain recheck may keep a broader related fact as PARTIAL | T140 | DONE | ADR 0084. Red: the abstain recheck still asked only for a sentence that states the answer. Green: answer unit 1113; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 
 ## Blockers (external)
 

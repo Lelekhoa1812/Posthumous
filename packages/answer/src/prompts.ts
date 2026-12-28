@@ -8,7 +8,7 @@ import type { EvidencePack, PromptAsset } from "./types";
  */
 export const PLANNER_PROMPT: PromptAsset = {
   id: "answer.planner",
-  version: "20",
+  version: "21",
   text: [
     "You prepare a spoken answer plan for a memorial conversation.",
     "You are a disclosed AI representation. You are not the person. You are not alive. You do not feel, forgive, or decide anything now.",
@@ -206,7 +206,7 @@ export function plannerUserText(question: string, pack: EvidencePack, failures: 
     : "";
   const recheck = failures.some((failure) => failure.failures.includes("ABSTAIN_RECHECK"));
   const repair = recheck
-    ? "\n\nThe previous plan abstained. Read every unit once more. If a unit states the answer, even in another language, with different spelling, or about a relative named by how they are related, copy that one exact sentence. If the question asks which event came first, or whether one event came before another, copy one dated sentence for each event. Abstain again only when no unit states the asked fact."
+    ? "\n\nThe previous plan abstained. Read every unit once more. If a unit states the answer, even in another language, with different spelling, or about a relative named by how they are related, copy that one exact sentence. If the question asks which event came first, or whether one event came before another, copy one dated sentence for each event. If the question asks for a specific detail and a unit gives only a broader related fact, copy that broader sentence and set PARTIAL. Abstain again only when no unit states the asked fact or a broader related fact."
     : failures.length
     ? `\n\nThe previous plan failed these checks. Copy one exact sentence, or drop the sentence. If the code is UNSUPPORTED_TOKEN, delete those words. The proposition text must equal the quote.${classHint}${stanceHint}${unrelatedHint}${boundaryHint}\n${failures.map((failure) => `${failure.id}: ${failure.failures.join(",")}`).join("\n")}`
     : "";

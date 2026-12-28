@@ -334,7 +334,7 @@ describe("quote-boundary and multi-sentence guards", () => {
   });
 
   it("includes planner rules for unrelated disclaimers and shorter sentences, plus targeted repair hints", () => {
-    expect(PLANNER_PROMPT.version).toBe("20");
+    expect(PLANNER_PROMPT.version).toBe("21");
     expect(PLANNER_PROMPT.text).toContain("at most 3 propositions");
     expect(PLANNER_PROMPT.text).toContain("copy only that sentence");
     expect(PLANNER_PROMPT.text).toContain("unless the question asks for one truth");
@@ -349,6 +349,7 @@ describe("quote-boundary and multi-sentence guards", () => {
     const pk = pack([unit({ unitId: "u1", text: "I didn't think that was funny at all." })]);
     const recheck = plannerUserText("Did the move come before the new job?", pk, [{ id: "p1", failures: ["ABSTAIN_RECHECK"] }]);
     expect(recheck).toContain("copy one dated sentence for each event");
+    expect(recheck).toContain("copy that broader sentence and set PARTIAL");
     const stanceRepair = plannerUserText("So you were pleased, yes?", pk, [{ id: "p1", failures: ["RELEVANCE_PARTIAL_STANCE"] }]);
     expect(stanceRepair).toContain("RELEVANCE_PARTIAL_STANCE");
     expect(stanceRepair).toContain("directly states their stance");
