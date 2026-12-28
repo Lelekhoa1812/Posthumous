@@ -231,6 +231,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T160 | Recheck history when a naming question was read as present advice | T159 | DONE | ADR 0103. Red: advice marked present stayed advice even when the second reading said history. Green: answer unit 1123; typecheck clean. Not deployed (402). Pair57 snapshot `b9190dd` routed pnd-11 as hypothetical advice. Side-by-side VI eval still required before deploy |
 | T161 | Copy the asked person's birth sentence | T160 | DONE | ADR 0104. Red: planner prompt version stayed 29 and the asked-person birth rule was absent. Green: answer unit 1123; typecheck clean. Not deployed (402). Pair57 snapshot `b9190dd` quoted another person's birth on pnd-12, then abstained at relevance. Side-by-side VI eval still required before deploy |
 | T162 | Copy a letter header when the question asks where it was written or who wrote it | T161 | DONE | ADR 0105. Red: planner prompt version stayed 30 and the where-written rule was absent. Green: answer unit 1123; typecheck clean. Not deployed (402). Pair57 snapshot `b9190dd` quoted an unrelated capture line on pnd-28 and pnd-29, then abstained at relevance. Side-by-side VI eval still required before deploy |
+| T163 | Keep follow-ups after Start again on this visit | T162 | DONE | ADR 0106. Red: `thisVisitAnswered` was missing, so an earlier answered line still counted as this visit's last answer. Green: web unit 723; web tsc clean; web eslint clean. Not deployed (402). Browser not run |
 
 ## Blockers (external)
 

@@ -29,4 +29,8 @@ describe("talk room chrome wiring", () => {
     expect(talkRoom.includes("{chromeOpen ? (")).toBe(true);
     expect(talkRoom.includes("{!ended && sessionId ? (\n        <form className={styles.composer}")).toBe(false);
   });
+
+  it("does not say hands-free is starting while Start again reopens the room", () => {
+    expect(talkRoom.includes("offlineAskBlocked(online) || sessionId === null ? \"off\"")).toBe(true);
+  });
 });

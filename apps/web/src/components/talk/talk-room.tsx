@@ -81,7 +81,7 @@ import { transcriptSpeaker } from "@/lib/talk/speaker-label";
 import { composerPrimaryKind } from "@/lib/talk/composer-primary";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
 import { waitingAskBlocked } from "@/lib/talk/waiting-ask";
-import { markEarlierConversation, mergeEarlierConversation, thisVisitEmpty } from "@/lib/talk/earlier-conversation";
+import { markEarlierConversation, mergeEarlierConversation, thisVisitAnswered, thisVisitEmpty } from "@/lib/talk/earlier-conversation";
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
 import { askDifferentlyDraft, askDifferentlyVisible } from "@/lib/talk/ask-differently";
@@ -2933,7 +2933,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     }
   }
 
-  const lastAnswered = [...exchanges].reverse().find((item) => item.status === "answered");
+  const lastAnswered = thisVisitAnswered(exchanges);
   const lastFailed = [...exchanges].reverse().find((item) => item.status === "failed");
   const rateLimitReady = issue === "rate_limited" && retryReadyAt !== null && nowMs >= retryReadyAt;
   const canRetry = Boolean(issue) && lastFailed != null && (
@@ -2941,7 +2941,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   );
 
   const handsState: "off" | "starting" | "listening" | "hearing" | "thinking" =
-    !handsFreeOn || roomClosed || offlineAskBlocked(online) ? "off" : !hands.active ? "starting" : hands.hearing ? "hearing" : hands.transcribing ? "thinking" : "listening";
+    !handsFreeOn || roomClosed || offlineAskBlocked(online) || sessionId === null ? "off" : !hands.active ? "starting" : hands.hearing ? "hearing" : hands.transcribing ? "thinking" : "listening";
   const handsLine =
     handsState === "off"
       ? ""

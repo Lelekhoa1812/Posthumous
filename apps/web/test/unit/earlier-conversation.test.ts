@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { markEarlierConversation, mergeEarlierConversation, thisVisitEmpty } from "../../src/lib/talk/earlier-conversation";
+import { markEarlierConversation, mergeEarlierConversation, thisVisitAnswered, thisVisitEmpty } from "../../src/lib/talk/earlier-conversation";
 import type { Exchange } from "../../src/lib/talk/restored-exchanges";
 
 const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
@@ -36,5 +36,12 @@ describe("earlier conversation", () => {
 
   it("shows the opening starters again after Start again", () => {
     expect(talkRoom.includes("thisVisitEmpty(exchanges)")).toBe(true);
+  });
+
+  it("does not treat an earlier answered line as this visit's last answer", () => {
+    const earlier = markEarlierConversation([{ ...line("a"), suggestions: [{ unitId: "u1", text: "And then?" }] }]);
+    expect(thisVisitAnswered(earlier)).toBeUndefined();
+    expect(thisVisitAnswered([...earlier, line("b")])?.requestId).toBe("b");
+    expect(talkRoom.includes("thisVisitAnswered(exchanges)")).toBe(true);
   });
 });

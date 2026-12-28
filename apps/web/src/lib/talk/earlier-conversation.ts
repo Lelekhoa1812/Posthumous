@@ -14,3 +14,8 @@ export function mergeEarlierConversation(earlier: readonly Exchange[], restored:
 export function thisVisitEmpty(exchanges: readonly Exchange[]): boolean {
   return exchanges.every((item) => item.earlier);
 }
+
+/** The last answered line from this visit. Earlier lines stay on screen and do not count. */
+export function thisVisitAnswered(exchanges: readonly Exchange[]): Exchange | undefined {
+  return [...exchanges].reverse().find((item) => item.status === "answered" && !item.earlier);
+}
