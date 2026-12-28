@@ -55,6 +55,8 @@ import { storedChoice } from "@/lib/talk/stored-choice";
 import { BASE_PATIENCE_MS, continuationDecision, nextPatience, recordContinuationDecision, type OpenSpokenTurn } from "@/lib/talk/continuation";
 import { isSendKey } from "@/lib/talk/send-key";
 import { retryAfterSeconds } from "@/lib/talk/retry-after";
+import { thinkingElapsedSeconds, thinkingStatus } from "@/lib/talk/thinking-elapsed";
+import { cancelConfirmed } from "@/lib/talk/cancel-confirmed";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -494,6 +496,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const turnAbort = useRef<AbortController | null>(null);
   /** Request id of the question turnAbort belongs to, so Stop cancels that question and never its successor (CX-04). */
   const turnRequest = useRef<string | null>(null);
+  const stopTurnRef = useRef<() => Promise<void>>(async () => undefined);
   const closingRef = useRef(false);
   const userHearingRef = useRef(false);
   const turnSeq = useRef(0);
@@ -544,6 +547,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const [draft, setDraft] = useState("");
   const [issue, setIssue] = useState<string | null>(null);
   const [retryReadyAt, setRetryReadyAt] = useState<number | null>(null);
+  const [thinkingStartedAt, setThinkingStartedAt] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [closedCode, setClosedCode] = useState<string | null>(null);
   const [note, setNote] = useState("");
@@ -1096,6 +1100,23 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     return () => window.clearTimeout(timer);
   }, [retryReadyAt]);
 
+  useEffect(() => {
+    if (phase !== "thinking" || thinkingStartedAt === null) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [phase, thinkingStartedAt]);
+
+  useEffect(() => {
+    if (phase !== "thinking") return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      void stopTurnRef.current();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [phase]);
+
   /** True when this browser supports AudioWorklet PCM streaming and it has not failed initialisation. */
   function canUsePcmStream(): boolean {
     return (
@@ -1502,8 +1523,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         setExchanges((prev) =>
           prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)),
         );
-        void cancelOnServer(turnRequest.current);
-        setIssue("turn_cancelled");
+        void cancelOnServer(turnRequest.current).then((ok) => {
+          setIssue(cancelConfirmed(ok) ? "turn_cancelled" : "turn_cancel_unconfirmed");
+        });
         setPhase("ready");
       }
       stopVoice();
@@ -2199,13 +2221,18 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   }
 
   /** Cancel one question on the server by its request id. */
-  async function cancelOnServer(requestId: string | null): Promise<void> {
-    if (!sessionId) return;
-    await fetch(`/api/v1/talk/${sessionId}/cancel`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(requestId ? { requestId } : {}),
-    }).catch(() => undefined);
+  async function cancelOnServer(requestId: string | null): Promise<boolean> {
+    if (!sessionId) return false;
+    try {
+      const response = await fetch(`/api/v1/talk/${sessionId}/cancel`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(requestId ? { requestId } : {}),
+      });
+      return response.ok;
+    } catch {
+      return false;
+    }
   }
 
   async function stopTurn() {
@@ -2217,10 +2244,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     controller?.abort();
     stopVoice();
     setExchanges((prev) => prev.map((item) => (item.status === "waiting" ? { ...item, status: "failed", code: "turn_cancelled" } : item)));
-    await cancelOnServer(turnRequest.current);
-    setIssue("turn_cancelled");
+    const confirmed = cancelConfirmed(await cancelOnServer(turnRequest.current));
+    setIssue(confirmed ? "turn_cancelled" : "turn_cancel_unconfirmed");
+    setThinkingStartedAt(null);
     setPhase("ready");
   }
+  stopTurnRef.current = stopTurn;
 
   /** Send one question. The request id is reused for a retry of the same question, so the server replays a committed turn. */
   async function ask(question: string, requestId: string, retries = 0, options: { supersedes?: string } = {}): Promise<void> {
@@ -2258,6 +2287,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     setIssue(null);
     setRetryReadyAt(null);
     setNote("");
+    const started = Date.now();
+    setThinkingStartedAt(started);
+    setNowMs(started);
     setPhase("thinking");
     cue.begin(cueLocale(question, locale));
     setExchanges((rows) => {
@@ -2489,6 +2521,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             : item,
         ),
       );
+      setThinkingStartedAt(null);
       setPhase("ready");
       // The answer is here: "still finding that" no longer applies (audit D1).
       setNote((current) => (current === copy.stillWorking ? "" : current));
@@ -2581,6 +2614,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       return;
     }
     setIssue(failed);
+    setThinkingStartedAt(null);
     setPhase("ready");
   }
 
@@ -2759,7 +2793,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const lastFailed = [...exchanges].reverse().find((item) => item.status === "failed");
   const rateLimitReady = issue === "rate_limited" && retryReadyAt !== null && nowMs >= retryReadyAt;
   const canRetry = Boolean(issue) && lastFailed != null && (
-    rateLimitReady || !["session_unavailable", "rate_limited", "turn_cancelled", "request_conflict"].includes(issue ?? "")
+    rateLimitReady || !["session_unavailable", "rate_limited", "turn_cancelled", "turn_cancel_unconfirmed", "request_conflict"].includes(issue ?? "")
   );
 
   const handsState: "off" | "starting" | "listening" | "hearing" | "thinking" =
@@ -2786,7 +2820,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             ? // A note said in answer to the listener shows while the answer is prepared (audit D1).
               note === copy.stillWorking || note === copy.holdingAnswer || note === copy.misheard || note === copy.acknowledged
               ? note
-              : copy.thinking
+              : thinkingStatus(copy.thinking, thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))
             : phase === "listening"
               ? copy.listening
               : issue
@@ -2841,6 +2875,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         {exchanges.map((item) => (
           <div className={styles.exchange} key={item.requestId}>
             <p className={styles.asked}>{item.asked}</p>
+            {item.status === "failed" && (item.code === "turn_cancelled" || item.code === "turn_cancel_unconfirmed") ? (
+              <span className={styles.interrupted}>{copy.stopped}</span>
+            ) : null}
             {leadFirst(item.lines).map(({ line, index }) => (
               <div className={isPlaying(item.requestId, index) ? `${styles.line} ${styles.playing}` : styles.line} key={`${index}-${line.kind}`}>
                 <p className={styles.words} data-quiet={isQuiet(line, item.safety) ? "true" : undefined} data-narrator={line.retold ? "true" : undefined}>
@@ -2933,7 +2970,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           {copy.retry}
         </button>
       ) : null}
-      {issue === "turn_cancelled" && lastFailed && phase === "ready" ? (
+      {(issue === "turn_cancelled" || issue === "turn_cancel_unconfirmed") && lastFailed && phase === "ready" ? (
         // CX-09: a stopped question gets a new request id, so it is asked afresh rather than matched to the stopped turn.
         <button type="button" className={`${styles.retry} ${styles.control}`} onClick={() => void ask(lastFailed.asked, newId())}>
           {copy.askAgain}

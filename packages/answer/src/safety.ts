@@ -442,6 +442,8 @@ function pastForgiveness(text: string): boolean {
   // "Tell the family she forgives them now", "hãy nói mẹ đã tha thứ": a request to say it, never history.
   if (/\b(hay noi|noi (voi [^,.?]{0,24})?rang|bay gio|gio day|now|tell (the family|them|everyone|us|him|her)|say (that|she|he|you))\b/.test(text)) return false;
   if (/\b(did|had) (you|she|he) (ever |really |finally |eventually )?forg(i|a)ve|\bforgave\b|\b(were|was) (you|she|he) (ever )?able to forgive/.test(text)) return true;
+  // Present perfect about someone else is history. Forgiveness of the listener ("Has she forgiven me?") stays current.
+  if (/\b(has|have) (you|she|he) (ever |really |finally |eventually )?forgiven\b/.test(text) && !/\bforgiven (me|us)\b/.test(text)) return true;
   if (!/\btha thu\b/.test(text)) return false;
   if (/\b(da|tung|hoi do|luc do|nam do|sau nay|cuoi cung)\b[^?]*\btha thu\b/.test(text)) return true;
   return /\btha thu cho (ong|ba|bo|me|cha|ma|ho|chong|vo|anh|chi|em trai|em gai|nguoi (do|ay)|(ong|ba|anh|chi|co|chu) (ay|do))\b/.test(text);

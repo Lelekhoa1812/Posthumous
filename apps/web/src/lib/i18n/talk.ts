@@ -12,6 +12,8 @@ export type TalkCopy = {
   originalFailed: string;
   listening: string;
   thinking: string;
+  /** Marks a question the listener stopped. */
+  stopped: string;
   hold: string;
   send: string;
   stop: string;
@@ -121,6 +123,7 @@ const EN: TalkCopy = {
   originalFailed: "The original recording could not play. The words are still here to read.",
   listening: "I'm listening…",
   thinking: "Thinking about their stories…",
+  stopped: "Stopped",
   hold: "Hold to talk",
   send: "Send",
   stop: "Stop",
@@ -214,6 +217,7 @@ const EN: TalkCopy = {
     turn_failed: "That question did not finish. Your words are still here, so you can try again.",
     turn_unknown: "We are not sure that question finished. Try again, and it will not be asked twice.",
     turn_cancelled: "You stopped that question.",
+    turn_cancel_unconfirmed: "The question was stopped here. It may still be finishing.",
     request_conflict: "That question changed while it was sent. Please send it again.",
     network: "The connection dropped before the answer came. Your words are still here.",
   },
@@ -228,6 +232,7 @@ const VI: TalkCopy = {
   originalFailed: "Không phát được bản ghi gốc. Lời vẫn ở đây để đọc.",
   listening: "Mình đang nghe…",
   thinking: "Đang nghĩ về những câu chuyện của họ…",
+  stopped: "Đã dừng",
   hold: "Giữ để nói",
   send: "Gửi",
   stop: "Dừng",
@@ -320,6 +325,7 @@ const VI: TalkCopy = {
     turn_failed: "Câu hỏi này chưa hoàn tất. Lời của bạn vẫn còn đó, bạn có thể thử lại.",
     turn_unknown: "Chưa chắc câu hỏi đã hoàn tất. Hãy thử lại, và câu hỏi sẽ không bị hỏi hai lần.",
     turn_cancelled: "Bạn đã dừng câu hỏi đó.",
+    turn_cancel_unconfirmed: "Câu hỏi đã dừng ở đây. Máy chủ có thể vẫn đang hoàn tất.",
     request_conflict: "Câu hỏi đã thay đổi khi gửi. Vui lòng gửi lại.",
     network: "Kết nối bị gián đoạn trước khi có câu trả lời. Lời của bạn vẫn còn đó.",
   },

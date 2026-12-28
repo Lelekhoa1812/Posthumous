@@ -22,7 +22,10 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - `d164ff9`: live-turn wrong-person refusal removed; unused lint directive removed. GitHub CI passed.
 - Unused two-hop HTTP route and its supporting stack removed (ADR 0021, `BUILD_STATE.md` T76). Live two-part retrieval stays in `packages/answer/src/retrieve/second-hop.ts` inside `retrieve()`.
 - Talk room: a barge-in while the answer is still being prepared now offers Ask again; a 429 wait uses `Retry-After` and then offers Try again; the continuation merge-rate `console.log` is gone (T77).
+- Present-perfect forgiveness about someone else ("Has she forgiven him?") is history; forgiveness of the listener stays a current-belief refusal (ADR 0022, T78).
+- Talk room: thinking shows elapsed seconds; a stopped question is marked Stopped; an unconfirmed `/cancel` is not reported as success; Escape stops thinking (ADR 0023, T79).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
+- Commit `dabb513` (two-hop removal and T77) is on `origin/main`. GitHub CI `checks` passed; `integration` and `browser-e2e` were still running when this handoff was updated.
 
 **Git/environment**
 - Work on `main`. After this handoff is committed, confirm `main` matches `origin/main`.
@@ -62,7 +65,7 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 4. Raise coverage: 100 to 109 of 128 measured, gate needs about 112. Misses are compound questions, planner abstentions and relevance timeouts; no single cause found.
 5. Cut reply time (about 20 s typical, 27 to 50 s on a slow evening; the main planner is the slow part).
 6. `ct-02` contradiction (fact stated, then "not found"): prompt changed, never reproduced on demand.
-7. Remaining live rigidity to measure before loosening: `composeProblems` `unverified_order` refuses an order the sentence cannot date-check; NIM `failClosed` relevance drops every line when the judge returns no verdict. Do not loosen either without a side-by-side VI eval.
+7. Remaining live rigidity to measure before loosening: `composeProblems` `unverified_order` refuses an order the sentence cannot date-check; NIM `failClosed` relevance drops every line when the judge returns no verdict; empty `states` from the relevance judge forces a line to unrelated. Do not loosen these without a side-by-side VI eval.
 - Owner to-dos: replace the three refused Gemini keys; native speaker read of Vietnamese. Unchosen feature: start answering before the question ends.
 
 Definition of done for any answer change: a side-by-side full VI run shows no regression, CI green, then push and deploy.

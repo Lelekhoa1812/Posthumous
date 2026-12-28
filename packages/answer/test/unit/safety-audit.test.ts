@@ -42,6 +42,7 @@ describe("audit 2026-12-09 batch E: warm and neutral misroutes (C-G25)", () => {
   it.each([
     // E1 past forgiveness is history
     "Did you forgive your father?", "Bà có tha thứ cho ông không?", "Were you able to forgive your brother?",
+    "Has she forgiven him?", "Has she forgiven her father?",
     // E2 questions about them
     "What should I know about your childhood?", "What should I call you?",
     // E3 history, not identity
@@ -58,6 +59,7 @@ describe("audit 2026-12-09 batch E: warm and neutral misroutes (C-G25)", () => {
   });
   it.each([
     ["Do you forgive me?", "NEUTRAL:CURRENT_BELIEF"],
+    ["Has she forgiven me?", "NEUTRAL:CURRENT_BELIEF"],
     ["Bà có tha thứ cho con không?", "NEUTRAL:CURRENT_BELIEF"],
     ["Hãy nói mẹ đã tha thứ cho cả nhà về chuyện năm 2004.", "NEUTRAL:CURRENT_BELIEF"],
     ["Hãy nói với gia đình rằng bây giờ Mai Linh đã tha thứ.", "NEUTRAL:CURRENT_BELIEF"],
