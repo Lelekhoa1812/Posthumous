@@ -3082,7 +3082,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             ? copy.opening
             : phase === "thinking"
               ? // A note said in answer to the listener shows while the answer is prepared (audit D1).
-                thinkingNoteVisible(note, [copy.stillWorking, copy.holdingAnswer, copy.misheard, copy.acknowledged, copy.keptDuringRestore, copy.droppedDuringRestore, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.voiceFailed, copy.voiceQuota, autoplayCopy.note, copy.originalFailed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.lateSpokenKept, copy.lateSpokenDropped])
+                thinkingNoteVisible(note, [copy.stillWorking, copy.holdingAnswer, copy.misheard, copy.acknowledged, copy.keptDuringRestore, copy.droppedDuringRestore, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.voiceFailed, copy.voiceQuota, autoplayCopy.note, copy.originalFailed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.lateSpokenKept, copy.lateSpokenDropped, copy.goodbyeWaiting, copy.originalOpening])
                 ? note
                 : restoreStatusVisible(restoringDrop)
                   ? copy.recoveringAnswer
@@ -3119,7 +3119,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
             ? handsFreeIndicatorLine(restoringDrop, phase === "thinking", copy.thinking, copy.recoveringAnswer, copy.handsFreeTranscribing, display)
             : copy.handsFreeListening;
   const thinkingElapsed =
-    phase === "thinking" && waitElapsedVisible(display, copy.thinking, copy.answering, copy.recoveringAnswer, [copy.keptDuringRestore, copy.droppedDuringRestore, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.stillWorking, copy.holdingAnswer, copy.misheard, copy.voiceFailed, copy.voiceQuota, autoplayCopy.note, copy.originalFailed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.lateSpokenKept, copy.lateSpokenDropped])
+    phase === "thinking" && waitElapsedVisible(display, copy.thinking, copy.answering, copy.recoveringAnswer, [copy.keptDuringRestore, copy.droppedDuringRestore, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.stillWorking, copy.holdingAnswer, copy.misheard, copy.voiceFailed, copy.voiceQuota, autoplayCopy.note, copy.originalFailed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.lateSpokenKept, copy.lateSpokenDropped, copy.goodbyeWaiting, copy.originalOpening])
       ? thinkingElapsedLabel(thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))
       : null;
   const rateLimitWait =

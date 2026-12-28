@@ -39,4 +39,11 @@ describe("thinkingNoteVisible", () => {
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
     expect(talkRoom.includes("copy.handsFreeFailed, copy.missed")).toBe(true);
   });
+
+  it("shows goodbye waiting and original-clip opening while a question is thinking", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("copy.lateSpokenDropped, copy.goodbyeWaiting, copy.originalOpening")).toBe(true);
+  });
 });
