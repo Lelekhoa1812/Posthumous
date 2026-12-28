@@ -347,6 +347,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T276 | Repair, complaint, or acknowledgement clears a composer-wait note | T275 | DONE | ADR 0215. Red: talk room did not clear the wait note when those routes emptied the composer. Green: web unit 907; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T277 | Ask again waits while restore-kept spoken words remain | T276 | DONE | ADR 0216. Red: talk room did not set `composerWait` when restore kept spoken words. Green: web unit 907; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T278 | Ask differently waits during the same listener waits as Ask again | T277 | DONE | ADR 0217. Red: `askDifferentlyVisible("ABSTAIN", "answered", "ready", true)` was true. Green: web unit 909; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T279 | Typed asks wait while hands-free opens the microphone | T278 | DONE | ADR 0218. Red: talk room typed-ask lock did not include hands-free start. Green: web unit 909; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
