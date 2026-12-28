@@ -276,6 +276,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T205 | Show the cited excerpt on the citation button | T204 | DONE | ADR 0145. Red: `citationButtonExcerpt` returned empty. Green: web unit 758; web typecheck clean. The sheet fetch is unchanged. Not deployed (402). Browser check blocked by 402 |
 | T206 | Play a this-visit restored spoken answer after a drop | T205 | DONE | ADR 0146. Red: `shouldPlayRestoredDrop(true, false, "NONE")` was false. Green: web unit 761; web typecheck clean. Early line playback is not started again. Reload restore stays silent. Not deployed (402). Browser check blocked by 402 |
 | T207 | Do not start a new question during a restore lookup | T206 | DONE | ADR 0147. Red: `askAllowedDuringRestore(true)` was true. Green: web unit 763; web typecheck and eslint clean. After the lookup, failure UI writes only if that turn is still current. Not deployed (402). Browser check blocked by 402 |
+| T208 | Stop waiting for a hung restore lookup | T207 | DONE | ADR 0148. Red: `RESTORE_LOOKUP_MS` was 0. Green: web unit 764; web typecheck and eslint clean. A timeout leaves the drop unknown and re-enables Stop. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

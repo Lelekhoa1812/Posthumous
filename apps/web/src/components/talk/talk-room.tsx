@@ -74,7 +74,7 @@ import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { draftAfterCommittedRestore, restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { pageHideCancelsTurn } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
-import { askAllowedDuringRestore, missingAnswerIssue, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
+import { askAllowedDuringRestore, missingAnswerIssue, RESTORE_LOOKUP_MS, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
 import { offlineAskBlocked, roomOfflineNotice } from "@/lib/talk/room-offline";
 import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
@@ -2745,7 +2745,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       restoringDropRef.current = true;
       setRestoringDrop(true);
       try {
-        const response = await fetch(`/api/v1/talk/${sessionId}/turns/restore`);
+        const response = await fetch(`/api/v1/talk/${sessionId}/turns/restore`, { signal: AbortSignal.timeout(RESTORE_LOOKUP_MS) });
         if (response.ok && seq === turnSeq.current) {
           const body = (await response.json().catch(() => null)) as { turns?: TalkRestoredTurn[]; restorable?: boolean } | null;
           const turns = Array.isArray(body?.turns) ? body.turns : [];

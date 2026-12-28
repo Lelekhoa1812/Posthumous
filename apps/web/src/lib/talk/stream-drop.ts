@@ -18,3 +18,6 @@ export function stopAllowedDuringRestore(restoring: boolean): boolean {
 export function askAllowedDuringRestore(restoring: boolean): boolean {
   return restoring !== true;
 }
+
+/** A hung restore lookup must not keep the room in thinking with Stop disabled. */
+export const RESTORE_LOOKUP_MS = 4_000;
