@@ -339,13 +339,14 @@ describe("quote-boundary and multi-sentence guards", () => {
   });
 
   it("includes planner rules for unrelated disclaimers and shorter sentences, plus targeted repair hints", () => {
-    expect(PLANNER_PROMPT.version).toBe("38");
+    expect(PLANNER_PROMPT.version).toBe("39");
     expect(PLANNER_PROMPT.text).toContain("dates the death");
     expect(PLANNER_PROMPT.text).toContain("dates the trip");
     expect(PLANNER_PROMPT.text).toContain("sớm hơn hay muộn hơn");
     expect(PLANNER_PROMPT.text).toContain("asks for a person's full name");
     expect(PLANNER_PROMPT.text).toContain("when someone arrived in a named city");
     expect(PLANNER_PROMPT.text).toContain("what a label says");
+    expect(PLANNER_PROMPT.text).toContain("which day to water");
     expect(PLANNER_PROMPT.text).toContain("copy that distinguishing sentence");
     expect(PLANNER_PROMPT.text).toContain("only a short form");
     expect(PLANNER_PROMPT.text).toContain("not just the short form");
@@ -387,11 +388,13 @@ describe("quote-boundary and multi-sentence guards", () => {
     expect(recheck).toContain("asks for a person's full name");
     expect(recheck).toContain("when someone arrived in a named city");
     expect(recheck).toContain("what a label says");
+    expect(recheck).toContain("which day to water");
     expect(recheck).toContain("when a named person or a relative was born");
     const unrelatedRepair = plannerUserText("Con trai me sinh ngay nao?", pk, [{ id: "p1", failures: ["RELEVANCE_UNRELATED"] }]);
     expect(unrelatedRepair).toContain("when a named person or a relative was born");
     expect(unrelatedRepair).toContain("when someone arrived in a named city");
     expect(unrelatedRepair).toContain("what a label says");
+    expect(unrelatedRepair).toContain("which day to water");
     expect(unrelatedRepair).toContain("where a letter was written");
     expect(unrelatedRepair).toContain("what someone brought to a meal");
     expect(unrelatedRepair).toContain("where someone lived or stayed");
