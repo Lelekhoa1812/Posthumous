@@ -120,6 +120,8 @@ export type TalkCopy = {
   rateLimitReady: string;
   /** Shown once a dropped connection is back and Try again is available. */
   onlineReady: string;
+  /** Shown while the listener is idle and the browser is offline. */
+  offlineIdle: string;
   /** After Stop: send the same question again as a new turn (CX-09). */
   askAgain: string;
   startAgain: string;
@@ -226,6 +228,7 @@ const EN: TalkCopy = {
   retry: "Try again",
   rateLimitReady: "You can ask again.",
   onlineReady: "The connection is back. You can try again.",
+  offlineIdle: "You appear to be offline. Check your connection before you ask.",
   askAgain: "Ask that again",
   startAgain: "Start again",
   newConversation: "New conversation",
@@ -348,6 +351,7 @@ const VI: TalkCopy = {
   retry: "Thử lại",
   rateLimitReady: "Bạn có thể hỏi lại.",
   onlineReady: "Kết nối đã trở lại. Bạn có thể thử lại.",
+  offlineIdle: "Bạn đang ngoại tuyến. Hãy kiểm tra kết nối trước khi hỏi.",
   askAgain: "Hỏi lại câu đó",
   startAgain: "Bắt đầu lại",
   newConversation: "Cuộc trò chuyện mới",

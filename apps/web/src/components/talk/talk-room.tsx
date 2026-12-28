@@ -73,6 +73,8 @@ import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { pageHideCancelsTurn } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
+import { streamDropIssue } from "@/lib/talk/stream-drop";
+import { idleOfflineNotice } from "@/lib/talk/idle-offline";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
 import { waitingAskBlocked } from "@/lib/talk/waiting-ask";
 import { markEarlierConversation, mergeEarlierConversation } from "@/lib/talk/earlier-conversation";
@@ -2595,7 +2597,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         resolveFullAnswer(null);
         return;
       }
-      code = accepted ? "turn_failed" : "network";
+      code = streamDropIssue(accepted);
     } finally {
       resolveFullAnswer(view);
       if (turnAbort.current === controller) turnAbort.current = null;
@@ -2943,9 +2945,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                   )
                 : onlineResumeReady(issue, online, phase)
                   ? copy.onlineReady
-                  : issue
-                    ? (copy.errors[issue] ?? copy.paused)
-                    : note;
+                  : idleOfflineNotice(online, phase, issue)
+                    ? copy.offlineIdle
+                    : issue
+                      ? (copy.errors[issue] ?? copy.paused)
+                      : note;
   const thinkingElapsed =
     phase === "thinking" && waitElapsedVisible(display, copy.thinking, copy.answering)
       ? thinkingElapsedLabel(thinkingElapsedSeconds(thinkingStartedAt ?? nowMs, nowMs))

@@ -193,6 +193,8 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T122 | A second hop may read a name from the unit header | T121 | DONE | ADR 0065. Red: hop names from `contextHeader` were `[]`. Green: answer unit 1108; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T123 | A colon still joins a two-part question | T122 | DONE | ADR 0066. Red: a colon was not treated as two-part. Green: answer unit 1108; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T124 | An abstain recheck does not consume the relevance repair | T123 | DONE | ADR 0067. Red: after abstain recheck and an unrelated second plan, the turn stayed ABSTAIN. Green: answer unit 1108; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
+| T125 | A mid-answer disconnect is labelled as a network failure | T124 | DONE | ADR 0068. Red: `streamDropIssue(true)` was `turn_failed`. Green: web unit 657. Not deployed (402) |
+| T126 | The idle talk room says when the browser is offline | T125 | DONE | ADR 0069. Red: `idleOfflineNotice` stayed false while offline. Green: web unit 660. Not deployed (402) |
 
 ## Blockers (external)
 
