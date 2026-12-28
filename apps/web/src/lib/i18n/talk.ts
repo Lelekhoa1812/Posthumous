@@ -10,6 +10,8 @@ export type TalkCopy = {
   playOriginal: string;
   stopOriginal: string;
   originalFailed: string;
+  /** Shown while an original archive recording is being fetched. */
+  originalOpening: string;
   listening: string;
   thinking: string;
   /** Shown once the first verified line of the reply is on screen and the rest is still arriving. */
@@ -39,6 +41,8 @@ export type TalkCopy = {
   goodbye: string;
   goodbyeDone: string;
   goodbyeNotConfirmed: string;
+  /** Shown while goodbye is being confirmed. */
+  goodbyeWaiting: string;
   back: string;
   closedTitle: string;
   closedBody: string;
@@ -166,6 +170,7 @@ const EN: TalkCopy = {
   playOriginal: "Play original recording",
   stopOriginal: "Stop recording",
   originalFailed: "The original recording could not play. The words are still here to read.",
+  originalOpening: "Opening the original recording…",
   listening: "I'm listening…",
   thinking: "Thinking about their stories…",
   answering: "Answering from their stories…",
@@ -188,6 +193,7 @@ const EN: TalkCopy = {
   goodbye: "Say goodbye",
   goodbyeDone: "You said goodbye for now. Their stories stay on the memorial.",
   goodbyeNotConfirmed: "We could not confirm the goodbye yet. Try again.",
+  goodbyeWaiting: "Saying goodbye…",
   back: "Back to the memorial",
   closedTitle: "Talk is not open for you yet",
   closedBody: "When a keeper opens talk for you, you can sit here.",
@@ -301,6 +307,7 @@ const VI: TalkCopy = {
   playOriginal: "Nghe bản ghi gốc",
   stopOriginal: "Dừng bản ghi",
   originalFailed: "Không phát được bản ghi gốc. Lời vẫn ở đây để đọc.",
+  originalOpening: "Đang mở bản ghi gốc…",
   listening: "Mình đang nghe…",
   thinking: "Đang nghĩ về những câu chuyện của họ…",
   answering: "Đang trả lời từ những câu chuyện của họ…",
@@ -323,6 +330,7 @@ const VI: TalkCopy = {
   goodbye: "Tạm biệt",
   goodbyeDone: "Bạn đã tạm biệt. Những câu chuyện vẫn ở trên trang tưởng nhớ.",
   goodbyeNotConfirmed: "Chưa xác nhận được lời tạm biệt. Hãy thử lại.",
+  goodbyeWaiting: "Đang tạm biệt…",
   back: "Về trang tưởng nhớ",
   closedTitle: "Trò chuyện chưa mở cho bạn",
   closedBody: "Khi người giữ trang mở trò chuyện cho bạn, bạn có thể ngồi ở đây.",

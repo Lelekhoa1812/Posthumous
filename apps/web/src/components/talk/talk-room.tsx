@@ -1394,7 +1394,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     }
     stopVoice();
     const run = ++originalRun.current;
-    setNote("");
+    setNote(copy.originalOpening);
     try {
       let objectUrl = originalClipUrls.current.get(clip.audioUrl);
       if (!objectUrl) {
@@ -1438,6 +1438,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       player.addEventListener("ended", onDone);
       player.addEventListener("error", onError);
       setPlayingOriginal(turnId);
+      setNote((current) => (current === copy.originalOpening ? "" : current));
       await player.play();
     } catch {
       if (run === originalRun.current) {
@@ -2969,12 +2970,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     holding.current = true;
     // Hold-to-talk takes the microphone from hands-free while it is held.
     setMuted(true);
+    setNote(copy.handsFreeStarting);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (!holding.current || discardAudio.current) {
         // Released early, or the room unmounted while the permission prompt was open: never leave the mic live.
         stream.getTracks().forEach((track) => track.stop());
         setMuted(false);
+        setNote((current) => (current === copy.handsFreeStarting ? "" : current));
         return;
       }
       streamRef.current = stream;
@@ -3029,6 +3032,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (!sessionId || closingRef.current || phase === "goodbye" || phase === "closed") return;
     closingRef.current = true;
     setClosing(true);
+    setNote(copy.goodbyeWaiting);
     cancelPrefetch();
     stopVoice();
     await stopTurn();

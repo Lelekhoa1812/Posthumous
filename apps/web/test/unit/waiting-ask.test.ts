@@ -133,3 +133,42 @@ describe("lateSpokenKeptNote", () => {
     expect(talkRoom.includes("note === copy.lateSpokenKeptListening || note === copy.lateSpokenDropped")).toBe(true);
   });
 });
+
+describe("hold microphone start", () => {
+  it("names the hold-to-talk microphone wait before recording starts", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    const start = talkRoom.indexOf("async function startListen");
+    const end = talkRoom.indexOf("async function goodbye");
+    const listen = talkRoom.slice(start, end);
+    expect(listen.indexOf("setNote(copy.handsFreeStarting)")).toBeGreaterThan(-1);
+    expect(listen.indexOf("setNote(copy.handsFreeStarting)")).toBeLessThan(listen.indexOf("await navigator.mediaDevices.getUserMedia"));
+  });
+});
+
+describe("original clip wait", () => {
+  it("names the original recording fetch while the clip is opening", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    const start = talkRoom.indexOf("async function toggleOriginalClip");
+    const end = talkRoom.indexOf("function mergeAnswerIntoPlayback");
+    const clip = talkRoom.slice(start, end);
+    expect(clip.includes("setNote(copy.originalOpening)")).toBe(true);
+    expect(clip.indexOf("setNote(copy.originalOpening)")).toBeLessThan(clip.indexOf("await fetch(clip.audioUrl)"));
+  });
+});
+
+describe("goodbye wait", () => {
+  it("names the goodbye wait while the room is closing", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    const start = talkRoom.indexOf("async function goodbye");
+    const end = talkRoom.indexOf("const lastAnswered");
+    const closing = talkRoom.slice(start, end);
+    expect(closing.includes("setNote(copy.goodbyeWaiting)")).toBe(true);
+    expect(closing.indexOf("setNote(copy.goodbyeWaiting)")).toBeLessThan(closing.indexOf("/goodbye"));
+  });
+});
