@@ -74,7 +74,7 @@ import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { draftAfterCommittedRestore, restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { pageHideCancelsTurn, stopVoiceOnPageHide } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
-import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeListeningDuringRestore, handsFreeRestoreLine, missingAnswerIssue, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
+import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeListeningDuringRestore, handsFreeRestoreLine, missingAnswerIssue, prefetchAllowedDuringRestore, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
 import { offlineAskBlocked, roomOfflineNotice } from "@/lib/talk/room-offline";
 import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
@@ -848,6 +848,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   const { status: hands, setMuted, cancelPrefetch, setPatience } = useHandsFree({
     enabled: handsFreeOn && sessionId !== null && !roomClosed && !offlineAskBlocked(online),
+    prefetchAllowed: prefetchAllowedDuringRestore(restoringDrop),
     sessionId,
     locale,
     agentSpeaking: ((speaking !== null || cueToAnswerHandoff) && !pausedForHold) || cue.playing || playingOriginal !== null,
@@ -2775,6 +2776,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (failed === "turn_unknown" && sessionId) {
       restoringDropRef.current = true;
       setRestoringDrop(true);
+      cancelPrefetch();
       try {
         const response = await fetch(`/api/v1/talk/${sessionId}/turns/restore`, { signal: AbortSignal.timeout(RESTORE_LOOKUP_MS) });
         if (response.ok && restoreWritesAllowed(seq === turnSeq.current, !closingRef.current && phaseRef.current !== "goodbye" && phaseRef.current !== "closed")) {

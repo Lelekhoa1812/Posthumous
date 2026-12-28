@@ -59,6 +59,11 @@ export function handsFreeRestoreLine(restoring: boolean, thinking: string, recov
   return restoring === true ? recovering : thinking;
 }
 
+/** Speculative prefetch waits while a restore lookup is still finishing the previous question. */
+export function prefetchAllowedDuringRestore(restoring: boolean): boolean {
+  return restoring !== true;
+}
+
 /** A restore lookup may write only while that turn is current and the listener is still in the room. */
 export function restoreWritesAllowed(turnCurrent: boolean, roomOpen: boolean): boolean {
   return turnCurrent === true && roomOpen === true;

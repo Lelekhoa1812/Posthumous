@@ -293,6 +293,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T222 | Copy, quote, save, and Hear again for waiting verified lines | T221 | DONE | ADR 0161. Red: `stoppedReplyActionsOpen("waiting", null, "NONE", 2)` was false. Green: web unit 791; web typecheck and eslint clean. Crisis wording stays closed. Not deployed (402). Browser check blocked by 402 |
 | T223 | Keep elapsed seconds visible during restore recovery | T222 | DONE | ADR 0162. Red: `waitElapsedVisible` hid seconds for the recovery sentence. Green: web unit 794; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T224 | Hands-free names restore recovery | T223 | DONE | ADR 0163. Red: `handsFreeRestoreLine(true, thinking, recovering)` returned the thinking sentence. Green: web unit 794; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T225 | Speculative prefetch waits during restore | T224 | DONE | ADR 0164. Red: `prefetchAllowedDuringRestore(true)` was true. Green: web unit 796; web typecheck and eslint clean. An in-flight prefetch is cancelled when the lookup starts. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

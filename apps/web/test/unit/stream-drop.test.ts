@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeListeningDuringRestore, handsFreeRestoreLine, missingAnswerIssue, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
+import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeListeningDuringRestore, handsFreeRestoreLine, missingAnswerIssue, prefetchAllowedDuringRestore, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
 
 describe("streamDropIssue", () => {
   it("treats a drop after the server accepted the question as an unknown outcome", () => {
@@ -139,6 +139,16 @@ describe("restoreWritesAllowed", () => {
   });
 });
 
+describe("prefetchAllowedDuringRestore", () => {
+  it("does not start a speculative prefetch while a restore lookup is in flight", () => {
+    expect(prefetchAllowedDuringRestore(true)).toBe(false);
+  });
+
+  it("still allows a speculative prefetch after the lookup finishes", () => {
+    expect(prefetchAllowedDuringRestore(false)).toBe(true);
+  });
+});
+
 describe("restore lookup deadline", () => {
   it("stops waiting for a hung restore lookup", () => {
     expect(RESTORE_LOOKUP_MS).toBeGreaterThan(0);
@@ -176,6 +186,8 @@ describe("talk room missing answer", () => {
     expect(talkRoom.includes("restoreStatusVisible")).toBe(true);
     expect(talkRoom.includes("copy.recoveringAnswer")).toBe(true);
     expect(talkRoom.includes("handsFreeRestoreLine")).toBe(true);
+    expect(talkRoom.includes("prefetchAllowedDuringRestore")).toBe(true);
+    expect(talkRoom.includes("cancelPrefetch()")).toBe(true);
     expect(talkRoom.includes("AbortSignal.timeout(RESTORE_LOOKUP_MS)")).toBe(true);
   });
 });

@@ -55,6 +55,8 @@ export type HandsFreeOptions = {
   scribeLocale?: ScribeLocale;
   /** Browser WebRTC noise suppression. Defaults to true until T8 A/B completes; AEC and AGC stay on. */
   noiseSuppression?: boolean;
+  /** Speculative retrieval prefetch. Defaults to true. False while a restore lookup is in flight. */
+  prefetchAllowed?: boolean;
   /** The user started speaking (VAD speech onset). */
   onSpeechStart?: () => void;
   /** A tentative speech burst was dropped as a blip without committing a turn. */
@@ -568,8 +570,8 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
       } else if (output.type === "endCandidate") {
         if (recording.current) {
           judgeTurn(recording.current);
-          const { enabled, sessionId, locale } = latest.current;
-          if (enabled && sessionId && partialRef.current) {
+          const { enabled, sessionId, locale, prefetchAllowed } = latest.current;
+          if (enabled && sessionId && partialRef.current && prefetchAllowed !== false) {
             const prefetcher = getPrefetcher();
             const wasInFlight = prefetcher.isInFlight();
             const dispatched = prefetcher.trigger({ sessionId, text: partialRef.current, locale });
