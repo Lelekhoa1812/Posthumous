@@ -188,3 +188,13 @@ describe("hold microphone ask lock", () => {
     expect(talkRoom.includes("phaseRef.current !== \"ready\"")).toBe(true);
   });
 });
+
+describe("hold transcription idle offers", () => {
+  it("keeps the silence nudge and break offer waiting while hold-to-talk is still reading the released words", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("!hands.transcribing &&\n    !holdTranscribing &&\n    !holdMicStarting &&")).toBe(true);
+    expect(talkRoom.includes("!hands.hearing && !hands.transcribing && !holdTranscribing && !holdMicStarting")).toBe(true);
+  });
+});

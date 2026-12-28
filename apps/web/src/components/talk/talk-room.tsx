@@ -3136,12 +3136,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     playingOriginal === null &&
     !hands.hearing &&
     !hands.transcribing &&
+    !holdTranscribing &&
+    !holdMicStarting &&
     draft.trim() === "";
   const silenceNudge = useSilenceNudge(silenceIdle);
   const breakOffer = useBreakOffer(
     !ended && sessionId !== null,
     lastAnswered !== undefined,
-    phase === "ready" && speaking === null && !cue.playing && playingOriginal === null && !hands.hearing && !hands.transcribing,
+    phase === "ready" && speaking === null && !cue.playing && playingOriginal === null && !hands.hearing && !hands.transcribing && !holdTranscribing && !holdMicStarting,
   );
 
   return (
