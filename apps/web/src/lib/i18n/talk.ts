@@ -94,6 +94,8 @@ export type TalkCopy = {
   misheard: string;
   acknowledged: string;
   stillWorking: string;
+  /** Spoken words kept while a dropped answer is being restored. */
+  keptDuringRestore: string;
   /** Announced once when an answer has finished arriving. */
   answerReady: string;
   holdingAnswer: string
@@ -217,6 +219,7 @@ const EN: TalkCopy = {
   misheard: "Sorry, I may have misunderstood. Ask again in your own words, or pick one of these.",
   acknowledged: "I'm here whenever you want to ask more.",
   stillWorking: "Still here. Finding that now.",
+  keptDuringRestore: "Your words are in the composer. The previous answer is still being recovered.",
   answerReady: "The answer is ready.",
   holdingAnswer: "Holding the answer. Say \"go on\" when you are ready.",
   micBlocked: "The microphone is not available. You can type instead.",
@@ -344,6 +347,7 @@ const VI: TalkCopy = {
   misheard: "Xin lỗi, có thể mình đã hiểu nhầm. Bạn hỏi lại bằng lời của bạn, hoặc chọn một câu bên dưới.",
   acknowledged: "Mình ở đây, khi nào bạn muốn hỏi thêm.",
   stillWorking: "Mình vẫn ở đây, đang tìm câu trả lời.",
+  keptDuringRestore: "Lời của bạn đang ở ô hỏi. Câu trả lời trước vẫn đang được lấy lại.",
   answerReady: "Câu trả lời đã sẵn sàng.",
   holdingAnswer: "Mình giữ câu trả lời lại. Bạn nói \"tiếp đi\" khi sẵn sàng.",
   micBlocked: "Micro không dùng được. Bạn vẫn có thể gõ.",

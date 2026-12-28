@@ -286,6 +286,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T215 | A possible interruption does not lower playback during restore | T214 | DONE | ADR 0155. Red: `duckAllowedDuringRestore(true)` was true. Green: web unit 778; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T216 | Hands-free does not say it is listening during restore | T215 | DONE | ADR 0156. Red: `handsFreeListeningDuringRestore(true)` was true. Green: web unit 780; web typecheck and eslint clean. The indicator uses the thinking sentence. Not deployed (402). Browser check blocked by 402 |
 | T217 | Record the measured pnd-14 prior-segment pack miss | T216 | DONE | Isolated retrieve kept gold at rank 12 of 12 on five repeats. The same retrieve with the pair59 cand pnd-13 capture segment as `priorSegmentIds` dropped gold from the pack on five repeats. Ranking unchanged. |
+| T218 | Announce spoken words kept during restore | T217 | DONE | ADR 0157. Red: `announceKeptSpeechDuringRestore(true)` was false. Green: web unit 782; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

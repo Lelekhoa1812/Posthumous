@@ -34,6 +34,11 @@ export function handsFreeListeningDuringRestore(restoring: boolean): boolean {
   return restoring !== true;
 }
 
+/** Spoken words kept during a restore lookup are announced, so the listener knows they were not sent. */
+export function announceKeptSpeechDuringRestore(restoring: boolean): boolean {
+  return restoring === true;
+}
+
 /** A restore lookup may write only while that turn is current and the listener is still in the room. */
 export function restoreWritesAllowed(turnCurrent: boolean, roomOpen: boolean): boolean {
   return turnCurrent === true && roomOpen === true;
