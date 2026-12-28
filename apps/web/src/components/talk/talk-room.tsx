@@ -60,6 +60,7 @@ import { cancelConfirmed } from "@/lib/talk/cancel-confirmed";
 import { shouldFollowTranscript } from "@/lib/talk/follow-transcript";
 import { splitCitedExcerpt } from "@/lib/talk/cited-excerpt";
 import { copyReplyText } from "@/lib/talk/copy-reply";
+import { quoteReplyDraft } from "@/lib/talk/quote-reply";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -496,6 +497,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const backRef = useRef<HTMLAnchorElement>(null);
   const transcriptEndRef = useRef<HTMLDivElement>(null);
+  const askRef = useRef<HTMLTextAreaElement>(null);
   const turnAbort = useRef<AbortController | null>(null);
   /** Request id of the question turnAbort belongs to, so Stop cancels that question and never its successor (CX-04). */
   const turnRequest = useRef<string | null>(null);
@@ -1422,6 +1424,14 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   function toggleVoice() {
     if (voiceOn) stopVoice();
     setVoiceOn(!voiceOn);
+  }
+
+  /** Puts one answered reply into the composer as a quote the listener can edit into a follow-up. */
+  function quoteReply(item: Exchange) {
+    const text = quoteReplyDraft(item.lines, item.safety);
+    if (!text) return;
+    setDraft(text.slice(0, 500));
+    askRef.current?.focus();
   }
 
   /** Copies the visible words of one answered reply. Crisis wording is never copied. */
@@ -2957,6 +2967,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                 {copy.copyReply}
               </button>
             ) : null}
+            {item.status === "answered" && item.safety !== "CRISIS" && quoteReplyDraft(item.lines, item.safety) ? (
+              <button type="button" className={`${styles.voiceToggle} ${styles.control}`} onClick={() => quoteReply(item)}>
+                {copy.quoteReply}
+              </button>
+            ) : null}
             {item.status === "answered" &&
             item.safety !== "CRISIS" &&
             item.turnId &&
@@ -3118,6 +3133,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           </label>
           <textarea
             id={askId}
+            ref={askRef}
             className={styles.ask}
             value={draft}
             maxLength={500}

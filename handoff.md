@@ -26,9 +26,10 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - Talk room: thinking shows elapsed seconds; a stopped question is marked Stopped; an unconfirmed `/cancel` is not reported as success; Escape stops thinking (ADR 0023, T79).
 - Talk room follows new lines only when the reader is at the end; answering is distinct from thinking; the citation sheet marks the cited span (ADR 0024, T80).
 - Talk room: an answered non-crisis reply can be copied (ADR 0025, T81).
+- Talk room: an answered non-crisis reply can be quoted into the composer as a follow-up draft (ADR 0026, T82).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
-- Commits `dabb513`, `d4f3f96` and `ffbac86` are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
-- Eval snapshots under `.goal-loop/snap/{live,cand}` currently both sit at `ffbac86`. Before the next side-by-side VI run, restore `live` to `433e387` and `cand` to current `main`.
+- Commits `dabb513`, `d4f3f96`, `ffbac86` and `1f7fff6` are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
+- Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Quote reply is a talk-room-only change and does not alter that comparison.
 
 **Git/environment**
 - Work on `main`. After this handoff is committed, confirm `main` matches `origin/main`.
