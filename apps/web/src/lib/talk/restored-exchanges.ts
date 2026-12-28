@@ -26,6 +26,12 @@ export type Exchange = {
  * Each restored exchange is answered and carries its lines as they were committed. It is not played:
  * the room only plays audio for a reply that arrives in this visit, so no playback is started here.
  */
+/** A committed turn for this dropped request, or null when the question was not stored. */
+export function restoredDropExchange(turns: readonly TalkRestoredTurn[], requestId: string): Exchange | null {
+  const turn = turns.find((item) => item.requestId === requestId);
+  return turn ? exchangesFromRestored([turn])[0] ?? null : null;
+}
+
 export function exchangesFromRestored(turns: readonly TalkRestoredTurn[]): Exchange[] {
   return turns.map((turn) => ({
     requestId: turn.requestId,

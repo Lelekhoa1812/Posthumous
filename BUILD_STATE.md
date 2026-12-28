@@ -262,6 +262,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T191 | Pass the eval retrieve deadline into the planner-models bench | T190 | DONE | ADR 0134. Red: the bench retrieve call had no retrieve budget. Green: evaluation unit 150; evaluation typecheck clean. Not deployed (402). Does not change answers |
 | T192 | Name the invited email when invite accept hits a mismatched account | T191 | DONE | Mission v6 R6 was already in the page. Locked by unit tests: `completeInviteAcceptDetailed` returns `invitation_email_mismatch`, and the page maps that code to `acceptEmailMismatch`. Web unit 737. Not deployed (402). Browser check blocked by 402. Does not change answers |
 | T193 | Lock fail-closed after a missed repair-judge retry, and lock the non-nonce CSP | T192 | DONE | Repair-path fail-closed: answer unit 1131. CSP and `microphone=(self)` locked from `next.config.ts`. Nonce stays off while `cacheComponents` is on. Web unit 739. Not deployed (402). Does not change answers |
+| T194 | Show a committed answer after an unknown stream drop | T193 | DONE | ADR 0135. Red: `restoredDropExchange` returned null for a committed request. Green: web unit 741; web typecheck and eslint clean. The room reads `GET /turns/restore` and shows the stored lines. It does not ask again. Not deployed (402). Browser check blocked by 402. Does not change answers |
 
 ## Blockers (external)
 

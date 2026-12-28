@@ -105,6 +105,7 @@ export {
   loadSession,
   openTalk,
   readTalkSource,
+  restoreTalkTurns,
   runTalkTurn,
   speculateTalkTurn,
   talkErrorCode,

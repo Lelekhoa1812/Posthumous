@@ -31,5 +31,7 @@ describe("talk room missing answer", () => {
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
     expect(talkRoom.includes("missingAnswerIssue(accepted, code)")).toBe(true);
+    expect(talkRoom.includes("/turns/restore")).toBe(true);
+    expect(talkRoom.includes("restoredDropExchange")).toBe(true);
   });
 });

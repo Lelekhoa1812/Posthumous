@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TalkRestoredTurn } from "@posthumous/contracts";
-import { exchangesFromRestored } from "../../src/lib/talk/restored-exchanges";
+import { exchangesFromRestored, restoredDropExchange } from "../../src/lib/talk/restored-exchanges";
 
 const REQUEST_A = "018f6b2e-7b6a-7000-8000-0000000000a1";
 const REQUEST_B = "018f6b2e-7b6a-7000-8000-0000000000b1";
@@ -67,6 +67,24 @@ describe("restored talk exchanges", () => {
     const turn = restored(REQUEST_A, TURN_A, "What did they sell?", "Their stories do not say.", "TEXT_ONLY");
     const [exchange] = exchangesFromRestored([{ ...turn, view: { ...turn.view, outcome: "ABSTAIN" } }]);
     expect(exchange!.outcome).toBe("ABSTAIN");
+  });
+
+  it("restores a committed answer for the dropped request without asking again", () => {
+    const turn = restored(REQUEST_A, TURN_A, "What did they sell?", "Mangoes on Sunday.", "TEXT_ONLY");
+    const exchange = restoredDropExchange([turn], REQUEST_A);
+    expect(exchange).toMatchObject({
+      requestId: REQUEST_A,
+      status: "answered",
+      code: null,
+      turnId: TURN_A,
+    });
+    expect(exchange?.lines[0]).toMatchObject({ text: "Mangoes on Sunday." });
+  });
+
+  it("leaves an unknown drop unknown when that question was not committed", () => {
+    const turn = restored(REQUEST_A, TURN_A, "What did they sell?", "Mangoes on Sunday.", "TEXT_ONLY");
+    expect(restoredDropExchange([turn], REQUEST_B)).toBeNull();
+    expect(restoredDropExchange([], REQUEST_A)).toBeNull();
   });
 
   it("keeps a clarify outcome so the room can offer Ask differently after reload", () => {
