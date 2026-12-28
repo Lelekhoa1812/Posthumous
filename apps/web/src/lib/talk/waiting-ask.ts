@@ -33,3 +33,8 @@ export function holdTranscriptDraft(current: string, transcript: string): string
 export function lateSpokenKeptNote(phase: string, waiting: string, recording: string): string {
   return phase === "listening" ? recording : waiting;
 }
+
+/** A question must not start while hold-to-talk is opening the microphone or reading the released words. */
+export function askAllowedDuringHoldWait(holdMicStarting: boolean, holdTranscribing: boolean): boolean {
+  return holdMicStarting !== true && holdTranscribing !== true;
+}

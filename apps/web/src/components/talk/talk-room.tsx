@@ -82,7 +82,7 @@ import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
 import { composerPrimaryKind } from "@/lib/talk/composer-primary";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
-import { holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, lateHandsFreeTranscript, lateSpokenKeptNote, typedAskAllowed } from "@/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, lateHandsFreeTranscript, lateSpokenKeptNote, typedAskAllowed } from "@/lib/talk/waiting-ask";
 import { markEarlierConversation, mergeEarlierConversation, thisVisitAnswered, thisVisitEmpty } from "@/lib/talk/earlier-conversation";
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
@@ -2451,6 +2451,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   async function ask(question: string, requestId: string, retries = 0, options: { supersedes?: string } = {}): Promise<void> {
     if (!sessionId || phase === "listening" || phase === "goodbye" || phase === "closed") return;
     if (!askAllowedDuringRestore(restoringDropRef.current)) return;
+    if (!askAllowedDuringHoldWait(holdMicStarting, holdTranscribing)) return;
     if (offlineAskBlocked(online)) return;
     // A typed question, a retry or a suggestion is not a continuation of the last spoken one.
     if (openSpokenTurnRef.current?.requestId !== requestId) openSpokenTurnRef.current = null;

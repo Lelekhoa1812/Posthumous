@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, typedAskAllowed, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
 
 describe("waitingAskBlocked", () => {
   it("blocks a new typed question or suggestion while the room is waiting", () => {
@@ -196,5 +196,26 @@ describe("hold transcription idle offers", () => {
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
     expect(talkRoom.includes("!hands.transcribing &&\n    !holdTranscribing &&\n    !holdMicStarting &&")).toBe(true);
     expect(talkRoom.includes("!hands.hearing && !hands.transcribing && !holdTranscribing && !holdMicStarting")).toBe(true);
+  });
+});
+
+describe("askAllowedDuringHoldWait", () => {
+  it("does not start a question while hold-to-talk is still reading the released words", () => {
+    expect(askAllowedDuringHoldWait(false, true)).toBe(false);
+  });
+
+  it("does not start a question while hold-to-talk is still opening the microphone", () => {
+    expect(askAllowedDuringHoldWait(true, false)).toBe(false);
+  });
+
+  it("still starts a question after hold-to-talk finishes", () => {
+    expect(askAllowedDuringHoldWait(false, false)).toBe(true);
+  });
+
+  it("is used by the talk room before a question starts", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("askAllowedDuringHoldWait(holdMicStarting, holdTranscribing)")).toBe(true);
   });
 });
