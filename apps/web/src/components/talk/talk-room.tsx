@@ -82,7 +82,7 @@ import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
 import { composerPrimaryKind } from "@/lib/talk/composer-primary";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
-import { holdTranscriptCurrent, holdTranscribeVisible, lateHandsFreeTranscript, typedAskAllowed } from "@/lib/talk/waiting-ask";
+import { holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, lateHandsFreeTranscript, typedAskAllowed } from "@/lib/talk/waiting-ask";
 import { markEarlierConversation, mergeEarlierConversation, thisVisitAnswered, thisVisitEmpty } from "@/lib/talk/earlier-conversation";
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
@@ -588,6 +588,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const earlierConversation = useRef<Exchange[]>([]);
   const [draft, setDraft] = useState("");
+  const draftRef = useRef("");
+  draftRef.current = draft;
   const [issue, setIssue] = useState<string | null>(null);
   const [retryReadyAt, setRetryReadyAt] = useState<number | null>(null);
   const [online, setOnline] = useState(true);
@@ -2935,8 +2937,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         showMissedNote();
         return;
       }
-      setDraft(body.text);
-      setNote(copy.checkWords);
+      const transcript = body.text;
+      const occupied = draftRef.current.trim().length > 0;
+      setDraft((current) => holdTranscriptDraft(current, transcript));
+      setNote(occupied ? copy.lateSpokenDropped : copy.checkWords);
     } catch {
       if (!holdTranscriptCurrent(started, holdSeq.current)) return;
       showMissedNote();

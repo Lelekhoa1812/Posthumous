@@ -72,3 +72,23 @@ describe("holdTranscribeVisible", () => {
     expect(talkRoom.includes("copy.handsFreeTranscribing")).toBe(true);
   });
 });
+
+describe("holdTranscriptDraft", () => {
+  it("keeps typed words when a hold-to-talk transcript arrives", async () => {
+    const { holdTranscriptDraft } = await import("../../src/lib/talk/waiting-ask");
+    expect(holdTranscriptDraft("typed follow-up", "spoken words")).toBe("typed follow-up");
+  });
+
+  it("uses the transcript when the composer is empty", async () => {
+    const { holdTranscriptDraft } = await import("../../src/lib/talk/waiting-ask");
+    expect(holdTranscriptDraft("", "spoken words")).toBe("spoken words");
+  });
+
+  it("is used by the talk room when a hold-to-talk transcript arrives", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("holdTranscriptDraft(current, transcript)")).toBe(true);
+    expect(talkRoom.includes("occupied ? copy.lateSpokenDropped : copy.checkWords")).toBe(true);
+  });
+});

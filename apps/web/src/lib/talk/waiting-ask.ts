@@ -23,3 +23,8 @@ export function holdTranscribeVisible(transcribing: boolean, phase: string): boo
 export function holdTranscriptCurrent(started: number, current: number): boolean {
   return started === current;
 }
+
+/** A hold-to-talk transcript does not replace words already typed in the composer. */
+export function holdTranscriptDraft(current: string, transcript: string): string {
+  return current.trim() ? current : transcript;
+}
