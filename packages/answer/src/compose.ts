@@ -638,6 +638,8 @@ export async function composeAnswer(
       unknown: parsed.data.unknown?.trim() ? parsed.data.unknown.trim() : null,
       quoteId: parsed.data.quote_id?.trim() ? parsed.data.quote_id.trim() : null,
     };
+    // An extra "not found" line must not throw away sentences that already answer the question.
+    if (!input.gap) draft.unknown = null;
     const problems = composeProblems(draft, input);
     if (problems.length > 0) return { answer: null, provider, model, rejected: problems, draft };
     // The person's line is not played again when the narrator already says it word for word.

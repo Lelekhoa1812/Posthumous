@@ -60,9 +60,10 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - Two questions asked in one turn still hop for the second fact (ADR 0056, T113).
 - Speed budgets now ignore machine load: classify uses CPU time, and router abort waits use 500 ms (ADR 0057, T114).
 - A semicolon still joins a two-part question for the second hop (ADR 0058, T115).
+- An extra unknown line does not drop a passing narrator when the quotes already answered the question (ADR 0059, T116).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
-- Commits through T114 (`20035e4`) are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
-- Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 and T107 to T115 are answer-pipeline changes and need their own side-by-side run against live `433e387` after pair55 finishes.
+- Commits through T115 (`c56f80e`) are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
+- Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 and T107 to T116 are answer-pipeline changes and need their own side-by-side run against live `433e387` after pair55 finishes.
 
 **Git/environment**
 - Work on `main`. After this handoff is committed, confirm `main` matches `origin/main`.

@@ -181,6 +181,19 @@ describe("composeAnswer", () => {
     expect(result.answer?.sentences.map((sentence) => sentence.text)).toEqual(["Mai Linh cưới Hòa năm 1981.", "Con trai ra đời năm 1982."]);
     expect(ok.calls[1]).toContain("c2");
   });
+
+  it("keeps a passing narrator when an extra unknown line is not needed", async () => {
+    const draft = JSON.stringify({
+      answer: good.sentences,
+      unknown: "Các câu chuyện không kể ai làm phù dâu.",
+      quote_id: "p1",
+    });
+    const ok = mockRouterSequence([draft, JSON.stringify({ results: [{ id: "c1", entailed: true, reason: "ok" }] })]);
+    const result = await composeAnswer(ok.router, input);
+    expect(result.answer?.sentences[0]?.text).toContain("1981");
+    expect(result.answer?.unknown).toBeNull();
+    expect(result.rejected).toBeUndefined();
+  });
 });
 
 describe("narrator language", () => {

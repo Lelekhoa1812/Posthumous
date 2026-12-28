@@ -184,6 +184,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T113 | Two questions in one turn still hop | T112 | DONE | ADR 0056. Red: two question marks were not treated as two-part. Green: answer unit 1104; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T114 | Speed budgets ignore machine load | T113 | DONE | ADR 0057. Classify budget now uses CPU time. Router abort waits use 500 ms, still far below the 2 s cool. ReDoS and abort contracts unchanged |
 | T115 | A semicolon still joins a two-part question | T114 | DONE | ADR 0058. Red: a semicolon was not treated as two-part. Green: answer unit 1104; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
+| T116 | An extra unknown line does not drop a passing narrator | T115 | DONE | ADR 0059. Red: extra unknown with gap false rejected the draft. Green: answer unit 1105; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 
 ## Blockers (external)
 
