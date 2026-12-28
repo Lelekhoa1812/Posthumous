@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeIndicatorLine, handsFreeListeningDuringHoldMute, handsFreeListeningDuringRestore, handsFreeRestoreLine, missingAnswerIssue, prefetchAllowedDuringRestore, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
+import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeHoldMuteState, handsFreeIndicatorLine, handsFreeListeningDuringHoldMute, handsFreeListeningDuringRestore, handsFreeRestoreLine, missingAnswerIssue, prefetchAllowedDuringRestore, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "../../src/lib/talk/stream-drop";
 
 describe("streamDropIssue", () => {
   it("treats a drop after the server accepted the question as an unknown outcome", () => {
@@ -90,6 +90,24 @@ describe("handsFreeListeningDuringHoldMute", () => {
 
   it("still says hands-free is listening after hold-to-talk unmutes", () => {
     expect(handsFreeListeningDuringHoldMute(false, false, false)).toBe(true);
+  });
+});
+
+describe("handsFreeHoldMuteState", () => {
+  it("uses a paused indicator colour while hold-to-talk has muted hands-free", () => {
+    expect(handsFreeHoldMuteState(true, "listening")).toBe("paused");
+  });
+
+  it("keeps the listening colour after hold-to-talk unmutes", () => {
+    expect(handsFreeHoldMuteState(false, "listening")).toBe("listening");
+  });
+
+  it("is used by the talk room hands-free indicator", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("handsFreeHoldMuteState(!handsFreeListeningDuringHoldMute(holdMicStarting, phase === \"listening\", holdTranscribing), handsState)")).toBe(true);
+    expect(talkRoom.includes("data-state={handsIndicatorState}")).toBe(true);
   });
 });
 

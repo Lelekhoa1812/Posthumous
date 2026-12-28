@@ -325,6 +325,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T254 | The hold button names the microphone wait | T253 | DONE | ADR 0193. Red: `holdButtonLabel(false, true, ...)` returned “Hold to talk”. Green: web unit 861; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T255 | A leftover stop does not hide the next current sentence | T254 | DONE | ADR 0194. Red: `leftoverStopIssue("turn_cancelled")` was false. Green: web unit 865; web typecheck and eslint clean. Starting hold-to-talk, an original recording, or goodbye clears a leftover stop. Not deployed (402). Browser check blocked by 402 |
 | T256 | Goodbye and original-clip waits stay visible while a question is thinking | T255 | DONE | ADR 0195. Red: talk room thinking allowlist did not include `copy.goodbyeWaiting` or `copy.originalOpening`. Green: web unit 867; web typecheck and eslint clean. Elapsed seconds stay visible with those waits. Not deployed (402). Browser check blocked by 402 |
+| T257 | Hold-mute indicator colour is paused, not listening | T256 | DONE | ADR 0196. Red: `handsFreeHoldMuteState(true, "listening")` returned `"listening"`. Green: web unit 870; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

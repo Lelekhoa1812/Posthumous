@@ -604,6 +604,10 @@
   animation: handsBlink 1.4s ease-in-out infinite;
 }
 
+.handsIndicator[data-state="paused"]::before {
+  background: #c3b8cf;
+}
+
 .handsIndicator:empty {
   min-height: 0;
   padding: 0;

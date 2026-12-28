@@ -76,7 +76,7 @@ import { composerTypingStopsVoice } from "@/lib/talk/composer-voice";
 import { draftAfterCommittedRestore, restoreFailedDraft } from "@/lib/talk/restore-failed-draft";
 import { pageHideCancelsTurn, stopVoiceOnPageHide } from "@/lib/talk/page-hide-cancel";
 import { onlineResumeReady } from "@/lib/talk/online-resume";
-import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeIndicatorLine, handsFreeListeningDuringHoldMute, handsFreeListeningDuringRestore, missingAnswerIssue, prefetchAllowedDuringRestore, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
+import { announceDroppedSpeechDuringRestore, announceKeptSpeechDuringRestore, askAllowedDuringRestore, duckAllowedDuringRestore, handsFreeHoldMuteState, handsFreeIndicatorLine, handsFreeListeningDuringHoldMute, handsFreeListeningDuringRestore, missingAnswerIssue, prefetchAllowedDuringRestore, RESTORE_LOOKUP_MS, repairAllowedDuringRestore, restoreStatusVisible, restoreWritesAllowed, speechAllowedDuringRestore, stopAllowedDuringRestore, streamDropIssue } from "@/lib/talk/stream-drop";
 import { offlineAskBlocked, roomOfflineNotice } from "@/lib/talk/room-offline";
 import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
@@ -3071,6 +3071,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   const handsState: "off" | "starting" | "listening" | "hearing" | "thinking" =
     !handsFreeOn || roomClosed || offlineAskBlocked(online) || sessionId === null ? "off" : !hands.active ? "starting" : hands.hearing ? "hearing" : hands.transcribing ? "thinking" : "listening";
+  const handsIndicatorState = handsFreeHoldMuteState(!handsFreeListeningDuringHoldMute(holdMicStarting, phase === "listening", holdTranscribing), handsState);
   const display =
     phase === "closed" && closedCode
       ? (copy.errors[closedCode] ?? copy.paused)
@@ -3425,7 +3426,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           >
             {copy.largerText}
           </button>
-          <span className={styles.handsIndicator} data-state={handsState} role="status" aria-live="polite">
+          <span className={styles.handsIndicator} data-state={handsIndicatorState} role="status" aria-live="polite">
             {liveStatusText(handsFreeOn, handsLine)}
           </span>
         </div>
