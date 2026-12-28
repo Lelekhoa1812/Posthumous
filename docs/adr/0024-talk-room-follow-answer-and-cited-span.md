@@ -20,4 +20,4 @@ Three Listening-room gaps remained after ADR 0023:
 
 - Citation text is still rendered as text. The mark wraps a slice of that text; raw HTML is not injected.
 - The source-detail contract gains an optional field. Older sheets without `cited` still render.
-- Production is not deployed while the live site returns HTTP 402.
+- Production is not deployed while `https://posthumous-brown.vercel.app` and `https://posthumous-liam-4657.vercel.app` return HTTP 402.

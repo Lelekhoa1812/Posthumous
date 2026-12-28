@@ -149,6 +149,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T78 | Present-perfect forgiveness about someone else is history, not a current belief | T77 | DONE | ADR 0022. `packages/answer/src/safety.ts`; `safety-audit.test.ts`. Red: "Has she forgiven him?" routed `NEUTRAL:CURRENT_BELIEF`. Green: answer unit 1100. "Has she forgiven me?" stays `CURRENT_BELIEF`. Not deployed (402). Side-by-side VI eval still required before deploy |
 | T79 | Talk room: thinking shows elapsed seconds; stopped questions are marked; unconfirmed cancel is not claimed as success; Escape stops thinking | T78 | DONE | ADR 0023. `talk-room.tsx`, `thinking-elapsed.ts`, `cancel-confirmed.ts`; web unit 581; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T80 | Talk room follows the transcript only at the end; answering is distinct from thinking; the citation sheet marks the cited span | T79 | DONE | ADR 0024. web unit 586; contracts 283; services 333; eslint and tsc clean; render-safety scan 0 high. Not deployed (402) |
+| T81 | Talk room: an answered non-crisis reply can be copied | T80 | DONE | ADR 0025. `copy-reply.ts`; web unit 589; eslint and tsc clean; render-safety scan 0 high. Not deployed (402). No answer-pipeline change |
 
 ## Blockers (external)
 

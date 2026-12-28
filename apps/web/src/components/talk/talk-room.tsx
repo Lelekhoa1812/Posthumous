@@ -59,6 +59,7 @@ import { thinkingElapsedSeconds, thinkingStatus } from "@/lib/talk/thinking-elap
 import { cancelConfirmed } from "@/lib/talk/cancel-confirmed";
 import { shouldFollowTranscript } from "@/lib/talk/follow-transcript";
 import { splitCitedExcerpt } from "@/lib/talk/cited-excerpt";
+import { copyReplyText } from "@/lib/talk/copy-reply";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
 const GENERIC_STORY_LABELS = new Set(["Their story", "Câu chuyện của họ"]);
@@ -1421,6 +1422,18 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   function toggleVoice() {
     if (voiceOn) stopVoice();
     setVoiceOn(!voiceOn);
+  }
+
+  /** Copies the visible words of one answered reply. Crisis wording is never copied. */
+  async function copyReply(item: Exchange) {
+    const text = copyReplyText(item.lines, item.safety);
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setNote(copy.copyReplyDone);
+    } catch {
+      setNote(copy.copyReplyFailed);
+    }
   }
 
   /**
@@ -2938,6 +2951,11 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
                   {playingOriginal === item.turnId ? copy.stopOriginal : copy.playOriginal}
                 </button>
               </div>
+            ) : null}
+            {item.status === "answered" && item.safety !== "CRISIS" && copyReplyText(item.lines, item.safety) ? (
+              <button type="button" className={`${styles.voiceToggle} ${styles.control}`} onClick={() => void copyReply(item)}>
+                {copy.copyReply}
+              </button>
             ) : null}
             {item.status === "answered" &&
             item.safety !== "CRISIS" &&

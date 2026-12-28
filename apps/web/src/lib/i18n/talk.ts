@@ -75,6 +75,10 @@ export type TalkCopy = {
   largerText: string;
   /** Replays one answered reply in the memorial voice, from the start. */
   hearAgain: string;
+  /** Copies one answered reply to the clipboard. Crisis wording is never offered. */
+  copyReply: string;
+  copyReplyDone: string;
+  copyReplyFailed: string;
   /** "A conversation with {name}" file heading; `{name}` is replaced. */
   savedTitle: string;
   savedYou: string;
@@ -173,6 +177,9 @@ const EN: TalkCopy = {
   paceFast: "Faster",
   largerText: "Larger text",
   hearAgain: "Hear it again",
+  copyReply: "Copy reply",
+  copyReplyDone: "Reply copied.",
+  copyReplyFailed: "That reply could not be copied. You can still select the words.",
   savedTitle: "A conversation with {name}",
   savedYou: "You",
   savedReply: "Reply",
@@ -283,6 +290,9 @@ const VI: TalkCopy = {
   paceFast: "Nhanh hơn",
   largerText: "Chữ lớn hơn",
   hearAgain: "Nghe lại",
+  copyReply: "Sao chép câu trả lời",
+  copyReplyDone: "Đã sao chép câu trả lời.",
+  copyReplyFailed: "Chưa sao chép được. Bạn vẫn có thể chọn lời để sao chép.",
   savedTitle: "Cuộc trò chuyện với {name}",
   savedYou: "Bạn",
   savedReply: "Trả lời",
