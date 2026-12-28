@@ -939,6 +939,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
 
     let verified = verifyPlan(plan, pack, { highRisk: decision.highRisk });
     let repairedOnce = false;
+    let usedPlanRepair = false;
     let secondLookFailed = false;
     // One more look when the planner abstained on a pack that touches the question: a miss here costs a family an answer
     // that is in the record. A question that shares no topic word with the pack is a true "not in the stories" and keeps its
@@ -956,6 +957,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     if (verified.needsRepair && !stop.signal.aborted && !repairedOnce) {
       const repaired = await repairPlan(7);
       repairedOnce = true;
+      usedPlanRepair = true;
       if (repaired) {
         verified = repaired.verified;
         planProvider = repaired.provider;
@@ -967,6 +969,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
     if (entailFailed && !repairedOnce && !stop.signal.aborted) {
       const repaired = await repairPlan(7);
       repairedOnce = true;
+      usedPlanRepair = true;
       if (repaired) {
         verified = repaired.verified;
         planProvider = repaired.provider;
@@ -1193,7 +1196,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<TurnRes
         note("style_composition", styled.provider, styled.model);
       }
     }
-    const canRepair = relevant.kept.length === 0 && toJudge.length > 0 && !repairedOnce && !stop.signal.aborted;
+    // An abstain recheck is a second look, not a relevance repair: if that second plan picked the wrong story, one targeted re-plan may still run.
+    const canRepair = relevant.kept.length === 0 && toJudge.length > 0 && !usedPlanRepair && !stop.signal.aborted;
     // On a leading tag question ("So you were pleased, yes?"), a planner may quote a reason/background sentence that
     // relevance rightly drops as partial. Run one targeted stance repair to recover the direct stance sentence.
     if (canRepair && tagQuestion) {

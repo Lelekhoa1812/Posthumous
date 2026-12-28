@@ -63,9 +63,13 @@ _Written: 2026-12-28. Focus for next session: general continuation._
 - An extra unknown line does not drop a passing narrator when the quotes already answered the question (ADR 0059, T116).
 - Enter and suggestions no longer stop a waiting question (ADR 0060, T117). Quote reply keeps a typed follow-up (ADR 0061, T118). Ask again after `turn_unknown` uses a new request id (ADR 0062, T119).
 - A talk session slides forward while the listener asks, and Start again keeps earlier lines behind a New conversation divider (ADR 0063, T120).
+- An invalid narrator `quote_id` is cleared and the passing sentences are kept (ADR 0064, T121).
+- A second hop may read a name from the unit header (ADR 0065, T122).
+- A colon still joins a two-part question for the second hop (ADR 0066, T123).
+- An abstain recheck does not consume the later relevance repair (ADR 0067, T124).
 - Leftover worktree `../posthumous-ship` (`embed-gemini`) was fully merged into `main` and has been removed, including the local and remote branch.
-- Commits through T116 (`df0f20e`) are on `origin/main`. A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
-- Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 and T107 to T116 are answer-pipeline changes and need their own side-by-side run against live `433e387` after pair55 finishes.
+- A later push cancelled the earlier CI runs; wait for the newest `main` run before treating CI as green.
+- Side-by-side VI pair55 is running: snapshot `live` at `433e387`, snapshot `cand` at `1f7fff6`. Talk-room changes after `1f7fff6` do not alter that comparison. T83 and T107 to T124 are answer-pipeline changes and need their own side-by-side run against live `433e387` after pair55 finishes.
 
 **Git/environment**
 - Work on `main`. After this handoff is committed, confirm `main` matches `origin/main`.

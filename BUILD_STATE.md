@@ -189,6 +189,10 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T118 | Quote reply keeps a follow-up already in the composer | T117 | DONE | ADR 0061. Red: quote replaced a typed draft. Green: web unit 653. Not deployed (402) |
 | T119 | Ask again after an unknown outcome uses a new request id | T118 | DONE | ADR 0062. Red: Ask again was hidden after turn_unknown. Green: web unit 653. Not deployed (402) |
 | T120 | A talk session stays alive while asking, and earlier lines stay on screen | T119 | DONE | ADR 0063. Owner chose slide-and-keep. Red: expiry did not slide; earlier lines were dropped. Green: runtime and web unit. Not deployed (402) |
+| T121 | An invalid quote id does not drop a passing narrator | T120 | DONE | ADR 0064. Red: invalid `quote_id` rejected the draft. Green: answer unit 1108; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
+| T122 | A second hop may read a name from the unit header | T121 | DONE | ADR 0065. Red: hop names from `contextHeader` were `[]`. Green: answer unit 1108; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
+| T123 | A colon still joins a two-part question | T122 | DONE | ADR 0066. Red: a colon was not treated as two-part. Green: answer unit 1108; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
+| T124 | An abstain recheck does not consume the relevance repair | T123 | DONE | ADR 0067. Red: after abstain recheck and an unrelated second plan, the turn stayed ABSTAIN. Green: answer unit 1108; typecheck clean. Not deployed (402). Side-by-side VI eval still required before deploy |
 
 ## Blockers (external)
 

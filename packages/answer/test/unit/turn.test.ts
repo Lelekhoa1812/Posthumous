@@ -1188,6 +1188,34 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect((result.relevance?.afterRepair as { verdicts: string[] } | undefined)?.verdicts).toEqual(["answers"]);
   });
 
+  it("still re-plans once for an unrelated quote after the planner abstained and the second look picked the wrong story", async () => {
+    const wrong = "I planted a lemon tree in the back yard on 3 March 2021.";
+    const right = "The label says Eureka.";
+    const evidence = pack([
+      unit({ unitId: "planting", text: wrong, sourceTitle: "Garden letter" }),
+      unit({ unitId: "label", text: right, sourceTitle: "Garden letter" }),
+    ]);
+    const abstainPlan = async () => ({ plan: { outcome: "ABSTAIN" as const, clipUnitId: null, propositions: [] }, provider: "nim", model: "test-model" });
+    const { router, requests } = makeSpyRouter([
+      { payload: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: wrong, support: [{ unitId: "planting", quote: wrong }] })] }, provider: "nim" },
+      { payload: { results: [{ id: "p1", verdict: "unrelated", reason: "a planting date, not the label" }], combinedVerdict: "unrelated" }, provider: "nim" },
+      { payload: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: right, support: [{ unitId: "label", quote: right }] })] }, provider: "nim" },
+      { payload: { results: [{ id: "p1", verdict: "answers", reason: "states the label" }], combinedVerdict: "answers" }, provider: "nim" },
+    ]);
+
+    const result = await runTurn({ ...makeDeps({ router, evidence }), plan: abstainPlan }, {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-abstain-then-unrelated",
+      text: "What does the label on the lemon tree say?",
+      locale: "en",
+    });
+
+    expect(result.envelope.outcome).toBe("ANSWER");
+    expect(result.envelope.utterances.map((u) => u.text).join(" ")).toContain(right);
+    expect(requests.some((request) => request.userText.includes("RELEVANCE_UNRELATED"))).toBe(true);
+  });
+
   it("skips runStep on pure local steps (safety, non-anchor query, authorize, 1-line style) while recording exact timings (Fix L2)", async () => {
     const quote = "I arrived in Melbourne on 14 February 1979.";
     const evidence = pack([unit({ unitId: "arrival", text: quote })]);
