@@ -169,6 +169,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T98 | Thinking barge-in uses the same cleanup as Stop | T97 | DONE | ADR 0041. Red: barge-in source slice lacked `cancelPrefetch()`. Green: web unit 629; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T99 | A copied reply keeps the AI label | T98 | DONE | ADR 0042. Red: `copyReplyText` omitted the AI label. Green: web unit 630; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 | T100 | Elapsed seconds stay visible while answering | T99 | DONE | ADR 0043. Red: `waitElapsedVisible` was false for answering. Green: web unit 633; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
+| T101 | Escape closes the citation sheet before it stops a waiting turn | T100 | DONE | ADR 0044. Red: `escapeStopsTurn("thinking", false)` was false. Green: web unit 636; eslint and tsc clean. Not deployed (402). No answer-pipeline change |
 
 ## Blockers (external)
 

@@ -68,6 +68,7 @@ import { answerReadyNote } from "@/lib/talk/answer-ready";
 import { isStoppedExchange, stopWaitingExchange, stoppedReplyActionsOpen } from "@/lib/talk/stop-waiting";
 import { jumpToLatestVisible } from "@/lib/talk/jump-to-latest";
 import { askAgainVisible } from "@/lib/talk/ask-again";
+import { escapeStopsTurn } from "@/lib/talk/escape-stop";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
 
 /** storyLabel() fallbacks for a story without a title (packages/services/src/talk-view.ts). */
@@ -1140,6 +1141,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (phase !== "thinking") return;
     function onKey(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
+      if (!escapeStopsTurn(phase, Boolean(dialogRef.current?.open))) return;
       event.preventDefault();
       void stopTurnRef.current();
     }

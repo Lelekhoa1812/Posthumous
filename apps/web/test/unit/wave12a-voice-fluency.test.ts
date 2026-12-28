@@ -508,6 +508,7 @@ describe("Wave 12A — TalkRoom PCM inter-segment prefetch & barge-in gap hold",
     expect(source).toContain("cancelConfirmed");
     expect(source).toContain("turn_cancel_unconfirmed");
     expect(source).toContain("event.key !== \"Escape\"");
+    expect(source).toContain("escapeStopsTurn");
     expect(source).toContain("copy.stopped");
     expect(source).toContain("shouldFollowTranscript");
     expect(source).toContain("copy.answering");
