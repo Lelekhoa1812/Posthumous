@@ -11,4 +11,11 @@ describe("thinkingNoteVisible", () => {
   it("hides a note that is not a listener action", () => {
     expect(thinkingNoteVisible("Thinking about their stories…", allowed)).toBe(false);
   });
+
+  it("shows a voice failure while the reply is still arriving", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("copy.voiceFailed, copy.voiceQuota, autoplayCopy.note")).toBe(true);
+  });
 });

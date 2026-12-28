@@ -299,6 +299,8 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T228 | Copy and quote confirmations stay visible while thinking or restoring | T227 | DONE | ADR 0167. Red: `thinkingNoteVisible("Reply copied.", allowed)` was false. Green: web unit 800; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T229 | Elapsed seconds stay visible with copy and quote confirmations | T228 | DONE | ADR 0168. Red: talk room did not pass copy and quote notes into `waitElapsedVisible`. Green: web unit 801; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T230 | A missed restore clears restore-speech notes | T229 | DONE | ADR 0169. Red: `restoreMissNote` kept the restore-speech note. Green: web unit 803; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T231 | Voice failure notes stay visible while the reply is still arriving | T230 | DONE | ADR 0170. Red: talk room did not pass voice failure, quota, and autoplay notes into `thinkingNoteVisible`. Green: web unit 805; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T232 | Elapsed seconds stay visible with still-working, holding, and misunderstanding notes | T231 | DONE | ADR 0171. Red: talk room did not pass those notes into `waitElapsedVisible`. Green: web unit 805; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
