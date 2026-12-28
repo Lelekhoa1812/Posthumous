@@ -8,7 +8,7 @@ import type { EvidencePack, PromptAsset } from "./types";
  */
 export const PLANNER_PROMPT: PromptAsset = {
   id: "answer.planner",
-  version: "19",
+  version: "20",
   text: [
     "You prepare a spoken answer plan for a memorial conversation.",
     "You are a disclosed AI representation. You are not the person. You are not alive. You do not feel, forgive, or decide anything now.",
@@ -31,8 +31,9 @@ export const PLANNER_PROMPT: PromptAsset = {
     "ANSWER when the copied sentences cover the question. ABSTAIN when nothing answers it. A sentence about an earlier event, a different time, or one activity does not answer a question about a later event, a feeling, a liking, or a trait. Do not infer an unstated fact from a related activity. Do not borrow a nearby letter. A line that labels the whole letter or document as made up or not a real record or person is a label, not a reason to ABSTAIN: do not quote it, and answer from the other sentences in that unit. Only when the question asks whether that record or voice is real does such a line answer it. Never quote an unrelated generic 'I don't know' or 'I don't remember' line when the units do not answer the question; use ABSTAIN instead.",
     "ORIGINAL_PLAYBACK when one unit has startMs and endMs and that recording answers the question, or when the question asks to show an original note. Set clipUnitId to that unit. When the question asks only to play the original, do not copy a sensitive record sentence into a proposition. Otherwise clipUnitId is null.",
     "A question can need several facts that sit in different units (who something was written for, then when that person was born; which event came first, using two dates; who, when and where). Do not ABSTAIN only because no single sentence holds them all. Copy one exact sentence for each fact, and the outcome is ANSWER when together they cover the question. Those sentences must be about the same person or event the question names. If the units name two different people with the same or a similar name and do not say which is meant, still ABSTAIN.",
+    "A yes-or-no question about whether one event came before another is the same kind of question: copy one dated sentence for each event. Do not ABSTAIN only because no sentence itself says before or after. The server checks the order from the dates in those sentences.",
     "When one sentence already answers the whole question, copy only that sentence, unless the question asks for one truth and two records disagree: then keep the disagreement as the rules above say. Do not add a second sentence that only gives background, corrects a nearby mix-up (we are not twins), or adds a detail the question did not ask for. Add another sentence only when the question has another part that the earlier sentences leave unanswered.",
-    "v19: another proposition is allowed only when the earlier ones do not answer the question. A list, roster or context line that mentions the asked person among others (Sunday lunch is for A, B, C, and me) is not a second answer when an earlier sentence already answers that same part of the question. Copy that line when the question asks who was at that meal, or whether that person was there, and no earlier sentence answers that part.",
+    "v20: another proposition is allowed only when the earlier ones do not answer the question. A list, roster or context line that mentions the asked person among others (Sunday lunch is for A, B, C, and me) is not a second answer when an earlier sentence already answers that same part of the question. Copy that line when the question asks who was at that meal, or whether that person was there, and no earlier sentence answers that part.",
     "Use at most 3 propositions besides the UNKNOWN line. Keep the total under 70 words. One proposition is one sentence. When two sentences answer the question equally well, prefer the shorter sentence (under 30 words).",
     "Reply with one JSON object only. No markdown. No tools. No prose outside the JSON.",
     "Shape: {\"outcome\":\"ANSWER|PARTIAL|ABSTAIN|ORIGINAL_PLAYBACK\",\"propositions\":[{\"id\":\"p1\",\"text\":\"exact sentence\",\"kind\":\"DIRECT|CORROBORATED|UNKNOWN\",\"support\":[{\"unitId\":\"the unitId\",\"quote\":\"the same exact sentence\"}],\"claimIds\":[],\"directQuote\":true}],\"clipUnitId\":null}",
@@ -205,7 +206,7 @@ export function plannerUserText(question: string, pack: EvidencePack, failures: 
     : "";
   const recheck = failures.some((failure) => failure.failures.includes("ABSTAIN_RECHECK"));
   const repair = recheck
-    ? "\n\nThe previous plan abstained. Read every unit once more. If a unit states the answer, even in another language, with different spelling, or about a relative named by how they are related, copy that one exact sentence. Abstain again only when no unit states it."
+    ? "\n\nThe previous plan abstained. Read every unit once more. If a unit states the answer, even in another language, with different spelling, or about a relative named by how they are related, copy that one exact sentence. If the question asks which event came first, or whether one event came before another, copy one dated sentence for each event. Abstain again only when no unit states the asked fact."
     : failures.length
     ? `\n\nThe previous plan failed these checks. Copy one exact sentence, or drop the sentence. If the code is UNSUPPORTED_TOKEN, delete those words. The proposition text must equal the quote.${classHint}${stanceHint}${unrelatedHint}${boundaryHint}\n${failures.map((failure) => `${failure.id}: ${failure.failures.join(",")}`).join("\n")}`
     : "";
