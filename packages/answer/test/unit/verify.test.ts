@@ -339,7 +339,9 @@ describe("quote-boundary and multi-sentence guards", () => {
   });
 
   it("includes planner rules for unrelated disclaimers and shorter sentences, plus targeted repair hints", () => {
-    expect(PLANNER_PROMPT.version).toBe("33");
+    expect(PLANNER_PROMPT.version).toBe("34");
+    expect(PLANNER_PROMPT.text).toContain("dates the death");
+    expect(PLANNER_PROMPT.text).toContain("dates the trip");
     expect(PLANNER_PROMPT.text).toContain("copy that distinguishing sentence");
     expect(PLANNER_PROMPT.text).toContain("only a short form");
     expect(PLANNER_PROMPT.text).toContain("not just the short form");
