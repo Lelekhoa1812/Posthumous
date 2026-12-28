@@ -61,6 +61,10 @@ describe("talk room offline wiring", () => {
     expect(talkRoom.includes("enabled: handsFreeOn && sessionId !== null && !roomClosed && !offlineAskBlocked(online)")).toBe(true);
   });
 
+  it("does not say the microphone is starting while the browser is offline", () => {
+    expect(talkRoom.includes("!handsFreeOn || roomClosed || offlineAskBlocked(online)")).toBe(true);
+  });
+
   it("does not leave starter and suggestion chips tappable while the browser is offline", () => {
     expect(talkRoom.includes("disabled={waitingAskBlocked(phase) || offlineAskBlocked(online)}")).toBe(true);
   });

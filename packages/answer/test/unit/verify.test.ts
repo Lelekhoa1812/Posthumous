@@ -339,11 +339,12 @@ describe("quote-boundary and multi-sentence guards", () => {
   });
 
   it("includes planner rules for unrelated disclaimers and shorter sentences, plus targeted repair hints", () => {
-    expect(PLANNER_PROMPT.version).toBe("27");
+    expect(PLANNER_PROMPT.version).toBe("28");
     expect(PLANNER_PROMPT.text).toContain("copy that distinguishing sentence");
     expect(PLANNER_PROMPT.text).toContain("trước hay sau");
     expect(PLANNER_PROMPT.text).toContain("trước hay");
     expect(PLANNER_PROMPT.text).toContain("dated letter header");
+    expect(PLANNER_PROMPT.text).toContain("who signed");
     expect(PLANNER_PROMPT.text).toContain("copy the pronoun sentence");
     expect(PLANNER_PROMPT.text).toContain("speaker prefix names the asked person");
     expect(PLANNER_PROMPT.text).toContain("quote the sentence that says they do not mean it");
@@ -364,6 +365,7 @@ describe("quote-boundary and multi-sentence guards", () => {
     expect(recheck).toContain("copy one dated sentence for each event");
     expect(recheck).toContain("trước hay sau");
     expect(recheck).toContain("dated letter header");
+    expect(recheck).toContain("who signed");
     expect(recheck).toContain("copy that broader sentence and set PARTIAL");
     expect(recheck).toContain("copy the pronoun sentence");
     expect(recheck).toContain("copy that distinguishing sentence");

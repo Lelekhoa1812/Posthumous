@@ -118,7 +118,7 @@ export type TalkCopy = {
   retry: string;
   /** Shown once a rate-limit wait has ended and Try again is available. */
   rateLimitReady: string;
-  /** Shown once a dropped connection is back and Try again is available. */
+  /** Shown once a dropped connection is back and Ask again is available. */
   onlineReady: string;
   /** Shown while the listener is idle and the browser is offline. */
   offlineIdle: string;
@@ -233,7 +233,7 @@ const EN: TalkCopy = {
   openFailed: "The room could not open.",
   retry: "Try again",
   rateLimitReady: "You can ask again.",
-  onlineReady: "The connection is back. You can try again.",
+  onlineReady: "The connection is back. Ask that again.",
   offlineIdle: "You appear to be offline. Check your connection before you ask.",
   askAgain: "Ask that again",
   askDifferently: "Ask differently",
@@ -359,7 +359,7 @@ const VI: TalkCopy = {
   openFailed: "Chưa mở được phòng.",
   retry: "Thử lại",
   rateLimitReady: "Bạn có thể hỏi lại.",
-  onlineReady: "Kết nối đã trở lại. Bạn có thể thử lại.",
+  onlineReady: "Kết nối đã trở lại. Hỏi lại câu đó.",
   offlineIdle: "Bạn đang ngoại tuyến. Hãy kiểm tra kết nối trước khi hỏi.",
   askAgain: "Hỏi lại câu đó",
   askDifferently: "Hỏi cách khác",

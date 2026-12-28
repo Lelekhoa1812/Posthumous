@@ -1,4 +1,5 @@
 import type { Locale, RetrievalQuery } from "./types";
+import { textLanguage } from "./language";
 import { collapse, fold, queryIsNegated } from "./text";
 
 const EN_FUNCTION = new Set([
@@ -33,6 +34,8 @@ function detectLanguage(raw: string): Locale | "mixed" {
   const enSignal = en >= 2;
   if (viSignal && enSignal) return "mixed";
   if (viSignal) return "vi";
+  // Unmarked Vietnamese can have only one function word, and thế typed as the looks English.
+  if (!hasMarks && textLanguage(raw) === "vi") return "vi";
   return "en";
 }
 

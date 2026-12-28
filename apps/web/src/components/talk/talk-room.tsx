@@ -2781,7 +2781,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     const date = new Date().toISOString().slice(0, 10);
     const text = conversationText(
       exchanges,
-      { title: copy.savedTitle.replace("{name}", displayName), aiNote: copy.aiTextLabel, you: copy.savedYou, reply: copy.savedReply, from: copy.savedFrom },
+      { title: copy.savedTitle.replace("{name}", displayName), aiNote: copy.aiTextLabel, you: copy.savedYou, reply: copy.savedReply, from: copy.savedFrom, newConversation: copy.newConversation },
       date,
     );
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
@@ -2940,7 +2940,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
   );
 
   const handsState: "off" | "starting" | "listening" | "hearing" | "thinking" =
-    !handsFreeOn || roomClosed ? "off" : !hands.active ? "starting" : hands.hearing ? "hearing" : hands.transcribing ? "thinking" : "listening";
+    !handsFreeOn || roomClosed || offlineAskBlocked(online) ? "off" : !hands.active ? "starting" : hands.hearing ? "hearing" : hands.transcribing ? "thinking" : "listening";
   const handsLine =
     handsState === "off"
       ? ""

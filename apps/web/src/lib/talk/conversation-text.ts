@@ -12,6 +12,8 @@ export type ConversationTextLabels = {
   reply: string;
   /** Label before the story names a reply drew from. */
   from: string;
+  /** Divider between earlier lines and the new conversation. */
+  newConversation: string;
 };
 
 /**
@@ -23,8 +25,15 @@ export type ConversationTextLabels = {
  */
 export function conversationText(exchanges: readonly Exchange[], labels: ConversationTextLabels, date: string): string {
   const out: string[] = [labels.title, date, "", labels.aiNote];
+  let sawEarlier = false;
+  let wroteDivider = false;
   for (const item of exchanges) {
     if (!stoppedReplyActionsOpen(item.status, item.code, item.safety) || item.lines.length === 0) continue;
+    if (item.earlier) sawEarlier = true;
+    if (sawEarlier && !item.earlier && !wroteDivider) {
+      out.push("", labels.newConversation);
+      wroteDivider = true;
+    }
     out.push("", `${labels.you}: ${item.asked}`);
     for (const line of item.lines) {
       out.push(`${labels.reply}: ${line.text}`);
@@ -32,5 +41,6 @@ export function conversationText(exchanges: readonly Exchange[], labels: Convers
       if (names.length > 0) out.push(`  ${labels.from}: ${names.join("; ")}`);
     }
   }
+  if (sawEarlier && !wroteDivider) out.push("", labels.newConversation);
   return `${out.join("\n")}\n`;
 }

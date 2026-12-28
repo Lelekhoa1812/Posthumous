@@ -9,6 +9,10 @@ describe("extractQuery", () => {
     expect(extractQuery("On 4 May 1982 our son was born. Em đặt tên cháu là Phạm Minh Khang.").language).toBe("mixed");
   });
 
+  it("keeps unmarked Vietnamese as Vietnamese when thế is typed as the", () => {
+    expect(extractQuery("Me cuoi chong vao ngay nao the?").language).toBe("vi");
+  });
+
   it("keeps a yes/no không from being a negation, and keeps a real negator", () => {
     expect(extractQuery("Năm 2004 Mai Linh có về Huế không?").negated).toBe(false);
     expect(extractQuery("Did Mai Linh not go back to Huế?").negated).toBe(true);
