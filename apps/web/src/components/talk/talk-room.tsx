@@ -2915,17 +2915,17 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   async function finishRecording(mime: string) {
     const started = holdSeq.current;
-    setMuted(false);
     const blob = new Blob(chunks.current, { type: mime || "audio/webm" });
     chunks.current = [];
     setPhase((current) => (current === "listening" ? "ready" : current));
-    if (discardAudio.current) return;
-    if (!sessionId || blob.size < 1) {
-      showMissedNote();
-      return;
-    }
-    setHoldTranscribing(true);
+    const canTranscribe = discardAudio.current !== true && sessionId !== null && blob.size >= 1;
+    if (canTranscribe) setHoldTranscribing(true);
     try {
+      if (discardAudio.current) return;
+      if (!sessionId || blob.size < 1) {
+        showMissedNote();
+        return;
+      }
       const response = await fetch(`/api/v1/talk/${sessionId}/transcribe?locale=${locale}`, {
         method: "POST",
         headers: { "content-type": blob.type || "audio/webm" },
@@ -2950,7 +2950,10 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       if (!holdTranscriptCurrent(started, holdSeq.current)) return;
       showMissedNote();
     } finally {
-      if (holdTranscriptCurrent(started, holdSeq.current)) setHoldTranscribing(false);
+      if (holdTranscriptCurrent(started, holdSeq.current)) {
+        setHoldTranscribing(false);
+        setMuted(false);
+      }
     }
   }
 

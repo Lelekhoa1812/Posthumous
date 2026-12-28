@@ -101,3 +101,15 @@ describe("hold transcription ask lock", () => {
     expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing || holdTranscribing)")).toBe(true);
   });
 });
+
+describe("hold transcription mute", () => {
+  it("keeps hands-free muted until hold-to-talk transcription finishes", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    const start = talkRoom.indexOf("async function finishRecording");
+    const end = talkRoom.indexOf("async function startListen");
+    const finish = talkRoom.slice(start, end);
+    expect(finish.indexOf("setMuted(false)")).toBeGreaterThan(finish.indexOf("/transcribe"));
+  });
+});
