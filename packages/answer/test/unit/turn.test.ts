@@ -1226,6 +1226,34 @@ describe("runTurn pipeline fixes (test-only mocked runtime ledger and router)", 
     expect((result.relevance?.afterRepair as { verdicts: string[] } | undefined)?.verdicts).toEqual(["answers"]);
   });
 
+  it("keeps a complete answer when a relevance repair is judged as answering after the first quote was unrelated", async () => {
+    const wrong = "I planted a lemon tree in the back yard on 3 March 2021.";
+    const right = "The label says Eureka.";
+    const evidence = pack([
+      unit({ unitId: "planting", text: wrong, sourceTitle: "Garden letter" }),
+      unit({ unitId: "label", text: right, sourceTitle: "Garden letter" }),
+    ]);
+    const { router, requests } = makeSpyRouter([
+      { payload: { outcome: "ANSWER", clipUnitId: null, propositions: [prop({ id: "p1", text: wrong, support: [{ unitId: "planting", quote: wrong }] })] }, provider: "nim" },
+      { payload: { results: [{ id: "p1", verdict: "unrelated", reason: "a planting date, not the label" }], combinedVerdict: "unrelated" }, provider: "nim" },
+      { payload: { outcome: "PARTIAL", clipUnitId: null, propositions: [prop({ id: "p1", text: right, support: [{ unitId: "label", quote: right }] })] }, provider: "nim" },
+      { payload: { results: [{ id: "p1", verdict: "answers", reason: "states the label" }], combinedVerdict: "answers" }, provider: "nim" },
+    ]);
+
+    const result = await runTurn(makeDeps({ router, evidence }), {
+      accountId: ACCOUNT_ID,
+      sessionId: SESSION_ID,
+      requestId: "req-unrelated-repair-answers",
+      text: "What does the label on the lemon tree say?",
+      locale: "en",
+    });
+
+    expect(result.envelope.outcome).toBe("ANSWER");
+    expect(result.envelope.utterances.map((u) => u.text).join(" ")).toContain(right);
+    expect(requests[2]?.userText).toContain("RELEVANCE_UNRELATED");
+    expect((result.relevance?.afterRepair as { combined: string | null } | undefined)?.combined).toBe("answers");
+  });
+
   it("asks for one more relevance repair when the first repair returns no plan", async () => {
     const wrong = "I planted a lemon tree in the back yard on 3 March 2021.";
     const right = "The label says Eureka.";
