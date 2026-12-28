@@ -23,11 +23,23 @@ describe("askAgainVisible", () => {
     expect(askAgainVisible("turn_cancelled", true, "ready", true)).toBe(false);
   });
 
+  it("hides Ask again while goodbye is waiting or unconfirmed", () => {
+    expect(askAgainVisible("turn_cancelled", true, "ready", false, true)).toBe(false);
+  });
+
+  it("is used by the talk room while goodbye is waiting or unconfirmed", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("askAgainVisible(issue, true, phase, hands.transcribing || holdTranscribing || holdMicStarting, note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed)")).toBe(true);
+    expect(talkRoom.includes("setIssue((current) => (leftoverStopIssue(current) ? null : current));")).toBe(true);
+  });
+
   it("is used by the talk room while hands-free or hold-to-talk is still using the microphone", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("askAgainVisible(issue, true, phase, hands.transcribing || holdTranscribing || holdMicStarting)")).toBe(true);
+    expect(talkRoom.includes("askAgainVisible(issue, true, phase, hands.transcribing || holdTranscribing || holdMicStarting, note === copy.goodbyeWaiting || note === copy.goodbyeNotConfirmed)")).toBe(true);
   });
 
   it("does not promise that Ask again after an unknown outcome will skip a second ask", () => {
