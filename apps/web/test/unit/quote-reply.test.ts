@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { quoteReplyDraft, quoteReplyForComposer } from "../../src/lib/talk/quote-reply";
+import { quoteReplyDraft, quoteReplyForComposer, quoteReplyMayReplace } from "../../src/lib/talk/quote-reply";
 
 describe("quoteReplyDraft", () => {
   it("puts the answered reply into the composer as a quote the listener can edit", () => {
@@ -38,5 +38,16 @@ describe("quoteReplyForComposer", () => {
 
   it("does not offer crisis wording for the composer", () => {
     expect(quoteReplyForComposer([{ text: "If you are not safe, get help now." }], "CRISIS")).toBeNull();
+  });
+});
+
+describe("quoteReplyMayReplace", () => {
+  it("keeps a follow-up the listener already typed", () => {
+    expect(quoteReplyMayReplace("And where did she plant it?")).toBe(false);
+  });
+
+  it("lets a quote fill an empty composer", () => {
+    expect(quoteReplyMayReplace("")).toBe(true);
+    expect(quoteReplyMayReplace("   ")).toBe(true);
   });
 });
