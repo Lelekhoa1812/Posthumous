@@ -1566,6 +1566,9 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     const run = playback.current;
     if (!run) {
       if (turnAbort.current !== null) {
+        cancelPrefetch();
+        cancelPrefetchedPcm();
+        if (openSpokenTurnRef.current) openSpokenTurnRef.current.stopped = true;
         const controller = turnAbort.current;
         turnAbort.current = null;
         turnSeq.current += 1;
@@ -1584,6 +1587,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
           );
           setIssue(confirmed ? "turn_cancelled" : "turn_cancel_unconfirmed");
         });
+        setThinkingStartedAt(null);
         setPhase("ready");
       }
       stopVoice();
