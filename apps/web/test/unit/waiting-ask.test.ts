@@ -24,7 +24,7 @@ describe("typedAskAllowed", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing || holdTranscribing)")).toBe(true);
+    expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting)")).toBe(true);
   });
 });
 
@@ -98,7 +98,7 @@ describe("hold transcription ask lock", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing || holdTranscribing)")).toBe(true);
+    expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting)")).toBe(true);
   });
 });
 
@@ -170,5 +170,21 @@ describe("goodbye wait", () => {
     const closing = talkRoom.slice(start, end);
     expect(closing.includes("setNote(copy.goodbyeWaiting)")).toBe(true);
     expect(closing.indexOf("setNote(copy.goodbyeWaiting)")).toBeLessThan(closing.indexOf("/goodbye"));
+  });
+});
+
+describe("hold microphone ask lock", () => {
+  it("blocks a typed ask while hold-to-talk is still opening the microphone", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("typedAskAllowed(phase, hands.transcribing || holdTranscribing || holdMicStarting)")).toBe(true);
+  });
+
+  it("starts recording only while the hold is current and the room is still ready", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("phaseRef.current !== \"ready\"")).toBe(true);
   });
 });
