@@ -45,10 +45,12 @@ const NAME_RUN = /\p{Lu}[\p{Ll}\p{M}]*(?:[ \t]+\p{Lu}[\p{Ll}\p{M}]*)+/gu;
 const SINGLE_NAME = /(?<![\p{L}])\p{Lu}[\p{Ll}\p{M}]+(?![\p{L}])/gu;
 const TWO_PART = /(?:^|\s)(?:and|và)(?=\s)|[,;]|(?<!\d):(?!\d)|\s[—–-]\s|\s\/\s/iu;
 
-/** A question with two parts joined by "and", "và", a comma, a semicolon, a colon, a spaced dash or a spaced slash, or asked as two questions. A clock time or a date slash is not a join. */
+const WHO_ASK = /\b(who|whom|whose)\b|(?:^|\s)ai(?=\s|[?.!]|$)/iu;
+
+/** A question with two parts joined by "and", "và", a comma, a semicolon, a colon, a spaced dash or a spaced slash, or asked as two questions. A clock time or a date slash is not a join. A one-clause who-question still hops, so the named person can be searched. */
 export function isTwoPartQuestion(raw: string): boolean {
   const text = raw.trim();
-  return TWO_PART.test(text) || (text.match(/\?/gu) ?? []).length >= 2;
+  return TWO_PART.test(text) || (text.match(/\?/gu) ?? []).length >= 2 || WHO_ASK.test(text);
 }
 
 function trimStops(tokens: string[]): string[] {

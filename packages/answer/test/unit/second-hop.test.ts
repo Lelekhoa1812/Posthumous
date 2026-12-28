@@ -45,6 +45,12 @@ describe("second hop: two-part questions", () => {
     expect(isTwoPartQuestion("Who was the card written for / when was that person born?")).toBe(true);
     expect(isTwoPartQuestion("What happened on 19/8/1986?")).toBe(false);
   });
+
+  it("still hops a one-clause question that asks who someone is", () => {
+    expect(isTwoPartQuestion("Who was the card written for?")).toBe(true);
+    expect(isTwoPartQuestion("Thẻ viết cho ai?")).toBe(true);
+    expect(isTwoPartQuestion("When was Thu Hà born?")).toBe(false);
+  });
 });
 
 describe("second hop: names", () => {
