@@ -181,6 +181,26 @@ describe("typedAskAllowed", () => {
     expect(talkRoom.includes("if (originalOpeningRef.current) stopAiPlayback();\n    else stopVoice();")).toBe(true);
   });
 
+  it("is used by the talk room so Hear again stops a playing original recording", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    const start = talkRoom.indexOf("function hearAgain");
+    const end = talkRoom.indexOf("function choosePace");
+    const hear = talkRoom.slice(start, end);
+    expect(hear.includes("if (speaking !== null || playingOriginal !== null) stopVoice();")).toBe(true);
+  });
+
+  it("is used by the talk room so a spoken repair stops a playing original recording", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    const start = talkRoom.indexOf("function routeRepair");
+    const end = talkRoom.indexOf("function routeComplaint");
+    const repair = talkRoom.slice(start, end);
+    expect(repair.includes("else if (playingOriginal !== null) stopOriginalClip();")).toBe(true);
+  });
+
   it("is used by the talk room so goodbye keeps Saying goodbye when original-clip extras were recorded", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");

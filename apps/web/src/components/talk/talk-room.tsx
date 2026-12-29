@@ -797,7 +797,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
         // position is recorded before the replay starts. One voice, never two.
         bargeIn();
         confirmBargeIn();
-      }
+      } else if (playingOriginal !== null) stopOriginalClip();
       void playAnswer(repairLast.requestId, {
         turnId: repairLast.turnId,
         outcome: "ANSWER",
@@ -1674,7 +1674,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
    */
   function hearAgain(item: Exchange) {
     if (!item.turnId || item.safety === "CRISIS") return;
-    if (speaking !== null) stopVoice();
+    if (speaking !== null || playingOriginal !== null) stopVoice();
     unlockAudioForGesture();
     void playAnswer(item.requestId, {
       turnId: item.turnId,

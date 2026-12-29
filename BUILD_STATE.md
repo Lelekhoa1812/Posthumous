@@ -384,6 +384,8 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T313 | Emptying the composer keeps a miss or failure after a drop sentence | T312 | DONE | ADR 0228. Red: composerWaitNoteCleared cleared a drop-first extras note. Green: web unit 940; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T314 | Emptying the composer keeps a miss or failure after original-fail or unconfirmed goodbye | T313 | DONE | ADR 0229. Red: composerWaitNoteCleared kept only the original-fail sentence. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
 | T315 | A second Play tap during opening stops AI playback and keeps wait extras | T314 | DONE | ADR 0229. Red: talk room did not stop AI playback on a second Play tap during opening. Green: web unit 943; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T316 | Hear again stops a playing original recording | T315 | DONE | ADR 0230. Red: hearAgain did not stop a playing original recording. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
+| T317 | A spoken repair stops a playing original recording | T316 | DONE | ADR 0230. Red: routeRepair did not stop a playing original recording. Green: web unit 945; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
