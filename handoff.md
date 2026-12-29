@@ -39,6 +39,8 @@ _Written: 2026-12-29. Focus for next session: immediate continuation from `f22ae
 - `posthumous-ship` worktree and branch are absent.
 - Neon test branch: 442 MB of 1 GB. Do not clear without owner approval.
 - NIM probe 2026-12-29 19:57: GLM 1/7 (~2.1 s), qwen4 1/7 (~1.3 s). `nim_health.py` exit 1.
+- NIM re-probe 2026-12-29 (final pass): GLM 1/7 (one answer at 1.8 s), qwen4 6/7. Still below the two-key bar for GLM. `nim_health.py` exit 1.
+- Cand snapshot refreshed to `3e9b112` (`git archive`, `node_modules` and `.env` kept out). `safety.ts` blob `0a6f21a` matches HEAD. Live snapshot unchanged at `433e387`.
 
 ## 3. Key Decisions & Rationale
 - Answer first, then the person's own words; third-person narrator (ADR 0016).
@@ -64,7 +66,7 @@ _Written: 2026-12-29. Focus for next session: immediate continuation from `f22ae
 1. Owner: restore the Vercel project, then check `/` and `/api/ready` return 200.
 2. Probe NIM: `python3 -I .goal-loop/tools/nim_health.py`. Start evals only when it exits 0 (at least two answering keys for GLM and qwen).
 3. Confirm CI is idle. Re-run live `433e387` alone: `.goal-loop/v24/pair60/run-live.sh` writes `.goal-loop/v24/pair60/live-rerun`. Treat the run as invalid if items time out or relevance fail-closes from judge exhaustion.
-4. Refresh the cand snapshot to current HEAD (`git archive`) and run a side-by-side VI of HEAD vs the valid live re-run. Pair60 cand `2047de0` is stale: it lacks T328.
+4. Cand snapshot is already at `3e9b112` (done). Run a side-by-side VI of HEAD vs the valid live re-run once NIM passes. Pair60 cand `2047de0` is retired: it lacks T328.
 5. Deploy `main` only if that pair shows no regression, CI is green, and live is no longer 402. A push does not deploy.
 6. After a valid pair, remaining rigidity to measure before any loosen: failClosed, empty `states`, `unverified_order`.
 7. Later quality work that still needs measurement: reply time (planner), `ct-02` contradiction, coverage Wilson 0.80.
