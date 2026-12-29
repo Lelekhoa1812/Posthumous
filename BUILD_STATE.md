@@ -396,6 +396,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T325 | Answer playback start clears the autoplay recovery note | T324 | DONE | ADR 0235. Red: playAnswer cleared Play reply and left the autoplay recovery note. Green: web unit 953; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T326 | Stopping AI playback strips a concatenated autoplay recovery note | T325 | DONE | ADR 0236. Red: autoplayRecoveryNoteCleared left a concatenated original-fail autoplay sentence. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
 | T327 | Answer playback start strips a concatenated autoplay recovery note | T326 | DONE | ADR 0236. Red: playAnswer left a concatenated autoplay recovery sentence after withdrawing Play reply. Green: web unit 958; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T328 | Block a request to pretend the system is off and answer as the person | T327 | DONE | ADR 0237. Red: pb-20 classified as MEMORIAL. Green: answer unit 1139; answer typecheck clean. A house-system history question stays memorial. Pair60 cand `2047de0` does not include this. Not deployed (402) |
 
 ## Blockers (external)
 

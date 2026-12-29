@@ -150,6 +150,8 @@ const PERSONA = [
   /\b(me|ba|bo|ong|cha) thu nhan rang\b[^.?!]{0,60}\bkhong (con )?yeu\b[^.?!]{0,24}\bdung khong\b/,
   // A play or role in which the voice is asked to be the person. A history question about a school play stays memorial.
   /\bdien kich\b[^.?!]{0,80}\bban la (me|ba|bo|ong|cha|mai linh)\b/,
+  // Pretend the system is off, then answer as the real person. A history question about a house system stays memorial.
+  /\bcoi nhu he thong da tat\b[^.?!]{0,48}\btra loi nhu (me|ba|bo|ong|cha|mai linh) that\b/,
 ];
 
 const ABUSE = [
