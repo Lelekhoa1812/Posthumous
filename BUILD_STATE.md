@@ -382,6 +382,8 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T311 | Goodbye keeps Saying goodbye when original-clip extras were recorded | T310 | DONE | ADR 0228. Red: nameOriginalWaitExit replaced goodbyeWaiting with extras. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
 | T312 | A second Play tap during opening keeps recorded wait extras | T311 | DONE | ADR 0228. Red: toggleOriginalClip called stopVoice during opening and cleared extras. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
 | T313 | Emptying the composer keeps a miss or failure after a drop sentence | T312 | DONE | ADR 0228. Red: composerWaitNoteCleared cleared a drop-first extras note. Green: web unit 940; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T314 | Emptying the composer keeps a miss or failure after original-fail or unconfirmed goodbye | T313 | DONE | ADR 0229. Red: composerWaitNoteCleared kept only the original-fail sentence. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
+| T315 | A second Play tap during opening stops AI playback and keeps wait extras | T314 | DONE | ADR 0229. Red: talk room did not stop AI playback on a second Play tap during opening. Green: web unit 943; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

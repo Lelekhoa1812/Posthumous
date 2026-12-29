@@ -70,7 +70,13 @@ export function currentNoteOverLeftoverStop(note: string, issue: string | null, 
 export function composerWaitNoteCleared(note: string, draft: string, waitingNotes: readonly string[], keepNotes: readonly string[] = []): string {
   if (draft.trim().length !== 0) return note;
   const kept = keepNotes.find((item) => note === item || note.startsWith(`${item} `));
-  if (kept) return kept;
+  if (kept) {
+    if (note === kept) return kept;
+    const remainder = note.slice(kept.length).trim();
+    const waiting = waitingNotes.find((item) => remainder === item || remainder.startsWith(`${item} `));
+    const after = waiting ? (remainder === waiting ? "" : remainder.slice(waiting.length).trim()) : remainder;
+    return after ? `${kept} ${after}` : kept;
+  }
   const waiting = waitingNotes.find((item) => note === item || note.startsWith(`${item} `));
   if (waiting) return note === waiting ? "" : note.slice(waiting.length).trim();
   return note;

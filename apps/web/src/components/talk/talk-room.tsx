@@ -1462,7 +1462,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       return;
     }
     if (closingRef.current) return;
-    if (!originalOpeningRef.current) stopVoice();
+    if (originalOpeningRef.current) stopAiPlayback();
+    else stopVoice();
     const run = ++originalRun.current;
     if (leftoverStopIssue(issue)) setIssue(null);
     markOriginalOpening(true);
@@ -1561,9 +1562,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     }
   }
 
-  /** Stops playback and cancels the run that drives it. Used for barge-in, goodbye, leaving the page and turning voice off. */
-  function stopVoice() {
-    stopOriginalClip();
+  /** Stops AI playback without stopping an opening original recording or clearing its wait extras. */
+  function stopAiPlayback() {
     cue.stop();
     setCueToAnswerHandoff(false);
     if (held.current) {
@@ -1592,6 +1592,12 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     stopWait.current?.();
     stopWait.current = null;
     setSpeaking(null);
+  }
+
+  /** Stops playback and cancels the run that drives it. Used for barge-in, goodbye, leaving the page and turning voice off. */
+  function stopVoice() {
+    stopOriginalClip();
+    stopAiPlayback();
   }
   /**
    * Best-effort flush of strictly metadata-only voice-loop KPIs (Invariant 7).
