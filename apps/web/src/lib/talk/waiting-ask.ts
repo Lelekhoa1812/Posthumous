@@ -91,3 +91,17 @@ export function composerWaitActive(waiting: boolean, draft: string): boolean {
 export function waitExitNoteActive(note: string, notes: readonly string[]): boolean {
   return notes.some((item) => note === item || note.startsWith(`${item} `));
 }
+
+/** Withdrawing Play reply must not leave the autoplay recovery sentence on the status line. */
+export function autoplayRecoveryNoteCleared(note: string, autoplayNote: string): string {
+  if (!autoplayNote) return note;
+  if (note === autoplayNote) return "";
+  const suffix = ` ${autoplayNote}`;
+  if (note.endsWith(suffix)) return note.slice(0, -suffix.length);
+  const prefix = `${autoplayNote} `;
+  if (note.startsWith(prefix)) return note.slice(prefix.length);
+  const middle = ` ${autoplayNote} `;
+  const at = note.indexOf(middle);
+  if (at !== -1) return `${note.slice(0, at)} ${note.slice(at + middle.length)}`;
+  return note;
+}

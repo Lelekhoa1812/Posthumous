@@ -82,7 +82,7 @@ import { talkChromeVisible } from "@/lib/talk/talk-chrome";
 import { transcriptSpeaker } from "@/lib/talk/speaker-label";
 import { composerPrimaryKind } from "@/lib/talk/composer-primary";
 import { failedExchangeNote } from "@/lib/talk/failed-note";
-import { askAllowedDuringHoldWait, composerWaitActive, composerWaitNoteCleared, currentNoteOverLeftoverStop, handsFreeTranscribeVisible, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, lateHandsFreeTranscript, lateSpokenKeptNote, typedAskAllowed, waitExitNoteActive } from "@/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, autoplayRecoveryNoteCleared, composerWaitActive, composerWaitNoteCleared, currentNoteOverLeftoverStop, handsFreeTranscribeVisible, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, holdTranscriptCurrent, holdTranscriptDraft, holdTranscribeVisible, lateHandsFreeTranscript, lateSpokenKeptNote, typedAskAllowed, waitExitNoteActive } from "@/lib/talk/waiting-ask";
 import { markEarlierConversation, mergeEarlierConversation, thisVisitAnswered, thisVisitEmpty } from "@/lib/talk/earlier-conversation";
 import { liveStatusText } from "@/lib/talk/live-region";
 import { transcriptLive } from "@/lib/talk/transcript-live";
@@ -1577,7 +1577,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     setPausedForHold(false);
     setBlockedPlayback(null);
     if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;
-    setNote((current) => (current === autoplayCopy.note ? "" : current));
+    setNote((current) => autoplayRecoveryNoteCleared(current, autoplayCopy.note));
     voiceRun.current += 1;
     playback.current = null;
     cancelPrefetchedPcm();
@@ -2256,7 +2256,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (originalAudio.current && !originalAudio.current.paused) stopOriginalClip();
     setBlockedPlayback(null);
     if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;
-    setNote((current) => (current === autoplayCopy.note ? "" : current));
+    setNote((current) => autoplayRecoveryNoteCleared(current, autoplayCopy.note));
     const run = ++voiceRun.current;
     const state: Playback = {
       requestId,

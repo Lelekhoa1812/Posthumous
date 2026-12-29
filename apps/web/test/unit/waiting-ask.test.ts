@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askAllowedDuringHoldWait, composerWaitActive, composerWaitNoteCleared, currentNoteOverLeftoverStop, handsFreeTranscribeVisible, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, typedAskAllowed, waitExitNoteActive, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
+import { askAllowedDuringHoldWait, autoplayRecoveryNoteCleared, composerWaitActive, composerWaitNoteCleared, currentNoteOverLeftoverStop, handsFreeTranscribeVisible, holdButtonLabel, holdReleaseClearsWait, leftoverStopIssue, typedAskAllowed, waitExitNoteActive, waitingAskBlocked } from "../../src/lib/talk/waiting-ask";
 
 describe("waitingAskBlocked", () => {
   it("blocks a new typed question or suggestion while the room is waiting", () => {
@@ -259,7 +259,7 @@ describe("typedAskAllowed", () => {
     const start = talkRoom.indexOf("function stopAiPlayback");
     const end = talkRoom.indexOf("function stopVoice");
     const stop = talkRoom.slice(start, end);
-    expect(stop.includes("setBlockedPlayback(null);\n    if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;\n    setNote((current) => (current === autoplayCopy.note ? \"\" : current));")).toBe(true);
+    expect(stop.includes("setBlockedPlayback(null);\n    if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;\n    setNote((current) => autoplayRecoveryNoteCleared(current, autoplayCopy.note));")).toBe(true);
   });
 
   it("is used by the talk room so answer playback start clears the autoplay recovery note", async () => {
@@ -269,8 +269,42 @@ describe("typedAskAllowed", () => {
     const start = talkRoom.indexOf("async function playAnswer");
     const end = talkRoom.indexOf("function resumeBlockedPlayback");
     const play = talkRoom.slice(start, end);
-    expect(play.includes("setBlockedPlayback(null);\n    if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;\n    setNote((current) => (current === autoplayCopy.note ? \"\" : current));")).toBe(true);
+    expect(play.includes("setBlockedPlayback(null);\n    if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;\n    setNote((current) => autoplayRecoveryNoteCleared(current, autoplayCopy.note));")).toBe(true);
   });
+
+describe("autoplayRecoveryNoteCleared", () => {
+  it("clears an exact autoplay recovery note", () => {
+    expect(autoplayRecoveryNoteCleared("Autoplay was blocked by your browser. Select Play reply to hear it.", "Autoplay was blocked by your browser. Select Play reply to hear it.")).toBe("");
+  });
+
+  it("keeps an original-fail sentence after stripping a concatenated autoplay recovery note", () => {
+    expect(autoplayRecoveryNoteCleared("The original recording could not play. The words are still here to read. Autoplay was blocked by your browser. Select Play reply to hear it.", "Autoplay was blocked by your browser. Select Play reply to hear it.")).toBe("The original recording could not play. The words are still here to read.");
+  });
+
+  it("keeps an unconfirmed-goodbye sentence after stripping a concatenated autoplay recovery note", () => {
+    expect(autoplayRecoveryNoteCleared("We could not confirm the goodbye yet. Try again. Autoplay was blocked by your browser. Select Play reply to hear it.", "Autoplay was blocked by your browser. Select Play reply to hear it.")).toBe("We could not confirm the goodbye yet. Try again.");
+  });
+
+  it("is used by the talk room so stopping AI playback strips a concatenated autoplay recovery note", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    const start = talkRoom.indexOf("function stopAiPlayback");
+    const end = talkRoom.indexOf("function stopVoice");
+    const stop = talkRoom.slice(start, end);
+    expect(stop.includes("setNote((current) => autoplayRecoveryNoteCleared(current, autoplayCopy.note));")).toBe(true);
+  });
+
+  it("is used by the talk room so answer playback start strips a concatenated autoplay recovery note", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    const start = talkRoom.indexOf("async function playAnswer");
+    const end = talkRoom.indexOf("function resumeBlockedPlayback");
+    const play = talkRoom.slice(start, end);
+    expect(play.includes("setNote((current) => autoplayRecoveryNoteCleared(current, autoplayCopy.note));")).toBe(true);
+  });
+});
 
   it("is used by the talk room so goodbye keeps Saying goodbye when original-clip extras were recorded", async () => {
     const { readFileSync } = await import("node:fs");
