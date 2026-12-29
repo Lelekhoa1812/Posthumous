@@ -205,7 +205,24 @@ describe("typedAskAllowed", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
-    expect(talkRoom.includes("setPlayingOriginal(turnId);\n      stopAiPlayback();\n      markOriginalOpening(false);")).toBe(true);
+    expect(talkRoom.includes("setPlayingOriginal(turnId);\n      if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;\n      stopAiPlayback();\n      markOriginalOpening(false);")).toBe(true);
+  });
+
+  it("is used by the talk room so answer playback start stops a playing original recording", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    const start = talkRoom.indexOf("async function playAnswer");
+    const end = talkRoom.indexOf("function resumeBlockedPlayback");
+    const play = talkRoom.slice(start, end);
+    expect(play.includes("if (originalAudio.current && !originalAudio.current.paused) stopOriginalClip();")).toBe(true);
+  });
+
+  it("is used by the talk room so original-clip start drops a recorded autoplay extra", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;\n      stopAiPlayback();")).toBe(true);
   });
 
   it("is used by the talk room so goodbye keeps Saying goodbye when original-clip extras were recorded", async () => {

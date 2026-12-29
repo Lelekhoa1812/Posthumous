@@ -1513,6 +1513,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       player.addEventListener("ended", onDone);
       player.addEventListener("error", onError);
       setPlayingOriginal(turnId);
+      if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;
       stopAiPlayback();
       markOriginalOpening(false);
       setNote((current) => {
@@ -2250,6 +2251,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       setCueToAnswerHandoff(false);
       return;
     }
+    if (originalAudio.current && !originalAudio.current.paused) stopOriginalClip();
     setBlockedPlayback(null);
     const run = ++voiceRun.current;
     const state: Playback = {
