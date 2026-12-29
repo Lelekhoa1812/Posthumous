@@ -467,6 +467,8 @@ export interface MisuseReports {
   id: Generated<string>;
   note: string | null;
   reporter_id: string;
+  resolved_at: Timestamp | null;
+  resolved_by: string | null;
   session_id: string | null;
   state: Generated<string>;
   subject_id: string | null;

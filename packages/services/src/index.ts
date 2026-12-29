@@ -46,7 +46,19 @@ export {
   removeFromMemorial,
   stopTalk,
 } from "./people";
-export { openCase, recordDecision } from "./authority-cases";
+export { openCase, openDisputeCase, recordDecision } from "./authority-cases";
+export {
+  REPORT_OPEN_CAP_PER_DAY,
+  assertReportCapacity,
+  closeReport,
+  fileReport,
+  listMemorialJobs,
+  listReports,
+  toJobMetadata,
+  type CloseReportResponse,
+  type ReportListItem,
+  type ReportResponse,
+} from "./safety";
 export { attestDeath, openPosthumousMemorial } from "./posthumous";
 export { createMemorial, getMemorial, listMemorials } from "./memorials";
 export {

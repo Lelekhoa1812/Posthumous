@@ -2,9 +2,11 @@ import {
   AuthorityCaseDecisionRequestSchema,
   AuthorityCaseResponseSchema,
   CreateActivationCaseRequestSchema,
+  OpenDisputeRequestSchema,
   type AuthorityCaseDecisionRequest,
   type AuthorityCaseResponse,
   type CreateActivationCaseRequest,
+  type OpenDisputeRequest,
 } from "@posthumous/contracts";
 import { sql } from "@posthumous/db";
 import { requireAbac } from "./abac-context";
@@ -153,5 +155,61 @@ export async function recordDecision(
       return toCaseResponse(updated, requestId);
     },
     idempotencyResponse: (r) => ({ id: r.id, status: r.status, approvalCount: r.approvalCount, requestId: r.requestId }),
+  });
+}
+/**
+ * Opens a DISPUTE case. Only ABAC `open_dispute` roles may open one (owner, subject, executor), and the
+ * case is allowed while the memorial is frozen, so a dispute can start a freeze.
+ */
+export async function openDisputeCase(
+  actor: ServiceActor,
+  input: OpenDisputeRequest,
+  opts?: ServiceOpts,
+): Promise<AuthorityCaseResponse> {
+  return runMutation(actor, input, OpenDisputeRequestSchema, opts, {
+    route: "authority_cases.dispute",
+    auditAction: "authority_case.dispute",
+    targetType: "authority_case",
+  }, {
+    resolveWorkspaceId: async (tx, v) => {
+      const subject = await tx.selectFrom("subjects").select("workspace_id").where("id", "=", v.subjectId).executeTakeFirst();
+      return subject?.workspace_id ?? null;
+    },
+    precheck: async (tx, audit) => {
+      const subject = await tx.selectFrom("subjects").select("workspace_id").where("id", "=", input.subjectId).executeTakeFirst();
+      if (!subject) throw new ServiceError("not_found", "subject_not_found");
+      audit.setWorkspaceId(subject.workspace_id);
+      await requireAbac(tx, actor.accountId, input.subjectId, "open_dispute", {
+        action: "authority_case.dispute",
+        targetType: "authority_case",
+        targetId: null,
+        traceId: actor.traceId,
+        ...(actor.sessionFingerprint !== undefined ? { sessionFingerprint: actor.sessionFingerprint } : {}),
+      });
+    },
+    body: async (tx, requestId, validated, audit) => {
+      const subject = await tx.selectFrom("subjects").select(["workspace_id"]).where("id", "=", validated.subjectId).executeTakeFirstOrThrow();
+      audit.setWorkspaceId(subject.workspace_id);
+      const inserted = await tx
+        .insertInto("authority_cases")
+        .values({
+          workspace_id: subject.workspace_id,
+          subject_id: validated.subjectId,
+          type: "DISPUTE",
+          requester_id: actor.accountId,
+          reason: validated.reason,
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      return toCaseResponse(inserted, requestId);
+    },
+    idempotencyResponse: (r) => ({
+      id: r.id,
+      subjectId: r.subjectId,
+      type: r.type,
+      status: r.status,
+      requestId: r.requestId,
+    }),
+    httpStatus: 201,
   });
 }

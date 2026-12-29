@@ -1,6 +1,7 @@
 import { ServiceError, getTalkGate, storyPrompt } from "@posthumous/services";
 import { ButtonLink } from "@/components/ui/button";
 import { peopleMessages } from "@/lib/i18n/people";
+import { safetyCopy } from "@/lib/i18n/safety";
 import { storiesCopy } from "@/lib/i18n/stories";
 import { requireActor } from "@/lib/auth/server";
 import { OpenMemorialButton } from "@/components/app/open-memorial-button";
@@ -171,6 +172,12 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
       ) : null}
 
       {isSteward ? <UsageSummary subjectId={subjectId} /> : null}
+
+      <p>
+        <ButtonLink href={`/app/m/${subjectId}/safety`} variant="ghost">
+          {safetyCopy(locale).reportTitle}
+        </ButtonLink>
+      </p>
     </div>
   );
 }

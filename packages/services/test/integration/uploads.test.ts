@@ -37,25 +37,31 @@ describe.skipIf(!runIntegration || !hasStorage)("resumable upload into quarantin
     await helpers.attestAdult(owner);
     await helpers.attestAdult(contributor);
     await helpers.attestAdult(viewer);
-    workspaceId = await db.withActor({ accountId: owner }, async (tx) => {
-      const created = await db.sql<{ id: string }>`select app.create_workspace(${`Uploads ${run}`}) as id`.execute(tx);
-      return created.rows[0]!.id;
-    });
-    subjectId = await db.withActor({ accountId: owner }, async (tx) => {
-      const subject = await tx
-        .insertInto("subjects")
-        .values({ workspace_id: workspaceId, display_name: `Upload Keeper ${run}`, is_fixture: true, owner_account_id: owner, locale: "en" })
-        .returning("id")
-        .executeTakeFirstOrThrow();
-      await tx
+    // A memorial of the owner's own life, so the owner can record consent for it.
+    helpers.installStepUpMock();
+    await helpers.grantStepUp(owner);
+    subjectId = (await services.createMemorial(
+      { accountId: owner },
+      { displayName: `Upload Keeper ${run}`, locale: "en", kind: "self", deathConfirmed: false, adultConfirmed: true },
+    )).subjectId;
+    workspaceId = (await db.withOwner((tx) => tx.selectFrom("subjects").select("workspace_id").where("id", "=", subjectId).executeTakeFirstOrThrow())).workspace_id;
+    await db.withActor({ accountId: owner }, (tx) =>
+      tx
         .insertInto("memberships")
         .values([
-          { workspace_id: workspaceId, account_id: contributor, subject_id: subject.id, role: "CONTRIBUTOR", granted_by: owner, status: "ACTIVE" },
-          { workspace_id: workspaceId, account_id: viewer, subject_id: subject.id, role: "VIEWER", granted_by: owner, status: "ACTIVE" },
+          { workspace_id: workspaceId, account_id: contributor, subject_id: subjectId, role: "CONTRIBUTOR", granted_by: owner, status: "ACTIVE" },
+          { workspace_id: workspaceId, account_id: viewer, subject_id: subjectId, role: "VIEWER", granted_by: owner, status: "ACTIVE" },
         ])
-        .execute();
-      return subject.id;
-    });
+        .execute(),
+    );
+    // Contributing needs an active archive consent, as for stories.
+    await expect(services.createUpload({ accountId: contributor }, subjectId, {
+      kind: "AUDIO", filename: "early.wav", declaredMime: "audio/wav", expectedBytes: 10,
+      rightsAssertion: "Mine.", declaredPurpose: "archive",
+    })).rejects.toMatchObject({ message: "consent_required" });
+    for (const decision of ["PENDING", "VERIFIED", "ACTIVE"] as const) {
+      await services.recordConsentEvent({ accountId: owner }, { subjectId, purpose: "archive", version: 1, decision, policyVersion: "pilot-2026-12" });
+    }
   }, 180_000);
 
   afterAll(async () => {
@@ -63,7 +69,7 @@ describe.skipIf(!runIntegration || !hasStorage)("resumable upload into quarantin
     if (db && workspaceId) {
       await db
         .withOwner(async (tx) => {
-          for (const table of ["uploads", "assets", "blobs", "memberships", "subjects"] as const) {
+          for (const table of ["uploads", "assets", "blobs", "consent_state", "consent_events", "memberships", "subjects"] as const) {
             await tx.deleteFrom(table).where("workspace_id", "=", workspaceId).execute();
           }
           await tx.deleteFrom("workspaces").where("id", "=", workspaceId).execute();
