@@ -80,6 +80,24 @@ beforeEach(() => {
 });
 
 describe("Wave 16A P0-2: clean-cut same-origin streaming proxy route", () => {
+  it("passes the listen token from the request body to accept", async () => {
+    mocks.acceptVoiceCut.mockResolvedValue({ id: REPLICA_ID, requestId: "req-2" });
+    const res = await cutRoute.POST(
+      new Request(`https://app.example.test/api/v1/voice/replicas/${REPLICA_ID}/cut`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "https://app.example.test", "sec-fetch-site": "same-origin" },
+        body: JSON.stringify({ token: "listen-token-from-play" }),
+      }),
+      ctx({ replicaId: REPLICA_ID }),
+    );
+    expect(res.status).toBe(200);
+    expect(mocks.acceptVoiceCut).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: ACCOUNT_ID }),
+      { replicaId: REPLICA_ID, token: "listen-token-from-play" },
+      expect.anything(),
+    );
+  });
+
   it("returns same-origin .../cut?stream=1 URL in JSON mode", async () => {
     mocks.getVoiceCutPlayback.mockResolvedValue({
       url: `/api/v1/voice/replicas/${REPLICA_ID}/cut?stream=1`,

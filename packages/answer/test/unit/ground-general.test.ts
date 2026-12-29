@@ -34,6 +34,13 @@ describe("archive playback matches any requested day (M3-4)", () => {
     expect(grounded.clipUnitId).toBe("letter");
   });
 
+  it("does not offer the recording of a unit whose audio is withheld", () => {
+    const withheld = pack([unit({ unitId: "letter", text: "Dear family.", timeFrom: "1979-03-03", audioWithheld: true })]);
+    const grounded = groundFacts({ question: "Play the original letter from 1979-03-03.", pack: withheld, propositions: [] });
+    expect(grounded.textClip).toBe(false);
+    expect(grounded.clipUnitId).toBeNull();
+  });
+
   it("does not clip when the named day matches no unit", () => {
     const grounded = groundFacts({ question: "Show the original 4 March 1979 letter.", pack: letter(), propositions: [] });
     expect(grounded.textClip).toBe(false);

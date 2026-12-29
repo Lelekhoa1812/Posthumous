@@ -1099,6 +1099,7 @@ function CleanMinute({
   onStepUp: (retry: () => Promise<void>) => void;
 }) {
   const audio = useRef<HTMLAudioElement | null>(null);
+  const acceptToken = useRef("");
   const [state, setState] = useState<"idle" | "loading" | "playing">("idle");
   const [heard, setHeard] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1121,12 +1122,13 @@ function CleanMinute({
       return;
     }
     setState("loading");
-    const res = await api<{ url: string; disclosure: "ORIGINAL_RECORDING" }>(`/voice/replicas/${replicaId}/cut`);
+    const res = await api<{ url: string; disclosure: "ORIGINAL_RECORDING"; acceptToken?: string }>(`/voice/replicas/${replicaId}/cut`);
     if (!res.ok) {
       setState("idle");
       onError(res.code);
       return;
     }
+    acceptToken.current = res.data.acceptToken ?? "";
     if (audio.current) {
       audio.current.pause();
     }
@@ -1147,7 +1149,10 @@ function CleanMinute({
 
   async function accept() {
     setBusy(true);
-    const res = await api(`/voice/replicas/${replicaId}/cut`, { method: "POST" });
+    const res = await api(`/voice/replicas/${replicaId}/cut`, {
+      method: "POST",
+      json: { token: acceptToken.current },
+    });
     setBusy(false);
     if (!res.ok) {
       if (res.code === "step_up_required") {

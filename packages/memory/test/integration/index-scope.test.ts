@@ -172,4 +172,69 @@ describe.skipIf(!enabled)("answer index copy-forward and tombstone", () => {
       tx.selectFrom("claims").select("review_state").where("id", "=", claimId).executeTakeFirstOrThrow());
     expect(claim.review_state).toBe("RESTRICTED");
   }, 120_000);
+
+  it("rebuilds and publishes a window without the restricted sentence", async () => {
+    const subjectId = await subject();
+    const secret = "I never told Minh I sold the house.";
+    const text = `We planted the lemon tree. ${secret} The garden smells of rain.`;
+    const segmentId = await approvedSegment(subjectId, text);
+    // Listeners only see audience-scoped material.
+    const audienceId = await db.withOwner(async (tx) => {
+      const id = (await tx.insertInto("audiences").values({ workspace_id: workspaceId, subject_id: subjectId, name: "family" })
+        .returning("id").executeTakeFirstOrThrow()).id;
+      await db.sql`update segments set audience_id = ${id}::uuid where id = ${segmentId}::uuid`.execute(tx);
+      return id;
+    });
+    const claimId = await db.withActor({ accountId: owner }, async (tx) => {
+      const entityId = (await tx.insertInto("person_entities").values({
+        workspace_id: workspaceId, subject_id: subjectId, label: "Subject", is_subject_self: true,
+      }).returning("id").executeTakeFirstOrThrow()).id;
+      const id = (await tx.insertInto("claims").values({
+        workspace_id: workspaceId, subject_id: subjectId, subject_entity_id: entityId, predicate: "sold",
+        object_json: { type: "literal", value: "house" }, assertion_kind: "SUBJECT_DIRECT",
+        statement: "The subject sold the house.", review_state: "APPROVED", sensitivity: "NORMAL",
+      }).returning("id").executeTakeFirstOrThrow()).id;
+      await tx.insertInto("claim_evidence").values({
+        workspace_id: workspaceId, claim_id: id, segment_id: segmentId, role: "supports", quote: secret,
+        quote_char_start: text.indexOf(secret), quote_char_end: text.indexOf(secret) + secret.length,
+      }).execute();
+      return id;
+    });
+    await memory.restrictClaim(owner, { workspaceId, subjectId, claimId });
+    const embed: PassageEmbedder = async function embedFixture(inputs) {
+      return inputs.map(() => Array.from({ length: DIMS }, (_, index) => (index === 0 ? 0.3 : 0)));
+    };
+    const built = await memory.buildSnapshot({ workspaceId, subjectId }, subjectId, { embed, embeddingModelId: MODEL });
+    expect(built.integrity.ok).toBe(true);
+    await memory.publishSnapshot(owner, built.snapshotId);
+
+    const viewer = await db.resolveAccount({ issuer: "fixture", sub: `scope-${randomUUID().slice(0, 8)}`, email: null, name: "listener" });
+    await db.withActor({ accountId: owner }, async (tx) => {
+      await tx.insertInto("memberships").values({
+        workspace_id: workspaceId, account_id: viewer, subject_id: subjectId, role: "VIEWER", granted_by: owner,
+      }).execute();
+      await tx.insertInto("audience_members").values({ audience_id: audienceId, workspace_id: workspaceId, account_id: viewer }).execute();
+      await tx.insertInto("grants").values({
+        workspace_id: workspaceId, subject_id: subjectId, grantee_account_id: viewer, action: "MEMORIAL_TEXT", granted_by: owner,
+      }).execute();
+    });
+    const seen = await db.withActor({ accountId: viewer }, (tx) =>
+      tx.selectFrom("retrieval_units").select("text").where("snapshot_id", "=", built.snapshotId).execute());
+    const joined = seen.map((row) => row.text).join(" | ");
+    expect(joined).toContain("We planted the lemon tree.");
+    expect(joined).not.toContain("sold the house");
+    const quotes = await db.withActor({ accountId: viewer }, (tx) => db.sql<{ quote: string }>`
+      select quote from app.restricted_quotes(${workspaceId}::uuid, ${subjectId}::uuid, array[${segmentId}::uuid])
+    `.execute(tx));
+    expect(quotes.rows.map((row) => row.quote)).toEqual([secret]);
+    // Playback learns where the restricted words are, even when the caller cannot read the claim.
+    const ranges = await db.withActor({ accountId: viewer }, (tx) => db.sql<{ start_ms: string | null; end_ms: string | null }>`
+      select start_ms, end_ms from app.restricted_audio(
+        ${workspaceId}::uuid, ${subjectId}::uuid, (select asset_id from segments where id = ${segmentId}::uuid))
+    `.execute(tx));
+    expect(ranges.rows).toHaveLength(1);
+    // The style profile takes no phrases from a segment that holds restricted words.
+    const persona = await memory.buildPersonaVersion({ workspaceId, subjectId }, { subjectId, locale: "en-AU", relationshipScope: null });
+    expect(persona.evidenceManifest).toEqual([]);
+  }, 180_000);
 });

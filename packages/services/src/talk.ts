@@ -74,6 +74,7 @@ import {
   type UsageSink,
   type VoiceDeps,
 } from "@posthumous/voice";
+import { audioBlocked, restrictedAudioRanges } from "./restricted-audio";
 import { inspectTalkAudio } from "./talk-audio";
 import { talkAccess } from "./talk-access";
 import { talkRetrieveMs } from "./talk-retrieve-ms";
@@ -1054,6 +1055,8 @@ async function resolveOriginalClipIn(
   `.execute(tx);
   const row = meta.rows[0];
   if (!row || !isPlayableOriginalAudio(row.kind, row.sniffed_mime ?? row.mime)) return undefined;
+  const restricted = await restrictedAudioRanges(tx, session.workspace_id, session.subject_id, clip.assetId);
+  if (audioBlocked(restricted, clip.startMs, clip.endMs)) return undefined;
   return buildOriginalClipView({
     sessionId: session.id,
     turnId: envelope.turnId,

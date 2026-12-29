@@ -37,7 +37,20 @@ async function loadStyleSegments(
     .where("subject_id", "=", subjectId)
     .where("review_state", "=", "APPROVED")
     .where("authored_by_subject", "=", true)
-    .where("attribution_state", "=", "CONFIRMED");
+    .where("attribution_state", "=", "CONFIRMED")
+    // A restricted claim hides its words: a segment holding one gives the style profile no phrases.
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom("claim_evidence")
+            .innerJoin("claims", "claims.id", "claim_evidence.claim_id")
+            .select("claim_evidence.segment_id")
+            .whereRef("claim_evidence.segment_id", "=", "segments.id")
+            .where("claims.review_state", "=", "RESTRICTED"),
+        ),
+      ),
+    );
 
   if (relationshipScope) {
     q = q.where((eb) => eb.or([eb("audience_id", "=", relationshipScope), eb("audience_id", "is", null)]));

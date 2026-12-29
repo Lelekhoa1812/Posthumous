@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { FishModelCandidate, VoiceRef } from "@posthumous/voice";
-import { selectFishModelWithProbes, type FishModelProbeInput, type FishModelProbeRunner } from "../../src/voice";
+import type { CleanCut, FishModelCandidate, VoiceRef } from "@posthumous/voice";
+import { selectFishModelForCut, selectFishModelWithProbes, type FishModelProbeInput, type FishModelProbeRunner } from "../../src/voice";
 
 const REF: VoiceRef = { provider: "fish_audio", keyFp: "abcdef123456", voiceId: "voice-1" } as VoiceRef;
 const REFERENCE = {
@@ -98,5 +98,32 @@ describe("selectFishModelWithProbes (test double, no paid calls)", () => {
       "s3-pro": { medianTotalMs: 900, likenessPass: true, roundTripPass: true },
     });
     expect((await selectFishModelWithProbes(input, double.run)).model).toBe("s2.1-pro");
+  });
+});
+
+describe("selectFishModelForCut: the rebuilt cut must be the one the replica was built with (ADR 0011)", () => {
+  const cut = {
+    sha256: "a".repeat(64),
+    samples: new Float32Array(24_000),
+    sampleRate: 24_000,
+    heldOut: [{ samples: new Float32Array(24_000), sampleRate: 24_000 }],
+    heldOutMs: 1_000,
+    bandLimited: false,
+  } as unknown as CleanCut;
+  const base = { replicaId: "replica-1", ref: REF, languages: ["en"] as const, env: {} };
+
+  it("probes nothing and chooses nothing when the hash differs or no cut can be rebuilt", async () => {
+    const double = scriptedFishProbeTestDouble({});
+    expect(await selectFishModelForCut({ ...base, cut, expectedSha: "b".repeat(64) }, double.run)).toBeNull();
+    expect(await selectFishModelForCut({ ...base, cut: null, expectedSha: "a".repeat(64) }, double.run)).toBeNull();
+    expect(double.calls).toHaveLength(0);
+  });
+
+  it("probes with the rebuilt audio when the hash matches", async () => {
+    const double = scriptedFishProbeTestDouble({});
+    const out = await selectFishModelForCut({ ...base, cut, expectedSha: "a".repeat(64) }, double.run);
+    expect(out?.model).toBe("s3-pro-free");
+    expect(double.calls).toHaveLength(1);
+    expect(double.calls[0]!.reference.heldOutAudio).toHaveLength(1);
   });
 });

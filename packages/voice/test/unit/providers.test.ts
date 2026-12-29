@@ -14,6 +14,7 @@ import {
   loadSpeechKeys,
   memorialSlots,
   parseVoiceRef,
+  parseWav,
   replicaLabelPrefix,
   scrubKeysForTest,
   voiceSettings,
@@ -445,5 +446,27 @@ describe("fishTtsPcmStream", () => {
       }),
     ).rejects.toMatchObject({ code: "exhausted" });
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("elevenlabs playback audio", () => {
+  it("asks for PCM when a WAV is wanted and returns it as WAV", async () => {
+    const samples = new Int16Array(24_000).map((_, i) => (i % 2 === 0 ? 1_000 : -1_000));
+    const { d, calls } = deps(() => new Response(new Uint8Array(samples.buffer), { status: 200, headers: { "content-type": "audio/pcm" } }));
+    const fp = loadSpeechKeys("elevenlabs", TEST_ENV)[0]?.fp ?? "";
+    const out = await createSynthesiser(d).speak({ provider: "elevenlabs", keyFp: fp, voiceId: "v1" }, "Hello.", { format: "wav" });
+    expect(calls[0]?.url).toContain("output_format=pcm_24000");
+    expect(out.mime).toBe("audio/wav");
+    const parsed = parseWav(out.bytes);
+    expect(parsed.ok && parsed.wav.sampleRate).toBe(24_000);
+    expect(out.bytes.byteLength).toBe(44 + samples.byteLength);
+  });
+
+  it("keeps MP3 for callers that do not ask for WAV", async () => {
+    const { d, calls } = deps(() => audio());
+    const fp = loadSpeechKeys("elevenlabs", TEST_ENV)[0]?.fp ?? "";
+    const out = await createSynthesiser(d).speak({ provider: "elevenlabs", keyFp: fp, voiceId: "v1" }, "Hello.");
+    expect(calls[0]?.url).toContain("output_format=mp3_44100_128");
+    expect(out.mime).toBe("audio/mpeg");
   });
 });

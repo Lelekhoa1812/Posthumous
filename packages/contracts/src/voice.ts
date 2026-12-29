@@ -97,6 +97,13 @@ export const PreviewEndedRequestSchema = z.strictObject({
 });
 export type PreviewEndedRequest = z.infer<typeof PreviewEndedRequestSchema>;
 
+/** Accepting the clean minute needs the token that came with playing it. */
+export const AcceptVoiceCutRequestSchema = z.strictObject({
+  replicaId: UuidSchema,
+  token: z.string().min(20).max(2000),
+});
+export type AcceptVoiceCutRequest = z.infer<typeof AcceptVoiceCutRequestSchema>;
+
 export const SampleRefRequestSchema = z.strictObject({ sampleId: UuidSchema });
 export type SampleRefRequest = z.infer<typeof SampleRefRequestSchema>;
 

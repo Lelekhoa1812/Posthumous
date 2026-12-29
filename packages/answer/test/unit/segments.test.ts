@@ -238,3 +238,47 @@ describe("leadFirst and packing", () => {
     expect(ordered[4]?.id).toBe("long-0");
   });
 });
+
+describe("attachSegments with restricted claims", () => {
+  const first = "We planted the lemon tree in spring.";
+  const secret = "I never told Minh I sold the house.";
+  const last = "The garden still smells of rain.";
+  const row = (): [string, SegmentRow] => {
+    const [id, base] = seg("s1", `${first} ${secret} ${last}`);
+    return [id, { ...base, start_ms: 0, end_ms: 9_000 }];
+  };
+
+  it("cuts the restricted sentence out of the reloaded segment and offers no original clip", () => {
+    const { groups } = attachSegments([window("w1", ["s1"])], new Map([row()]), new Map([["s1", [{ quote: secret, start: null, end: null }]]]));
+    const [draft] = groups.flat();
+    expect(draft?.text).toContain(first);
+    expect(draft?.text).toContain(last);
+    expect(draft?.text).not.toContain("sold the house");
+    expect(draft?.startMs).toBeNull();
+    expect(draft?.endMs).toBeNull();
+  });
+
+  it("drops the header and withholds the recording for a restricted segment", () => {
+    const [id, base] = row();
+    const segments = new Map([[id, { ...base, context_header: "Interviewer asked: Did you sell the house?" }]]);
+    const unit = { ...window("w1", ["s1"]), contextHeader: "Interviewer asked: Did you sell the house?" };
+    const [draft] = attachSegments([unit], segments, new Map([["s1", [{ quote: secret, start: null, end: null }]]])).groups.flat();
+    expect(draft?.contextHeader).toBeNull();
+    expect(draft?.audioWithheld).toBe(true);
+  });
+
+  it("hides the segment when a restricted claim has offsets but no quote", () => {
+    const { groups } = attachSegments([window("w1", ["s1"])], new Map([row()]), new Map([["s1", [{ quote: null, start: 0, end: 5 }]]]));
+    expect(groups).toEqual([]);
+  });
+
+  it("hides the segment when the restricted quote cannot be located", () => {
+    const { groups, hiddenSegmentDrops } = attachSegments(
+      [window("w1", ["s1"])],
+      new Map([row()]),
+      new Map([["s1", [{ quote: "Words no longer in the text.", start: null, end: null }]]]),
+    );
+    expect(groups).toEqual([]);
+    expect(hiddenSegmentDrops).toBe(1);
+  });
+});

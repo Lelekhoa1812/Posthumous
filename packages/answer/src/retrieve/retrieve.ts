@@ -12,6 +12,7 @@ import {
   TRIGRAM_THRESHOLD,
 } from "./constants";
 import { expandAliases, textHasPhrase, type ApprovedAlias } from "./aliases";
+import type { RestrictedQuote } from "@posthumous/memory";
 import { attachSegments, leadFirst, type Draft, type SegmentRow } from "./segments";
 import { fold } from "../text";
 import type { PriorTurn } from "../context";
@@ -255,6 +256,8 @@ type Hydration = {
   assets: Map<string, AssetRow>;
   claims: Map<string, PackedClaim>;
   conflicts: Array<[string, string]>;
+  /** Quotes of RESTRICTED claims per segment: their sentences are cut before the text reaches a pack. */
+  restricted: Map<string, RestrictedQuote[]>;
 };
 
 function readKnobs(opts?: RetrieveOptions): Knobs {
@@ -673,7 +676,11 @@ async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promi
       'assets', coalesce((select json_agg(${rowArray("a", HYDRATE_ASSET_COLS)}) from asset_rows a), '[]'::json),
       'claims', coalesce((select json_agg(${rowArray("c", HYDRATE_CLAIM_COLS)}) from claim_rows c), '[]'::json),
       'evidence', coalesce((select json_agg(json_build_array(e.claim_id, e.segment_id)) from evidence e), '[]'::json),
-      'conflicts', coalesce((select json_agg(row_to_json(visible_conflicts)) from visible_conflicts), '[]'::json)
+      'conflicts', coalesce((select json_agg(row_to_json(visible_conflicts)) from visible_conflicts), '[]'::json),
+      'restricted', coalesce((
+        select json_agg(json_build_array(r.segment_id, r.quote, r.quote_char_start, r.quote_char_end))
+        from app.restricted_quotes(${scope.workspaceId}, ${scope.subjectId}, array(select id from segs)) r
+      ), '[]'::json)
     ) as payload
   `.execute(tx);
 
@@ -684,6 +691,7 @@ async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promi
     claims: unknown[][];
     evidence: Array<[string, string]>;
     conflicts: ConflictJson[];
+    restricted?: Array<[string, string | null, number | null, number | null]>;
   }>(result.rows[0]?.payload ?? {});
   const payload = {
     units: objectsFrom<UnitRow>(HYDRATE_UNIT_COLS, raw.units),
@@ -698,6 +706,10 @@ async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promi
   for (const row of payload.units ?? []) units.set(row.id, row);
   const segments = new Map<string, SegmentRow>();
   for (const row of payload.segments ?? []) segments.set(row.id, row);
+  const restricted = new Map<string, RestrictedQuote[]>();
+  for (const [segmentId, quote, start, end] of raw.restricted ?? []) {
+    restricted.set(segmentId, [...(restricted.get(segmentId) ?? []), { quote, start, end }]);
+  }
   const assets = new Map<string, AssetRow>();
   for (const row of payload.assets ?? []) assets.set(row.id, row);
   const claims = new Map<string, PackedClaim>();
@@ -726,7 +738,7 @@ async function loadHydration(tx: Tx, scope: TurnScope, unitIds: string[]): Promi
     evidence.set(row.claim_id, list);
   }
   for (const [id, claim] of claims) claim.segmentIds = [...new Set(evidence.get(id) ?? [])].sort();
-  return { units, segments, assets, claims, conflicts };
+  return { units, segments, assets, claims, conflicts, restricted };
 }
 
 /** Title words too common to name one story. */
@@ -791,6 +803,7 @@ function packEvidence(scope: TurnScope, packed: Draft[], hydration: Hydration): 
       timePrecision: meta.precision,
       startMs: unit.startMs,
       endMs: unit.endMs,
+      ...(unit.audioWithheld ? { audioWithheld: true } : {}),
       score: unit.score,
       ranks: unit.ranks,
     };
@@ -1027,7 +1040,7 @@ async function retrieveOnce(
     return unit ? [unit] : [];
   });
   const withSiblings = insertContradictionSiblings(collapsed, hydration.conflicts, pool);
-  const attached = attachSegments(withSiblings, hydration.segments);
+  const attached = attachSegments(withSiblings, hydration.segments, hydration.restricted);
   trace.hiddenSegmentDrops = attached.hiddenSegmentDrops;
   if (opts?.trace) Object.assign(opts.trace, trace);
   // Diversity counts units, not segments, so one window cannot use up its asset's cap by itself.

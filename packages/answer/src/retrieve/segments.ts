@@ -1,3 +1,4 @@
+import { redactRestricted, type RestrictedQuote } from "@posthumous/memory";
 import type { FusionUnit } from "./fusion";
 
 export type SegmentRow = {
@@ -17,6 +18,7 @@ export type Draft = FusionUnit & {
   segmentVersion: number;
   startMs: number | null;
   endMs: number | null;
+  audioWithheld?: boolean;
 };
 
 export type AttachedUnits = {
@@ -34,8 +36,15 @@ export type AttachedUnits = {
  * Keys: the first draft of a unit keeps the unit id. Later drafts of that unit use their segment id, so
  * every pack entry has a unique `unitId` for citation lookup (verify.ts resolves citations by unitId).
  * A segment already emitted by a higher-ranked unit is skipped. Input order is rank order.
+ *
+ * `restricted` holds the quotes of RESTRICTED claims per segment. Their sentences are cut from the reloaded text,
+ * and such a segment offers no original clip, because the recording still says them.
  */
-export function attachSegments(units: FusionUnit[], segments: Map<string, SegmentRow>): AttachedUnits {
+export function attachSegments(
+  units: FusionUnit[],
+  segments: Map<string, SegmentRow>,
+  restricted: ReadonlyMap<string, readonly RestrictedQuote[]> = new Map(),
+): AttachedUnits {
   const groups: Draft[][] = [];
   const emitted = new Set<string>();
   let hiddenSegmentDrops = 0;
@@ -48,6 +57,12 @@ export function attachSegments(units: FusionUnit[], segments: Map<string, Segmen
         continue;
       }
       if (!segment.native_text || emitted.has(segment.id)) continue;
+      const quotes = restricted.get(segment.id);
+      const safe = quotes ? redactRestricted(segment.native_text, quotes) : null;
+      if (quotes && !safe) {
+        hiddenSegmentDrops += 1;
+        continue;
+      }
       emitted.add(segment.id);
       group.push({
         ...unit,
@@ -55,14 +70,15 @@ export function attachSegments(units: FusionUnit[], segments: Map<string, Segmen
         claimIds: [...unit.claimIds],
         sourceSegmentIds: [...unit.sourceSegmentIds],
         ranks: { ...unit.ranks },
-        text: segment.native_text,
-        contextHeader: segment.context_header ?? unit.contextHeader ?? null,
+        text: safe ? safe.text : segment.native_text,
+        contextHeader: quotes ? null : (segment.context_header ?? unit.contextHeader ?? null),
         assetId: segment.asset_id,
         segmentId: segment.id,
         segmentVersion: Number(segment.version),
         authoredBySubject: segment.authored_by_subject === true,
-        startMs: segment.start_ms == null ? null : Number(segment.start_ms),
-        endMs: segment.end_ms == null ? null : Number(segment.end_ms),
+        startMs: quotes || segment.start_ms == null ? null : Number(segment.start_ms),
+        endMs: quotes || segment.end_ms == null ? null : Number(segment.end_ms),
+        ...(quotes ? { audioWithheld: true } : {}),
       });
     }
     if (group.length > 0) groups.push(group);

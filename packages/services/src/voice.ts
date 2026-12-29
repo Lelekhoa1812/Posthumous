@@ -4,6 +4,7 @@ import {
   ConfirmVoiceTermsRequestSchema,
   CreateVoiceReplicaRequestSchema,
   POSTHUMOUS_TERMS_VERSION,
+  AcceptVoiceCutRequestSchema,
   PreviewEndedRequestSchema,
   PreviewVoiceRequestSchema,
   RecordHeirAttestationRequestSchema,
@@ -23,6 +24,7 @@ import {
   type ConfirmVoiceTermsRequest,
   type CreateVoiceReplicaRequest,
   type HeirAttestationDto,
+  type AcceptVoiceCutRequest,
   type PreviewEndedRequest,
   type PreviewVoiceRequest,
   type RecordHeirAttestationRequest,
@@ -101,6 +103,7 @@ import {
   referenceClean,
   replicaLabelPrefix,
   selectCleanCut,
+  type CleanCut,
   cutRefusal,
   needsSubjectChoice,
   speechCacheDigest,
@@ -144,7 +147,7 @@ import type { ServiceActor, ServiceOpts } from "./types";
 import { guardedByteCache, objectByteCache, readThroughByteCache, type ByteCache } from "./voice-cache";
 import { HEIR_ROLE_SEATS, decideHeirRevoke, listCurrentHeirAttestations, requireCurrentHeirAttestation } from "./voice-heir";
 import { ensureSpeakerVerifier, loadedSpeakerVerifier } from "./voice-speaker";
-import { PLAYBACK_TOKEN_TTL_MS, checkPlaybackToken, signPlaybackToken } from "./voice-token";
+import { PLAYBACK_TOKEN_TTL_MS, checkCutToken, checkPlaybackToken, signCutToken, signPlaybackToken } from "./voice-token";
 import { readCalibratedGainDb } from "./talk-voice-access";
 
 /** 60 s of 24 kHz mono 16-bit is about 2.9 MB; the cap stays under the 4.5 MB function body limit. */
@@ -1530,15 +1533,38 @@ async function productionFishModelProbe(deps: VoiceDeps, input: FishModelProbeIn
 }
 
 /**
- * Rebuilds the reference cut from the accepted samples. It must hash to the cut the replica was built with, or the
- * likeness rule would measure different audio. Returns null when it cannot be rebuilt; activation then keeps the paid default.
+ * Probes the Fish models against a rebuilt cut. The cut must hash to the one the replica was built with, or the
+ * likeness rule would measure different audio: on a mismatch, or no cut, nothing is probed and the result is null,
+ * so activation keeps the default model (ADR 0011). It does not refuse activation.
  */
-async function loadActivationReference(
+export async function selectFishModelForCut(
+  input: {
+    replicaId: string;
+    ref: VoiceRef;
+    languages: readonly ("en" | "vi")[];
+    cut: CleanCut | null;
+    expectedSha: string;
+    env?: Record<string, string | undefined>;
+  },
+  probe: FishModelProbeRunner,
+): Promise<{ model: FishMemorialModel; candidates: FishModelCandidate[] } | null> {
+  const { cut, expectedSha, ...rest } = input;
+  if (!cut || cut.sha256 !== expectedSha) return null;
+  const reference: FishProbeReference = {
+    referenceAudio: trainingReferenceWavs(cut.samples, cut.sampleRate),
+    heldOutAudio: cut.heldOut.map((piece) => encodeWav(piece.samples, piece.sampleRate)),
+    bandLimited: cut.bandLimited,
+    heldOutShort: cut.heldOutMs < heldOutMinMsFor(rest.languages),
+  };
+  return selectFishModelWithProbes({ ...rest, reference }, probe);
+}
+
+/** Rebuilds the reference cut from the accepted samples. Returns null when it cannot be rebuilt. */
+async function loadActivationCut(
   actor: ServiceActor,
   subjectId: string,
-  expectedSha: string,
   languages: readonly string[],
-): Promise<FishProbeReference | null> {
+): Promise<CleanCut | null> {
   const rows = await withActor(actor, (tx) =>
     tx
       .selectFrom("voice_samples")
@@ -1551,14 +1577,7 @@ async function loadActivationReference(
   assertNoTestOverridesInProduction();
   const speaker = runtime.speaker ?? (await ensureSpeakerVerifier());
   if (!speaker) return null;
-  const cut = await selectCleanCut(await cutCandidatesFor(rows), speaker, { heldOutMinMs: heldOutMinMsFor(languages) });
-  if (!cut || cut.sha256 !== expectedSha) return null;
-  return {
-    referenceAudio: trainingReferenceWavs(cut.samples, cut.sampleRate),
-    heldOutAudio: cut.heldOut.map((piece) => encodeWav(piece.samples, piece.sampleRate)),
-    bandLimited: cut.bandLimited,
-    heldOutShort: cut.heldOutMs < heldOutMinMsFor(languages),
-  };
+  return selectCleanCut(await cutCandidatesFor(rows), speaker, { heldOutMinMs: heldOutMinMsFor(languages) });
 }
 
 /**
@@ -1588,11 +1607,12 @@ async function chooseActivationFishModel(
   // Refuse before any paid probe when a deceased person's voice has no heir attestation (ADR 0007 amendment, mission X2).
   await withActor(actor, (tx) => requireCurrentHeirAttestation(tx, replica.subject_id)).catch(rethrowService);
   assertNoTestOverridesInProduction();
-  const reference = await loadActivationReference(actor, replica.subject_id, quality.data.cut.sha256, languages);
-  if (!reference) return null;
+  const cut = await loadActivationCut(actor, replica.subject_id, languages);
   const deps = voiceDeps(actor, replica.workspace_id);
   const probe: FishModelProbeRunner = runtime.fishModelProbe ?? ((probeInput) => productionFishModelProbe(deps, probeInput));
-  const { model, candidates } = await selectFishModelWithProbes({ replicaId, ref, languages, reference }, probe);
+  const selected = await selectFishModelForCut({ replicaId, ref, languages, cut, expectedSha: quality.data.cut.sha256 }, probe);
+  if (!selected) return null;
+  const { model, candidates } = selected;
   const winning = candidates.find((c) => c.model === model);
   const calibratedGainDb =
     typeof winning?.calibratedGainDb === "number" && Number.isFinite(winning.calibratedGainDb)
@@ -1800,9 +1820,9 @@ export async function previewVoice(
   const fish = ref.provider === "fish_audio";
   const cacheSettings = fish
     ? { ...memorialFishPlayback(1, fishModel), format: "wav" as const, normalize: false, sampleRate: null }
-    : { latency: "normal" as const, format: "mp3" as const, normalize: true, speed: 1, sampleRate: 44100, chunkLength: null };
+    : { latency: "normal" as const, format: "wav" as const, normalize: true, speed: 1, sampleRate: 24000, chunkLength: null };
   const digest = speechCacheDigest({ model: `${model}|lufs-16|spoken-1`, replicaId: replica.id, text, settings: cacheSettings });
-  const ext = fish ? "wav" : "mp3";
+  const ext = "wav";
   const objectKey = voiceSpeechCacheObjectKey(replica.workspace_id, replica.subject_id, digest, ext);
   assertNoTestOverridesInProduction();
   // A keeper may preview a suspended voice, never a withdrawn or deleted one.
@@ -1810,20 +1830,21 @@ export async function previewVoice(
     voiceStillStands(actor, replica.subject_id, replica.id, ["APPROVED", "ACTIVE", "SUSPENDED"]),
   );
   try {
-    const stored = await readThroughByteCache(cache, objectKey, fish ? "audio/wav" : "audio/mpeg", async () => {
-      const synth = createSynthesiser(deps);
+    const stored = await readThroughByteCache(cache, objectKey, "audio/wav", async () => {
+      const synth = runtime.synthesiser ?? createSynthesiser(deps);
       const speechChunks = splitSpeechChunks(spokenText(text, validated.language));
       const chunks: Uint8Array[] = [];
       for (const chunk of speechChunks) {
         const out = await synth.speak(ref, chunk.text, {
           language: validated.language,
           audience: "memorial",
-          ...(fish ? { format: "wav" as const, normalize: false, model: fishModel } : {}),
+          format: "wav" as const,
+          ...(fish ? { normalize: false, model: fishModel } : {}),
         });
         chunks.push(out.bytes);
       }
-      if (fish) return renderPlaybackWav(chunks, speechChunks.flatMap((chunk) => (chunk.after ? [chunk.after] : []))).bytes;
-      return concatBytes(chunks);
+      // Both providers are joined and levelled to -16 LUFS here; the provider's own loudness is never played.
+      return renderPlaybackWav(chunks, speechChunks.flatMap((chunk) => (chunk.after ? [chunk.after] : []))).bytes;
     });
     const secret = playbackSecret();
     const playbackToken = secret
@@ -1839,7 +1860,7 @@ export async function previewVoice(
         )
       : undefined;
     // Synthetic audio leaves only with its provenance: the disclosure is written into the container and into headers (ADR 0007).
-    const mime = fish ? "audio/wav" : "audio/mpeg";
+    const mime = "audio/wav";
     const tagged = tagSynthesisedAudio({ bytes: stored.bytes, mime, generator: { provider: ref.provider, model }, generatedAt: new Date() });
     return {
       bytes: tagged.bytes,
@@ -2218,16 +2239,16 @@ async function authoriseVoiceCutKey(
   tx: Tx,
   actor: ServiceActor,
   replicaId: string,
-): Promise<{ replicaId: string; objectKey: string }> {
+): Promise<{ replicaId: string; objectKey: string; sha256: string }> {
   const replica = await loadReplica(tx, replicaId);
   await requireAbac(tx, actor.accountId, replica.subject_id, "provision_replica", abacAudit(actor, "voice.cut_play", "replica", replica.id));
   if (replica.state !== "APPROVED" && replica.state !== "ACTIVE" && replica.state !== "SUSPENDED") {
     throw new ServiceError("conflict", "voice_not_ready");
   }
   const quality = VoiceQualitySchema.safeParse(replica.quality);
-  const key = quality.success ? quality.data.cut?.objectKey : null;
-  if (!key) throw new ServiceError("conflict", "cut_missing");
-  return { replicaId: replica.id, objectKey: key };
+  const cut = quality.success ? quality.data.cut : null;
+  if (!cut?.objectKey) throw new ServiceError("conflict", "cut_missing");
+  return { replicaId: replica.id, objectKey: cut.objectKey, sha256: cut.sha256 };
 }
 
 /**
@@ -2237,11 +2258,15 @@ async function authoriseVoiceCutKey(
 export async function getVoiceCutPlayback(
   actor: ServiceActor,
   input: ReplicaRefRequest,
-): Promise<{ url: string; expiresInSeconds: number; disclosure: "ORIGINAL_RECORDING"; requestId: string }> {
+): Promise<{ url: string; expiresInSeconds: number; disclosure: "ORIGINAL_RECORDING"; acceptToken?: string; requestId: string }> {
   const validated = ReplicaRefRequestSchema.parse(input);
   return runRead(actor, async ({ requestId, tx }) => {
-    const { replicaId } = await authoriseVoiceCutKey(tx, actor, validated.replicaId);
+    const { replicaId, sha256 } = await authoriseVoiceCutKey(tx, actor, validated.replicaId);
+    const secret = playbackSecret();
     return {
+      ...(secret
+        ? { acceptToken: signCutToken({ replicaId, accountId: actor.accountId, cutSha: sha256, exp: Date.now() + PLAYBACK_TOKEN_TTL_MS }, secret) }
+        : {}),
       url: `/api/v1/voice/replicas/${replicaId}/cut?stream=1`,
       expiresInSeconds: 60,
       disclosure: "ORIGINAL_RECORDING" as const,
@@ -2270,10 +2295,10 @@ export async function readVoiceCutAudio(
 /** The keeper heard the clean minute and accepts it. Records who and when. */
 export async function acceptVoiceCut(
   actor: ServiceActor,
-  input: ReplicaRefRequest,
+  input: AcceptVoiceCutRequest,
   opts?: ServiceOpts,
 ): Promise<VoiceReplicaDto & { requestId: string }> {
-  return runMutation(actor, input, ReplicaRefRequestSchema, opts, {
+  return runMutation(actor, input, AcceptVoiceCutRequestSchema, opts, {
     route: "voice.cut_accept",
     auditAction: "voice.cut_accept",
     targetType: "replica",
@@ -2288,6 +2313,14 @@ export async function acceptVoiceCut(
       }
       const quality = VoiceQualitySchema.safeParse(replica.quality);
       if (!quality.success || !quality.data.cut) throw new ServiceError("conflict", "cut_missing");
+      const secret = playbackSecret();
+      if (!secret) throw new ServiceError("conflict", "playback_token");
+      const check = checkCutToken(validated.token, secret, {
+        replicaId: replica.id,
+        accountId: actor.accountId,
+        cutSha: quality.data.cut.sha256,
+      });
+      if (!check.ok) throw new ServiceError("invalid", check.reason);
       const cut = quality.data.cut.acceptedAt
         ? quality.data.cut
         : { ...quality.data.cut, acceptedBy: actor.accountId, acceptedAt: new Date().toISOString() };

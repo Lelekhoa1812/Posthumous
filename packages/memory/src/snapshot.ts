@@ -103,11 +103,14 @@ async function loadApproved(tx: Tx, scope: JobScope, subjectId: string): Promise
     time_from: string | null;
     time_to: string | null;
     segment_id: string;
+    quote: string | null;
+    quote_char_start: number | null;
+    quote_char_end: number | null;
   }>`
     select c.id, c.statement, c.review_state, c.sensitivity, c.assertion_kind, c.audience_id, c.version,
       to_char(c.valid_from, 'YYYY-MM-DD') as time_from,
       to_char(c.valid_to, 'YYYY-MM-DD') as time_to,
-      e.segment_id
+      e.segment_id, e.quote, e.quote_char_start, e.quote_char_end
     from claims c
     join claim_evidence e on e.claim_id = c.id and e.role = 'supports'
     where c.subject_id = ${subjectId}::uuid and c.review_state in ('APPROVED', 'RESTRICTED')
@@ -118,6 +121,10 @@ async function loadApproved(tx: Tx, scope: JobScope, subjectId: string): Promise
     const current = byClaim.get(row.id);
     const support = current?.supportSegmentIds ?? [];
     if (!support.includes(row.segment_id)) support.push(row.segment_id);
+    const evidence = [
+      ...(current?.evidence ?? []),
+      { segmentId: row.segment_id, quote: row.quote, start: row.quote_char_start, end: row.quote_char_end },
+    ];
     const segment = segments.find((item) => item.id === row.segment_id);
     byClaim.set(row.id, {
       id: row.id,
@@ -134,6 +141,7 @@ async function loadApproved(tx: Tx, scope: JobScope, subjectId: string): Promise
       timeTo: row.time_to ?? null,
       version: row.version,
       supportSegmentIds: support,
+      evidence,
     });
   }
   const claims = [...byClaim.values()];
@@ -148,6 +156,10 @@ async function loadApproved(tx: Tx, scope: JobScope, subjectId: string): Promise
       segment.contextHeader ?? "",
     ]),
     claims: claims.map((claim) => [claim.id, claim.reviewState, claim.sensitivity, sha256Hex(claim.statement), [...claim.supportSegmentIds].sort()]),
+    // A restricted quote decides which sentences a window keeps, so a change to it must change the snapshot.
+    restricted: claims
+      .filter((claim) => claim.reviewState === "RESTRICTED")
+      .flatMap((claim) => (claim.evidence ?? []).map((item) => [claim.id, item.segmentId, sha256Hex(item.quote ?? ""), item.start, item.end])),
   });
   return { workspaceId: subject.workspace_id, segments, claims, fingerprint };
 }

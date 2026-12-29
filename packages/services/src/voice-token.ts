@@ -80,3 +80,47 @@ export function checkPlaybackToken(
   if (TONE_IDS.has(claims.previewId) && claims.language !== "vi") return { ok: false, reason: "playback_mismatch" };
   return { ok: true };
 }
+
+/** Claims of the token handed out when the clean minute is played: who heard which bytes of which voice. */
+export interface CutTokenClaims {
+  replicaId: string;
+  accountId: string;
+  cutSha: string;
+  exp: number;
+}
+
+/** The prefix keeps a preview token and a clean-cut token from ever standing in for each other. */
+function cutMac(body: string, secret: string): Buffer {
+  return createHmac("sha256", secret).update(`cut.v1.${body}`).digest();
+}
+
+export function signCutToken(claims: CutTokenClaims, secret: string): string {
+  const body = encode(Buffer.from(JSON.stringify(claims)));
+  return `${body}.${encode(cutMac(body, secret))}`;
+}
+
+/** Confirm an accept: the token must come from hearing this cut, by this account, within the time limit. */
+export function checkCutToken(
+  token: string,
+  secret: string,
+  expected: { replicaId: string; accountId: string; cutSha: string },
+  now = Date.now(),
+): PlaybackTokenCheck {
+  const [body, mac, extra] = token.split(".");
+  if (!body || !mac || extra !== undefined) return { ok: false, reason: "playback_token" };
+  const want = cutMac(body, secret);
+  const got = Buffer.from(mac, "base64url");
+  if (got.length !== want.length || !timingSafeEqual(got, want)) return { ok: false, reason: "playback_token" };
+  let claims: Partial<CutTokenClaims>;
+  try {
+    claims = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Partial<CutTokenClaims>;
+  } catch {
+    return { ok: false, reason: "playback_token" };
+  }
+  if (typeof claims?.exp !== "number" || !Number.isFinite(claims.exp)) return { ok: false, reason: "playback_token" };
+  if (claims.exp <= now) return { ok: false, reason: "playback_expired" };
+  if (claims.replicaId !== expected.replicaId || claims.accountId !== expected.accountId || claims.cutSha !== expected.cutSha) {
+    return { ok: false, reason: "playback_mismatch" };
+  }
+  return { ok: true };
+}

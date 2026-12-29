@@ -147,7 +147,8 @@ describe.skipIf(!runIntegration)("voice services against live providers (test br
     expect(preview.bytes.byteLength).toBeGreaterThan(2000);
     expect(preview.mime).toBe("audio/wav");
 
-    const accepted = await services.acceptVoiceCut({ accountId: owner }, { replicaId: replica.id });
+    const heard = await services.getVoiceCutPlayback({ accountId: owner }, { replicaId: replica.id });
+    const accepted = await services.acceptVoiceCut({ accountId: owner }, { replicaId: replica.id, token: heard.acceptToken ?? "" });
     expect(accepted.quality?.cut?.acceptedBy).toBe(owner);
 
     await expect(services.activateVoice({ accountId: owner }, { replicaId: replica.id })).rejects.toMatchObject({

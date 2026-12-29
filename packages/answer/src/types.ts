@@ -74,6 +74,8 @@ export type EvidenceUnit = {
   timePrecision: DatePrecision;
   startMs: number | null;
   endMs: number | null;
+  /** The recording says restricted words, so no original audio is offered for this unit. */
+  audioWithheld?: boolean;
   score: number;
   ranks: { fts?: number; trigram?: number; vector?: number };
   /** Subject-authored language of this unit, when the keeper or the text span records one. */

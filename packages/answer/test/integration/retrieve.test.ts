@@ -398,6 +398,10 @@ describe("authorized hybrid retrieval", () => {
 
       const at2k = await sampleCandidate(scope, embedding, query);
       await addScaleUnits(fx, corpus.snapshotId, 8_000);
+      // The bulk insert leaves planner statistics stale until autovacuum catches up; measure the settled plan.
+      await withOwner(async (tx) => {
+        await sql`analyze retrieval_units, unit_embeddings`.execute(tx);
+      });
 
       const large = { candidates: { fts: [] as string[], trigram: [] as string[], vector: [] as string[] }, hiddenSegmentDrops: 0, vectorMode: "skipped" as const, authorizedUnitCount: 0 };
       const largeTimings: RetrievalTimings = { statements: [] };
@@ -563,6 +567,36 @@ describe("authorized hybrid retrieval", () => {
       expect(rightIds).toContain(made.unitIds[0]);
       expect(rightIds).toContain(made.unitIds[1]);
       expect(JSON.stringify(right)).not.toContain(hidden);
+    } finally {
+      await deleteGrounding(made);
+    }
+  }, 120_000);
+
+  it("cuts a restricted claim's sentence from the reloaded segment a listener retrieves", async () => {
+    const kept = `teapot-kept-${fx.marker}`;
+    const secret = `I sold the house secretly ${fx.marker}.`;
+    const text = `The ${kept} stayed on the shelf. ${secret} The garden smells of rain.`;
+    const made = await seedGrounding(fx, { units: [{ text, audience: "family" }] });
+    try {
+      await withOwner(async (tx) => {
+        const entityId = (await tx.insertInto("person_entities").values({
+          workspace_id: fx.workspaceId, subject_id: fx.subjectId, label: "Restricted subject", audience_id: fx.familyAudienceId,
+        }).returning("id").executeTakeFirstOrThrow()).id;
+        made.entityIds.push(entityId);
+        const claimId = (await tx.insertInto("claims").values({
+          workspace_id: fx.workspaceId, subject_id: fx.subjectId, subject_entity_id: entityId, predicate: "sold",
+          object_json: { type: "literal", value: "house" }, assertion_kind: "SUBJECT_DIRECT", statement: "Sold the house.",
+          audience_id: fx.familyAudienceId, review_state: "RESTRICTED", sensitivity: "NORMAL",
+        }).returning("id").executeTakeFirstOrThrow()).id;
+        made.claimIds.push(claimId);
+        await tx.insertInto("claim_evidence").values({
+          workspace_id: fx.workspaceId, claim_id: claimId, segment_id: made.segmentIds[0]!, role: "supports", quote: secret,
+        }).execute();
+      });
+      const pack = await withActor({ accountId: fx.viewerId }, (tx) => retrieve(tx, scopeOf(fx), ask(kept), null));
+      expect(pack.units.map((unit) => unit.unitId)).toContain(made.unitIds[0]);
+      expect(JSON.stringify(pack)).toContain(kept);
+      expect(JSON.stringify(pack)).not.toContain("sold the house secretly");
     } finally {
       await deleteGrounding(made);
     }
@@ -898,6 +932,9 @@ function planMs(plan: string, label: string): number {
   return Number(value);
 }
 
+const SAMPLE_WARMUPS = 3;
+const SAMPLE_MEASURED = 30;
+
 async function sampleCandidate(
   scope: TurnScope,
   embedding: number[],
@@ -907,9 +944,10 @@ async function sampleCandidate(
   const execution: number[] = [];
   let sample = "";
   await withActor({ accountId: scope.accountId }, async (tx) => {
-    for (let i = 0; i < 9; i += 1) {
+    // Every sample after the warm-ups counts. With 30 of them the p95 is not just the single slowest call.
+    for (let i = 0; i < SAMPLE_WARMUPS + SAMPLE_MEASURED; i += 1) {
       const plan = await analyzeCandidate(tx, scope, query, embedding);
-      if (i === 0) continue;
+      if (i < SAMPLE_WARMUPS) continue;
       sample = plan;
       planning.push(planMs(plan, "Planning Time"));
       execution.push(planMs(plan, "Execution Time"));

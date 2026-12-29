@@ -206,4 +206,75 @@ describe("snapshot compile and integrity", () => {
     expect(seenInputs[1]).toBe(`${explorerPrompt}\nOh I was very happy. Very pleased.`);
     expect(windows[0]?.text).toBe("When are we going to catch up?");
   });
+
+  it("cuts a restricted claim's sentence out of the rebuilt window and keeps the rest", () => {
+    const first = "We planted the lemon tree in spring.";
+    const secret = "I never told Minh I sold the house.";
+    const last = "The garden still smells of rain.";
+    const text = `${first} ${secret} ${last}`;
+    const start = text.indexOf(secret);
+    const input = {
+      segments: [segment({ id: "s0", seq: 0, nativeText: text })],
+      claims: [
+        claim({
+          id: "c-hidden",
+          reviewState: "RESTRICTED",
+          statement: "The subject sold the house without telling Minh.",
+          evidence: [{ segmentId: "s0", quote: secret, start, end: start + secret.length }],
+        }),
+      ],
+    };
+    const window = compileRetrievalUnits(input).find((unit) => unit.unitKind === "SEGMENT_WINDOW");
+    expect(window?.text).toContain(first);
+    expect(window?.text).toContain(last);
+    expect(window?.text).not.toContain("sold the house");
+    expect(window?.sensitivity).toBe("NORMAL");
+  });
+
+  it("hides the whole segment when the restricted quote cannot be located", () => {
+    const units = compileRetrievalUnits({
+      segments: [segment({ id: "s0", seq: 0, nativeText: "The text was edited after extraction." })],
+      claims: [
+        claim({
+          id: "c-hidden",
+          reviewState: "RESTRICTED",
+          evidence: [{ segmentId: "s0", quote: "Words that are no longer there.", start: 0, end: 10 }],
+        }),
+        claim({ id: "c-ok" }),
+      ],
+    });
+    expect(units).toEqual([]);
+  });
+
+  it("hides the whole segment when a restricted claim has no evidence quote at all", () => {
+    const units = compileRetrievalUnits({
+      segments: [segment({ id: "s0", seq: 0 })],
+      claims: [claim({ id: "c-hidden", reviewState: "RESTRICTED" })],
+    });
+    expect(units).toEqual([]);
+  });
+
+  it("drops the context header of a segment it had to cut", () => {
+    const secret = "I never told Minh I sold the house.";
+    const window = compileRetrievalUnits({
+      segments: [segment({ id: "s0", seq: 0, nativeText: `We planted a tree. ${secret}`, contextHeader: "Interviewer asked: Did you sell the house?" })],
+      claims: [claim({ id: "c-hidden", reviewState: "RESTRICTED", evidence: [{ segmentId: "s0", quote: secret, start: null, end: null }] })],
+    }).find((unit) => unit.unitKind === "SEGMENT_WINDOW");
+    expect(window?.contextHeader).toBeNull();
+  });
+
+  it("drops an approved claim unit that quotes the cut sentence", () => {
+    const first = "We planted the lemon tree in spring.";
+    const secret = "I never told Minh I sold the house.";
+    const text = `${first} ${secret}`;
+    const units = compileRetrievalUnits({
+      segments: [segment({ id: "s0", seq: 0, nativeText: text })],
+      claims: [
+        claim({ id: "c-hidden", reviewState: "RESTRICTED", evidence: [{ segmentId: "s0", quote: secret, start: null, end: null }] }),
+        claim({ id: "c-same", statement: "The subject sold the house.", evidence: [{ segmentId: "s0", quote: "I sold the house", start: null, end: null }] }),
+        claim({ id: "c-other", statement: "The subject planted a lemon tree.", evidence: [{ segmentId: "s0", quote: first, start: null, end: null }] }),
+      ],
+    });
+    expect(units.flatMap((unit) => unit.claimIds)).toEqual(["c-other"]);
+  });
 });

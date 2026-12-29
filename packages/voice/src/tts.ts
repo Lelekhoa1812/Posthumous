@@ -124,6 +124,7 @@ export function createSynthesiser(deps: VoiceDeps): Synthesiser {
                   ...(speed ? { speed } : {}),
                   ...(opts.previousText ? { previousText: opts.previousText } : {}),
                   ...(opts.pronunciationDictionaries ? { pronunciationDictionaries: opts.pronunciationDictionaries } : {}),
+                  ...(opts.format === "wav" ? { format: "wav" as const } : {}),
                 },
                 deps.fetchImpl,
               ),

@@ -109,6 +109,7 @@ function archiveUnit(question: string, pack: EvidencePack): EvidenceUnit | null 
   if (days.length === 0) return null;
   return (
     pack.units.find((unit) => {
+      if (unit.audioWithheld) return false;
       const blob = fold(`${unit.text}\n${unit.sourceDateText ?? ""}\n${unit.timeFrom ?? ""}`);
       return days.some((day) => blob.includes(day.iso) || (day.spoken != null && blob.includes(fold(day.spoken))));
     }) ?? null

@@ -12,6 +12,7 @@ import { encodeWav, normaliseLoudness, parseWav, speechSegments, splitSpeechChun
 import { requireAbac } from "./abac-context";
 import { ServiceError } from "./errors";
 import { mapPgError } from "./pg-errors";
+import { audioBlocked, restrictedAudioRanges } from "./restricted-audio";
 import { getTalkGate, loadSession } from "./talk";
 import { activeFishVoice } from "./talk-voice-access";
 import { matchSpeech, parseStoredSpeech } from "./talk-view";
@@ -154,14 +155,20 @@ async function prepareTalkLineSpeech(actor: ServiceActor, input: unknown) {
   if (gate.state === "unpublished") throw new ServiceError("forbidden", "talk_unpublished");
   if (gate.state !== "open") throw new ServiceError("forbidden", "talk_closed");
 
-  const turn = await withActor(actor, (tx) =>
-    tx
+  const turn = await withActor(actor, async (tx) => {
+    // A restriction bumps the subject epoch: an answer written before it must not be voiced again.
+    const pinned = await tx.selectFrom("sessions").select(["policy_epoch"]).where("id", "=", session.id).executeTakeFirst();
+    const subject = await tx.selectFrom("subjects").select(["policy_epoch"]).where("id", "=", session.subject_id).executeTakeFirst();
+    if (!pinned || !subject || Number(subject.policy_epoch) !== Number(pinned.policy_epoch)) {
+      throw new ServiceError("forbidden", "access_revoked");
+    }
+    return tx
       .selectFrom("turns")
       .select(["state", "output_envelope", "speech"])
       .where("id", "=", request.turnId)
       .where("session_id", "=", session.id)
-      .executeTakeFirst(),
-  ).catch(rethrow);
+      .executeTakeFirst();
+  }).catch(rethrow);
   if (!turn || turn.state !== "COMMITTED") throw new ServiceError("not_found", "turn_unknown");
   const committed = committedUtterances(turn.output_envelope);
   if (!committed || committed.turnId !== request.turnId) throw new ServiceError("not_found", "turn_unknown");
@@ -556,7 +563,11 @@ export async function readTalkOriginalClip(
     const contentType = safeOriginalAudioMime(blob.sniffed_mime ?? blob.mime, asset.kind);
     if (!contentType) throw new ServiceError("not_found", "original_clip_unavailable");
 
+    const restricted = await restrictedAudioRanges(tx, asset.workspace_id, session.subject_id, asset.id);
+    if (audioBlocked(restricted, clip.startMs, clip.endMs)) throw new ServiceError("not_found", "original_clip_unavailable");
+
     return {
+      restricted: restricted.length > 0,
       subjectId: session.subject_id,
       objectKey: blob.object_key,
       contentType,
@@ -584,6 +595,8 @@ export async function readTalkOriginalClip(
           slice = samples.subarray(startSample, endSample);
         }
       }
+      // Times outside the file leave it untrimmed: never serve that when parts of it are restricted.
+      if (auth.restricted && slice === samples) throw new ServiceError("not_found", "original_clip_unavailable");
       const normalised = normaliseLoudness(slice, sampleRate);
       // Plain RIFF/WAVE without LIST/INFO AI tags (ADR 0007 Rule 1: original recording, never AI-labelled).
       return {
@@ -594,6 +607,8 @@ export async function readTalkOriginalClip(
     }
   }
 
+  // The recording could not be trimmed, so the whole file would play, restricted words and all.
+  if (auth.restricted) throw new ServiceError("not_found", "original_clip_unavailable");
   return {
     bytes: rawBytes,
     contentType: auth.contentType,

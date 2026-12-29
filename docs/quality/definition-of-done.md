@@ -104,7 +104,7 @@ ADR 0011 §5 makes VO-1 to VO-4 activation blockers in the product, not only rel
 | UX-7 | Retire the twin (ADR 0010 §4): guided steps; streams stop | ≤ 6 steps; 100% stop within 60 s | integration test | A |
 | UX-8 | Unknown question gets a kind, honest abstain | ≥ 90% "appropriate" | 30 prompts, grief counsellor | C |
 
-## Status on 2026-12-01
+## Status on 2026-12-01 (historical; see the 2026-12-29 block below)
 
 - Harness: `pnpm eval` computes the metrics, intervals and gates. The live adapter is not wired yet, so every B gate reads `not_measured`, which is a fail.
 - MR-8: **fail**. Local p50 is 4,349 ms. The cause is network round trips from Australia to us-east-2. The fix is in progress.
@@ -112,3 +112,17 @@ ADR 0011 §5 makes VO-1 to VO-4 activation blockers in the product, not only rel
 - SP-7: partial. The garden letter produced no instruction-following claim (3 letters). The full A7–A8 answer suite is not built.
 - VO-1 to VO-4: not measured in the product. The voice bench measures VO-1 offline.
 - UX-5: the landing and auth pages have an accessibility fix waiting to be committed.
+
+## Status on 2026-12-29 (review; no gate re-run)
+
+This block records what the repo and the handover files show on 2026-12-29. No gate was re-measured for it. The 2026-12-01 block above is kept for history and is superseded where the points below differ.
+
+- Release: no gate can pass for production now. Live answers HTTP 402 `DEPLOYMENT_DISABLED` on every path (`handoff.md`), so there is nothing to run the live gates against.
+- Answer quality: no valid no-regression pair exists. The pair60 candidate (`2047de0`) measured coverage 100/128, unsupported 3/144, abstention 82/82 and recall 127/128, but both live baselines are invalid (`handoff.md` section 2). AG-1 to AG-4 are not claimed as passing.
+- MR-8: the 2026-12-01 fail is not re-measured. The 2026-12-06 record in `BUILD_STATE.md` (0041) is a 10k-unit CI check, not the MR-8 gate (100 turns, 50,000 segments, in region). The 10k p95 check is flaky (`takeover.md` A2).
+- MR-9: pass on the memory pipeline tests as of 2026-12-01; not re-run.
+- SP-7: partial as of 2026-12-01; not re-checked.
+- VO-1 to VO-9: no measurement is recorded here. The voice likeness gate (B06f) is IN_PROGRESS in `BUILD_STATE.md`.
+- UX-5: `docs/ops/release-readiness.md` (2026-12-07) records the axe audit as 19/19 PASS in CI; not re-run.
+
+Result: no B-tier gate is shown as passing on 2026-12-29. Any release claim needs a fresh run against a live, non-402 environment.

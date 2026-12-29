@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryKeyStateStore } from "@posthumous/voice";
-import { checkPlaybackToken } from "../../src/voice-token";
+import { MemoryKeyStateStore, encodeWav, measureLoudness, parseWav } from "@posthumous/voice";
+import { checkPlaybackToken, signCutToken } from "../../src/voice-token";
 
 /**
  * Named mocks for Wave 16A security, durability & invariant unit tests (AGENTS.md Invariant 8).
  * Real production code runs for `buildAbacBundle`, `requireAbac`, `buildSubjectExportArchive`,
  * `removeFromMemorial`, `stopTalk`, `revokeInvitation`, `deleteVoiceSample`, `recordDecision`,
  * `openCase`, `recordConsentEvent`, `revokeMembership`, `transitionSubject`, `getVoiceCutPlayback`,
- * `readVoiceCutAudio`, `previewVoice`, `recordPreviewEnded`, and `configureVoiceRuntimeForTests`.
+ * `readVoiceCutAudio`, `acceptVoiceCut`, `previewVoice`, `recordPreviewEnded`, and `configureVoiceRuntimeForTests`.
  */
 
 const WS = "00000000-0000-4000-8000-0000000016a1";
@@ -475,6 +475,15 @@ function createMockTx(accountId: string | null) {
             };
             return { ...state.authorityCase };
           }
+          if (table === "replicas") {
+            const stamp = new Date("2026-12-06T00:00:00.000Z");
+            return {
+              id: REPLICA_ID, subject_id: SUBJECT_A, workspace_id: WS, state: state.replicaState, display_name: "Voice",
+              language: "en", languages: ["en"], provider_id: "fish_audio", failure_code: null, consent_version: 1,
+              fish_model: null, opaque_provider_ref: state.replicaProviderRef, created_at: stamp, updated_at: stamp,
+              quality: patch.quality,
+            };
+          }
           return patch;
         },
         execute: async () => {
@@ -586,6 +595,7 @@ const { recordConsentEvent } = await import("../../src/consent");
 const { revokeMembership } = await import("../../src/memberships");
 const { transitionSubject } = await import("../../src/subjects");
 const {
+  acceptVoiceCut,
   configureVoiceRuntimeForTests,
   deleteVoiceSample,
   getVoiceCutPlayback,
@@ -905,5 +915,74 @@ describe("withdrawn voice: no playback and no cached copies", () => {
     state.heirAttestations = [{ id: "a1", attested_by: VIEWER_ACCOUNT, revoked_at: null }];
     await revokeHeirAttestation({ accountId: OWNER_ACCOUNT }, { subjectId: SUBJECT_A, reason: "other_heir_objects" });
     expect(state.storageCalls.filter((c) => c.op === "delete").map((c) => c.key)).toEqual([mine]);
+  });
+});
+
+describe("A1: accepting the clean minute needs the token from hearing it", () => {
+  const SECRET = "cut-token-secret-for-unit-test-only-0123456789";
+  const CUT_SHA = "b".repeat(64);
+  const accept = (token: string) => acceptVoiceCut({ accountId: OWNER_ACCOUNT }, { replicaId: REPLICA_ID, token });
+  const signed = (over: Partial<{ replicaId: string; accountId: string; cutSha: string; exp: number }> = {}) =>
+    signCutToken({ replicaId: REPLICA_ID, accountId: OWNER_ACCOUNT, cutSha: CUT_SHA, exp: Date.now() + 60_000, ...over }, SECRET);
+
+  it("hands out a token with the playback address and accepts it back", async () => {
+    configureVoiceRuntimeForTests({ playbackSecret: SECRET });
+    const meta = await getVoiceCutPlayback({ accountId: OWNER_ACCOUNT }, { replicaId: REPLICA_ID });
+    expect(meta.acceptToken).toBeTruthy();
+    await expect(accept(meta.acceptToken!)).resolves.toMatchObject({ requestId: expect.any(String) });
+  });
+
+  it("refuses a missing, forged, foreign, stale or expired token", async () => {
+    configureVoiceRuntimeForTests({ playbackSecret: SECRET });
+    await expect(acceptVoiceCut({ accountId: OWNER_ACCOUNT }, { replicaId: REPLICA_ID } as never)).rejects.toThrow();
+    await expect(accept("x".repeat(40))).rejects.toMatchObject({ message: "playback_token" });
+    await expect(accept(signed({ accountId: VIEWER_ACCOUNT }))).rejects.toMatchObject({ message: "playback_mismatch" });
+    await expect(accept(signed({ replicaId: SAMPLE_ID }))).rejects.toMatchObject({ message: "playback_mismatch" });
+    await expect(accept(signed({ cutSha: "c".repeat(64) }))).rejects.toMatchObject({ message: "playback_mismatch" });
+    await expect(accept(signed({ exp: Date.now() - 1 }))).rejects.toMatchObject({ message: "playback_expired" });
+  });
+
+  it("refuses every accept when no signing secret is configured", async () => {
+    vi.stubEnv("VOICE_PLAYBACK_TOKEN_SECRET", "");
+    vi.stubEnv("NEON_AUTH_COOKIE_SECRET", "");
+    const meta = await getVoiceCutPlayback({ accountId: OWNER_ACCOUNT }, { replicaId: REPLICA_ID });
+    expect(meta.acceptToken).toBeUndefined();
+    await expect(accept(signed())).rejects.toMatchObject({ message: "playback_token" });
+  });
+});
+
+describe("A5: ElevenLabs preview lines are levelled like Fish ones", () => {
+  it("returns a WAV at -16 LUFS under a new cache key, still labelled AI", async () => {
+    state.replicaProviderRef = "elevenlabs:0123456789ab:voice-eleven-1";
+    const written: string[] = [];
+    const quiet = Float32Array.from({ length: 48_000 }, (_, i) => 0.01 * Math.sin((2 * Math.PI * 440 * i) / 24_000));
+    const asked: Array<{ format?: string }> = [];
+    configureVoiceRuntimeForTests({
+      state: new MemoryKeyStateStore(),
+      env: { NEON_AUTH_COOKIE_SECRET: "cookie-secret-for-unit-test-only-0123456789" },
+      previewCache: { read: async () => null, write: async (key) => void written.push(key) },
+      // Named synthesiser double: a quiet tone, never a paid call.
+      synthesiser: {
+        async speak(_ref: unknown, _text: string, opts?: { format?: string }) {
+          asked.push({ format: opts?.format });
+          return { bytes: encodeWav(quiet, 24_000), mime: "audio/wav" };
+        },
+      } as never,
+    });
+
+    const preview = await previewVoice({ accountId: OWNER_ACCOUNT }, { replicaId: REPLICA_ID, previewId: "greeting", language: "en" });
+
+    expect(asked.every((call) => call.format === "wav")).toBe(true);
+    expect(preview.mime).toBe("audio/wav");
+    expect(preview.aiLabel).toBe(true);
+    expect(written).toHaveLength(1);
+    expect(written[0]!.endsWith(".wav")).toBe(true);
+    const parsed = parseWav(preview.bytes);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const reading = measureLoudness(parsed.wav.samples, parsed.wav.sampleRate);
+    expect(reading.integratedLufs).toBeGreaterThan(-17);
+    expect(reading.integratedLufs).toBeLessThan(-15);
+    expect(reading.truePeakDbtp).toBeLessThanOrEqual(-1);
   });
 });

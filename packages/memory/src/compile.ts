@@ -1,5 +1,6 @@
 import type { PassageEmbedder } from "./embedder";
 import type { CompiledUnit } from "./types";
+import { quoteTouchesCut, redactRestricted, type Redaction, type RestrictedQuote } from "./redact";
 import { estimateTokens, SEGMENT_MAX_TOKENS, TRANSCRIPT_MAX_TOKENS } from "./segment";
 import { maxSensitivity, sha256NfcHex } from "./scope";
 
@@ -40,6 +41,8 @@ export type CompileClaim = {
   timeTo: string | null;
   version: number;
   supportSegmentIds: string[];
+  /** Quotes that place this claim inside its supporting segments. Needed to cut a restricted claim's words. */
+  evidence?: ReadonlyArray<RestrictedQuote & { segmentId: string }>;
 };
 
 export type CompiledRetrievalUnit = CompiledUnit & {
@@ -100,9 +103,46 @@ function sensitivityOf(segment: CompileSegment, claims: readonly CompileClaim[])
   return maxSensitivity([segment.sensitivity ?? "NORMAL", ...linked.map((claim) => claim.sensitivity)]);
 }
 
+/**
+ * A restricted claim hides its sentence, not only its own unit. A segment that cannot be stripped safely is left
+ * out whole. Segments with no restricted claim are returned untouched, and so is the text of a segment whose own
+ * sensitivity already keeps its window from listeners. `cuts` covers both, so claim units are filtered either way.
+ */
+function withoutRestrictedText(
+  segments: readonly CompileSegment[],
+  claims: readonly CompileClaim[],
+): { segments: CompileSegment[]; cuts: Map<string, { original: string; cut: Redaction["cut"] }> } {
+  const restricted = new Map<string, RestrictedQuote[]>();
+  for (const claim of claims) {
+    if (claim.reviewState !== "RESTRICTED") continue;
+    for (const segmentId of claim.supportSegmentIds) {
+      const quotes = (claim.evidence ?? []).filter((item) => item.segmentId === segmentId);
+      const list = restricted.get(segmentId) ?? [];
+      list.push(...(quotes.length > 0 ? quotes : [{ quote: null, start: null, end: null }]));
+      restricted.set(segmentId, list);
+    }
+  }
+  const cuts = new Map<string, { original: string; cut: Redaction["cut"] }>();
+  const out: CompileSegment[] = [];
+  for (const segment of segments) {
+    const quotes = restricted.get(segment.id);
+    if (!quotes) {
+      out.push(segment);
+      continue;
+    }
+    const safe = redactRestricted(segment.nativeText, quotes);
+    cuts.set(segment.id, { original: segment.nativeText, cut: safe?.cut ?? [[0, segment.nativeText.length]] });
+    // The header can repeat what the sentence said (an interviewer's question), so a cut segment keeps none.
+    if (sensitivityOf(segment, claims) !== "NORMAL") out.push({ ...segment, contextHeader: null });
+    else if (safe) out.push({ ...segment, nativeText: safe.text, contextHeader: null });
+  }
+  return { segments: out, cuts };
+}
+
 /** Approved segments become windows under the token cap. Approved claims become their own units. */
 export function compileRetrievalUnits(input: { segments: readonly CompileSegment[]; claims: readonly CompileClaim[] }): CompiledRetrievalUnit[] {
-  const segments = [...input.segments].sort((a, b) => a.assetId.localeCompare(b.assetId) || a.seq - b.seq);
+  const sorted = [...input.segments].sort((a, b) => a.assetId.localeCompare(b.assetId) || a.seq - b.seq);
+  const { segments, cuts } = withoutRestrictedText(sorted, input.claims);
   const units: CompiledRetrievalUnit[] = [];
   let batch: CompileSegment[] = [];
   const flush = () => {
@@ -146,7 +186,14 @@ export function compileRetrievalUnits(input: { segments: readonly CompileSegment
   flush();
   for (const claim of input.claims) {
     if (claim.reviewState !== "APPROVED") continue;
-    const support = claim.supportSegmentIds.filter((id) => segments.some((segment) => segment.id === id && segment.reviewState === "APPROVED"));
+    const support = claim.supportSegmentIds.filter((id) => {
+      if (!segments.some((segment) => segment.id === id && segment.reviewState === "APPROVED")) return false;
+      const removed = cuts.get(id);
+      if (!removed) return true;
+      // The statement restates its quote: a claim drawn from cut words would bring them back.
+      const quotes = (claim.evidence ?? []).filter((item) => item.segmentId === id);
+      return quotes.length > 0 && !quotes.some((item) => quoteTouchesCut(removed.original, item.quote, removed.cut));
+    });
     if (support.length === 0) continue;
     const supportSegments = support
       .map((id) => segments.find((segment) => segment.id === id))

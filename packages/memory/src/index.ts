@@ -4,6 +4,7 @@ export { MemoryError } from "./errors";
 export { segmentText, estimateTokens, SEGMENT_MAX_TOKENS, SEGMENT_MIN_TOKENS } from "./segment";
 export { assertStoryText, normaliseStatement } from "./text";
 export { locateQuote, instructionRejection } from "./quotes";
+export { redactRestricted, quoteTouchesCut, type RestrictedQuote, type Redaction } from "./redact";
 export { assertionKindFor, resolveDates, validateClaimCandidate } from "./validate";
 export { planClaimEdges } from "./edges";
 export { compileRetrievalUnits, checkSnapshotIntegrity } from "./compile";

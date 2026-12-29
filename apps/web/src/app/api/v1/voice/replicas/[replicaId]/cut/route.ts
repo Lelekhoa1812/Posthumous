@@ -1,6 +1,6 @@
 import { acceptVoiceCut, getVoiceCutPlayback, readVoiceCutAudio } from "@posthumous/services";
 import { NextResponse } from "next/server";
-import { handle, idempotencyKey, json } from "@/lib/api";
+import { handle, idempotencyKey, json, readJson } from "@/lib/api";
 
 type ParsedByteRange =
   | { kind: "none" }
@@ -80,10 +80,12 @@ export async function GET(request: Request, ctx: RouteContext<"/api/v1/voice/rep
   });
 }
 
-/** The keeper accepts the clean minute. */
+/** The keeper accepts the clean minute, with the token that came back when it was played. */
 export async function POST(request: Request, ctx: RouteContext<"/api/v1/voice/replicas/[replicaId]/cut">) {
   const { replicaId } = await ctx.params;
-  return handle(request, async (actor) =>
-    json(await acceptVoiceCut(actor, { replicaId }, { idempotencyKey: idempotencyKey(request) })),
-  );
+  return handle(request, async (actor) => {
+    const body = (await readJson(request)) as { token?: unknown } | null;
+    const token = typeof body?.token === "string" ? body.token : "";
+    return json(await acceptVoiceCut(actor, { replicaId, token }, { idempotencyKey: idempotencyKey(request) }));
+  });
 }

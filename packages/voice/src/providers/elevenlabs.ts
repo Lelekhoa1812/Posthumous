@@ -110,6 +110,32 @@ export interface ElevenTtsOptions {
   speed?: number;
   pronunciationDictionaries?: readonly { id: string; versionId: string }[];
   previousText?: string;
+  /** `wav` asks for 24 kHz PCM (available on every tier) and returns it with a WAV header, so it can be levelled. */
+  format?: "mp3" | "wav";
+}
+
+const PCM_SAMPLE_RATE = 24_000;
+
+/** Raw signed 16-bit little-endian mono PCM with a 44-byte WAV header in front. */
+function pcmToWav(pcm: Uint8Array, sampleRate: number): Uint8Array {
+  const wav = new Uint8Array(44 + pcm.byteLength);
+  const view = new DataView(wav.buffer);
+  const tag = (offset: number, text: string) => wav.set([...text].map((ch) => ch.charCodeAt(0)), offset);
+  tag(0, "RIFF");
+  view.setUint32(4, 36 + pcm.byteLength, true);
+  tag(8, "WAVE");
+  tag(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  tag(36, "data");
+  view.setUint32(40, pcm.byteLength, true);
+  wav.set(pcm, 44);
+  return wav;
 }
 
 export async function elevenTts(
@@ -138,18 +164,21 @@ export async function elevenTts(
       .slice(0, 3)
       .map((d) => ({ pronunciation_dictionary_id: d.id, version_id: d.versionId }));
   }
+  const wav = opts.format === "wav";
   const { response, requestId } = await speechCall({
     key,
-    path: `/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
+    path: `/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${wav ? `pcm_${PCM_SAMPLE_RATE}` : "mp3_44100_128"}`,
     method: "POST",
-    headers: { "content-type": "application/json", accept: "audio/mpeg" },
+    headers: { "content-type": "application/json", accept: wav ? "audio/pcm" : "audio/mpeg" },
     body: JSON.stringify(body),
     timeoutMs: TTS_TIMEOUT_MS,
     fetchImpl,
   });
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.length < 64) throw new VoiceError("schema", "synthesis returned no audio");
-  return { value: { bytes, mime: "audio/mpeg" }, requestId };
+  if (!wav) return { value: { bytes, mime: "audio/mpeg" }, requestId };
+  if (bytes.length % 2 !== 0) throw new VoiceError("schema", "synthesis returned a broken PCM sample");
+  return { value: { bytes: pcmToWav(bytes, PCM_SAMPLE_RATE), mime: "audio/wav" }, requestId };
 }
 
 const AddVoiceResponse = z.object({ voice_id: z.string().min(1) });

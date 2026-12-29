@@ -97,6 +97,14 @@ const storageMock = vi.hoisted(() => ({
   readObjectBytes: vi.fn(),
 }));
 
+/** Named mock: the ranges `app.restricted_audio` would return. The overlap rule under test is the real code. */
+const restrictedMock = vi.hoisted(() => ({ ranges: [] as { startMs: number | null; endMs: number | null }[] }));
+
+vi.mock("../../src/restricted-audio", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/restricted-audio")>();
+  return { ...actual, restrictedAudioRanges: async () => restrictedMock.ranges };
+});
+
 vi.mock("@posthumous/storage", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@posthumous/storage")>();
   return {
@@ -139,6 +147,8 @@ function freshState() {
     ],
     replicas: [replicaRow],
     speech_usage: [],
+    sessions: [{ id: SESSION, policy_epoch: 1 }],
+    subjects: [{ active_snapshot_id: SNAP, policy_epoch: 1 }],
   };
   fake.inserted = [];
   abac.deny = null;
@@ -174,6 +184,12 @@ beforeEach(() => {
 });
 
 describe("speakTalkLine: the gate and the committed turn", () => {
+  it("refuses to speak an older answer once a restriction or other access change has moved the epoch", async () => {
+    fake.rows.subjects = [{ active_snapshot_id: SNAP, policy_epoch: 2 }];
+    await expect(speakTalkLine(actor, request)).rejects.toMatchObject({ message: "access_revoked" });
+    expect(synthCalls).toHaveLength(0);
+  });
+
   it("refuses a closed talk", async () => {
     gate.state = "closed";
     await expect(speakTalkLine(actor, request)).rejects.toMatchObject({ message: "talk_closed" });
@@ -1126,6 +1142,32 @@ describe("readTalkOriginalClip: ORIGINAL_PLAYBACK archive audio (ADR 0007 Rule 1
     expect(Buffer.from(out.bytes).includes(Buffer.from("AI_REPRESENTATION"))).toBe(false);
     // Did not require memorial_voice ABAC.
     expect(abac.actions).toHaveLength(0);
+  });
+
+  it("refuses a recording whose played range would include restricted words", async () => {
+    const samples = new Float32Array(24_000 * 2).fill(0.05);
+    const request = { sessionId: SESSION, turnId: TURN };
+    setupOriginalClipRows();
+    storageMock.readObjectBytes.mockReset();
+    storageMock.readObjectBytes.mockResolvedValue(encodeWav(samples, 24_000));
+    try {
+      // Restricted speech outside [500, 1500]: the trimmed clip is safe.
+      restrictedMock.ranges = [{ startMs: 1_500, endMs: 2_000 }];
+      await expect(readTalkOriginalClip(actor, request)).resolves.toMatchObject({ contentType: "audio/wav" });
+
+      for (const ranges of [[{ startMs: 1_400, endMs: 2_000 }], [{ startMs: null, endMs: null }]]) {
+        restrictedMock.ranges = ranges;
+        await expect(readTalkOriginalClip(actor, request)).rejects.toMatchObject({ message: "original_clip_unavailable" });
+      }
+
+      // A format that cannot be trimmed is served whole, so any restricted words refuse it.
+      restrictedMock.ranges = [{ startMs: 1_500, endMs: 2_000 }];
+      setupOriginalClipRows({ blobs: [{ id: BLOB, object_key: "ws/sub/original.mp3", mime: "audio/mpeg", sniffed_mime: "audio/mpeg", state: "ACTIVE" }] });
+      storageMock.readObjectBytes.mockResolvedValue(new Uint8Array([0xff, 0xfb, 0x90, 0x00]));
+      await expect(readTalkOriginalClip(actor, request)).rejects.toMatchObject({ message: "original_clip_unavailable" });
+    } finally {
+      restrictedMock.ranges = [];
+    }
   });
 
   it("refuses stale policy_epoch, non-ORIGINAL_PLAYBACK turns, hidden assets, and closed talk before reading storage", async () => {
