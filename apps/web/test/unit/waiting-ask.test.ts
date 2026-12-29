@@ -252,6 +252,26 @@ describe("typedAskAllowed", () => {
     expect(talkRoom.includes("function stopVoice() {\n    stopAiPlayback();\n    stopOriginalClip();\n  }")).toBe(true);
   });
 
+  it("is used by the talk room so stopping AI playback clears the autoplay recovery note", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    const start = talkRoom.indexOf("function stopAiPlayback");
+    const end = talkRoom.indexOf("function stopVoice");
+    const stop = talkRoom.slice(start, end);
+    expect(stop.includes("setBlockedPlayback(null);\n    if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;\n    setNote((current) => (current === autoplayCopy.note ? \"\" : current));")).toBe(true);
+  });
+
+  it("is used by the talk room so answer playback start clears the autoplay recovery note", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    const start = talkRoom.indexOf("async function playAnswer");
+    const end = talkRoom.indexOf("function resumeBlockedPlayback");
+    const play = talkRoom.slice(start, end);
+    expect(play.includes("setBlockedPlayback(null);\n    if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;\n    setNote((current) => (current === autoplayCopy.note ? \"\" : current));")).toBe(true);
+  });
+
   it("is used by the talk room so goodbye keeps Saying goodbye when original-clip extras were recorded", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");

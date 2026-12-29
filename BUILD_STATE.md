@@ -392,6 +392,8 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T321 | Stopping AI playback drops a recorded autoplay extra | T320 | DONE | ADR 0233. Red: stopAiPlayback cleared Play reply and left a recorded autoplay extra. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
 | T322 | Answer playback start drops a recorded autoplay extra | T321 | DONE | ADR 0233. Red: playAnswer cleared Play reply and left a recorded autoplay extra. Green: web unit 950; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T323 | stopVoice drops a recorded autoplay extra before naming original-clip wait extras | T322 | DONE | ADR 0234. Red: stopVoice named original-clip wait extras before dropping the autoplay extra. Green: web unit 951; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T324 | Stopping AI playback clears the autoplay recovery note | T323 | DONE | ADR 0235. Red: stopAiPlayback cleared Play reply and left the autoplay recovery note. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
+| T325 | Answer playback start clears the autoplay recovery note | T324 | DONE | ADR 0235. Red: playAnswer cleared Play reply and left the autoplay recovery note. Green: web unit 953; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
