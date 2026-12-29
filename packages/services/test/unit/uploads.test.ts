@@ -19,7 +19,7 @@ const SHA = "a".repeat(64);
 const MIB = 1024 * 1024;
 
 type Row = Record<string, unknown>;
-let tables: { uploads: Row[]; assets: Row[]; blobs: Row[] };
+let tables: { uploads: Row[]; assets: Row[]; blobs: Row[]; audiences: Row[] };
 const mocks = vi.hoisted(() => ({
   roles: {} as Record<string, string[]>,
   storage: null as unknown,
@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 function resetTables(): void {
-  tables = { uploads: [], assets: [], blobs: [] };
+  tables = { uploads: [], assets: [], blobs: [], audiences: [] };
 }
 
 function fakeTx() {
@@ -93,6 +93,20 @@ vi.mock("../../src/upload-digest", () => ({
     if (!blob) return false;
     Object.assign(blob, { sha256, size_bytes: sizeBytes });
     return true;
+  },
+}));
+
+/** Named mock for the completion claim: one holder at a time, like the conditional update in `upload-claim`. */
+vi.mock("../../src/upload-claim", () => ({
+  claimCompletion: async (_tx: unknown, uploadId: string) => {
+    const upload = tables.uploads.find((row) => row.id === uploadId);
+    if (!upload || upload.completing_at) return false;
+    upload.completing_at = new Date();
+    return true;
+  },
+  releaseCompletion: async (_tx: unknown, uploadId: string) => {
+    const upload = tables.uploads.find((row) => row.id === uploadId);
+    if (upload) upload.completing_at = null;
   },
 }));
 
@@ -258,6 +272,21 @@ describe("createUpload", () => {
     expect(tables.uploads).toHaveLength(0);
   });
 
+  it("refuses an audience that belongs to another memorial, before any object is opened", async () => {
+    const foreign = "00000000-0000-4000-8000-0000000008d1";
+    tables.audiences.push({ id: foreign, subject_id: "00000000-0000-4000-8000-0000000008ff", status: "ACTIVE" });
+    await expect(createUpload(CONTRIB_ACTOR, SUBJECT, intentBody({ audienceId: foreign }))).rejects.toMatchObject({ code: "invalid" });
+    expect(tables.uploads).toHaveLength(0);
+    expect((mocks.storage as FakeStorage).createMultipart).not.toHaveBeenCalled();
+  });
+
+  it("accepts an active audience of this memorial", async () => {
+    const own = "00000000-0000-4000-8000-0000000008d2";
+    tables.audiences.push({ id: own, subject_id: SUBJECT, status: "ACTIVE" });
+    await createUpload(CONTRIB_ACTOR, SUBJECT, intentBody({ audienceId: own }));
+    expect(tables.assets[0]).toMatchObject({ audience_id: own });
+  });
+
   it("rejects a malformed body before any side effect", async () => {
     await expect(createUpload(CONTRIB_ACTOR, SUBJECT, intentBody({ expectedBytes: -1 }))).rejects.toThrow();
     expect((mocks.storage as FakeStorage).createMultipart).not.toHaveBeenCalled();
@@ -362,6 +391,27 @@ describe("completeUpload", () => {
     await expect(completeUpload(CONTRIB_ACTOR, uploadId, { uploadId, parts })).rejects.toMatchObject({ code: "invalid" });
     expect(tables.uploads[0]).toMatchObject({ state: "OPEN" });
     expect(tables.blobs[0]).toMatchObject({ sha256: null });
+  });
+
+  it("reads the stored object once when two completions arrive together", async () => {
+    const storage = mocks.storage as FakeStorage;
+    const { uploadId, parts } = await uploadAndClaim(storage);
+    const results = await Promise.allSettled([
+      completeUpload(CONTRIB_ACTOR, uploadId, { uploadId, parts }),
+      completeUpload(CONTRIB_ACTOR, uploadId, { uploadId, parts }),
+    ]);
+    expect(storage.hashObject).toHaveBeenCalledTimes(1);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(results.find((r) => r.status === "rejected")).toMatchObject({ reason: { code: "conflict", message: "upload_completing" } });
+  });
+
+  it("lets a later attempt in after a failed one", async () => {
+    const storage = mocks.storage as FakeStorage;
+    const { uploadId, parts } = await uploadAndClaim(storage);
+    storage.hashObject.mockRejectedValueOnce(new Error("network"));
+    await expect(completeUpload(CONTRIB_ACTOR, uploadId, { uploadId, parts })).rejects.toMatchObject({ code: "invalid" });
+    await completeUpload(CONTRIB_ACTOR, uploadId, { uploadId, parts });
+    expect(tables.uploads[0]).toMatchObject({ state: "COMPLETED" });
   });
 
   it("assembles and hashes the object with no database transaction open", async () => {

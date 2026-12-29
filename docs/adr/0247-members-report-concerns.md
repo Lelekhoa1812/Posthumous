@@ -10,7 +10,9 @@ Status: accepted (2026-12-29). Reporting is limited to members by the owner's de
 
 - Any active member of a memorial, viewers included, may file a report: a fixed category and an optional note of up to 500 characters. At most 10 open reports per account in 24 hours. There is no public form.
 - Owner, subject, executor and trust operator (`read_case`, MFA for operators) list and close reports and see job metadata: type, state, attempts, times and error code. Never payloads or content.
-- Freeze, restore and dispute routes call the existing services. Step-up, ABAC and the lifecycle trigger (epoch bump, sessions suspended) apply unchanged.
+- Freeze and restore call the existing lifecycle service: ABAC, step-up and the trigger (epoch bump, sessions suspended) apply unchanged. Opening a dispute is checked by ABAC (`open_dispute`) without step-up.
+- Closing a report needs no step-up (owner decision, 2026-12-29). Each close is audited.
+- The cap holds under parallel requests: filing takes a per-account advisory lock before counting.
 - Migration 0065 adds member-scoped insert, steward read, and an update limited to the closing fields.
 
 ## Consequences

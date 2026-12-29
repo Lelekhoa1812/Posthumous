@@ -100,9 +100,16 @@ describe.skipIf(!runIntegration || !hasStorage)("resumable upload into quarantin
     const key = await db.withOwner((tx) => tx.selectFrom("blobs").select(["object_key"]).where("id", "=", intent.blobId).executeTakeFirstOrThrow());
     objectKeys.push(key.object_key);
 
-    const done = await services.completeUpload(actor, intent.uploadId, {
-      parts: listed.parts.map((part) => ({ partNumber: part.partNumber, etag: part.etag })),
-    });
+    // Two completions at once: one reads the object, the other is turned away.
+    const claim = { parts: listed.parts.map((part) => ({ partNumber: part.partNumber, etag: part.etag })) };
+    const attempts = await Promise.allSettled([
+      services.completeUpload(actor, intent.uploadId, claim),
+      services.completeUpload(actor, intent.uploadId, claim),
+    ]);
+    const won = attempts.filter((attempt) => attempt.status === "fulfilled");
+    expect(won).toHaveLength(1);
+    expect(attempts.find((attempt) => attempt.status === "rejected")).toMatchObject({ reason: { message: "upload_completing" } });
+    const done = won[0]!.value;
     const sha = createHash("sha256").update(bytes).digest("hex");
     expect(done.asset.contentSha256).toBe(sha);
     const blob = await db.withOwner((tx) =>

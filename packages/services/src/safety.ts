@@ -99,15 +99,17 @@ export async function fileReport(actor: ServiceActor, input: FileReportRequest, 
       if (!bundle) throw new ServiceError("not_found", "subject_not_found");
       audit.setWorkspaceId(bundle.resource.workspaceId);
       if (bundle.actor.roles.length === 0) throw new ServiceError("forbidden", "role_insufficient");
+    },
+    body: async (tx, requestId, validated, audit) => {
+      const subject = await tx.selectFrom("subjects").select("workspace_id").where("id", "=", validated.subjectId).executeTakeFirstOrThrow();
+      audit.setWorkspaceId(subject.workspace_id);
+      // One report at a time per account, so parallel requests cannot all pass the count before any insert.
+      await sql`select pg_advisory_xact_lock(hashtextextended(${"report-cap:" + actor.accountId}, 0))`.execute(tx);
       const recent = await sql<{ n: number }>`
         select count(*)::int as n from misuse_reports
         where reporter_id = ${actor.accountId}::uuid and state = 'OPEN' and created_at > now() - interval '1 day'
       `.execute(tx);
       assertReportCapacity(Number(recent.rows[0]?.n ?? 0));
-    },
-    body: async (tx, requestId, validated, audit) => {
-      const subject = await tx.selectFrom("subjects").select("workspace_id").where("id", "=", validated.subjectId).executeTakeFirstOrThrow();
-      audit.setWorkspaceId(subject.workspace_id);
       const row = await tx
         .insertInto("misuse_reports")
         .values({

@@ -85,4 +85,14 @@ describe.skipIf(!runIntegration)("concern reports on the test branch", () => {
     const dispute = await services.openDisputeCase({ accountId: owner }, { subjectId, reason: "Test dispute." });
     expect(dispute.type).toBe("DISPUTE");
   }, 180_000);
+
+  it("holds the open-report cap when requests arrive together", async () => {
+    const results = await Promise.allSettled(
+      Array.from({ length: 13 }, () => services.fileReport({ accountId: contributor }, { subjectId, category: "OTHER" })),
+    );
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(services.REPORT_OPEN_CAP_PER_DAY);
+    for (const result of results) {
+      if (result.status === "rejected") expect(result.reason).toMatchObject({ code: "rate_limited" });
+    }
+  }, 180_000);
 });

@@ -20,3 +20,10 @@ The upload schemas, tables, multipart helpers and ingest workflow existed with n
 - Browser uploads straight to storage (CORS on the bucket) are not verified.
 - An upload whose database write fails after the multipart session opens leaves that session to bucket lifecycle rules, which have not been checked.
 - Migration 0064 must be applied before this code is deployed.
+
+## Added after review (2026-12-29)
+
+- An upload may name only an active audience of the same memorial.
+- One completion runs at a time per upload (`uploads.completing_at`, migration 0066), so parallel requests cannot each read the stored object. The claim lapses after ten minutes.
+- There is no limit on unfinished uploads per account (owner decision).
+- Migration 0066 must be applied before this code is deployed.

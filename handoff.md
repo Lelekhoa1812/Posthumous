@@ -2,7 +2,15 @@
 
 _Written: 2026-12-29 (night, UTC+11). Session record. Next tasks: `takeover.md`._
 
-**Start here:** open `takeover.md` and build it, P0 first (restricted text can return after the next snapshot). Live is HTTP 402 and NIM fails the eval gate, so do not deploy or run a VI pair yet.
+**Start here:** read the update below. `takeover.md` is built; sections 2 and 5 further down describe the state before it.
+
+## Update, 2026-12-29 (takeover session)
+- P0 and A1–A12 are on `main` (T333–T344, ADRs 0242–0248). Nothing is deployed.
+- **Before any deploy:** apply migrations 0061–0066 to production.
+- Owner decisions: restricted quotes remove whole sentences; reporting is members only; closing a report needs no step-up; no limit on unfinished uploads; run the VI pair without GLM; subagents use `haiku`.
+- Not verified: the new screens signed in with real data (layout was checked with fictional data); browser upload straight to storage (bucket CORS); quality of extracted events on real extraction; bucket cleanup of abandoned uploads.
+- Open follow-ups: `blobs` select policy is workspace-wide for stewards (`0049`); `assets` update has no column grant (`0006`); `approvePersonaVersion` needs ABAC, step-up and an eligibility gate before it gets a route; BUILD.md's other persona-studio features are not built; upload screens are not linked from navigation.
+- The new database tests for uploads need object storage, which CI does not have, so CI skips them.
 
 ## 1. Goal & Scope
 - Goal: deliver Posthumous at handover quality: clear open items, keep the answer pipeline flexible but grounded, record ADRs and progress. **Paused by the owner, not complete.**

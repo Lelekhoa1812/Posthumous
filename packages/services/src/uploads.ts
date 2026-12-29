@@ -19,6 +19,7 @@ import { buildAbacBundle, requireAbac } from "./abac-context";
 import { ServiceError } from "./errors";
 import { runMutation, runRead } from "./execute";
 import { recordUploadDigest } from "./upload-digest";
+import { claimCompletion, releaseCompletion } from "./upload-claim";
 import { planParts, partSizeFor, claimedPartsMatchListed, UPLOAD_TTL_MS } from "./upload-plan";
 import { uploadStorage } from "./upload-storage";
 import type { ServiceActor, ServiceOpts } from "./types";
@@ -174,6 +175,17 @@ export async function createUpload(
       body: async (tx, requestId, v, audit) => {
         const { workspaceId } = await assertContributor(tx, actor, subjectId, "upload.create");
         audit.setWorkspaceId(workspaceId);
+
+        if (v.audienceId) {
+          const audience = await tx
+            .selectFrom("audiences")
+            .select("id")
+            .where("id", "=", v.audienceId)
+            .where("subject_id", "=", subjectId)
+            .where("status", "=", "ACTIVE")
+            .executeTakeFirst();
+          if (!audience) throw new ServiceError("invalid", "audience_not_found");
+        }
 
         const uploadId = uuidv7();
         const assetId = uuidv7();
@@ -362,7 +374,25 @@ export async function completeUpload(
   const input = CompleteUploadRequestSchema.parse({ ...(body as object), uploadId }) as CompleteUploadRequest;
   const prepared = await prepareCompletion(actor, uploadId);
   if (prepared.done) return prepared.done;
-  const digest = await assembleAndHash(prepared.location, prepared.expectedBytes, input.parts);
+  if (!(await runRead(actor, async ({ tx }) => claimCompletion(tx, uploadId)))) {
+    throw new ServiceError("conflict", "upload_completing");
+  }
+  try {
+    const digest = await assembleAndHash(prepared.location, prepared.expectedBytes, input.parts);
+    return await recordCompletion(actor, uploadId, input, digest, opts);
+  } catch (err) {
+    await runRead(actor, async ({ tx }) => releaseCompletion(tx, uploadId));
+    throw err;
+  }
+}
+
+async function recordCompletion(
+  actor: ServiceActor,
+  uploadId: string,
+  input: CompleteUploadRequest,
+  digest: { sha256Hex: string; sizeBytes: number },
+  opts: ServiceOpts | undefined,
+): Promise<CompletedUpload> {
   return runMutation(
     actor,
     input,
