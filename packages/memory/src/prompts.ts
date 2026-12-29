@@ -39,6 +39,14 @@ export function extractionJobKey(assetVersionId: string): string {
   return `${assetVersionId}:extract_claims:${TEXT_PIPELINE_VERSION}:${extractionConfigHash()}`;
 }
 
+/**
+ * Matches the job queued for this version under any extraction config. A job key carries the config at queue time,
+ * so looking up the current key alone loses every story queued before a prompt change.
+ */
+export function extractionJobPattern(assetVersionId: string): string {
+  return `${assetVersionId}:extract_claims:%`;
+}
+
 export function segmentParamsHash(): string {
   return sha256Canonical({
     pipeline: TEXT_PIPELINE_VERSION,

@@ -3,7 +3,7 @@ import { completeTask, stripSchema, type Reply, type Router } from "@posthumous/
 import { planClaimEdges, type EdgeClaim } from "./edges";
 import { prepareEvents, type PreparedEvent } from "./events";
 import { MemoryError } from "./errors";
-import { buildExtractionMessages, CLAIM_EXTRACTION_PROMPT_VERSION, extractionJobKey, TEXT_PIPELINE_VERSION } from "./prompts";
+import { buildExtractionMessages, CLAIM_EXTRACTION_PROMPT_VERSION, extractionJobPattern, TEXT_PIPELINE_VERSION } from "./prompts";
 import { isoDateOnly } from "./text";
 import { ClaimCandidateSchema, ExtractionOutputSchema, type Authorship, type ExtractionRunResult } from "./types";
 import { validateClaimCandidate, type PreparedClaim } from "./validate";
@@ -121,7 +121,9 @@ async function claimGate(tx: Tx, scope: JobScope, assetId: string): Promise<Gate
   const job = await tx
     .selectFrom("workflow_jobs")
     .select(["id", "state", "progress", "updated_at", "attempts"])
-    .where("idempotency_key", "=", extractionJobKey(version.id))
+    .where("idempotency_key", "like", extractionJobPattern(version.id))
+    .orderBy("created_at", "desc")
+    .limit(1)
     .forUpdate()
     .executeTakeFirst();
   if (!job) throw new MemoryError("not_found", "extraction_job_missing");

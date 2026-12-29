@@ -4,7 +4,7 @@ import type { z } from "zod";
 import { auditOk } from "./audit";
 import { inCall, type MemoryCall } from "./call";
 import { MemoryError } from "./errors";
-import { extractionJobKey, segmentParamsHash, TEXT_PIPELINE_VERSION } from "./prompts";
+import { extractionJobKey, extractionJobPattern, segmentParamsHash, TEXT_PIPELINE_VERSION } from "./prompts";
 import { languageSpansFor } from "./idiolect/spans";
 import { segmentText } from "./segment";
 import { assertStoryText, nfcForSearch } from "./text";
@@ -37,7 +37,8 @@ async function loadStory(tx: Tx, assetId: string, replayed: boolean): Promise<Ad
   const job = await tx
     .selectFrom("workflow_jobs")
     .select(["id"])
-    .where("idempotency_key", "=", extractionJobKey(version.id))
+    .where("idempotency_key", "like", extractionJobPattern(version.id))
+    .orderBy("created_at", "desc")
     .executeTakeFirst();
   if (!job) throw new MemoryError("not_found", "story_job_missing");
   return {

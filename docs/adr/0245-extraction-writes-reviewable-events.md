@@ -22,3 +22,8 @@ The `events` and `event_claims` tables existed since migration 0004 and nothing 
 - Places are not extracted (`place_entity_id` stays null).
 - How often the live models propose events, and how well, is not measured.
 - Migration 0063 must be applied before this code is deployed.
+
+## Added after the first eval of this change
+
+The `v3` prompt changed the extraction config hash, which is part of the job key. Both job lookups used the current key only, so re-adding a story saved under `v2` failed with `story_job_missing`, and a story still queued at deploy time would have failed with `extraction_job_missing` and never been extracted. The eval stopped on the first of these. Both lookups now match the job queued for the asset version under any config. A finished job is replayed, not run again: a prompt change does not re-extract old stories.
+
