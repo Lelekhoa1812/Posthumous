@@ -304,6 +304,16 @@ describe("autoplayRecoveryNoteCleared", () => {
     const play = talkRoom.slice(start, end);
     expect(play.includes("setNote((current) => autoplayRecoveryNoteCleared(current, autoplayCopy.note));")).toBe(true);
   });
+
+  it("is used by the talk room so a Play reply tap strips a concatenated autoplay recovery note", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    const start = talkRoom.indexOf("function resumeBlockedPlayback");
+    const end = talkRoom.indexOf("function ", start + 1);
+    const resume = talkRoom.slice(start, end === -1 ? undefined : end);
+    expect(resume.includes("setNote((current) => (closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : autoplayRecoveryNoteCleared(current, autoplayCopy.note)));")).toBe(true);
+  });
 });
 
   it("is used by the talk room so goodbye keeps Saying goodbye when original-clip extras were recorded", async () => {

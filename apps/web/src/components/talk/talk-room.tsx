@@ -2492,7 +2492,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     if (!blocked) return;
     setBlockedPlayback(null);
     if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;
-    setNote(closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : "");
+    setNote((current) => (closingRef.current ? copy.goodbyeWaiting : originalOpeningRef.current ? copy.originalOpening : autoplayRecoveryNoteCleared(current, autoplayCopy.note)));
     // Unlock the Web Audio context inside the tap gesture (handles both "suspended" and iOS "interrupted").
     const ctx = pcmAudioContext.current;
     if (ctx) {
