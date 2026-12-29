@@ -11,6 +11,9 @@ _Written: 2026-12-29 (night, UTC+11). Session record. Next tasks: `takeover.md`.
 - Not verified: the new screens signed in with real data (layout was checked with fictional data); browser upload straight to storage (bucket CORS); quality of extracted events on real extraction; bucket cleanup of abandoned uploads.
 - Open follow-ups: `blobs` select policy is workspace-wide for stewards (`0049`); `assets` update has no column grant (`0006`); `approvePersonaVersion` needs ABAC, step-up and an eligibility gate before it gets a route; BUILD.md's other persona-studio features are not built; upload screens are not linked from navigation.
 - The new database tests for uploads need object storage, which CI does not have, so CI skips them.
+- **Eval (2026-12-30):** no regression found against live `433e387` (`docs/quality/vi-pair-2026-12-30.md`, T346). It found and led to fixing one deploy bug (`e9f48b7`, T345).
+- Run eval versions one at a time: they publish snapshots on the same fixture memorial and retire each other's. This replaces the side-by-side habit in section 5.
+- Open from the eval: `mt-12-t2` judge deadline; retrieval about 0.3 s slower; `AG-4-vi` 4 questions short on both; the planner's "not found" line can repeat the listener's kin word; `ST-3`/`ST-4` count ordinary Vietnamese words as catchphrases.
 
 ## 1. Goal & Scope
 - Goal: deliver Posthumous at handover quality: clear open items, keep the answer pipeline flexible but grounded, record ADRs and progress. **Paused by the owner, not complete.**
