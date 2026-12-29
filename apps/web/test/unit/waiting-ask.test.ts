@@ -245,6 +245,13 @@ describe("typedAskAllowed", () => {
     expect(play.includes("setBlockedPlayback(null);\n    if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;")).toBe(true);
   });
 
+  it("is used by the talk room so stopVoice drops a recorded autoplay extra before naming original-clip wait extras", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("function stopVoice() {\n    stopAiPlayback();\n    stopOriginalClip();\n  }")).toBe(true);
+  });
+
   it("is used by the talk room so goodbye keeps Saying goodbye when original-clip extras were recorded", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");

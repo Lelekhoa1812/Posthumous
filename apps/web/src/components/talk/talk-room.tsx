@@ -1599,8 +1599,8 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
 
   /** Stops playback and cancels the run that drives it. Used for barge-in, goodbye, leaving the page and turning voice off. */
   function stopVoice() {
-    stopOriginalClip();
     stopAiPlayback();
+    stopOriginalClip();
   }
   /**
    * Best-effort flush of strictly metadata-only voice-loop KPIs (Invariant 7).
