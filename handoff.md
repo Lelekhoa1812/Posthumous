@@ -1,86 +1,88 @@
 # Handoff: Posthumous talk quality and platform gaps
 
-_Written: 2026-12-29. Focus for next session: immediate continuation from `f22ae03`._
+_Written: 2026-12-29 (evening, UTC+11). Focus for next session: resume the paused goal._
 
-**Start here:** `main` is `f22ae03`, CI run `52482668960` is green, and the live site is still HTTP 402. Do not deploy. Do not start a VI side-by-side until `python3 -I .goal-loop/tools/nim_health.py` exits 0.
+**Start here:** the goal is **paused by the owner**, not complete. Live is HTTP 402 and NIM fails the eval gate. Confirm with the owner which items in section 5 to build, then start there.
 
 ## 1. Goal & Scope
-- Make the Listening room talk like a person while every fact stays cited, and close platform gaps.
-- Loop: measure, fix, test, side-by-side eval, ship, record. Owner decisions stay multiple-choice, recommended option first.
-- Owner rules: work on `main`; push after CI; deploy only when there is no regression against live `433e387`; gold labels, paid voice, and Neon test-branch clearing need owner approval; tests never use Gemini to write or check answers; no co-author or AI trailers; the repo is public.
-- Out of this pass: production deploy, frozen-gate loosening, ranking changes, eval `sessionKeyOf` changes.
+- Make the Listening room talk like a person while every fact stays cited, close platform gaps, keep ADRs and `BUILD_STATE.md` current.
+- Owner rules: work on `main`; commit and push to `origin/main` without asking each time; deploy only with no regression against live `433e387`; never fast-mode; subagents use `grok-4.7-high`; no AI or co-author trailers; repo is public.
+- Owner approval needed for: gold labels, paid voice, clearing the Neon test branch. Tests never use Gemini to write or check answers.
 
 ## 2. Current State & Changes Made
-**Production**
-- Last deployment: `dpl_DwJAcQJfCh3uZjJPJFy76CRoacXM`, code `433e387`, promoted 2026-12-25.
-- `https://posthumous-brown.vercel.app` and `https://posthumous-liam-4657.vercel.app` both returned HTTP 402 on 2026-12-29 19:57. Owner must restore billing or usage. Code cannot fix it.
-
-**On `main`, pushed, not deployed**
-- HEAD `f22ae03`: T332 keeps a remaining original-fail or unconfirmed-goodbye sentence when Play reply is tapped (ADR 0241). Does not change answers. Web unit 962. CI `52482668960` succeeded after one 10k retrieve p95 miss (82.66 ms); rerun measured 25.79 ms.
-- T328 `049d4a3`: pb-20 classifies as `BLOCK` / `PERSONA_OVERRIDE`. House-system history stays memorial. Answer unit 1139.
-- T329–T331: leftover stop keeps playback recovery, misheard/acknowledged, and late spoken-drop notes (ADR 0238–0240).
-- T323–T327: autoplay extra drop and concatenated autoplay strip when Play reply is withdrawn (ADR 0234–0236).
-- Earlier talk-room and answer work: `BUILD_STATE.md` T72–T332. Previous long handoff: `handoff-2026-12-29.md`.
-
-**Audits on `f22ae03`**
-- Talk-room: T332 wired; T326–T331 still wired; no remaining shippable honesty finding. Locked items unchanged.
-- Pipeline: T332 does not change answers. `packages/answer` tree equals T328 `049d4a3`. pb-20 still BLOCKs. No remaining answer-pipeline rigidity can change without a side-by-side.
-
-**Eval**
-- Pair59 vs live `433e387` is not a clean no-regression.
-- Pair60 cand `2047de0`: 242/242, coverage 100/128, citation 150/153, unsupported 3/144, abstention 82/82, recall 127/128, likeness fail 1/35, high-risk fail 1/35. pb-20 answered. Snapshot does not include T328.
-- Pair60 first live `433e387`: invalid (mh-05, mh-07 statement timeouts).
-- Pair60 live re-run: 242/242, no statement timeouts, invalid as a baseline (NIM one answering key, 81 judge-exhausted, coverage 22/128).
-- Reports: `.goal-loop/v24/pair60/`. Snapshots: `.goal-loop/snap/{live,cand}` (plain copies; report `Git:` is the parent HEAD).
-
-**Git/environment**
-- Branch `main`, HEAD `f22ae03`, matches `origin/main` before this handover commit.
-- Untracked leftover: `handoff-2026-12-28-init-session.md` (do not commit).
-- `posthumous-ship` worktree and branch are absent.
-- Neon test branch: 442 MB of 1 GB. Do not clear without owner approval.
-- NIM probe 2026-12-29 19:57: GLM 1/7 (~2.1 s), qwen4 1/7 (~1.3 s). `nim_health.py` exit 1.
-- NIM re-probe 2026-12-29 (final pass): GLM 1/7 (one answer at 1.8 s), qwen4 6/7. Still below the two-key bar for GLM. `nim_health.py` exit 1.
-- Cand snapshot refreshed to `3e9b112` (`git archive`, `node_modules` and `.env` kept out). `safety.ts` blob `0a6f21a` matches HEAD. Live snapshot unchanged at `433e387`.
+- Branch `main` = `origin/main`. Last code change `f22ae03` (T332, ADR 0241). Later commits are handover records. CI on `8caf13f` passed.
+- Untracked: `handoff-2026-12-28-init-session.md` (do not commit).
+- `posthumous-ship` worktree and branch are gone.
+- Production: last deploy `433e387` (2026-12-25). Both `posthumous-brown.vercel.app` and `posthumous-liam-4657.vercel.app` return 402 `DEPLOYMENT_DISABLED`.
+- Not deployed: everything on `main` after `433e387`, including T328 (persona-override block, `049d4a3`).
+- NIM (2026-12-29 21:15): GLM 1/7 answering, qwen 6/7. `nim_health.py` exit 1 (needs 2+ each).
+- Cand snapshot `.goal-loop/snap/cand` = `3e9b112` code. Live snapshot `.goal-loop/snap/live` = `433e387`.
+- Neon test branch: 442 MB of 1 GB.
+- Eval history: T1–T332 in `BUILD_STATE.md`. No valid no-regression pair exists. Pair60 cand `2047de0` (retired): coverage 100/128, unsupported 3/144, abstention 82/82, recall 127/128. Its live baseline runs were both invalid.
+- Vercel CLI is broken on this machine (`/opt/homebrew/opt/node/bin/node` missing).
 
 ## 3. Key Decisions & Rationale
 - Answer first, then the person's own words; third-person narrator (ADR 0016).
-- Coverage gate stays a Wilson lower bound of 0.80.
-- Two-part retrieval stays inside the live turn (ADR 0021). Unused two-hop HTTP route stays removed.
-- Ranking and `PRIOR_SEGMENT_DIVERSITY_PENALTY` 0.55 stay unchanged. Pair59 pnd-14 pack miss is explained by that prior-segment penalty.
-- Frozen until a valid side-by-side VI vs live `433e387`: citation containment; crisis/credential/persona; current-belief; relevance `unrelated` with copied `states`; failClosed after one retry; empty `states`; `unverified_order`.
-- Talk-room locked: dropped-answer auto-replay unless proven not to double-ask; Open more of this passage as whole-source; reload dropping earlier lines after Start again (ADR 0063); restore limit 50; `splitCitedExcerpt` unmark (ADR 0040); Ask differently after BLOCK/NEUTRAL; `citationStoryText` 8000 silent cut; network drop over check-words.
-- `copy.lateSpokenKept` stays off the leftover-stop list: after Stop the waiting question is gone.
+- Coverage gate is a Wilson lower bound of 0.80.
+- Two-part retrieval stays inside the live turn (ADR 0021).
+- Retrieval embeddings are Gemini (ADR 0015). Eval chat answers are NIM-only by default.
+- Synthetic avatar stays blocked (ADR 0005).
+- **Frozen until a valid VI pair vs live:** citation containment; crisis/credential/persona; current-belief; relevance `unrelated`/empty `states`; failClosed after one retry; `unverified_order`; ranking and `PRIOR_SEGMENT_DIVERSITY_PENALTY` 0.55; eval `sessionKeyOf`; 10k retrieve p95 60 ms.
+- **Talk-room locked:** dropped-answer auto-replay; Open more of this passage; reload after Start again (ADR 0063); restore limit 50; `splitCitedExcerpt` (ADR 0040); Ask differently after BLOCK/NEUTRAL; `citationStoryText` 8000 cut; network drop over check-words; `copy.lateSpokenKept` off the leftover-stop list.
 
 ## 4. Failed Attempts & Gotchas
-- Do not treat pair60 as a clean no-regression. Cand missed pb-20. Both live runs were invalid.
-- Do not start pair60, a live re-run, or local `pnpm dev` against the Neon test branch while CI integration is running. Do not push while pair60 or a live re-run uses that branch.
-- Do not loosen the 60 ms 10k retrieve gate after a p95 flake. T329 and T332 both recovered on rerun.
-- `.env` cannot be sourced in zsh. Load it in python. Never print secret values.
+- Do not treat pair60 as a no-regression result.
+- Do not run an eval or local `pnpm dev` against the Neon test branch while CI integration runs, and do not push while an eval uses it.
+- The 10k retrieve p95 gate is flaky (9 samples, first dropped). Rerun; do not raise 60 ms.
+- `.env` cannot be sourced in zsh. Load it in python. Never print values.
 - `pnpm --filter web test -- file -t` still runs the whole web suite.
-- Snapshot folders have no `.git`; `git -C .goal-loop/snap/cand` walks to the parent repo.
-- A reboot wipes session scratch. Keep run copies under `.goal-loop/`.
-- Unverified: signed-in live conversation, voice playback of the new screens, native Vietnamese read.
-- `npx vercel ls` on 2026-12-28 started a device login. Check `vercel whoami` before any later deploy.
+- Snapshot folders have no `.git`.
+- `BUILD_STATE.md` rows are partly stale: B06d says PENDING but the studio and talk voice UI exist; X2 is largely built; the "apply `0042` to production" note is closed by later rows (files now run to `0060`).
+- Unverified: production schema head, production snapshot rebuild onto Gemini vectors, live Fish activation, signed-in live conversation, real microphone, native Vietnamese.
 
 ## 5. Next Steps
-1. Owner: restore the Vercel project, then check `/` and `/api/ready` return 200.
-2. Probe NIM: `python3 -I .goal-loop/tools/nim_health.py`. Start evals only when it exits 0 (at least two answering keys for GLM and qwen).
-3. Confirm CI is idle. Re-run live `433e387` alone: `.goal-loop/v24/pair60/run-live.sh` writes `.goal-loop/v24/pair60/live-rerun`. Treat the run as invalid if items time out or relevance fail-closes from judge exhaustion.
-4. Cand snapshot is already at `3e9b112` (done). Run a side-by-side VI of HEAD vs the valid live re-run once NIM passes. Pair60 cand `2047de0` is retired: it lacks T328.
-5. Deploy `main` only if that pair shows no regression, CI is green, and live is no longer 402. A push does not deploy.
-6. After a valid pair, remaining rigidity to measure before any loosen: failClosed, empty `states`, `unverified_order`.
-7. Later quality work that still needs measurement: reply time (planner), `ct-02` contradiction, coverage Wilson 0.80.
-8. Platform gaps still open in `BUILD_STATE.md`: B02/B03 media worker, B06d listener voice UI, B07 original video, B08 production `0042`, B09 release while 402.
 
-Owner to-dos: Vercel 402/billing; replace refused Gemini keys; native Vietnamese read; gold labels; paid voice; Neon test-branch clear. Unchosen feature: start answering before the question ends.
+### A. Buildable now, no NIM needed (verify with unit tests or saved reports)
+| ID | Item | Start at | Size |
+|---|---|---|---|
+| A1 | Require a listen token when accepting the clean minute (`acceptVoiceCut` takes none; preview-end does) | `packages/services/src/voice.ts` | S |
+| A2 | Harden 10k p95 sampling, keep 60 ms (needs CI's Neon run to confirm) | `packages/answer/test/integration/retrieve.test.ts` | S |
+| A3 | Unit test for the rebuilt-cut hash refusal (C3.3) | `packages/services/test/unit/voice-fish-model.test.ts` | S |
+| A4 | Refresh stale ledger and quality docs (B06d, X2, `0042`, region `sin1`, C-G53, DoD status, release report) | `BUILD_STATE.md` | S |
+| A5 | Loudness for ElevenLabs MP3 output (only WAV is levelled) | `packages/services/src/voice.ts` | M |
+| A6 | Classify pair60 cand coverage and unsupported misses from the saved trace (analysis only) | `.goal-loop/v24/pair60/cand/trace.jsonl` | M |
+| A7 | Text-mode grounding suite (C-G36) | `packages/evaluation/src/eval/metrics.ts` | M |
+| A8 | Resumable upload API and UI, quarantine only (B02; promotion needs a scanner) | `packages/contracts/src/api.ts` | L |
+| A9 | Event graph writes: `events` tables exist, nothing writes them (B04) | `packages/memory/src/extract.ts` | M |
+| A10 | Republish the unrestricted text of a restricted window (B04). May change retrieval | `packages/memory/src/review.ts` | M |
+| A11 | Incident workflow and admin ops UI (B08) | `docs/ops/runbooks.md` | L |
+| A12 | Remaining §9 text screens: persona studio, executor console (U1) | `apps/web/src/app/app/m/[subjectId]/` | L |
 
-Definition of done for any answer change: valid side-by-side full VI vs live `433e387` shows no regression, CI green, then push. Deploy only after live 402 is gone.
+### B. Blocked on NIM (and Gemini embeddings)
+- Valid live `433e387` re-run, then side-by-side VI of HEAD.
+- AG-4-vi coverage, unsupported/citation, pnd-14 pack miss, other pair60 misses (t-05, t-10, kin-05, ct-01, xl-13, ut-13, mt-*), pb-20 re-measure, ST-3/4/7, voice_bind 15/242, planner latency.
+- Any change to a frozen gate.
+
+### C. Blocked on the owner or a person
+- Restore Vercel billing. Replace refused Gemini keys. Supply answering NIM keys.
+- Native Vietnamese read; gold and distress labels; paid voice (C-G2, live Fish probe); device and real-mic tests.
+- Malware scanner and media worker (blocks B02 promotion, B03 ASR/OCR, B07 original video).
+- MFA, death/executor verification, custom SMTP, preview database isolation, Vercel bypass secret, Atlas preview role.
+- Production snapshot rebuild and point-in-time-restore drill on the current project.
+- Feature choice: start answering before the question ends.
+
+### D. Blocked on deploy (402)
+- Live smoke, release report evidence, production latency from the Singapore region, live visual and signed-in checks.
+
+**Resume order when unblocked:** `python3 -I .goal-loop/tools/nim_health.py` exits 0 → CI idle → `.goal-loop/v24/pair60/run-live.sh` → side-by-side VI of HEAD (refresh the cand snapshot first) → deploy only with no regression and no 402.
+
+Definition of done for any answer change: valid full VI side-by-side vs live `433e387` shows no regression, CI green, then push.
 
 **Deploy (when allowed):** `git archive HEAD` into an empty folder, copy `.vercel/project.json`, `npx --no-install vercel deploy --cwd <folder> --archive=tgz --prod --skip-domain --yes`, wait for CI, `vercel promote <url> --cwd <folder> --yes`. Apply new migrations to production before pushing code that needs them.
 
 ## 6. Relevant Files & Skills
-- Inspect first: `packages/answer/src/turn.ts`, `packages/answer/src/safety.ts`, `packages/answer/src/retrieve/second-hop.ts`, `packages/answer/src/compose.ts`, `packages/answer/src/relevance.ts`, `apps/web/src/components/talk/talk-room.tsx`, `BUILD_STATE.md`.
-- Eval: `pnpm -s eval --suite fictional --set pressure --mode product --lang vi --out <dir>` (`EVAL_SKIP_JUDGE=1`, 242 questions, 70 to 100 minutes).
-- Helpers in `.goal-loop/tools/`: `gates.py`, `nim_health.py`, `embed_health.py`, `migrate_test.py`, `migrate_prod.py`.
+- Inspect first: `BUILD_STATE.md`, `research/BUILD.md`, `packages/answer/src/{turn,safety,compose,relevance}.ts`, `apps/web/src/components/talk/talk-room.tsx`.
+- Eval: `pnpm -s eval --suite fictional --set pressure --mode product --lang vi --out <dir>` with `EVAL_SKIP_JUDGE=1` (242 questions, 70–100 min).
+- Helpers: `.goal-loop/tools/{gates,nim_health,embed_health,migrate_test,migrate_prod}.py`.
 - Earlier handoffs: `handoff-2026-12-29.md`, `handoff-2026-12-09.md`.
-- Skills: `liam-skills:continuous-refine-loop`, `liam-skills:qa-tester`.
+- Skills: `liam-skills:continuous-refine-loop`, `liam-skills:test-driven-development`, `liam-skills:qa-tester`.
