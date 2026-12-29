@@ -128,6 +128,6 @@ describe("talk room unavailable Ask again", () => {
   });
 
   it("is used by the talk room while a leftover-stop current note is showing", () => {
-    expect(talkRoom.includes("lastFailed != null && exchanges.indexOf(lastFailed) > exchanges.indexOf(lastAnswered), currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.askDifferentlyKeepDraft, copy.voiceFailed, copy.voiceQuota, autoplayCopy.note])")).toBe(true);
+    expect(talkRoom.includes("lastFailed != null && exchanges.indexOf(lastFailed) > exchanges.indexOf(lastAnswered), currentNoteOverLeftoverStop(note, issue, [copy.checkWords, copy.micBlocked, copy.originalFailed, copy.goodbyeNotConfirmed, copy.handsFreeMicBlocked, copy.handsFreeFailed, copy.missed, copy.copyReplyDone, copy.copyReplyFailed, copy.quoteReplyKeepDraft, copy.quoteReplyCut, copy.askDifferentlyKeepDraft, copy.voiceFailed, copy.voiceQuota, autoplayCopy.note, copy.misheard, copy.acknowledged])")).toBe(true);
   });
 });
