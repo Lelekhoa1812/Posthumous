@@ -1,6 +1,7 @@
 import { withJob, type JobScope, type Tx } from "@posthumous/db";
 import { completeTask, stripSchema, type Reply, type Router } from "@posthumous/router";
 import { planClaimEdges, type EdgeClaim } from "./edges";
+import { prepareEvents, type PreparedEvent } from "./events";
 import { MemoryError } from "./errors";
 import { buildExtractionMessages, CLAIM_EXTRACTION_PROMPT_VERSION, extractionJobKey, TEXT_PIPELINE_VERSION } from "./prompts";
 import { isoDateOnly } from "./text";
@@ -15,6 +16,7 @@ const REASONS = new Set([
   "predicate_invalid",
   "instruction_ignored",
   "too_many_claims",
+  "event_unlinked",
 ]);
 
 type Span = { id: string; nativeText: string };
@@ -228,11 +230,13 @@ async function openReview(tx: Tx, gate: Gate, targetType: string, targetId: stri
 }
 
 type Accepted = { segmentId: string; claim: PreparedClaim; model: string; provider: string };
+type AcceptedEvent = { event: PreparedEvent<PreparedClaim> };
 
 async function persistExtraction(
   tx: Tx,
   gate: Gate,
   accepted: Accepted[],
+  acceptedEvents: AcceptedEvent[],
   reasons: Record<string, number>,
   latencyMs: number[],
 ): Promise<{ ok: true; result: ExtractionRunResult } | { ok: false; reason: "policy_epoch_changed" | "asset_state" }> {
@@ -331,6 +335,36 @@ async function persistExtraction(
     }
   }
 
+  // Events are PENDING and linked only to claims written in this run. Retrieval does not read events.
+  const claimIdOf = new Map<PreparedClaim, string>(inserted.map((item) => [item.claim, item.id]));
+  for (const { event } of acceptedEvents) {
+    const row = await tx
+      .insertInto("events")
+      .values({
+        workspace_id: gate.workspaceId,
+        subject_id: gate.subjectId,
+        event_type: event.eventType,
+        title: event.title,
+        date_from: event.dateFrom,
+        date_to: event.dateTo,
+        date_precision: event.datePrecision,
+        place_entity_id: null,
+        review_state: "PENDING",
+        audience_id: gate.audienceId,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    for (const claim of event.claims) {
+      const claimId = claimIdOf.get(claim);
+      if (!claimId) throw new Error("event_claim_missing");
+      await tx
+        .insertInto("event_claims")
+        .values({ workspace_id: gate.workspaceId, event_id: row.id, claim_id: claimId })
+        .execute();
+    }
+    await openReview(tx, gate, "EVENT", row.id, "event_review", 3);
+  }
+
   await openReview(tx, gate, "ASSET", gate.assetId, "story_review", 3);
   for (const item of inserted) {
     const highRisk = item.claim.sensitivity === "HIGH_RISK";
@@ -378,7 +412,78 @@ function readModelJson(reply: Reply): unknown {
   }
 }
 
-/** Extract candidate claims for one asset. The model proposes. Code checks the quote, the dates and the assertion kind. */
+export type SpanInput = {
+  text: string;
+  authorship: Authorship;
+  language: string;
+  origin: string;
+  subjectName: string;
+};
+
+export type SpanExtraction = {
+  /** Aligned with the reply's `claims` array. `undefined` marks a claim that failed validation. */
+  claims: (PreparedClaim | undefined)[];
+  events: PreparedEvent<PreparedClaim>[];
+  /** Reason codes only. Never source text. */
+  reasons: string[];
+  model: string;
+  provider: string;
+  elapsedMs: number;
+};
+
+/**
+ * One model call over one bounded span, then code checks. A reply without `events` is still valid. Events may only
+ * link to claims that passed validation; their dates come from those claims.
+ */
+export async function extractSpan(router: Router, span: SpanInput): Promise<SpanExtraction> {
+  const reply = await completeTask(router, "claim_extraction", {
+    messages: buildExtractionMessages({
+      text: span.text,
+      authorship: span.authorship,
+      language: span.language,
+      origin: span.origin,
+      subjectName: span.subjectName,
+    }),
+    schema: extractionSchema(),
+    schemaName: "claim_extraction",
+    temperature: 0,
+  });
+  const out: SpanExtraction = { claims: [], events: [], reasons: [], model: reply.model, provider: reply.provider, elapsedMs: reply.elapsedMs };
+  const parsed = readModelJson(reply);
+  const rawClaims =
+    parsed && typeof parsed === "object" && Array.isArray((parsed as { claims?: unknown }).claims)
+      ? (parsed as { claims: unknown[] }).claims
+      : null;
+  if (!rawClaims) {
+    out.reasons.push("schema_invalid");
+    return out;
+  }
+  if (rawClaims.length > 40) out.reasons.push("too_many_claims");
+  for (const item of rawClaims.slice(0, 40)) {
+    const candidate = ClaimCandidateSchema.safeParse(normaliseModelClaim(item));
+    if (!candidate.success) {
+      out.reasons.push("schema_invalid");
+      out.claims.push(undefined);
+      continue;
+    }
+    const checked = validateClaimCandidate(candidate.data, span.text, span.authorship);
+    if (!checked.ok) {
+      out.reasons.push(...checked.reasons);
+      out.claims.push(undefined);
+      continue;
+    }
+    out.claims.push(checked.claim);
+  }
+  const proposals = (parsed as { events?: unknown }).events;
+  if (Array.isArray(proposals)) {
+    const prepared = prepareEvents(proposals.slice(0, 20), out.claims);
+    out.events = prepared.events;
+    out.reasons.push(...prepared.reasons);
+  }
+  return out;
+}
+
+/** Extract candidate claims and events for one asset. The model proposes. Code checks the quote, the dates and the links. */
 export async function runClaimExtraction(jobScope: JobScope, assetId: string, deps: { router: Router }): Promise<ExtractionRunResult> {
   const gate = await withJob(jobScope, (tx) => claimGate(tx, jobScope, assetId));
   if (gate.replay) return gate.replay;
@@ -386,44 +491,22 @@ export async function runClaimExtraction(jobScope: JobScope, assetId: string, de
   const reasons: Record<string, number> = {};
   const latencyMs: number[] = [];
   const accepted: Accepted[] = [];
+  const acceptedEvents: AcceptedEvent[] = [];
   try {
     for (const span of gate.spans) {
-      const reply = await completeTask(deps.router, "claim_extraction", {
-        messages: buildExtractionMessages({
-          text: span.nativeText,
-          authorship: gate.authorship,
-          language: gate.language,
-          origin: gate.origin,
-          subjectName: gate.displayName,
-        }),
-        schema: extractionSchema(),
-        schemaName: "claim_extraction",
-        temperature: 0,
+      const out = await extractSpan(deps.router, {
+        text: span.nativeText,
+        authorship: gate.authorship,
+        language: gate.language,
+        origin: gate.origin,
+        subjectName: gate.displayName,
       });
-      latencyMs.push(reply.elapsedMs);
-      const parsed = readModelJson(reply);
-      const rawClaims =
-        parsed && typeof parsed === "object" && Array.isArray((parsed as { claims?: unknown }).claims)
-          ? (parsed as { claims: unknown[] }).claims
-          : null;
-      if (!rawClaims) {
-        note(reasons, "schema_invalid");
-        continue;
+      latencyMs.push(out.elapsedMs);
+      for (const reason of out.reasons) note(reasons, reason);
+      for (const claim of out.claims) {
+        if (claim) accepted.push({ segmentId: span.id, claim, model: out.model, provider: out.provider });
       }
-      if (rawClaims.length > 40) note(reasons, "too_many_claims");
-      for (const item of rawClaims.slice(0, 40)) {
-        const candidate = ClaimCandidateSchema.safeParse(normaliseModelClaim(item));
-        if (!candidate.success) {
-          note(reasons, "schema_invalid");
-          continue;
-        }
-        const checked = validateClaimCandidate(candidate.data, span.nativeText, gate.authorship);
-        if (!checked.ok) {
-          for (const reason of checked.reasons) note(reasons, reason);
-          continue;
-        }
-        accepted.push({ segmentId: span.id, claim: checked.claim, model: reply.model, provider: reply.provider });
-      }
+      for (const event of out.events) acceptedEvents.push({ event });
     }
   } catch (err) {
     const code = err instanceof Error ? err.name : "Error";
@@ -434,7 +517,7 @@ export async function runClaimExtraction(jobScope: JobScope, assetId: string, de
   }
 
   try {
-    const outcome = await withJob(jobScope, (tx) => persistExtraction(tx, gate, accepted, reasons, latencyMs));
+    const outcome = await withJob(jobScope, (tx) => persistExtraction(tx, gate, accepted, acceptedEvents, reasons, latencyMs));
     if (!outcome.ok) throw new MemoryError("conflict", outcome.reason);
     return outcome.result;
   } catch (err) {

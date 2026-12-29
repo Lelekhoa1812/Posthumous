@@ -5,6 +5,7 @@ import { auditOk } from "./audit";
 import { inCall, type MemoryCall } from "./call";
 import { MemoryError } from "./errors";
 import { tombstoneUnitsForClaims } from "./tombstone";
+import { isoDateOnly } from "./text";
 import {
   RestrictClaimSchema,
   StoryDecisionSchema,
@@ -12,6 +13,7 @@ import {
   type RestrictClaimInput,
   type RestrictClaimResult,
   type ReviewClaimFlag,
+  type ReviewEventView,
   type ReviewList,
   type ReviewStory,
   type StoryDecision,
@@ -127,6 +129,32 @@ async function readReview(tx: Tx, actorId: string, subjectId: string): Promise<R
       }
     }
     const seen = new Set<string>();
+    const eventRows = segments.length
+      ? await tx
+          .selectFrom("events")
+          .innerJoin("event_claims", "event_claims.event_id", "events.id")
+          .innerJoin("claim_evidence", "claim_evidence.claim_id", "event_claims.claim_id")
+          .innerJoin("segments", "segments.id", "claim_evidence.segment_id")
+          .select(["events.id", "events.title", "events.event_type", "events.date_from", "events.date_to", "events.date_precision", "events.review_state"])
+          .where("segments.asset_id", "=", asset.id)
+          .execute()
+      : [];
+    const eventById = new Map<string, (typeof eventRows)[number]>();
+    for (const row of eventRows) eventById.set(row.id, row);
+    const eventIds = [...eventById.keys()];
+    const eventLinks = eventIds.length
+      ? await tx.selectFrom("event_claims").select(["event_id", "claim_id"]).where("event_id", "in", eventIds).execute()
+      : [];
+    const events: ReviewEventView[] = [...eventById.values()].map((row) => ({
+      eventId: row.id,
+      title: row.title,
+      eventType: row.event_type,
+      dateFrom: isoDateOnly(row.date_from),
+      dateTo: isoDateOnly(row.date_to),
+      datePrecision: row.date_precision,
+      reviewState: row.review_state,
+      claimIds: eventLinks.filter((link) => link.event_id === row.id).map((link) => link.claim_id),
+    }));
     stories.push({
       assetId: asset.id,
       state: asset.state,
@@ -167,6 +195,7 @@ async function readReview(tx: Tx, actorId: string, subjectId: string): Promise<R
           flags: flagsFor(row.claim_id, row.sensitivity),
         }];
       }),
+      events,
     });
   }
   return { subjectId, stories };
@@ -176,6 +205,34 @@ function reviewStateFor(decision: "APPROVE" | "REJECT" | "RESTRICT"): "APPROVED"
   if (decision === "APPROVE") return "APPROVED";
   if (decision === "RESTRICT") return "RESTRICTED";
   return "REJECTED";
+}
+
+/**
+ * Every PENDING event of the story needs exactly one decision, as the claims do. When the story text is rejected,
+ * every event must be rejected too. Pure check, so the rule is unit-tested without a database.
+ */
+export function checkEventDecisions(
+  pendingEventIds: readonly string[],
+  decisions: readonly { eventId: string; decision: "APPROVE" | "REJECT" | "RESTRICT" }[],
+  approveText: boolean,
+): void {
+  const seen = new Set<string>();
+  for (const item of decisions) {
+    if (seen.has(item.eventId)) throw new MemoryError("invalid", "event_decision_duplicate");
+    seen.add(item.eventId);
+  }
+  const pending = new Set(pendingEventIds);
+  if ([...seen].some((id) => !pending.has(id))) throw new MemoryError("invalid", "event_decision_invalid");
+  if (pendingEventIds.some((id) => !seen.has(id))) throw new MemoryError("invalid", "event_decision_missing");
+  if (!approveText && decisions.some((item) => item.decision !== "REJECT")) throw new MemoryError("invalid", "text_rejected");
+}
+
+type EventChoice = "APPROVE" | "REJECT" | "RESTRICT";
+
+/** The reviewer's choice for an event, capped by what was decided for the claims it cites. */
+export function effectiveEventDecision(choice: EventChoice, linked: readonly EventChoice[]): EventChoice {
+  if (choice === "RESTRICT" || linked.includes("RESTRICT")) return "RESTRICT";
+  return linked.includes("REJECT") ? "REJECT" : choice;
 }
 
 async function writeDecision(tx: Tx, actorId: string, traceId: string | null, input: StoryDecision): Promise<StoryDecisionResult> {
@@ -226,6 +283,20 @@ async function writeDecision(tx: Tx, actorId: string, traceId: string | null, in
   if (!decision.approveText && decision.claims.some((item) => item.decision !== "REJECT")) {
     throw new MemoryError("invalid", "text_rejected");
   }
+  const pendingEvents = await tx
+    .selectFrom("events")
+    .innerJoin("event_claims", "event_claims.event_id", "events.id")
+    .innerJoin("claim_evidence", "claim_evidence.claim_id", "event_claims.claim_id")
+    .innerJoin("segments", "segments.id", "claim_evidence.segment_id")
+    .select(["events.id"])
+    .where("segments.asset_id", "=", asset.id)
+    .where("events.review_state", "=", "PENDING")
+    .execute();
+  checkEventDecisions(
+    [...new Set(pendingEvents.map((row) => row.id))],
+    decision.events,
+    decision.approveText,
+  );
 
   await tx
     .updateTable("segments")
@@ -287,6 +358,11 @@ async function writeDecision(tx: Tx, actorId: string, traceId: string | null, in
           .execute();
       }
       await tx.updateTable("claims").set({ review_state: "REJECTED" }).where("id", "=", old.id).execute();
+      // An event that cited the old wording now cites the corrected claim too.
+      const links = await tx.selectFrom("event_claims").select(["event_id"]).where("claim_id", "=", old.id).execute();
+      for (const link of links) {
+        await tx.insertInto("event_claims").values({ workspace_id: asset.workspace_id, event_id: link.event_id, claim_id: created.id }).execute();
+      }
       claimIds.push(created.id);
       tombstoneIds.push(old.id);
       if (state === "RESTRICTED") hiddenIds.push(created.id);
@@ -308,6 +384,30 @@ async function writeDecision(tx: Tx, actorId: string, traceId: string | null, in
       })
       .where("target_type", "=", "CLAIM")
       .where("target_id", "=", item.claimId)
+      .where("state", "in", ["OPEN", "ASSIGNED"])
+      .execute();
+  }
+
+  const claimChoice = new Map(decision.claims.map((claim) => [claim.claimId, claim.decision]));
+  for (const item of decision.events) {
+    const links = await tx.selectFrom("event_claims").select(["claim_id"]).where("event_id", "=", item.eventId).execute();
+    const linked = links.flatMap((link) => {
+      const choice = claimChoice.get(link.claim_id);
+      return choice ? [choice] : [];
+    });
+    const choice = effectiveEventDecision(item.decision, linked);
+    await tx.updateTable("events").set({ review_state: reviewStateFor(choice) }).where("id", "=", item.eventId).execute();
+    await tx
+      .updateTable("review_items")
+      .set({
+        state: "RESOLVED",
+        decision: choice,
+        decision_note: decision.note ?? null,
+        reviewer_id: actorId,
+        resolved_at: new Date(),
+      })
+      .where("target_type", "=", "EVENT")
+      .where("target_id", "=", item.eventId)
       .where("state", "in", ["OPEN", "ASSIGNED"])
       .execute();
   }
@@ -371,6 +471,12 @@ async function writeRestrict(tx: Tx, actorId: string, traceId: string | null, in
   if (!(await hasRole(tx, actorId, claim.workspace_id, claim.subject_id, REVIEW_ROLES))) throw new MemoryError("forbidden", "role_insufficient");
   if (claim.review_state !== "APPROVED") throw new MemoryError("conflict", "claim_not_approved");
   await tx.updateTable("claims").set({ review_state: "RESTRICTED" }).where("id", "=", claim.id).execute();
+  // An event that cites the claim is hidden with it.
+  await tx
+    .updateTable("events")
+    .set({ review_state: "RESTRICTED" })
+    .where("id", "in", tx.selectFrom("event_claims").select("event_id").where("claim_id", "=", claim.id))
+    .execute();
   await tx
     .updateTable("review_items")
     .set({

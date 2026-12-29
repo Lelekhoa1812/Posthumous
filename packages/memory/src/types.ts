@@ -103,8 +103,22 @@ export const ClaimCandidateSchema = z.strictObject({
 });
 export type ClaimCandidate = z.infer<typeof ClaimCandidateSchema>;
 
+/**
+ * An event the model proposes from claims in the same span. `claimIndexes` point at positions in the reply's own
+ * `claims` array. The model never supplies dates: code takes an event's dates from its linked, validated claims,
+ * so an undated claim leaves the event undated.
+ */
+export const EventCandidateSchema = z.strictObject({
+  title: z.string().trim().min(2).max(200),
+  eventType: z.string().trim().min(2).max(64),
+  claimIndexes: z.array(z.number().int().nonnegative()).min(1).max(40),
+});
+export type EventCandidate = z.infer<typeof EventCandidateSchema>;
+
+/** `events` is optional, so a reply without it stays valid. */
 export const ExtractionOutputSchema = z.strictObject({
   claims: z.array(ClaimCandidateSchema).max(40),
+  events: z.array(EventCandidateSchema).max(20).optional(),
 });
 export type ExtractionOutput = z.infer<typeof ExtractionOutputSchema>;
 
@@ -134,6 +148,16 @@ export const StoryDecisionSchema = z.strictObject({
       }),
     )
     .max(200),
+  /** One decision per PENDING event linked to this story's claims. Required, like the claim decisions. */
+  events: z
+    .array(
+      z.strictObject({
+        eventId: z.uuid(),
+        decision: z.enum(["APPROVE", "REJECT", "RESTRICT"]),
+      }),
+    )
+    .max(200)
+    .default([]),
   note: z.string().max(500).optional(),
 });
 export type StoryDecision = z.input<typeof StoryDecisionSchema>;
@@ -222,6 +246,17 @@ export type ReviewClaimView = {
   flags: ReviewClaimFlag[];
 };
 
+export type ReviewEventView = {
+  eventId: string;
+  title: string;
+  eventType: string;
+  dateFrom: string | null;
+  dateTo: string | null;
+  datePrecision: string;
+  reviewState: string;
+  claimIds: string[];
+};
+
 /** One story a reviewer can accept or reject, with the candidate claims still attached to quotes. */
 export type ReviewStory = {
   assetId: string;
@@ -234,6 +269,7 @@ export type ReviewStory = {
   text: string;
   segments: ReviewSegmentView[];
   claims: ReviewClaimView[];
+  events: ReviewEventView[];
 };
 
 export type ReviewList = { subjectId: string; stories: ReviewStory[] };

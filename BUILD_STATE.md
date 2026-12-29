@@ -409,6 +409,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T337 | ElevenLabs preview audio is levelled | T336 | DONE | ADR 0244. Red: PCM request and -16 LUFS tests. Green: voice 283 (8 skipped), services 347. `pcm_24000` answered 200 on a free-tier key |
 | T338 | Offline MEMORIAL_TEXT grounding regression suite (A7) | T337 | DONE | `packages/evaluation/src/eval/memorial-text-grounding.ts` reuses `assessItem`/`scoreRun`; logs ids, PASS/FAIL and reason codes only. Red: module missing. Green: evaluation unit 157, typecheck clean. No behaviour change |
 | T339 | Classify pair60 misses (A6, analysis) | T338 | DONE | `docs/quality/pair60-miss-classification.md`: 28 coverage misses (14 judge exhausted/deadline, 8 planner abstain, 2 unrelated, 4 outcome swaps) and 3 unsupported. No runs |
+| T340 | Extraction writes reviewable events (A9, B04) | T339 | DONE | ADR 0245, migration `0063`. Red first: event preparation and claim-capping tests. Green: memory unit 70, services unit 372, contracts 285, typechecks. Named router double; no live extraction run and no database run of the review path. Retrieval ignores events. Not deployed |
 
 ## Blockers (external)
 

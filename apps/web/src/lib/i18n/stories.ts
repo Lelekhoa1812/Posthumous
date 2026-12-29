@@ -91,6 +91,8 @@ export type StoriesCopy = {
   useWording: string;
   wordingLabel: string;
   keepAll: string;
+  eventsTitle: string;
+  eventDateUnknown: string;
   saveStory: string;
   leaveStory: string;
   confirmLeaveStoryTitle: string;
@@ -214,6 +216,8 @@ const EN: StoriesCopy = {
   useWording: "Use this wording",
   wordingLabel: "Your wording",
   keepAll: "Keep all of these",
+  eventsTitle: "Events in this story (untick any that are wrong)",
+  eventDateUnknown: "date unknown",
   saveStory: "Save this story",
   leaveStory: "Leave this whole story out",
   confirmLeaveStoryTitle: "Leave this whole story out?",
@@ -398,6 +402,8 @@ const VI: StoriesCopy = {
   useWording: "Dùng lời này",
   wordingLabel: "Lời của bạn",
   keepAll: "Giữ tất cả",
+  eventsTitle: "Sự kiện trong câu chuyện (bỏ chọn nếu sai)",
+  eventDateUnknown: "chưa rõ ngày",
   saveStory: "Lưu câu chuyện này",
   leaveStory: "Bỏ cả câu chuyện này",
   confirmLeaveStoryTitle: "Bỏ cả câu chuyện này?",

@@ -279,6 +279,10 @@ export const StoryReviewRequestSchema = z.strictObject({
       }),
     )
     .max(200),
+  events: z
+    .array(z.strictObject({ eventId: UuidSchema, decision: z.enum(["APPROVE", "REJECT", "RESTRICT"]) }))
+    .max(200)
+    .optional(),
   note: z.string().max(500).optional(),
 });
 export type StoryReviewRequest = z.infer<typeof StoryReviewRequestSchema>;
@@ -313,7 +317,11 @@ export type ReviewFactViewBatch = {
   authorRelation: string | null;
   text: string;
   facts: ReviewFactView[];
+  /** PENDING events proposed from this story's facts. */
+  events?: ReviewEventItem[];
 };
+
+export type ReviewEventItem = { eventId: string; title: string; date: string | null };
 
 export type ApprovedStoryClaims = {
   assetId: string;

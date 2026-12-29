@@ -539,6 +539,9 @@ export async function readStoryReview(actor: ServiceActor, subjectId: string): P
     authorRelation: story.authorRelation,
     text: story.text,
     facts: mapReviewFacts(story.authorship, story.claims),
+    events: (story.events ?? [])
+      .filter((event) => event.reviewState === "PENDING")
+      .map((event) => ({ eventId: event.eventId, title: event.title, date: event.dateFrom })),
   }));
   const approvedStories: ApprovedStoryClaims[] = review.stories
     .filter((story) => story.state === "APPROVED")

@@ -2,7 +2,7 @@ import { sha256Canonical } from "./hash";
 import { SEGMENT_MAX_TOKENS, SEGMENT_MIN_TOKENS } from "./segment";
 
 export const TEXT_PIPELINE_VERSION = "text-v1";
-export const CLAIM_EXTRACTION_PROMPT_VERSION = "claim-extraction-v2";
+export const CLAIM_EXTRACTION_PROMPT_VERSION = "claim-extraction-v3";
 
 export const CLAIM_EXTRACTION_SYSTEM = `You extract atomic claims from one source span for a memorial archive.
 
@@ -24,7 +24,8 @@ Rules:
 - Write each statement in the language of the source span: a Vietnamese span gets a Vietnamese statement. Copy every name exactly as the span writes it, accents included (Phạm Đức Hòa, not Pham Duc Hoa).
 - In a statement, call the subject by the subject name in the keeper metadata, never "the author" or "the writer".
 - predicate is snake_case, 2 to 64 characters.
-- Omit a claim you cannot quote.`;
+- Omit a claim you cannot quote.
+- events is optional. Add an event only for something that happened and that one or more of your claims describe, such as a move, a birth, a wedding or a new job. claimIndexes are the zero-based positions of those claims in claims. Write the title in the language of the source span. Give no dates: they come from the claims.`;
 
 export function extractionConfigHash(): string {
   return sha256Canonical({

@@ -35,6 +35,7 @@ export function StoryReview({
   const [outcomeFor, setOutcomeFor] = useState<string | null>(null);
   const [factIndex, setFactIndex] = useState(0);
   const [seen, setSeen] = useState<string[]>([]);
+  const [leftOutEvents, setLeftOutEvents] = useState<string[]>([]);
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [editing, setEditing] = useState(false);
   const [wording, setWording] = useState("");
@@ -95,6 +96,7 @@ export function StoryReview({
                 setOutcome(null);
                 setChoices({});
                 setSeen([]);
+                setLeftOutEvents([]);
                 setFactIndex(0);
                 setEditing(false);
                 if (outcomeFor) setDecided((done) => [...done, outcomeFor]);
@@ -162,6 +164,14 @@ export function StoryReview({
     const result = await postJson(`/api/v1/memorials/${subjectId}/stories/${story.assetId}/decision`, {
       approveText,
       claims,
+      ...(story.events?.length
+        ? {
+            events: story.events.map((item) => ({
+              eventId: item.eventId,
+              decision: approveText && !leftOutEvents.includes(item.eventId) ? "APPROVE" : "REJECT",
+            })),
+          }
+        : {}),
     });
     setPending(false);
     if (!result.ok || !isOutcome(result.data)) {
@@ -260,6 +270,24 @@ export function StoryReview({
       ) : (
         <p className={styles.live}>{copy.noFacts}</p>
       )}
+      {story.events?.length ? (
+        <fieldset className={forms.fieldset}>
+          <legend className={forms.label}>{copy.eventsTitle}</legend>
+          {story.events.map((item) => (
+            <label key={item.eventId} className={styles.status}>
+              <input
+                type="checkbox"
+                checked={!leftOutEvents.includes(item.eventId)}
+                onChange={(event) => {
+                  const keep = event.target.checked;
+                  setLeftOutEvents((current) => (keep ? current.filter((id) => id !== item.eventId) : [...current, item.eventId]));
+                }}
+              />{" "}
+              {item.title} ({item.date ?? copy.eventDateUnknown})
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
       <div className={styles.actions}>
         {fact && factIndex > 0 ? (
           <Button type="button" variant="ghost" onClick={() => moveFact(factIndex - 1)}>
