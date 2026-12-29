@@ -201,6 +201,13 @@ describe("typedAskAllowed", () => {
     expect(repair.includes("else if (playingOriginal !== null) stopOriginalClip();")).toBe(true);
   });
 
+  it("is used by the talk room so original-clip playback start stops AI playback", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const talkRoom = readFileSync(resolve(__dirname, "../../src/components/talk/talk-room.tsx"), "utf8");
+    expect(talkRoom.includes("setPlayingOriginal(turnId);\n      stopAiPlayback();\n      markOriginalOpening(false);")).toBe(true);
+  });
+
   it("is used by the talk room so goodbye keeps Saying goodbye when original-clip extras were recorded", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");

@@ -1513,6 +1513,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
       player.addEventListener("ended", onDone);
       player.addEventListener("error", onError);
       setPlayingOriginal(turnId);
+      stopAiPlayback();
       markOriginalOpening(false);
       setNote((current) => {
         if (current !== copy.originalOpening) return current;

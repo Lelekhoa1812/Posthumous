@@ -386,6 +386,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T315 | A second Play tap during opening stops AI playback and keeps wait extras | T314 | DONE | ADR 0229. Red: talk room did not stop AI playback on a second Play tap during opening. Green: web unit 943; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T316 | Hear again stops a playing original recording | T315 | DONE | ADR 0230. Red: hearAgain did not stop a playing original recording. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
 | T317 | A spoken repair stops a playing original recording | T316 | DONE | ADR 0230. Red: routeRepair did not stop a playing original recording. Green: web unit 945; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T318 | Original-clip playback start stops AI playback | T317 | DONE | ADR 0231. Red: toggleOriginalClip did not stop AI playback when original playback started. Green: web unit 946; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 
