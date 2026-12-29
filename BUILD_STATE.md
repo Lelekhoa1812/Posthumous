@@ -389,6 +389,8 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T318 | Original-clip playback start stops AI playback | T317 | DONE | ADR 0231. Red: toggleOriginalClip did not stop AI playback when original playback started. Green: web unit 946; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 | T319 | Answer playback start stops a playing original recording | T318 | DONE | ADR 0232. Red: playAnswer did not stop a playing original recording. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
 | T320 | Original-clip start drops a recorded autoplay extra | T319 | DONE | ADR 0232. Red: original-clip start left a recorded autoplay extra after clearing Play reply. Green: web unit 948; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
+| T321 | Stopping AI playback drops a recorded autoplay extra | T320 | DONE | ADR 0233. Red: stopAiPlayback cleared Play reply and left a recorded autoplay extra. Green: waiting-ask unit passed. Not deployed (402). Browser check blocked by 402 |
+| T322 | Answer playback start drops a recorded autoplay extra | T321 | DONE | ADR 0233. Red: playAnswer cleared Play reply and left a recorded autoplay extra. Green: web unit 950; web typecheck and eslint clean. Not deployed (402). Browser check blocked by 402 |
 
 ## Blockers (external)
 

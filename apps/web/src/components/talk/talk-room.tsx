@@ -1576,6 +1576,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     releaseHoldGate();
     setPausedForHold(false);
     setBlockedPlayback(null);
+    if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;
     voiceRun.current += 1;
     playback.current = null;
     cancelPrefetchedPcm();
@@ -2253,6 +2254,7 @@ export function TalkRoom({ subjectId, displayName, deceased, locale }: Props) {
     }
     if (originalAudio.current && !originalAudio.current.paused) stopOriginalClip();
     setBlockedPlayback(null);
+    if (failedDuringWaitRef.current === autoplayCopy.note) failedDuringWaitRef.current = null;
     const run = ++voiceRun.current;
     const state: Playback = {
       requestId,
