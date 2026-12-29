@@ -1,5 +1,7 @@
 import { ServiceError, getTalkGate, storyPrompt } from "@posthumous/services";
 import { ButtonLink } from "@/components/ui/button";
+import { executorCopy } from "@/lib/i18n/executor";
+import { personaCopy } from "@/lib/i18n/persona";
 import { peopleMessages } from "@/lib/i18n/people";
 import { safetyCopy } from "@/lib/i18n/safety";
 import { storiesCopy } from "@/lib/i18n/stories";
@@ -169,6 +171,17 @@ export default async function MemorialOverviewPage({ params }: PageProps<"/app/m
             </ButtonLink>
           </p>
         </section>
+      ) : null}
+
+      {isSteward ? (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--ph-space-3)" }}>
+          <ButtonLink href={`/app/m/${subjectId}/persona`} variant="secondary">
+            {personaCopy(locale).navTitle}
+          </ButtonLink>
+          <ButtonLink href={`/app/m/${subjectId}/executor`} variant="secondary">
+            {executorCopy(locale).navTitle}
+          </ButtonLink>
+        </div>
       ) : null}
 
       {isSteward ? <UsageSummary subjectId={subjectId} /> : null}

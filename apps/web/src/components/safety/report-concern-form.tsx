@@ -5,6 +5,7 @@ import { api } from "@/lib/client-api";
 import type { SafetyMessages } from "@/lib/i18n/safety";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import formStyles from "@/components/app/forms.module.css";
 import pageStyles from "@/components/app/page.module.css";
 
 const CATEGORY_KEYS = ["UNSAFE", "INACCURATE", "IMPERSONATION", "PRIVACY", "OTHER"] as const;
@@ -35,13 +36,17 @@ export function ReportConcernForm({ subjectId, copy }: { subjectId: string; copy
   }
 
   return (
-    <section aria-labelledby="report-concern-title">
-      <h2 id="report-concern-title">{copy.reportTitle}</h2>
+    <section aria-labelledby="report-concern-title" className={formStyles.fieldset}>
+      <h2 id="report-concern-title" className={pageStyles.sectionTitle}>
+        {copy.reportTitle}
+      </h2>
       <p className={pageStyles.muted}>{copy.reportLead}</p>
-      <form onSubmit={(e) => void submit(e)} noValidate>
-        <div>
-          <label htmlFor="report-category">{copy.reportCategory}</label>
-          <select id="report-category" value={category} onChange={(e) => setCategory(e.target.value as Category)} disabled={busy}>
+      <form onSubmit={(e) => void submit(e)} noValidate className={formStyles.form}>
+        <div className={formStyles.fieldset}>
+          <label htmlFor="report-category" className={formStyles.label}>
+            {copy.reportCategory}
+          </label>
+          <select id="report-category" className={formStyles.select} value={category} onChange={(e) => setCategory(e.target.value as Category)} disabled={busy}>
             {CATEGORY_KEYS.map((key) => (
               <option key={key} value={key}>
                 {copy.categories[key]}

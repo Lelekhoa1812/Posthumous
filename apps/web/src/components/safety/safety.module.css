@@ -1,0 +1,61 @@
+/* The jobs table becomes one card per job on narrow screens, so nothing scrolls sideways at 390 px. */
+.reports {
+  display: grid;
+  gap: var(--ph-space-4, 1rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.jobs {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+/* Only the machine strings (job type, error code) may break inside a word. */
+.jobs td:first-child,
+.jobs td:last-child {
+  overflow-wrap: anywhere;
+}
+
+.jobs th,
+.jobs td {
+  padding: var(--ph-space-2, 0.5rem) var(--ph-space-3, 0.75rem) var(--ph-space-2, 0.5rem) 0;
+  vertical-align: top;
+}
+
+@media (max-width: 768px) {
+  .jobs,
+  .jobs tbody,
+  .jobs tr,
+  .jobs td {
+    display: block;
+  }
+
+  .jobs thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .jobs tr {
+    padding-block: var(--ph-space-2, 0.5rem);
+    border-bottom: 1px solid var(--ph-border, currentColor);
+  }
+
+  .jobs td {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--ph-space-3, 0.75rem);
+    padding: var(--ph-space-1, 0.25rem) 0;
+  }
+
+  .jobs td::before {
+    content: attr(data-label);
+    opacity: 0.75;
+  }
+}

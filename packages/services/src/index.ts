@@ -48,6 +48,24 @@ export {
 } from "./people";
 export { openCase, openDisputeCase, recordDecision } from "./authority-cases";
 export {
+  loadPersonaStudio,
+  personaEligibility,
+  isStewardRole,
+  type PersonaStudioView,
+  type PersonaVersionView,
+  type PersonaEligibility,
+  type PersonaEligibilityReason,
+} from "./persona-studio";
+export {
+  loadExecutorConsole,
+  grantStatus,
+  lifecycleControls,
+  toGrantView,
+  type ExecutorConsoleView,
+  type AuthorityCaseView,
+  type GrantView,
+} from "./executor-console";
+export {
   REPORT_OPEN_CAP_PER_DAY,
   assertReportCapacity,
   closeReport,

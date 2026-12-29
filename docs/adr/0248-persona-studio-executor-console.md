@@ -1,0 +1,20 @@
+# ADR 0248: Read-only persona studio and executor console
+
+Status: accepted (2026-12-29).
+
+## Context
+
+BUILD.md §9 lists a persona studio and an executor console. Neither had a screen (L, U1).
+
+## Decision
+
+- Both screens are for owner, subject and executor. Others get a 404, and the services repeat the role and `read_case` checks.
+- The persona studio shows versions, evidence counts, signature phrases, fidelity and why a draft is not publishable: not a draft, no style evidence, or fidelity `NONE`/`LOW`. How much evidence is enough stays with the profile's idiolect fidelity; there is no second minimum.
+- The studio cannot approve or publish. `approvePersonaVersion` has a database role check but no ABAC, step-up or eligibility gate, so it has no route until it gets all three.
+- The executor console shows freeze state, authority cases, disputes and grants. It never returns grantee account ids or dispute reasons.
+- A freeze or restore button appears only when the policy would allow the action. Today the subject or a trust operator may freeze, and only a trust operator may restore. The route repeats the check with step-up.
+
+## Consequences
+
+- BUILD.md's relationship profiles, subject preview, pronunciation tests and original-versus-generated comparison are not built.
+- Nothing activates a memorial, changes a grant or expands consent from these screens.

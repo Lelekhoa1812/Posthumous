@@ -1,0 +1,62 @@
+/* Stacks on narrow screens. Lists replace tables, so text wraps at 390 px without horizontal scroll. */
+.section {
+  min-width: 0;
+  display: grid;
+  gap: var(--ph-space-2, 0.5rem);
+  margin-block: var(--ph-space-5, 1.5rem);
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.list {
+  display: grid;
+  gap: var(--ph-space-3, 0.75rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.item {
+  min-width: 0;
+  display: grid;
+  gap: var(--ph-space-1, 0.25rem);
+  padding: var(--ph-space-3, 0.75rem);
+  border: 1px solid var(--ph-border, currentColor);
+  border-radius: var(--ph-radius-md, 0.75rem);
+  overflow-wrap: anywhere;
+}
+
+.itemHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ph-space-2, 0.5rem);
+  min-width: 0;
+}
+
+.itemTitle {
+  font-weight: 600;
+  min-width: 0;
+}
+
+.muted {
+  margin: 0;
+  opacity: 0.85;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ph-space-3, 0.75rem);
+}
+
+@media (max-width: 768px) {
+  .links > * {
+    flex: 1 1 100%;
+  }
+}

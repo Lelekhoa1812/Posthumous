@@ -1,0 +1,108 @@
+/* Stacks on narrow screens. Nothing uses a fixed width, so 390 px has no horizontal scroll. */
+.list {
+  display: grid;
+  gap: var(--ph-space-4, 1rem);
+  min-width: 0;
+}
+
+.card {
+  min-width: 0;
+  display: grid;
+  gap: var(--ph-space-3, 0.75rem);
+  padding: var(--ph-space-4, 1rem);
+  border: 1px solid var(--ph-border, currentColor);
+  border-radius: var(--ph-radius-md, 0.75rem);
+  overflow-wrap: anywhere;
+}
+
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ph-space-2, 0.5rem);
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 1.125rem;
+  min-width: 0;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--ph-space-3, 0.75rem);
+  margin: 0;
+}
+
+.stats > div {
+  min-width: 0;
+}
+
+.stats dt {
+  font-size: 0.875rem;
+  opacity: 0.85;
+}
+
+.stats dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.block {
+  min-width: 0;
+  display: grid;
+  gap: var(--ph-space-2, 0.5rem);
+}
+
+.blockTitle {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ph-space-2, 0.5rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  max-width: 100%;
+  padding: 0.25rem 0.625rem;
+  border-radius: 999px;
+  border: 1px solid var(--ph-border, currentColor);
+  overflow-wrap: anywhere;
+}
+
+.reasons {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.muted {
+  margin: 0;
+  opacity: 0.85;
+}
+
+.empty {
+  display: grid;
+  gap: var(--ph-space-2, 0.5rem);
+  padding: var(--ph-space-4, 1rem);
+}
+
+@media (max-width: 768px) {
+  .card {
+    padding: var(--ph-space-3, 0.75rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .list * {
+    transition: none;
+  }
+}

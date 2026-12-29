@@ -31,6 +31,7 @@ export type SafetyMessages = {
   jobsUpdated: string;
   jobsError: string;
   jobsOnlyStewards: string;
+  jobStates: Record<string, string>;
 };
 
 const EN: SafetyMessages = {
@@ -70,6 +71,16 @@ const EN: SafetyMessages = {
   jobsUpdated: "Last updated",
   jobsError: "Error code",
   jobsOnlyStewards: "Only stewards can see background jobs.",
+  jobStates: {
+    PENDING: "Waiting",
+    RUNNING: "Running",
+    SUCCEEDED: "Done",
+    FAILED_RETRYABLE: "Failed, will retry",
+    FAILED_PERMANENT: "Failed",
+    POLICY_HOLD: "On hold",
+    CANCELLED: "Cancelled",
+    DEAD_LETTER: "Stopped after retries",
+  },
 };
 
 const VI: SafetyMessages = {
@@ -109,6 +120,16 @@ const VI: SafetyMessages = {
   jobsUpdated: "Cập nhật lần cuối",
   jobsError: "Mã lỗi",
   jobsOnlyStewards: "Chỉ người quản lý mới xem được việc chạy nền.",
+  jobStates: {
+    PENDING: "Đang chờ",
+    RUNNING: "Đang chạy",
+    SUCCEEDED: "Đã xong",
+    FAILED_RETRYABLE: "Lỗi, sẽ thử lại",
+    FAILED_PERMANENT: "Lỗi",
+    POLICY_HOLD: "Đang tạm giữ",
+    CANCELLED: "Đã huỷ",
+    DEAD_LETTER: "Đã dừng sau nhiều lần thử",
+  },
 };
 
 export function safetyCopy(locale: AppLocale): SafetyMessages {
