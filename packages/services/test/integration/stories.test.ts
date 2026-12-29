@@ -46,7 +46,8 @@ function fakeClaimRouter(): Router {
               entities: [],
             },
           ];
-    const body = { claims };
+    const events = claims.length ? [{ title: "Something that happened", eventType: "memory", claimIndexes: [0] }] : [];
+    const body = { claims, events };
     return {
       text: JSON.stringify(body),
       json: body,
@@ -149,6 +150,8 @@ describe.skipIf(!runIntegration || !hasStorage)("keeper stories on the test bran
           await tx.deleteFrom("eval_runs").where("workspace_id", "=", workspaceId).execute();
           await tx.deleteFrom("snapshots").where("workspace_id", "=", workspaceId).execute();
           await tx.deleteFrom("claim_edges").where("workspace_id", "=", workspaceId).execute();
+          await tx.deleteFrom("event_claims").where("workspace_id", "=", workspaceId).execute();
+          await tx.deleteFrom("events").where("workspace_id", "=", workspaceId).execute();
           await tx.deleteFrom("claim_evidence").where("workspace_id", "=", workspaceId).execute();
           await tx.deleteFrom("claims").where("workspace_id", "=", workspaceId).execute();
           await tx.deleteFrom("review_items").where("workspace_id", "=", workspaceId).execute();
@@ -219,10 +222,20 @@ describe.skipIf(!runIntegration || !hasStorage)("keeper stories on the test bran
     expect(contributorStory?.facts.every((fact) => fact.familyWords)).toBe(true);
     expect(vietnamese?.facts.length).toBeGreaterThan(0);
     expect(subjectStory?.facts.length).toBeGreaterThan(0);
+    const decide = (story: typeof subjectStory) => (story!.events ?? []).map((event) => ({ eventId: event.eventId, decision: "APPROVE" as const }));
+    expect(subjectStory!.events?.length).toBeGreaterThan(0);
+    // An event nobody decided stops the save, like an undecided fact.
+    await expect(
+      services.submitStoryReview(ownerActor, subjectId, subjectStory!.assetId, {
+        approveText: true,
+        claims: subjectStory!.facts.map((fact) => ({ claimId: fact.claimId, decision: "APPROVE" as const })),
+      }),
+    ).rejects.toMatchObject({ message: "event_decision_missing" });
 
     await services.submitStoryReview(ownerActor, subjectId, subjectStory!.assetId, {
       approveText: true,
       claims: subjectStory!.facts.map((fact) => ({ claimId: fact.claimId, decision: "APPROVE" as const })),
+      events: decide(subjectStory),
     });
     const corrected = await services.submitStoryReview(ownerActor, subjectId, contributorStory!.assetId, {
       approveText: true,
@@ -231,11 +244,13 @@ describe.skipIf(!runIntegration || !hasStorage)("keeper stories on the test bran
         decision: "APPROVE" as const,
         correctedStatement: "She kept a blue teapot and poured tea on Sundays.",
       })),
+      events: decide(contributorStory),
     });
     expect(corrected.outcome).toBe("corrected");
     const hidden = await services.submitStoryReview(ownerActor, subjectId, vietnamese!.assetId, {
       approveText: true,
       claims: vietnamese!.facts.map((fact) => ({ claimId: fact.claimId, decision: "RESTRICT" as const })),
+      events: decide(vietnamese),
     });
     expect(hidden.outcome).toBe("private");
 
@@ -256,6 +271,19 @@ describe.skipIf(!runIntegration || !hasStorage)("keeper stories on the test bran
       true,
     );
     expect(rows.some((row) => row.asset_id === vietnamese!.assetId && row.review_state === "RESTRICTED")).toBe(true);
+    const eventRows = await db.withOwner((tx) =>
+      tx
+        .selectFrom("events")
+        .innerJoin("event_claims", "event_claims.event_id", "events.id")
+        .innerJoin("claims", "claims.id", "event_claims.claim_id")
+        .select(["events.review_state", "claims.statement", "claims.review_state as claim_state"])
+        .where("events.subject_id", "=", subjectId)
+        .execute(),
+    );
+    // The corrected claim is linked to the event, and an event of a private fact is private whatever was ticked.
+    expect(eventRows.some((row) => row.statement === "She kept a blue teapot and poured tea on Sundays." && row.review_state === "APPROVED")).toBe(true);
+    expect(eventRows.filter((row) => row.claim_state === "RESTRICTED").every((row) => row.review_state === "RESTRICTED")).toBe(true);
+    expect(eventRows.some((row) => row.review_state === "RESTRICTED")).toBe(true);
 
     const preview = await services.buildStorySnapshot(ownerActor, subjectId);
     expect(preview.integrityOk).toBe(true);

@@ -223,3 +223,15 @@ export {
   type GetMemorialUsageSummaryInput,
   type MemorialUsageSummary,
 } from "./usage";
+export {
+  abortUpload,
+  completeUpload,
+  createUpload,
+  getAssetStatus,
+  type AssetStatusView,
+  listUploadParts,
+  signUploadParts,
+  type CompletedUpload,
+  type UploadPartsView,
+} from "./uploads";
+export { configureUploadStorageForTests, type UploadStorage } from "./upload-storage";

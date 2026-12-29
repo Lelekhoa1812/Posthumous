@@ -410,6 +410,7 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T338 | Offline MEMORIAL_TEXT grounding regression suite (A7) | T337 | DONE | `packages/evaluation/src/eval/memorial-text-grounding.ts` reuses `assessItem`/`scoreRun`; logs ids, PASS/FAIL and reason codes only. Red: module missing. Green: evaluation unit 157, typecheck clean. No behaviour change |
 | T339 | Classify pair60 misses (A6, analysis) | T338 | DONE | `docs/quality/pair60-miss-classification.md`: 28 coverage misses (14 judge exhausted/deadline, 8 planner abstain, 2 unrelated, 4 outcome swaps) and 3 unsupported. No runs |
 | T340 | Extraction writes reviewable events (A9, B04) | T339 | DONE | ADR 0245, migration `0063`. Red first: event preparation and claim-capping tests. Green: memory unit 70, services unit 372, contracts 285, typechecks. Named router double; no live extraction run and no database run of the review path. Retrieval ignores events. Not deployed |
+| T341 | Resumable upload into quarantine (A8, B02) | T340 | DONE | ADR 0246, migration `0064`. Red first for completion outside a transaction and retry. Green: services unit, web unit 983, storage, typechecks, web lint 0 errors. Named storage fake in unit tests; database and storage run of `uploads.test.ts` in the CI row for this push. Browser CORS and the screens not checked. Not deployed |
 
 ## Blockers (external)
 

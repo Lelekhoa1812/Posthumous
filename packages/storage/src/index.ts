@@ -40,7 +40,7 @@ export {
   type ListedPart,
   type MultipartSession,
 } from "./multipart";
-export { probePutIfNoneMatch, verifyObjectSha256, type PutImmutabilityProbe } from "./verify";
+export { computeObjectSha256, probePutIfNoneMatch, verifyObjectSha256, type PutImmutabilityProbe } from "./verify";
 export { promoteQuarantineToOriginal, type PromoteResult } from "./promote";
 export { deleteObjectWithReceipt, type DeletionReceipt } from "./delete";
 export {

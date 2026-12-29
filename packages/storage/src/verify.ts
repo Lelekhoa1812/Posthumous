@@ -66,3 +66,18 @@ export async function probePutIfNoneMatch(input: { key: string; bucket?: string 
     return { supported: false, errorCode: err.Code ?? err.name, errorMessage: err.message };
   }
 }
+/**
+ * Hashes the stored object on the server. The client never supplies this digest: the upload service
+ * calls it after CompleteMultipartUpload and records the result as the blob's checksum.
+ */
+export async function computeObjectSha256(input: {
+  key: string;
+  bucket?: string;
+}): Promise<{ sha256Hex: string; sizeBytes: number }> {
+  const bucket = input.bucket ?? bucketName();
+  const out = await getS3Client().send(new GetObjectCommand({ Bucket: bucket, Key: input.key }));
+  if (!out.Body) throw new Error("GetObject returned empty body");
+  const sha256Hex = await sha256HexFromStream(out.Body as AsyncIterable<Uint8Array>);
+  const head = await getS3Client().send(new HeadObjectCommand({ Bucket: bucket, Key: input.key }));
+  return { sha256Hex, sizeBytes: head.ContentLength ?? 0 };
+}
