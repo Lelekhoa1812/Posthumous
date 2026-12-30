@@ -12,7 +12,7 @@ _Written: 2026-12-29 (night, UTC+11). Session record. Next tasks: `takeover.md`.
 - Fixed after the review: the two older permission gaps on `blobs` and `assets` (`0067`, ADR 0249).
 - Open follow-ups: `approvePersonaVersion` needs ABAC, step-up and an eligibility gate before it gets a route; BUILD.md's other persona-studio features are not built; upload screens are not linked from navigation.
 - The new database tests for uploads need object storage, which CI does not have, so CI skips them.
-- **Eval (2026-12-30):** no regression found against live `433e387` (`docs/quality/vi-pair-2026-12-30.md`, T346). It found and led to fixing one deploy bug (`e9f48b7`, T345).
+- **Eval (2026-12-30):** no regression found against live `433e387`, but neither pair is clean: GLM was out for the whole live run of the one-at-a-time pair (`docs/quality/vi-pair-2026-12-30.md`, T346, T348), so the gate is not cleanly passed. The first pair found a deploy bug, fixed in `e9f48b7` (T345).
 - Run eval versions one at a time: they publish snapshots on the same fixture memorial and retire each other's. This replaces the side-by-side habit in section 5.
 - Open from the eval: `mt-12-t2` judge deadline; retrieval about 0.3 s slower; `AG-4-vi` 4 questions short on both; the planner's "not found" line can repeat the listener's kin word; `ST-3`/`ST-4` count ordinary Vietnamese words as catchphrases.
 
