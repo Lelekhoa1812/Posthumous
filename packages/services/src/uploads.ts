@@ -17,6 +17,7 @@ import { quarantineObjectKey, uuidv7 } from "@posthumous/storage";
 import { z } from "zod";
 import { buildAbacBundle, requireAbac } from "./abac-context";
 import { ServiceError } from "./errors";
+import { isAllowedUploadType } from "./upload-types";
 import { runMutation, runRead } from "./execute";
 import { recordUploadDigest } from "./upload-digest";
 import { claimCompletion, releaseCompletion } from "./upload-claim";
@@ -175,6 +176,8 @@ export async function createUpload(
       body: async (tx, requestId, v, audit) => {
         const { workspaceId } = await assertContributor(tx, actor, subjectId, "upload.create");
         audit.setWorkspaceId(workspaceId);
+        // Refused here so no bytes are sent; the intake step checks the bytes themselves.
+        if (!isAllowedUploadType(v.declaredMime)) throw new ServiceError("invalid", "type_not_allowed");
 
         if (v.audienceId) {
           const audience = await tx

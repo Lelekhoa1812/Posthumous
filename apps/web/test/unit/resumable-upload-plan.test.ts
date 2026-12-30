@@ -53,6 +53,6 @@ describe("upload copy", () => {
 
   it("falls back to a neutral label for a state it does not know", () => {
     expect(uploadStateLabel(uploadsCopy("en-AU"), "SOMETHING_NEW")).toBe("Processing");
-    expect(uploadStateLabel(uploadsCopy("en-AU"), "QUARANTINED")).toBe("In quarantine");
+    expect(uploadStateLabel(uploadsCopy("en-AU"), "QUARANTINED")).toBe("Being checked");
   });
 });

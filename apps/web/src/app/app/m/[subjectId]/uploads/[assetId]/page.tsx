@@ -7,16 +7,17 @@ import { ButtonLink } from "@/components/ui/button";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { requireActor } from "@/lib/auth/server";
 import { LOCALE_COOKIE, readLocaleCookie } from "@/lib/i18n/locale";
-import { storiesCopy } from "@/lib/i18n/stories";
 import { uploadStateLabel, uploadsCopy } from "@/lib/i18n/uploads";
 
 export const instant = false;
 
 const TONE: Record<string, StatusTone> = {
   UPLOADING: "neutral",
-  QUARANTINED: "warn",
-  FAILED: "danger",
+  QUARANTINED: "neutral",
+  REVIEW_REQUIRED: "warn",
   APPROVED: "ok",
+  REJECTED: "danger",
+  FAILED: "danger",
 };
 
 export default async function UploadStatusPage({
@@ -49,13 +50,16 @@ export default async function UploadStatusPage({
         <StatusPill tone={TONE[status.state] ?? "neutral"}>{uploadStateLabel(copy, status.state)}</StatusPill>
       </p>
       {status.state === "QUARANTINED" ? <p>{copy.quarantinedNote}</p> : null}
+      {status.failureCode && status.failureCode in copy.failures ? (
+        <p>{copy.failures[status.failureCode as keyof typeof copy.failures]}</p>
+      ) : null}
       {status.contentSha256 ? (
         <p>
           {copy.checksum}: <code>{status.contentSha256}</code>
         </p>
       ) : null}
-      <ButtonLink href={`/app/m/${subjectId}/stories`} variant="ghost">
-        {storiesCopy(locale).backToStories}
+      <ButtonLink href={`/app/m/${subjectId}/uploads`} variant="ghost">
+        {copy.backToFiles}
       </ButtonLink>
     </div>
   );

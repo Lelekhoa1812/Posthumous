@@ -42,6 +42,7 @@ export {
 } from "./multipart";
 export { computeObjectSha256, probePutIfNoneMatch, verifyObjectSha256, type PutImmutabilityProbe } from "./verify";
 export { promoteQuarantineToOriginal, type PromoteResult } from "./promote";
+export { readObjectHead } from "./bytes";
 export { deleteObjectWithReceipt, type DeletionReceipt } from "./delete";
 export {
   buildCorsRules,

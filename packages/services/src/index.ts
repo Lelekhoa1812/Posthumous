@@ -50,6 +50,7 @@ export { openCase, openDisputeCase, recordDecision } from "./authority-cases";
 export {
   loadPersonaStudio,
   personaEligibility,
+  approvePersona,
   isStewardRole,
   type PersonaStudioView,
   type PersonaVersionView,
@@ -265,3 +266,12 @@ export {
   type UploadPartsView,
 } from "./uploads";
 export { configureUploadStorageForTests, type UploadStorage } from "./upload-storage";
+export {
+  acceptUpload,
+  decideUpload,
+  getUploadFileLink,
+  listUploads,
+  type IntakeResult,
+  type UploadListItem,
+  type UploadListView,
+} from "./upload-intake";

@@ -13,10 +13,17 @@ const { closeDb, resolveAccount, sql, withActor, withJob } = await import("@post
 const { migrate } = await import("@posthumous/db/migrate");
 const { start } = await import("workflow/api");
 const { ingestAsset } = await import("./ingest-asset");
+const { deleteObjectWithReceipt, originalObjectKey, putObjectBytes, quarantineObjectKey, uuidv7 } = await import(
+  "@posthumous/storage"
+);
 const { drainOutbox, sweepLeases } = await import("../src/app/api/internal/maintenance");
 
 const run = randomUUID().slice(0, 8);
 const sha = "ab".repeat(32);
+
+// CI holds only Neon test + Upstash secrets, so the step that needs a real object is skipped there. The same
+// logic runs in CI against a mock store in packages/services/test/integration/upload-intake.test.ts.
+const hasStorage = Boolean(process.env.AWS_ENDPOINT_URL_S3);
 
 let owner = "";
 let workspaceId = "";
@@ -54,13 +61,17 @@ afterAll(async () => {
 });
 
 async function seedUpload(state: "COMPLETED" | "OPEN", withHash: boolean) {
+  const uploadId = uuidv7();
+  const blobId = uuidv7();
+  const objectKey = quarantineObjectKey(workspaceId, uploadId, blobId);
   return withActor({ accountId: owner }, async (tx) => {
     const blob = await tx
       .insertInto("blobs")
       .values({
+        id: blobId,
         workspace_id: workspaceId,
-        bucket: "posthumousfiles",
-        object_key: `test/${run}/${randomUUID()}`,
+        bucket: process.env.STORAGE_BUCKET ?? "posthumousfiles",
+        object_key: objectKey,
         sha256: withHash ? sha : null,
         state: "PENDING",
       })
@@ -83,6 +94,7 @@ async function seedUpload(state: "COMPLETED" | "OPEN", withHash: boolean) {
     const upload = await tx
       .insertInto("uploads")
       .values({
+        id: uploadId,
         workspace_id: workspaceId,
         subject_id: subjectId,
         asset_id: asset.id,
@@ -96,46 +108,55 @@ async function seedUpload(state: "COMPLETED" | "OPEN", withHash: boolean) {
       })
       .returning("id")
       .executeTakeFirstOrThrow();
-    return { assetId: asset.id, uploadId: upload.id, blobId: blob.id };
+    return { assetId: asset.id, uploadId: upload.id, blobId: blob.id, objectKey };
   });
 }
 
 describe("ingestAsset", () => {
-  it("stops in quarantine when no scanner exists, and a second run does not open another review", async () => {
+  it.skipIf(!hasStorage)("moves a checked upload to review without a scanner, and a second run opens no second review", async () => {
     const seeded = await seedUpload("COMPLETED", true);
-    const input = {
-      workspaceId,
-      subjectId,
-      assetId: seeded.assetId,
-      uploadId: seeded.uploadId,
-    };
-    const first = await start(ingestAsset, [input]);
-    expect(await first.returnValue).toEqual({ status: "QUARANTINED", reason: "no_scanner" });
-    const second = await start(ingestAsset, [input]);
-    expect(await second.returnValue).toEqual({ status: "QUARANTINED", reason: "no_scanner" });
+    const originalKey = originalObjectKey(workspaceId, seeded.blobId);
+    await putObjectBytes({ key: seeded.objectKey, bytes: Buffer.from("Fixture story text.\n"), contentType: "text/plain" });
+    try {
+      const input = { workspaceId, subjectId, assetId: seeded.assetId, uploadId: seeded.uploadId };
+      const first = await start(ingestAsset, [input]);
+      expect(await first.returnValue).toEqual({ status: "AWAITING_REVIEW" });
+      const second = await start(ingestAsset, [input]);
+      expect(await second.returnValue).toEqual({ status: "AWAITING_REVIEW" });
 
-    await withJob({ workspaceId, subjectId }, async (tx) => {
-      const asset = await tx.selectFrom("assets").select(["state", "failure_code"]).where("id", "=", seeded.assetId).executeTakeFirstOrThrow();
-      expect(asset).toEqual({ state: "QUARANTINED", failure_code: "no_scanner" });
-      const blob = await tx.selectFrom("blobs").select("state").where("id", "=", seeded.blobId).executeTakeFirstOrThrow();
-      expect(blob.state).toBe("QUARANTINED");
-      const reviews = await tx
-        .selectFrom("review_items")
-        .select(["reason", "state"])
-        .where("target_type", "=", "ASSET")
-        .where("target_id", "=", seeded.assetId)
-        .execute();
-      expect(reviews).toEqual([{ reason: "no_scanner", state: "OPEN" }]);
-      const job = await tx
-        .selectFrom("workflow_jobs")
-        .select(["state", "error_code"])
-        .where("idempotency_key", "=", `ingest-asset:${seeded.assetId}`)
-        .executeTakeFirstOrThrow();
-      expect(job).toEqual({ state: "POLICY_HOLD", error_code: "no_scanner" });
-    });
+      await withJob({ workspaceId, subjectId }, async (tx) => {
+        const asset = await tx.selectFrom("assets").select(["state", "failure_code"]).where("id", "=", seeded.assetId).executeTakeFirstOrThrow();
+        expect(asset).toEqual({ state: "REVIEW_REQUIRED", failure_code: null });
+        const blob = await tx.selectFrom("blobs").select(["state", "object_key"]).where("id", "=", seeded.blobId).executeTakeFirstOrThrow();
+        expect(blob).toEqual({ state: "AVAILABLE", object_key: originalKey });
+        const reviews = await tx
+          .selectFrom("review_items")
+          .select(["reason", "state"])
+          .where("target_type", "=", "ASSET")
+          .where("target_id", "=", seeded.assetId)
+          .execute();
+        expect(reviews).toEqual([{ reason: "new_upload", state: "OPEN" }]);
+        const job = await tx
+          .selectFrom("workflow_jobs")
+          .select(["state", "error_code"])
+          .where("idempotency_key", "=", `ingest-asset:${seeded.assetId}`)
+          .executeTakeFirstOrThrow();
+        expect(job).toEqual({ state: "SUCCEEDED", error_code: null });
+      });
+    } finally {
+      for (const key of [seeded.objectKey, originalKey]) await deleteObjectWithReceipt({ key }).catch(() => undefined);
+    }
   });
 
-  it("does not quarantine an upload that is still open", async () => {
+  it("holds a completed upload that has no checksum", async () => {
+    const seeded = await seedUpload("COMPLETED", false);
+    const runResult = await start(ingestAsset, [
+      { workspaceId, subjectId, assetId: seeded.assetId, uploadId: seeded.uploadId },
+    ]);
+    expect(await runResult.returnValue).toEqual({ status: "HELD", reason: "checksum_missing" });
+  });
+
+  it("leaves an upload that is still open alone", async () => {
     const seeded = await seedUpload("OPEN", false);
     const runResult = await start(ingestAsset, [
       { workspaceId, subjectId, assetId: seeded.assetId, uploadId: seeded.uploadId },

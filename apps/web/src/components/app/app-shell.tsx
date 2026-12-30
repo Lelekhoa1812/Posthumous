@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Archive, AudioLines, BookOpen, House, Menu, MessageCircle, Plus, ScrollText, Users, X, ShieldCheck } from "lucide-react";
+import { Archive, AudioLines, BookOpen, FolderOpen, House, Menu, MessageCircle, Plus, ScrollText, Users, X, ShieldCheck } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { LocaleSwitch } from "@/components/locale/locale-switch";
 import { useLocale } from "@/components/locale/locale-provider";
@@ -11,7 +11,7 @@ import { PosthumousMark } from "@/components/brand/posthumous-mark";
 import { SignOutButton } from "@/app/app/sign-out-button";
 import styles from "./app-shell.module.css";
 
-export type ShellMemorial = { subjectId: string; displayName: string; deceased: boolean; canManage: boolean };
+export type ShellMemorial = { subjectId: string; displayName: string; deceased: boolean; canManage: boolean; canFiles: boolean };
 
 export function AppShell({ children, memorials }: { children: ReactNode; memorials: ShellMemorial[] }) {
   const pathname = usePathname();
@@ -46,6 +46,7 @@ export function AppShell({ children, memorials }: { children: ReactNode; memoria
               { key: "exports", href: `/app/m/${currentId}/exports`, label: t.exports, icon: Archive },
             ]
           : []),
+        ...(current?.canFiles ? [{ key: "uploads", href: `/app/m/${currentId}/uploads`, label: t.files, icon: FolderOpen }] : []),
         { key: "talk", href: `/app/m/${currentId}/talk`, label: t.talk, icon: MessageCircle },
       ]
     : [];

@@ -29,6 +29,7 @@ export default async function SignedInAppLayout({ children }: { children: ReactN
               displayName: m.displayName,
               deceased: m.deceasedAttested,
               canManage: m.canManage,
+              canFiles: m.roles.some((role) => ["OWNER", "SUBJECT", "EXECUTOR", "REVIEWER", "CONTRIBUTOR"].includes(role)),
             }))}
           >
             {children}

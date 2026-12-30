@@ -4,15 +4,19 @@ import {
   completeMultipartFromListedParts,
   computeObjectSha256,
   createMultipartUpload,
+  deleteObjectWithReceipt,
   listUploadParts,
+  presignAttachmentGet,
   presignUploadPart,
+  promoteQuarantineToOriginal,
+  readObjectHead,
   type ListedPart,
 } from "@posthumous/storage";
 import { ServiceError } from "./errors";
 
 /**
- * The only storage operations the upload service needs. It never reads object bytes back to a client,
- * never promotes a quarantined object and never issues a GET URL.
+ * The only storage operations the upload services need. A file leaves quarantine after its type check, and the
+ * only GET URL is a short download link for someone allowed to open that file.
  */
 export type UploadStorage = {
   bucket: () => string;
@@ -34,9 +38,15 @@ export type UploadStorage = {
   completeFromListed: (input: { bucket: string; key: string; uploadId: string; expectedBytes: number }) => Promise<void>;
   hashObject: (input: { bucket: string; key: string }) => Promise<{ sha256Hex: string; sizeBytes: number }>;
   abort: (input: { bucket: string; key: string; uploadId: string }) => Promise<void>;
+  readHead: (input: { bucket: string; key: string; bytes: number }) => Promise<Uint8Array>;
+  /** Copies the quarantined object to the originals prefix and leaves the source. */
+  copyToOriginals: (input: { bucket: string; workspaceId: string; uploadId: string; blobId: string }) => Promise<{ destKey: string }>;
+  discard: (input: { bucket: string; key: string }) => Promise<void>;
+  presignDownload: (input: { bucket: string; key: string; filename: string }) => Promise<{ url: string; expiresInSeconds: number }>;
 };
 
 const SIGN_TTL_SECONDS = 15 * 60;
+const DOWNLOAD_TTL_SECONDS = 5 * 60;
 
 const production: UploadStorage = {
   bucket: () => bucketName(),
@@ -60,6 +70,25 @@ const production: UploadStorage = {
   },
   hashObject: (input) => computeObjectSha256(input),
   abort: (input) => abortMultipartUpload(input),
+  readHead: (input) => readObjectHead(input),
+  copyToOriginals: async (input) => {
+    const copied = await promoteQuarantineToOriginal({
+      bucket: input.bucket,
+      workspaceId: input.workspaceId,
+      uploadId: input.uploadId,
+      quarantineObjectId: input.blobId,
+      blobId: input.blobId,
+      keepSource: true,
+    });
+    return { destKey: copied.destKey };
+  },
+  discard: async (input) => {
+    await deleteObjectWithReceipt(input);
+  },
+  presignDownload: async (input) => {
+    const link = await presignAttachmentGet({ ...input, expiresInSeconds: DOWNLOAD_TTL_SECONDS, contentType: "application/octet-stream" });
+    return { url: link.url, expiresInSeconds: link.expiresInSeconds };
+  },
 };
 
 let injected: UploadStorage | null = null;

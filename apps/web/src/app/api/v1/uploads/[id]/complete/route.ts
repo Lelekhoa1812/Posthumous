@@ -7,9 +7,9 @@ import { handle, json, problem, readJson } from "@/lib/api";
 export const maxDuration = 300;
 
 /**
- * Completes the multipart upload. The server hashes the stored object, then starts ingest-asset, which
- * holds the asset at QUARANTINED. Repeating this call is safe: a completed upload returns the same asset
- * and the workflow is started again. Nothing is promoted out of quarantine here.
+ * Completes the multipart upload. The server hashes the stored object, then starts ingest-asset, which checks
+ * the file's type, moves it out of quarantine and queues it for review. Repeating this call is safe: a completed
+ * upload returns the same asset and the workflow is started again.
  */
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;

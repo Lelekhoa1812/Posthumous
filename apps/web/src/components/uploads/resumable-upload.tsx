@@ -73,7 +73,7 @@ export function ResumableUpload({ subjectId, copy, locale }: { subjectId: string
 
   function fail(code: string) {
     setPhase("error");
-    setMessage(code === "unauthenticated" ? copy.sessionEnded : copy.error);
+    setMessage(code === "unauthenticated" ? copy.sessionEnded : code === "type_not_allowed" ? copy.typeNotAllowed : copy.error);
   }
 
   async function run(selected: File) {

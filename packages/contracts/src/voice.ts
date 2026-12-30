@@ -86,6 +86,9 @@ export const AddVoiceSampleRequestSchema = z.strictObject({
 });
 export type AddVoiceSampleRequest = z.infer<typeof AddVoiceSampleRequestSchema>;
 
+export const PersonaVersionRefSchema = z.strictObject({ subjectId: UuidSchema, versionId: UuidSchema });
+export type PersonaVersionRef = z.infer<typeof PersonaVersionRefSchema>;
+
 export const ReplicaRefRequestSchema = z.strictObject({ replicaId: UuidSchema });
 export type ReplicaRefRequest = z.infer<typeof ReplicaRefRequestSchema>;
 

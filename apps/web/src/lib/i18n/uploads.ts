@@ -25,13 +25,27 @@ export type UploadsCopy = {
   notFound: string;
   backToStories: string;
   openStatus: string;
-  states: Record<"UPLOADING" | "QUARANTINED" | "FAILED" | "APPROVED", string>;
+  states: Record<"UPLOADING" | "QUARANTINED" | "REVIEW_REQUIRED" | "APPROVED" | "REJECTED" | "FAILED", string>;
   stateOther: string;
+  typeNotAllowed: string;
+  failures: Record<"type_not_allowed" | "executable" | "type_mismatch", string>;
+  filesTitle: string;
+  filesLead: string;
+  addFile: string;
+  filesEmpty: string;
+  download: string;
+  keep: string;
+  dontKeep: string;
+  confirmDontKeep: string;
+  decisionFailed: string;
+  addedByYou: string;
+  unnamed: string;
+  backToFiles: string;
 };
 
 const EN: UploadsCopy = {
   title: "Add a file for the family",
-  lead: "Files wait in quarantine until they have been checked. Family members cannot see them yet.",
+  lead: "We check that a file is the type it says it is. It is not scanned for viruses. A memorial steward then decides whether to keep it.",
   chooseFile: "Choose a file",
   rightsLabel: "I confirm the family may keep this file.",
   rightsStatement: "The keeper confirmed the family may keep this file.",
@@ -48,24 +62,44 @@ const EN: UploadsCopy = {
   error: "Something went wrong. Your upload is saved, so you can try again.",
   sessionEnded: "Sign in again to continue.",
   statusTitle: "File status",
-  statusLead: "This file stays in quarantine until it has been checked.",
-  quarantinedNote: "No checking tool is connected yet, so the file stays in quarantine.",
+  statusLead: "Only you and the people who look after this memorial can open this file.",
+  quarantinedNote: "The file is being checked. Reload this page in a moment.",
   checksum: "Checksum (SHA-256)",
   notFound: "This file was not found.",
   backToStories: "Back to stories",
   openStatus: "View file status",
   states: {
     UPLOADING: "Uploading",
-    QUARANTINED: "In quarantine",
+    QUARANTINED: "Being checked",
+    REVIEW_REQUIRED: "Waiting for review",
+    APPROVED: "Kept",
+    REJECTED: "Not kept",
     FAILED: "Upload stopped",
-    APPROVED: "Approved",
   },
   stateOther: "Processing",
+  typeNotAllowed: "This type of file can't be uploaded. Use a photo, recording, video, PDF, Word or text file.",
+  failures: {
+    type_not_allowed: "This type of file can't be uploaded.",
+    executable: "This file is a program or script, so it was refused.",
+    type_mismatch: "The file's contents do not match its type, so it was refused.",
+  },
+  filesTitle: "Files",
+  filesLead: "Files added to this memorial. They are not scanned for viruses, so only open a file from someone you trust.",
+  addFile: "Add a file",
+  filesEmpty: "No files yet.",
+  download: "Download",
+  keep: "Keep",
+  dontKeep: "Don't keep",
+  confirmDontKeep: "Don't keep this file? It can't be opened again after this.",
+  decisionFailed: "That didn't work. Reload the page and try again.",
+  addedByYou: "Added by you",
+  unnamed: "Unnamed file",
+  backToFiles: "Back to files",
 };
 
 const VI: UploadsCopy = {
   title: "Thêm tệp cho gia đình",
-  lead: "Tệp được giữ trong khu cách ly cho đến khi được kiểm tra. Thành viên gia đình chưa thể xem.",
+  lead: "Chúng tôi kiểm tra tệp có đúng loại như khai báo. Tệp không được quét virus. Sau đó người quản lý trang tưởng niệm quyết định có giữ tệp hay không.",
   chooseFile: "Chọn tệp",
   rightsLabel: "Tôi xác nhận gia đình được giữ tệp này.",
   rightsStatement: "Người giữ ký ức đã xác nhận gia đình được giữ tệp này.",
@@ -82,19 +116,39 @@ const VI: UploadsCopy = {
   error: "Có lỗi xảy ra. Lần tải lên đã được lưu, bạn có thể thử lại.",
   sessionEnded: "Hãy đăng nhập lại để tiếp tục.",
   statusTitle: "Trạng thái tệp",
-  statusLead: "Tệp này được giữ trong khu cách ly cho đến khi được kiểm tra.",
-  quarantinedNote: "Chưa có công cụ kiểm tra nào được kết nối, nên tệp vẫn ở trong khu cách ly.",
+  statusLead: "Chỉ bạn và người quản lý trang tưởng niệm này mở được tệp.",
+  quarantinedNote: "Tệp đang được kiểm tra. Hãy tải lại trang sau giây lát.",
   checksum: "Mã kiểm tra (SHA-256)",
   notFound: "Không tìm thấy tệp này.",
   backToStories: "Quay lại các câu chuyện",
   openStatus: "Xem trạng thái tệp",
   states: {
     UPLOADING: "Đang tải lên",
-    QUARANTINED: "Đang cách ly",
+    QUARANTINED: "Đang kiểm tra",
+    REVIEW_REQUIRED: "Chờ duyệt",
+    APPROVED: "Đã giữ",
+    REJECTED: "Không giữ",
     FAILED: "Tải lên đã dừng",
-    APPROVED: "Đã duyệt",
   },
   stateOther: "Đang xử lý",
+  typeNotAllowed: "Không thể tải lên loại tệp này. Hãy dùng ảnh, bản ghi âm, video, PDF, Word hoặc tệp văn bản.",
+  failures: {
+    type_not_allowed: "Không thể tải lên loại tệp này.",
+    executable: "Tệp này là chương trình hoặc mã lệnh nên đã bị từ chối.",
+    type_mismatch: "Nội dung tệp không khớp với loại tệp nên đã bị từ chối.",
+  },
+  filesTitle: "Tệp",
+  filesLead: "Các tệp đã thêm vào trang tưởng niệm này. Tệp không được quét virus, nên chỉ mở tệp từ người bạn tin tưởng.",
+  addFile: "Thêm tệp",
+  filesEmpty: "Chưa có tệp nào.",
+  download: "Tải về",
+  keep: "Giữ lại",
+  dontKeep: "Không giữ",
+  confirmDontKeep: "Không giữ tệp này? Sau đó sẽ không mở lại được.",
+  decisionFailed: "Chưa thực hiện được. Hãy tải lại trang rồi thử lại.",
+  addedByYou: "Bạn đã thêm",
+  unnamed: "Tệp không tên",
+  backToFiles: "Quay lại danh sách tệp",
 };
 
 export function uploadsCopy(locale: AppLocale): UploadsCopy {

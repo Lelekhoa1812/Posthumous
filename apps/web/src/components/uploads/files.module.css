@@ -1,0 +1,46 @@
+.list {
+  display: grid;
+  gap: var(--ph-space-4, 1rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ph-space-3, 0.75rem);
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: var(--ph-space-4, 1rem);
+  border-bottom: 1px solid var(--ph-border, currentColor);
+}
+
+/* Long filenames wrap, so nothing scrolls sideways at 390 px. */
+.about {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.name,
+.meta {
+  margin: 0 0 var(--ph-space-1, 0.25rem);
+}
+
+.meta {
+  opacity: 0.75;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ph-space-2, 0.5rem);
+  align-items: center;
+}
+
+.download {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: underline;
+}

@@ -54,7 +54,7 @@ _Written: 2026-12-29 (night, UTC+11). Session record. Next tasks: `takeover.md`.
 ## 5. Next Steps
 1. Build `takeover.md` (P0, then A1–A12).
 2. When the owner supplies NIM keys: `python3 -I .goal-loop/tools/nim_health.py` exits 0 → CI idle → `.goal-loop/v24/pair60/run-live.sh` → refresh cand snapshot to HEAD → side-by-side VI. Then AG-4-vi coverage, pair60 misses, pnd-14, pb-20 re-measure, planner latency.
-3. Owner-only: Vercel billing; replace refused Gemini keys; native Vietnamese read; gold and distress labels; paid voice; device and real-mic tests; malware scanner and media worker (blocks upload promotion, ASR/OCR, original video); MFA, identity/death verification, SMTP, preview database isolation, Vercel bypass secret, Atlas preview role; production snapshot rebuild and restore drill; decide on answering before the question ends.
+3. Owner-only: Vercel billing; replace refused Gemini keys; native Vietnamese read; gold and distress labels; paid voice; device and real-mic tests; media worker (the malware scanner was dropped by the owner, ADR 0250) (blocks upload promotion, ASR/OCR, original video); MFA, identity/death verification, SMTP, preview database isolation, Vercel bypass secret, Atlas preview role; production snapshot rebuild and restore drill; decide on answering before the question ends.
 4. When 402 clears: deploy only with no regression and CI green; then live smoke, release report, production latency, signed-in checks.
 
 Definition of done for any answer change: valid full VI side-by-side vs live `433e387` shows no regression, CI green, then push.

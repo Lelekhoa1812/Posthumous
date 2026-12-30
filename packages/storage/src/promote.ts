@@ -16,6 +16,8 @@ export async function promoteQuarantineToOriginal(input: {
   quarantineObjectId: string;
   blobId: string;
   bucket?: string;
+  /** Leave the quarantine copy, so a caller can delete it only after its own records are saved. */
+  keepSource?: boolean;
 }): Promise<PromoteResult> {
   const bucket = input.bucket ?? bucketName();
   const sourceKey = quarantineObjectKey(input.workspaceId, input.uploadId, input.quarantineObjectId);
@@ -31,6 +33,6 @@ export async function promoteQuarantineToOriginal(input: {
       CopySource: encodeURIComponent(`${bucket}/${sourceKey}`),
     }),
   );
-  await getS3Client().send(new DeleteObjectCommand({ Bucket: bucket, Key: sourceKey }));
+  if (!input.keepSource) await getS3Client().send(new DeleteObjectCommand({ Bucket: bucket, Key: sourceKey }));
   return { bucket, sourceKey, destKey, bytes };
 }

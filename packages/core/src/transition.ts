@@ -172,6 +172,7 @@ const ASSET_STATES = [
 const ASSET_EVENTS = [
   "upload_stored",
   "scan_passed",
+  "type_checked",
   "fail",
   "start_processing",
   "processing_complete",
@@ -305,6 +306,8 @@ function buildAsset(): Table {
   const table = blank(ASSET_STATES);
   add(table, ["UPLOADING"], "upload_stored", { to: "QUARANTINED", effects: ["audit", "outbox:asset.quarantined"] });
   add(table, ["QUARANTINED"], "scan_passed", { to: "SCANNED", effects: ["audit"] });
+  // An uploaded file whose first bytes match its declared type goes to a person for review (ADR 0250).
+  add(table, ["QUARANTINED"], "type_checked", { to: "REVIEW_REQUIRED", effects: ["audit"] });
   add(table, ["UPLOADING", "QUARANTINED", "PROCESSING"], "fail", { to: "FAILED", effects: ["audit", "outbox:asset.failed"] });
   add(table, ["SCANNED"], "start_processing", { to: "PROCESSING", effects: ["audit"] });
   add(table, ["PROCESSING"], "processing_complete", { to: "REVIEW_REQUIRED", effects: ["audit"] });

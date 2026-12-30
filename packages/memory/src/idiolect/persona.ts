@@ -1,4 +1,4 @@
-import { sql, withActor, withJob, type JobScope, type Tx } from "@posthumous/db";
+import { sql, withJob, type JobScope, type Tx } from "@posthumous/db";
 import { buildStyleProfile } from "./build";
 import { segmentLanguageFromSpans } from "./spans";
 import type { StyleProfile } from "../types";
@@ -19,11 +19,11 @@ type ApprovePersonaInput = {
 
 export type EvidenceManifestRow = { segmentId: string; version: number };
 
-async function loadStyleSegments(
-  tx: Tx,
-  subjectId: string,
-  relationshipScope: string | null,
-): Promise<{ segments: Parameters<typeof buildStyleProfile>[0]; manifest: EvidenceManifestRow[] }> {
+/**
+ * The segments a persona may learn from: approved, confirmed as the subject's own, in the persona's audience, and
+ * holding no restricted claim. Building a draft and checking it before approval use this one rule.
+ */
+function styleSegments(tx: Tx, subjectId: string, relationshipScope: string | null) {
   let q = tx
     .selectFrom("segments")
     .select([
@@ -57,8 +57,34 @@ async function loadStyleSegments(
   } else {
     q = q.where("audience_id", "is", null);
   }
+  return q;
+}
 
-  const rows = await q.execute();
+/**
+ * True when every segment a draft was built from may still be used, at the same version. A segment rejected,
+ * restricted, moved to another audience or edited since the build makes the draft stale.
+ */
+export async function personaEvidenceIsCurrent(
+  tx: Tx,
+  subjectId: string,
+  relationshipScope: string | null,
+  manifest: unknown,
+): Promise<boolean> {
+  const rows = (Array.isArray(manifest) ? manifest : []) as EvidenceManifestRow[];
+  if (rows.length === 0) return false;
+  const current = await styleSegments(tx, subjectId, relationshipScope)
+    .where("id", "in", rows.map((row) => row.segmentId))
+    .execute();
+  const versions = new Map(current.map((row) => [row.id, Number(row.version)]));
+  return rows.every((row) => versions.get(row.segmentId) === Number(row.version));
+}
+
+async function loadStyleSegments(
+  tx: Tx,
+  subjectId: string,
+  relationshipScope: string | null,
+): Promise<{ segments: Parameters<typeof buildStyleProfile>[0]; manifest: EvidenceManifestRow[] }> {
+  const rows = await styleSegments(tx, subjectId, relationshipScope).execute();
   // Fail closed: a segment with no supported language tag is left out of the profile, never tagged English.
   const usable = rows
     .filter((r) => (r.native_text ?? "").trim().length > 0)
@@ -140,59 +166,58 @@ export async function buildPersonaVersion(
   });
 }
 
-export async function approvePersonaVersion(
-  actorAccountId: string,
+/**
+ * Makes one draft the approved persona for its locale and audience and retires the previous one. It runs inside the
+ * caller's transaction and checks only the database role. The service `approvePersona` is the one caller: it adds the
+ * access rule, the fresh sign-in check and the eligibility gate first.
+ */
+export async function approvePersonaVersionTx(
+  tx: Tx,
   input: ApprovePersonaInput,
-): Promise<{ id: string; state: string }> {
-  return withActor({ accountId: actorAccountId }, async (tx) => {
-    const allowed = await sql<{ ok: boolean }>`
-      select app.has_role(${input.workspaceId}, array['OWNER', 'SUBJECT', 'EXECUTOR'], ${input.subjectId}) as ok
-    `.execute(tx);
-    if (!allowed.rows[0]?.ok) {
-      throw new Error("not permitted");
-    }
+): Promise<{ id: string; state: string; policyEpoch: number }> {
+  const allowed = await sql<{ ok: boolean }>`
+    select app.has_role(${input.workspaceId}, array['OWNER', 'SUBJECT', 'EXECUTOR'], ${input.subjectId}) as ok
+  `.execute(tx);
+  if (!allowed.rows[0]?.ok) {
+    throw new Error("not permitted");
+  }
 
-    const row = await tx
-      .selectFrom("persona_versions")
-      .selectAll()
-      .where("workspace_id", "=", input.workspaceId)
-      .where("id", "=", input.personaVersionId)
-      .where("subject_id", "=", input.subjectId)
-      .executeTakeFirstOrThrow();
+  const row = await tx
+    .selectFrom("persona_versions")
+    .select(["locale", "relationship_scope", "state"])
+    .where("workspace_id", "=", input.workspaceId)
+    .where("id", "=", input.personaVersionId)
+    .where("subject_id", "=", input.subjectId)
+    .executeTakeFirstOrThrow();
 
-    if (row.state !== "DRAFT") {
-      throw new Error("persona_version_not_draft");
-    }
+  if (row.state !== "DRAFT") {
+    throw new Error("persona_version_not_draft");
+  }
 
-    const epochResult = await sql<{ epoch: number }>`
-      select app.bump_policy_epoch(${input.subjectId}, ${"persona.approve"}) as epoch
-    `.execute(tx);
-    const epoch = epochResult.rows[0]?.epoch;
+  const epochResult = await sql<{ epoch: number }>`
+    select app.bump_policy_epoch(${input.subjectId}, ${"persona.approve"}) as epoch
+  `.execute(tx);
+  const epoch = Number(epochResult.rows[0]?.epoch);
 
-    let retire = tx
-      .updateTable("persona_versions")
-      .set({ state: "RETIRED" })
-      .where("workspace_id", "=", input.workspaceId)
-      .where("subject_id", "=", input.subjectId)
-      .where("locale", "=", row.locale)
-      .where("state", "=", "APPROVED");
-    retire = row.relationship_scope
-      ? retire.where("relationship_scope", "=", row.relationship_scope)
-      : retire.where("relationship_scope", "is", null);
-    await retire.execute();
+  let retire = tx
+    .updateTable("persona_versions")
+    .set({ state: "RETIRED" })
+    .where("workspace_id", "=", input.workspaceId)
+    .where("subject_id", "=", input.subjectId)
+    .where("locale", "=", row.locale)
+    .where("state", "=", "APPROVED");
+  retire = row.relationship_scope
+    ? retire.where("relationship_scope", "=", row.relationship_scope)
+    : retire.where("relationship_scope", "is", null);
+  await retire.execute();
 
-    const updated = await tx
-      .updateTable("persona_versions")
-      .set({ state: "APPROVED" })
-      .where("id", "=", input.personaVersionId)
-      .returning(["id", "state"])
-      .executeTakeFirstOrThrow();
+  const updated = await tx
+    .updateTable("persona_versions")
+    .set({ state: "APPROVED" })
+    .where("id", "=", input.personaVersionId)
+    .where("state", "=", "DRAFT")
+    .returning(["id", "state"])
+    .executeTakeFirstOrThrow();
 
-    await sql`
-      insert into audit_events (workspace_id, actor_id, action, target_type, target_id, result, policy_epoch)
-      values (${input.workspaceId}, ${actorAccountId}, ${"persona.approve"}, ${"persona_version"}, ${input.personaVersionId}, ${"OK"}, ${epoch ?? null})
-    `.execute(tx);
-
-    return updated;
-  });
+  return { ...updated, policyEpoch: epoch };
 }

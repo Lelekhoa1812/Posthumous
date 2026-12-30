@@ -16,7 +16,7 @@ The upload schemas, tables, multipart helpers and ingest workflow existed with n
 
 ## Consequences
 
-- With no scanner, an uploaded file is stored and then stays quarantined. The screens say so and are not linked from the memorial navigation yet.
+- Superseded by ADR 0250: the owner dropped the scanner, so a type-checked file leaves quarantine for review and the screens are in the menu.
 - Browser uploads straight to storage (CORS on the bucket) are not verified.
 - An upload whose database write fails after the multipart session opens leaves that session to bucket lifecycle rules, which have not been checked.
 - Migration 0064 must be applied before this code is deployed.

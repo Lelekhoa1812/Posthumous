@@ -59,6 +59,10 @@ async function readReview(tx: Tx, actorId: string, subjectId: string): Promise<R
     .select(["id", "state", "original_blob_id", "created_at"])
     .where("subject_id", "=", subjectId)
     .where("state", "in", ["PROCESSING", "REVIEW_REQUIRED", "APPROVED", "REJECTED"])
+    // Stories only. An uploaded file has no version row and is reviewed on the files screen.
+    .where((eb) =>
+      eb.exists(eb.selectFrom("asset_versions").select("asset_versions.id").whereRef("asset_versions.asset_id", "=", "assets.id")),
+    )
     .orderBy("created_at", "asc")
     .execute();
   const stories: ReviewStory[] = [];
@@ -251,15 +255,16 @@ async function writeDecision(tx: Tx, actorId: string, traceId: string | null, in
   if (!asset) throw new MemoryError("not_found", "asset_not_found");
   if (asset.workspace_id !== decision.workspaceId || asset.subject_id !== decision.subjectId) throw new MemoryError("invalid", "scope_mismatch");
   if (!(await hasRole(tx, actorId, asset.workspace_id, asset.subject_id, REVIEW_ROLES))) throw new MemoryError("forbidden", "role_insufficient");
-  if (asset.state !== "REVIEW_REQUIRED") {
-    throw new MemoryError("conflict", asset.state === "PROCESSING" ? "extraction_pending" : "already_decided");
-  }
   const version = await tx
     .selectFrom("asset_versions")
     .select(["metadata_json"])
     .where("asset_id", "=", asset.id)
     .orderBy("version", "desc")
     .executeTakeFirst();
+  if (!version) throw new MemoryError("not_found", "story_not_found");
+  if (asset.state !== "REVIEW_REQUIRED") {
+    throw new MemoryError("conflict", asset.state === "PROCESSING" ? "extraction_pending" : "already_decided");
+  }
   const authorship = metaString(version?.metadata_json, "authorship");
   if (authorship !== "SUBJECT" && authorship !== "CONTRIBUTOR") throw new MemoryError("invalid", "metadata");
 

@@ -1,5 +1,6 @@
 import { type PersonaEligibilityReason, type PersonaStudioView, type PersonaVersionView } from "@posthumous/services";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
+import { ApprovePersonaButton } from "./approve-button";
 import type { AppLocale } from "@/lib/i18n/locale";
 import type { PersonaMessages } from "@/lib/i18n/persona";
 import styles from "./persona.module.css";
@@ -31,10 +32,14 @@ function reasonText(copy: PersonaMessages, reason: PersonaEligibilityReason): st
       return copy.reasonNoEvidence;
     case "LOW_FIDELITY":
       return copy.reasonLowFidelity;
+    case "EVIDENCE_CHANGED":
+      return copy.reasonEvidenceChanged;
   }
 }
 
-function VersionCard({ version, copy, locale }: { version: PersonaVersionView; copy: PersonaMessages; locale: AppLocale }) {
+type CardProps = { version: PersonaVersionView; approveFor: string | null; copy: PersonaMessages; locale: AppLocale };
+
+function VersionCard({ version, approveFor, copy, locale }: CardProps) {
   const state = stateLabel(copy, version.state);
   const dateText = new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(version.createdAt));
   return (
@@ -99,12 +104,23 @@ function VersionCard({ version, copy, locale }: { version: PersonaVersionView; c
           </ul>
         ) : null}
         <p className={styles.muted}>{copy.publishNote}</p>
+        {approveFor && version.state === "DRAFT" && version.eligibility.eligible ? (
+          <ApprovePersonaButton
+            subjectId={approveFor}
+            versionId={version.id}
+            label={copy.approve}
+            busyLabel={copy.approving}
+            failedLabel={copy.approveFailed}
+          />
+        ) : null}
       </section>
     </article>
   );
 }
 
-export function PersonaView({ view, copy, locale }: { view: PersonaStudioView; copy: PersonaMessages; locale: AppLocale }) {
+type ViewProps = { subjectId: string; view: PersonaStudioView; copy: PersonaMessages; locale: AppLocale };
+
+export function PersonaView({ subjectId, view, copy, locale }: ViewProps) {
   if (view.versions.length === 0) {
     return (
       <section className={styles.empty} aria-labelledby="persona-empty">
@@ -118,7 +134,7 @@ export function PersonaView({ view, copy, locale }: { view: PersonaStudioView; c
   return (
     <div className={styles.list}>
       {view.versions.map((version) => (
-        <VersionCard key={version.id} version={version} copy={copy} locale={locale} />
+        <VersionCard key={version.id} version={version} approveFor={view.canApprove ? subjectId : null} copy={copy} locale={locale} />
       ))}
     </div>
   );

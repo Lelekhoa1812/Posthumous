@@ -41,6 +41,7 @@ function legalEdges(): Legal {
 
   put(legal, "asset", ["UPLOADING"], "upload_stored", "QUARANTINED", ["audit", "outbox:asset.quarantined"]);
   put(legal, "asset", ["QUARANTINED"], "scan_passed", "SCANNED", ["audit"]);
+  put(legal, "asset", ["QUARANTINED"], "type_checked", "REVIEW_REQUIRED", ["audit"]);
   put(legal, "asset", ["UPLOADING", "QUARANTINED", "PROCESSING"], "fail", "FAILED", ["audit", "outbox:asset.failed"]);
   put(legal, "asset", ["SCANNED"], "start_processing", "PROCESSING", ["audit"]);
   put(legal, "asset", ["PROCESSING"], "processing_complete", "REVIEW_REQUIRED", ["audit"]);
@@ -115,9 +116,9 @@ describe("lifecycle machines", () => {
         }
       }
     }
-    expect(legal.size).toBe(117);
-    expect(allowed).toBe(117);
-    expect(pairs).toBe(557);
+    expect(legal.size).toBe(118);
+    expect(allowed).toBe(118);
+    expect(pairs).toBe(569);
   });
 
   it("restores the recorded frozen_from_state", () => {

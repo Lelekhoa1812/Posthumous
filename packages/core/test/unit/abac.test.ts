@@ -231,6 +231,19 @@ const cases: Input[] = [
   { name: "Wave 14E: invited viewer with whole-subject MEMORIAL_VOICE grant hears voice when resourceAudience is null", roles: ["VIEWER"], action: "memorial_voice", flags: { synthetic_voice: true }, consent: voice, grant: "MEMORIAL_VOICE", grantPatch: { audienceId: null }, resourceAudience: null, audiences: [], allow: true, reason: "allow", obligations: ["disclose_ai"] },
   { name: "Wave 14E: invited viewer with audience-scoped MEMORIAL_VOICE grant hears voice when inside that audience", roles: ["VIEWER"], action: "memorial_voice", flags: { synthetic_voice: true }, consent: voice, grant: "MEMORIAL_VOICE", grantPatch: { audienceId: AUD }, resourceAudience: null, audiences: [AUD], allow: true, reason: "allow", obligations: ["disclose_ai"] },
   { name: "Wave 14E: invited viewer with audience-scoped MEMORIAL_VOICE grant is refused when outside that audience", roles: ["VIEWER"], action: "memorial_voice", flags: { synthetic_voice: true }, consent: voice, grant: "MEMORIAL_VOICE", grantPatch: { audienceId: AUD }, resourceAudience: null, audiences: [], allow: false, reason: "audience_required" },
+  { name: "persona: subject approves their persona while living", roles: ["SUBJECT"], action: "approve_persona", state: "ENROLLED", consent: archive, allow: true, reason: "allow" },
+  { name: "persona: owner cannot approve a living subject's persona", roles: ["OWNER"], action: "approve_persona", state: "ENROLLED", consent: archive, allow: false, reason: "role_insufficient" },
+  { name: "persona: executor cannot approve a living subject's persona", roles: ["EXECUTOR"], action: "approve_persona", state: "SEALED_LIVING", consent: archive, allow: false, reason: "role_insufficient" },
+  { name: "persona: executor approves a persona for an active memorial", roles: ["EXECUTOR"], action: "approve_persona", state: "ACTIVE_MEMORIAL", consent: archive, allow: true, reason: "allow" },
+  { name: "persona: owner approves a persona for a deceased draft memorial", roles: ["OWNER"], action: "approve_persona", state: "DRAFT", deceased: true, consent: archive, allow: true, reason: "allow" },
+  { name: "persona: reviewer cannot approve a persona", roles: ["REVIEWER"], action: "approve_persona", state: "ENROLLED", consent: archive, assigned: true, allow: false, reason: "role_insufficient" },
+  { name: "persona: viewer cannot approve a persona", roles: ["VIEWER"], action: "approve_persona", state: "ACTIVE_MEMORIAL", consent: archive, allow: false, reason: "role_insufficient" },
+  { name: "persona: trust operator cannot approve a persona", roles: ["TRUST_OPERATOR"], action: "approve_persona", state: "ACTIVE_MEMORIAL", consent: archive, allow: false, reason: "role_insufficient" },
+  { name: "persona: persona approval needs archive consent", roles: ["SUBJECT"], action: "approve_persona", state: "ENROLLED", allow: false, reason: "consent_required" },
+  { name: "persona: a revoked archive consent refuses persona approval", roles: ["SUBJECT"], action: "approve_persona", state: "ENROLLED", consent: { archive: "REVOKED" }, allow: false, reason: "subject_wish" },
+  { name: "persona: frozen memorial refuses persona approval", roles: ["SUBJECT"], action: "approve_persona", state: "FROZEN", consent: archive, allow: false, reason: "subject_frozen" },
+  { name: "persona: deletion pending refuses persona approval", roles: ["SUBJECT"], action: "approve_persona", state: "DELETION_PENDING", consent: archive, allow: false, reason: "subject_deletion_pending" },
+  { name: "persona: non-deceased draft refuses persona approval", roles: ["SUBJECT"], action: "approve_persona", state: "DRAFT", consent: archive, allow: false, reason: "invalid_subject_state" },
 ];
 
 describe("ABAC", () => {

@@ -29,13 +29,17 @@ export type PersonaMessages = {
   reasonNoEvidence: string;
   /** `{min}` is the minimum number of segments. */
   reasonLowFidelity: string;
+  reasonEvidenceChanged: string;
   publishNote: string;
+  approve: string;
+  approving: string;
+  approveFailed: string;
 };
 
 const EN: PersonaMessages = {
   navTitle: "Persona studio",
   title: "Persona studio",
-  lead: "How this memorial's style is built from approved stories. Only stewards see this page. Nothing on it publishes a version.",
+  lead: "How this memorial's style is built from approved stories. Only stewards see this page. A version is used only after a steward approves it.",
   emptyTitle: "No persona versions yet",
   emptyBody: "A version appears here once a style has been built from approved stories.",
   stateDraft: "Draft",
@@ -60,13 +64,17 @@ const EN: PersonaMessages = {
   reasonNotDraft: "This version is no longer a draft.",
   reasonNoEvidence: "No approved passages have fed the style yet.",
   reasonLowFidelity: "Fidelity is still too low.",
-  publishNote: "Publishing is not available from this screen yet.",
+  reasonEvidenceChanged: "The stories this version was built from have changed. Build a new version.",
+  publishNote: "Approving does not change how the memorial talks yet.",
+  approve: "Approve this version",
+  approving: "Approving…",
+  approveFailed: "That didn't work. Reload the page and try again.",
 };
 
 const VI: PersonaMessages = {
   navTitle: "Xưởng phong cách",
   title: "Xưởng phong cách",
-  lead: "Phong cách của người đã khuất được xây dựng từ các câu chuyện đã duyệt. Chỉ người quản lý mới xem trang này. Trang này không xuất bản phiên bản nào.",
+  lead: "Phong cách của người đã khuất được xây dựng từ các câu chuyện đã duyệt. Chỉ người quản lý mới xem trang này. Một phiên bản chỉ được dùng sau khi người quản lý duyệt.",
   emptyTitle: "Chưa có phiên bản phong cách",
   emptyBody: "Phiên bản sẽ xuất hiện ở đây khi phong cách đã được xây dựng từ các câu chuyện đã duyệt.",
   stateDraft: "Bản nháp",
@@ -91,7 +99,11 @@ const VI: PersonaMessages = {
   reasonNotDraft: "Phiên bản này không còn là bản nháp.",
   reasonNoEvidence: "Chưa có đoạn đã duyệt nào để xây dựng phong cách.",
   reasonLowFidelity: "Mức độ giống còn thấp.",
-  publishNote: "Chưa thể xuất bản từ màn hình này.",
+  reasonEvidenceChanged: "Các câu chuyện dùng để tạo phiên bản này đã thay đổi. Hãy tạo phiên bản mới.",
+  publishNote: "Việc duyệt chưa làm thay đổi cách trang tưởng niệm trò chuyện.",
+  approve: "Duyệt phiên bản này",
+  approving: "Đang duyệt…",
+  approveFailed: "Chưa thực hiện được. Hãy tải lại trang rồi thử lại.",
 };
 
 export function personaCopy(locale: AppLocale): PersonaMessages {

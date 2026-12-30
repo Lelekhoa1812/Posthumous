@@ -98,6 +98,7 @@ export async function getMemorialUsageSummary(
       from assets
       where subject_id = ${validated.subjectId}::uuid
         and state = 'APPROVED'
+        and not exists (select 1 from uploads u where u.asset_id = assets.id)
     `.execute(tx);
 
     const claimsResult = await sql<{ approved_claims: string | number | null }>`

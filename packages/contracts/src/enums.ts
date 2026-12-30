@@ -389,6 +389,7 @@ export const ABAC_ACTIONS = [
   "provider_transfer",
   "style_finetune",
   "open_posthumous",
+  "approve_persona",
 ] as const;
 export const AbacActionSchema = z.enum(ABAC_ACTIONS);
 export type AbacAction = z.infer<typeof AbacActionSchema>;

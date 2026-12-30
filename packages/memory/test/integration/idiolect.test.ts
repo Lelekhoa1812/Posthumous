@@ -22,7 +22,7 @@ describe.skipIf(!runIntegration)("idiolect persona_versions integration", () => 
   let resolveAccount: typeof import("@posthumous/db").resolveAccount;
   let migrate: typeof import("@posthumous/db/migrate").migrate;
   let buildPersonaVersion: typeof import("../../src/idiolect").buildPersonaVersion;
-  let approvePersonaVersion: typeof import("../../src/idiolect").approvePersonaVersion;
+  let approvePersonaVersionTx: typeof import("../../src/idiolect").approvePersonaVersionTx;
   let languageSpansFor: typeof import("../../src/idiolect").languageSpansFor;
 
   let owner: string;
@@ -42,7 +42,7 @@ describe.skipIf(!runIntegration)("idiolect persona_versions integration", () => 
     ({ closeDb, sql, withActor, withOwner, resolveAccount } = db);
     ({ migrate } = await import("@posthumous/db/migrate"));
     await migrate({ log: () => {} });
-    ({ buildPersonaVersion, approvePersonaVersion, languageSpansFor } = await import("../../src/idiolect"));
+    ({ buildPersonaVersion, approvePersonaVersionTx, languageSpansFor } = await import("../../src/idiolect"));
 
     owner = await resolveAccount(ident("owner"));
     ws = await withActor({ accountId: owner }, async (tx) => {
@@ -142,7 +142,7 @@ describe.skipIf(!runIntegration)("idiolect persona_versions integration", () => 
     expect(draftRow.state).toBe("DRAFT");
     expect(draftRow.model_version).toBe("idiolect-v1");
 
-    await approvePersonaVersion(owner, { workspaceId: ws, subjectId: subj, personaVersionId: built.id });
+    await withActor({ accountId: owner }, (tx) => approvePersonaVersionTx(tx, { workspaceId: ws, subjectId: subj, personaVersionId: built.id }));
     expect(await epochOf(subj)).toBe(e0 + 1);
 
     const approved = await withOwner((tx) =>
@@ -152,7 +152,7 @@ describe.skipIf(!runIntegration)("idiolect persona_versions integration", () => 
 
     const second = await buildPersonaVersion({ workspaceId: ws, subjectId: subj }, { subjectId: subj, locale: "en-AU", relationshipScope: null });
     const e1 = await epochOf(subj);
-    await approvePersonaVersion(owner, { workspaceId: ws, subjectId: subj, personaVersionId: second.id });
+    await withActor({ accountId: owner }, (tx) => approvePersonaVersionTx(tx, { workspaceId: ws, subjectId: subj, personaVersionId: second.id }));
     expect(await epochOf(subj)).toBe(e1 + 1);
 
     const firstState = await withOwner((tx) =>

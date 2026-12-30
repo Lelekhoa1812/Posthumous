@@ -38,7 +38,7 @@ export default async function PersonaStudioPage({ params }: PageProps<"/app/m/[s
           <p className={pageStyles.lead}>{copy.lead}</p>
         </div>
       </header>
-      <PersonaView view={view} copy={copy} locale={locale} />
+      <PersonaView subjectId={subjectId} view={view} copy={copy} locale={locale} />
     </div>
   );
 }

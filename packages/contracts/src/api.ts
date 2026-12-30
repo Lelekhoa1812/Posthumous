@@ -365,6 +365,13 @@ export const CompleteUploadRequestSchema = z.strictObject({
 });
 export type CompleteUploadRequest = z.infer<typeof CompleteUploadRequestSchema>;
 
+export const UploadDecisionRequestSchema = z.strictObject({
+  subjectId: UuidSchema,
+  assetId: UuidSchema,
+  decision: z.enum(["APPROVE", "REJECT"]),
+});
+export type UploadDecisionRequest = z.infer<typeof UploadDecisionRequestSchema>;
+
 export const AssetResponseSchema = z.strictObject({
   id: UuidSchema,
   subjectId: UuidSchema,

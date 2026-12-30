@@ -314,6 +314,9 @@ export async function getStoryDesk(
       .where("subject_id", "=", subjectId)
       .where("kind", "in", ["TEXT", "CAPTURE_RESPONSE"])
       .where("state", "not in", ["DELETED", "DELETION_PENDING"])
+      .where((eb) =>
+        eb.exists(eb.selectFrom("asset_versions").select("asset_versions.id").whereRef("asset_versions.asset_id", "=", "assets.id")),
+      )
       .orderBy("created_at", "desc")
       .execute();
     const mineOnly = access.add && !access.review && !access.publish;
@@ -370,6 +373,9 @@ export async function readStoryCard(actor: ServiceActor, subjectId: string, asse
       .select(["id", "state", "created_at", "uploader_id", "kind"])
       .where("id", "=", assetId)
       .where("subject_id", "=", subjectId)
+      .where((eb) =>
+        eb.exists(eb.selectFrom("asset_versions").select("asset_versions.id").whereRef("asset_versions.asset_id", "=", "assets.id")),
+      )
       .executeTakeFirst();
     if (!asset || (asset.kind !== "TEXT" && asset.kind !== "CAPTURE_RESPONSE")) throw new ServiceError("not_found", "story_not_found");
     if (access.add && !access.review && !access.publish && asset.uploader_id !== actor.accountId) {
@@ -431,6 +437,9 @@ export async function extractStory(actor: ServiceActor, subjectId: string, asset
       .select(["id", "uploader_id"])
       .where("id", "=", assetId)
       .where("subject_id", "=", subjectId)
+      .where((eb) =>
+        eb.exists(eb.selectFrom("asset_versions").select("asset_versions.id").whereRef("asset_versions.asset_id", "=", "assets.id")),
+      )
       .executeTakeFirst();
     if (!asset) throw new ServiceError("not_found", "story_not_found");
     if (!access.review && asset.uploader_id !== actor.accountId) throw new ServiceError("not_found", "story_not_found");

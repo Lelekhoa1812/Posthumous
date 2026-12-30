@@ -93,6 +93,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@posthumous/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@tailwindcss/turbopack':
         specifier: 4.3.3
         version: 4.3.3

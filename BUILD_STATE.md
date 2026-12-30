@@ -419,12 +419,14 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T347 | File records follow the memorial; the app updates three asset columns only | T344 | DONE | Migration `0067`, ADR 0249. Three failing tests first (`rls-base-tables.test.ts`), 13 pass on the Neon test branch. Not on production |
 | T348 | Vietnamese eval of `469c46a` against live `433e387`, one version at a time | T347 | DONE | Both runs complete, 242 of 242. Covered 88 live and 100 new of 128, unsupported 2 and 0, abstention 82 of 82 on both (`docs/quality/vi-pair-2026-12-30.md`). Not like-for-like: GLM answered nothing in the live run. Same-planner subset 49 live and 47 new of 64. No regression found; the gate is not cleanly passed |
 | T349 | Vietnamese eval with the same planner on both sides | T348 | DONE | Both runs complete, 242 of 242, nemotron planning all. New code covered 106 of 128 against live 90 (19 gained, 5 lost), abstention 82 of 82 on both. Unsupported 10 of 166 against 3 of 138, citation precision 93.8% against 97.3% (`docs/quality/vi-pair-2026-12-30.md`). Gate not passed on precision; owner decision: re-measure at deploy, no code change now |
+| T350 | Persona approval behind access, step-up and current evidence | T349 | DONE | ADR 0248 updated. Failing tests first: 6 of 13 access cases and `persona-approval.test.ts` (3) now pass. Approve button on the studio. |
+| T351 | Uploads leave quarantine after a type check and a steward's review; files screen in the menu | T344 | DONE | ADR 0250, owner dropped the malware scanner. `upload-types.test.ts` 4, `upload-intake.test.ts` 3, `ingest-asset.integration.test.ts` 5 (real storage). Uploaded files stay out of story screens and exports. Not on production. |
 
 ## Blockers (external)
 
 | Blocker | Affects | Remediation |
 |---|---|---|
-| No malware scanner or media worker on Vercel | B02 promotion out of quarantine, B03 transcode/diarisation | Deploy an external scan/media worker with a signed callback contract |
+| No media worker on Vercel (malware scanner dropped, ADR 0250) | B03 transcode/diarisation | Deploy an external media worker with a signed callback contract |
 | Neon Auth has no MFA | Production activation, privileged actions | Email one-time-code step-up now; real second factor before production |
 | No identity/death/executor verification service | Memorial activation | Manual two-approval authority case; production activation BLOCKED |
 | No avatar provider contract | B07 synthetic avatar | ADR 0005 exit criteria (voice resolved by ADR 0007 amendment 1) |

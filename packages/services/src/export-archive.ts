@@ -46,6 +46,8 @@ export type SourceAsset = {
   kind: string;
   state: string;
   rightsState: string;
+  /** An uploaded file rather than a written story. */
+  uploadedFile?: boolean;
   originalFilename: string | null;
   createdAt: string;
   blob: {
@@ -206,7 +208,8 @@ export function planSubjectExport(input: { rows: ExportSourceRows; scope: Export
   const cap = input.maxOriginalBytes ?? EXPORT_MAX_BYTES;
 
   const assets = rows.assets.filter((a) => a.subjectId === subjectId);
-  const textAssets = assets.filter((a) => a.state === "APPROVED" && !BLOCKED_RIGHTS.has(a.rightsState));
+  // Uploaded files stay out: nothing attributes their content to anyone, and one video can exceed the size cap.
+  const textAssets = assets.filter((a) => a.state === "APPROVED" && !BLOCKED_RIGHTS.has(a.rightsState) && a.uploadedFile !== true);
   const textAssetIds = new Set(textAssets.map((a) => a.id));
   // An original is the whole file. If any segment of its asset is attributed to a third party, the file carries that
   // person's words or voice, so the original is left out whole. (Owner-review decision: the safe default.)

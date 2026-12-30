@@ -177,6 +177,11 @@ export async function collectSubjectRows(
       "b.state as blob_state",
       "b.mime as blob_mime",
     ])
+    .select((eb) =>
+      eb
+        .exists(eb.selectFrom("uploads").select("uploads.id").whereRef("uploads.asset_id", "=", "a.id"))
+        .as("uploaded_file"),
+    )
     .where("a.subject_id", "=", input.subjectId)
     .where("a.workspace_id", "=", input.workspaceId)
     .execute();
@@ -247,6 +252,7 @@ export async function collectSubjectRows(
     state: a.state,
     rightsState: a.rights_state,
     originalFilename: a.original_filename,
+    uploadedFile: Boolean(a.uploaded_file),
     createdAt: iso(a.created_at) as string,
     blob:
       a.blob_object_key && a.blob_bucket

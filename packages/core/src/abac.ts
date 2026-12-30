@@ -83,6 +83,7 @@ const OWNER_STEWARD = new Set<AbacAction>([
   "memorial_text",
   "memorial_voice",
   "create_session",
+  "approve_persona",
 ]);
 
 const ROLE_ACTIONS: Record<MembershipRole, readonly AbacAction[]> = {
@@ -109,6 +110,7 @@ const ROLE_ACTIONS: Record<MembershipRole, readonly AbacAction[]> = {
     "read_case",
     "provider_transfer",
     "style_finetune",
+    "approve_persona",
   ],
   EXECUTOR: [
     "request_activation",
@@ -120,6 +122,7 @@ const ROLE_ACTIONS: Record<MembershipRole, readonly AbacAction[]> = {
     "read_case",
     "read_deletion_status",
     "suspend_replica",
+    "approve_persona",
   ],
   CONTRIBUTOR: ["contribute"],
   REVIEWER: ["review", "review_evidence", "review_activation"],
@@ -252,6 +255,7 @@ function purposesFor(action: AbacAction, context: AbacContext, resource: Resourc
     case "review_evidence":
     case "original_media":
     case "preview":
+    case "approve_persona":
       return ["archive"];
     case "memorial_text":
       return ["posthumous_text"];
@@ -368,6 +372,7 @@ function stateAllows(action: AbacAction, context: AbacContext): Decision | null 
     (action === "provision_replica" ||
       action === "contribute" ||
       action === "review_evidence" ||
+      action === "approve_persona" ||
       action === "archive_view" ||
       action === "original_media")
   ) {
@@ -382,7 +387,7 @@ function stateAllows(action: AbacAction, context: AbacContext): Decision | null 
   if (action === "memorial_text" || action === "memorial_voice" || action === "memorial_video") {
     return state === "ACTIVE_MEMORIAL" ? null : bad();
   }
-  if (action === "archive_view" || action === "original_media" || action === "contribute" || action === "review" || action === "review_evidence") {
+  if (action === "archive_view" || action === "original_media" || action === "contribute" || action === "review" || action === "review_evidence" || action === "approve_persona") {
     return ARCHIVE_STATES.has(state) ? null : bad();
   }
   if (action === "create_session") {
@@ -490,7 +495,9 @@ export function decide(
     const permitting = actor.roles.filter(
       (role) =>
         ROLE_ACTIONS[role].includes(action) &&
-        !(role === "OWNER" && OWNER_STEWARD.has(action) && context.deceasedWithoutPriorAuthorization !== true),
+        !(role === "OWNER" && OWNER_STEWARD.has(action) && context.deceasedWithoutPriorAuthorization !== true) &&
+        // A living subject decides how their own persona speaks; an executor acts only once the memorial has moved on.
+        !(role === "EXECUTOR" && action === "approve_persona" && LIVING.has(context.subjectState)),
     );
     if (permitting.length === 0) {
       if (actor.roles.includes("TRUST_OPERATOR") && CONTENT.has(action)) {

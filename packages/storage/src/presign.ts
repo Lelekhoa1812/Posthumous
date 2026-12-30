@@ -101,6 +101,8 @@ export async function presignAttachmentGet(input: {
   filename: string;
   expiresInSeconds: number;
   bucket?: string;
+  /** Served type. The default suits export archives; an uploaded file is served as opaque bytes. */
+  contentType?: "application/zip" | "application/octet-stream";
 }): Promise<PresignedAttachmentGet> {
   if (!Number.isInteger(input.expiresInSeconds) || input.expiresInSeconds < 1 || input.expiresInSeconds > 900) {
     throw new Error("expiresInSeconds must be between 1 and 900");
@@ -111,7 +113,7 @@ export async function presignAttachmentGet(input: {
     Bucket: bucket,
     Key: input.key,
     ResponseContentDisposition: `attachment; filename="${input.filename}"`,
-    ResponseContentType: "application/zip",
+    ResponseContentType: input.contentType ?? "application/zip",
   });
   const url = await getSignedUrl(getS3Client(), cmd, { expiresIn: input.expiresInSeconds });
   return { bucket, key: input.key, url, expiresInSeconds: input.expiresInSeconds };

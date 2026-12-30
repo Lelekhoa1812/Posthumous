@@ -35,3 +35,11 @@ export async function readObjectBytes(input: { key: string; maxBytes: number; bu
   if (bytes.byteLength > input.maxBytes) throw new Error("object is larger than the allowed size");
   return bytes;
 }
+
+/** The first `bytes` of an object, for a file type check that must not load a large file. */
+export async function readObjectHead(input: { key: string; bytes: number; bucket?: string }): Promise<Uint8Array> {
+  const bucket = input.bucket ?? bucketName();
+  const res = await getS3Client().send(new GetObjectCommand({ Bucket: bucket, Key: input.key, Range: `bytes=0-${input.bytes - 1}` }));
+  if (!res.Body) throw new Error("object has no body");
+  return (await res.Body.transformToByteArray()).slice(0, input.bytes);
+}
