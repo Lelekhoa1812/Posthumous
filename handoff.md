@@ -2,11 +2,19 @@
 
 _Written: 2026-12-29 (night, UTC+11). Session record. Next tasks: `takeover.md`._
 
-**Start here:** read the update below. `takeover.md` is built; sections 2 and 5 further down describe the state before it.
+**Start here:** read the two updates below. `takeover.md` is built; sections 2 and 5 further down describe the state before it.
+
+## Update, 2026-12-31 (follow-ups closed, session wrapped up)
+- On `main`, CI green at `079d01b`: persona approval (T350), uploads without a malware scanner with a Files screen (T351, ADR 0250), approved personas at publish and the finished studio (T352–T353, ADR 0251, migration `0068`).
+- **Owner decision:** apply migrations `0061`–`0068` to production **in the same sitting as the next deploy**, not before. The last deployed code is older than the tightened permissions in `0067` and `0068`. This replaces the 2026-12-07 habit of applying after CI for these eight.
+- At that deploy also run a fresh Vietnamese eval pair, one version at a time (gate still open).
+- Waiting on the owner: Vercel billing (402), keys, native Vietnamese read, gold labels, device tests.
+- Not built: BUILD.md's pronunciation test. Malware scanning is dropped by owner decision.
+- Test branch: about 100 stale `RUNNING` erasure requests have built up from earlier runs. The recovery test no longer depends on the count.
 
 ## Update, 2026-12-29 (takeover session)
 - P0 and A1–A12 are on `main` (T333–T344, ADRs 0242–0248). Nothing is deployed.
-- **Before any deploy:** apply migrations 0061–0067 to production.
+- **Before any deploy:** apply migrations 0061–0067 to production (now 0061–0068, see above).
 - Owner decisions: restricted quotes remove whole sentences; reporting is members only; closing a report needs no step-up; no limit on unfinished uploads; run the VI pair without GLM; subagents use `haiku`.
 - Not verified: the new screens signed in with real data (layout was checked with fictional data); browser upload straight to storage (bucket CORS); quality of extracted events on real extraction; bucket cleanup of abandoned uploads.
 - Fixed after the review: the two older permission gaps on `blobs` and `assets` (`0067`, ADR 0249).

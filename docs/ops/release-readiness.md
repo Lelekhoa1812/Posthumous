@@ -1,6 +1,6 @@
 # Enterprise Release Readiness Report (B09)
 
-- **Assessment date:** 2026-12-07 (UTC). **Status update 2026-12-29:** live answers HTTP 402 `DEPLOYMENT_DISABLED` on every path (`handoff.md`), so the production claims below are not current. The region is now `sin1` (ADR 0014). The repo migration head is `0061`; no record shows it applied to production (not checked live). This report was not re-run on 2026-12-29.
+- **Assessment date:** 2026-12-07 (UTC). **Status update 2026-12-29:** live answers HTTP 402 `DEPLOYMENT_DISABLED` on every path (`handoff.md`), so the production claims below are not current. The region is now `sin1` (ADR 0014). The repo migration head was `0061` then and is `0068` on 2026-12-31; no record shows `0061` or later applied to production (not checked live), and the owner has chosen to apply them at the next deploy. This report was not re-run on 2026-12-29.
 - **Evaluated commit:** Wave 16 (`main`, following `c65332c`)
 - **Deployment region:** Vercel `sin1` (ADR 0014; `cle1` at the 2026-12-07 assessment) (Next.js 16.4.6, Node 22.x); Neon Postgres and Neon Object Storage in AWS Singapore (ADR 0014); Upstash Redis in `us-east-2`
 - **Staging synthetic pilot status:** **GO — READY** (fictional demo subject only, per owner decision 2026-12-01)
