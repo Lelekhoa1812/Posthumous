@@ -421,6 +421,8 @@ Persistent execution state for `research/BUILD.md` (adapted by `docs/adr/`). Sta
 | T349 | Vietnamese eval with the same planner on both sides | T348 | DONE | Both runs complete, 242 of 242, nemotron planning all. New code covered 106 of 128 against live 90 (19 gained, 5 lost), abstention 82 of 82 on both. Unsupported 10 of 166 against 3 of 138, citation precision 93.8% against 97.3% (`docs/quality/vi-pair-2026-12-30.md`). Gate not passed on precision; owner decision: re-measure at deploy, no code change now |
 | T350 | Persona approval behind access, step-up and current evidence | T349 | DONE | ADR 0248 updated. Failing tests first: 6 of 13 access cases and `persona-approval.test.ts` (3) now pass. Approve button on the studio. |
 | T351 | Uploads leave quarantine after a type check and a steward's review; files screen in the menu | T344 | DONE | ADR 0250, owner dropped the malware scanner. `upload-types.test.ts` 4, `upload-intake.test.ts` 3, `ingest-asset.integration.test.ts` 5 (real storage). Uploaded files stay out of story screens and exports. Not on production. |
+| T352 | Approved persona takes effect at publish and is revoked when its evidence is withdrawn | T350 | DONE | ADR 0251, migration 0068. `persona-approval.test.ts` 9 on the test branch; 6 failed before the migration. Not on production. |
+| T353 | Persona studio: draft, coverage, group profiles, comparison | T352 | DONE | ADR 0251. Screen checked EN/VI at 390, 768, 1024, 1440 on a temporary page with made-up data. |
 
 ## Blockers (external)
 

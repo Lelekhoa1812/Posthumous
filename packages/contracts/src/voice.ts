@@ -86,6 +86,10 @@ export const AddVoiceSampleRequestSchema = z.strictObject({
 });
 export type AddVoiceSampleRequest = z.infer<typeof AddVoiceSampleRequestSchema>;
 
+/** Builds a draft persona for all listeners from the passages usable today. */
+export const PersonaDraftRequestSchema = z.strictObject({ subjectId: UuidSchema });
+export type PersonaDraftRequest = z.infer<typeof PersonaDraftRequestSchema>;
+
 export const PersonaVersionRefSchema = z.strictObject({ subjectId: UuidSchema, versionId: UuidSchema });
 export type PersonaVersionRef = z.infer<typeof PersonaVersionRefSchema>;
 

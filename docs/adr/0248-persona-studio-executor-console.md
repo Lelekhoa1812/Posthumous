@@ -16,5 +16,5 @@ BUILD.md §9 lists a persona studio and an executor console. Neither had a scree
 
 ## Consequences
 
-- BUILD.md's relationship profiles, subject preview, pronunciation tests and original-versus-generated comparison are not built.
+- Relationship profiles, coverage and the original-versus-generated comparison were added with ADR 0251. BUILD.md's pronunciation test is not built.
 - Nothing activates a memorial, changes a grant or expands consent from these screens.

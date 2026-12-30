@@ -106,3 +106,33 @@
     transition: none;
   }
 }
+
+.compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--ph-space-3, 0.75rem);
+  margin: var(--ph-space-3, 0.75rem) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.compare dt {
+  font-weight: 600;
+}
+
+.compare dd {
+  margin: 0;
+}
+
+.profiles {
+  display: grid;
+  gap: var(--ph-space-3, 0.75rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.profileName {
+  margin: 0;
+  font-size: 1rem;
+}

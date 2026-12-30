@@ -1,6 +1,6 @@
 export { buildStyleProfile } from "./build";
 export { renderStyleGuide } from "./render";
-export { approvePersonaVersionTx, buildPersonaVersion, personaEvidenceIsCurrent, type EvidenceManifestRow } from "./persona";
+export { approvePersonaVersionTx, buildPersonaVersion, insertPersonaDraft, personaEvidenceIsCurrent, personaPassages, styleProfileFor, type EvidenceManifestRow } from "./persona";
 export { languageSpansFor, segmentLanguageFromSpans, type LanguageSpan, type SegmentLanguage } from "./spans";
 export {
   FIDELITY_MIN_SEGMENTS,

@@ -547,20 +547,21 @@ describe.skipIf(!runIntegration)("subject erasure DAG (migration 0040, test bran
     const reqPending = await services.requestSubjectErasure({ accountId: owner }, { subjectId: mPending.subjectId });
     const reqRunning = await services.requestSubjectErasure({ accountId: owner }, { subjectId: mRunning.subjectId });
 
-    // Backdate PENDING request > 5 minutes and mark RUNNING request stale > 20 minutes.
+    // Backdate PENDING request > 5 minutes and mark RUNNING request stale > 20 minutes. The function returns the 100
+    // oldest only and the shared test branch keeps stale rows from earlier runs, so both are dated far in the past.
     await db.withOwner(async (tx) => {
       await db.sql`
         update public.erasure_requests
-        set created_at = now() - interval '10 minutes',
-            updated_at = now() - interval '10 minutes'
+        set created_at = now() - interval '10 years',
+            updated_at = now() - interval '10 years'
         where id = ${reqPending.erasureRequestId}::uuid
       `.execute(tx);
 
       await db.sql`
         update public.erasure_requests
         set state = 'RUNNING',
-            started_at = now() - interval '30 minutes',
-            updated_at = now() - interval '25 minutes'
+            started_at = now() - interval '10 years',
+            updated_at = now() - interval '10 years'
         where id = ${reqRunning.erasureRequestId}::uuid
       `.execute(tx);
     });

@@ -28,6 +28,7 @@ function styleSegments(tx: Tx, subjectId: string, relationshipScope: string | nu
     .selectFrom("segments")
     .select([
       "id",
+      "asset_id",
       "native_text",
       "version",
       "start_ms",
@@ -125,44 +126,71 @@ async function resolveConsentVersion(tx: Tx, subjectId: string): Promise<number>
   return typeof max === "number" && max > 0 ? max : 1;
 }
 
+/** The style the usable passages give today, without saving anything. */
+export async function styleProfileFor(
+  tx: Tx,
+  input: BuildPersonaInput,
+): Promise<{ profile: StyleProfile; manifest: EvidenceManifestRow[] }> {
+  const { segments, manifest } = await loadStyleSegments(tx, input.subjectId, input.relationshipScope);
+  return {
+    profile: buildStyleProfile(segments, { locale: input.locale, relationshipScope: input.relationshipScope }),
+    manifest,
+  };
+}
+
+/** Saves one DRAFT from the usable passages. The caller's transaction decides who may do this. */
+export async function insertPersonaDraft(
+  tx: Tx,
+  input: BuildPersonaInput,
+): Promise<{ id: string; styleProfile: StyleProfile; evidenceManifest: EvidenceManifestRow[] }> {
+  const subject = await tx
+    .selectFrom("subjects")
+    .select(["workspace_id", "id"])
+    .where("id", "=", input.subjectId)
+    .executeTakeFirstOrThrow();
+
+  const { profile, manifest } = await styleProfileFor(tx, input);
+  const consentVersion = await resolveConsentVersion(tx, input.subjectId);
+
+  const stylePayload = JSON.stringify(profile);
+  const manifestPayload = JSON.stringify(manifest);
+  const inserted = await tx
+    .insertInto("persona_versions")
+    .values({
+      workspace_id: subject.workspace_id,
+      subject_id: input.subjectId,
+      relationship_scope: input.relationshipScope,
+      locale: input.locale,
+      style_json: sql`${stylePayload}::jsonb`,
+      evidence_manifest: sql`${manifestPayload}::jsonb`,
+      consent_version: consentVersion,
+      model_version: MODEL_VERSION,
+      state: "DRAFT",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+  return { id: inserted.id, styleProfile: profile, evidenceManifest: manifest };
+}
+
 export async function buildPersonaVersion(
   jobScope: JobScope,
   input: BuildPersonaInput,
 ): Promise<{ id: string; styleProfile: StyleProfile; evidenceManifest: EvidenceManifestRow[] }> {
-  return withJob(jobScope, async (tx) => {
-    const subject = await tx
-      .selectFrom("subjects")
-      .select(["workspace_id", "id"])
-      .where("id", "=", input.subjectId)
-      .executeTakeFirstOrThrow();
+  return withJob(jobScope, (tx) => insertPersonaDraft(tx, input));
+}
 
-    const { segments, manifest } = await loadStyleSegments(tx, input.subjectId, input.relationshipScope);
-    const profile = buildStyleProfile(segments, {
-      locale: input.locale,
-      relationshipScope: input.relationshipScope,
-    });
-
-    const consentVersion = await resolveConsentVersion(tx, input.subjectId);
-
-    const stylePayload = JSON.stringify(profile);
-    const manifestPayload = JSON.stringify(manifest);
-    const inserted = await tx
-      .insertInto("persona_versions")
-      .values({
-        workspace_id: subject.workspace_id,
-        subject_id: input.subjectId,
-        relationship_scope: input.relationshipScope,
-        locale: input.locale,
-        style_json: sql`${stylePayload}::jsonb`,
-        evidence_manifest: sql`${manifestPayload}::jsonb`,
-        consent_version: consentVersion,
-        model_version: MODEL_VERSION,
-        state: "DRAFT",
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-
-    return { id: inserted.id, styleProfile: profile, evidenceManifest: manifest };
+/** The text of the passages a version learned from, in manifest order, for a steward's preview. */
+export async function personaPassages(tx: Tx, subjectId: string, relationshipScope: string | null, manifest: unknown) {
+  const ids = (Array.isArray(manifest) ? (manifest as EvidenceManifestRow[]) : []).map((row) => row.segmentId);
+  if (ids.length === 0) return [];
+  const rows = await styleSegments(tx, subjectId, relationshipScope).where("id", "in", ids).execute();
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return ids.flatMap((id) => {
+    const row = byId.get(id);
+    return row?.native_text
+      ? [{ segmentId: id, assetId: row.asset_id, version: Number(row.version), text: row.native_text }]
+      : [];
   });
 }
 

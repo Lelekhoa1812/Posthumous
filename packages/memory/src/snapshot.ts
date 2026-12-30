@@ -4,6 +4,7 @@ import { sha256Canonical } from "./hash";
 import { checkSnapshotIntegrity, compileRetrievalUnits, embeddingTextForUnit, type CompileClaim, type CompileSegment } from "./compile";
 import { DEFAULT_EMBEDDING_MODEL_ID, type PassageEmbedder } from "./embedder";
 import { MemoryError } from "./errors";
+import { personaEvidenceIsCurrent } from "./idiolect/persona";
 import { TEXT_PIPELINE_VERSION } from "./prompts";
 import { planEmbeddingCopy } from "./scope";
 import type { CompiledUnit, SnapshotBuildResult } from "./types";
@@ -164,6 +165,29 @@ async function loadApproved(tx: Tx, scope: JobScope, subjectId: string): Promise
   return { workspaceId: subject.workspace_id, segments, claims, fingerprint };
 }
 
+/**
+ * The persona a new snapshot speaks with: the approved one for all listeners, in the memorial's own language when
+ * there is one, and only while every passage it learned from is still usable. A group persona is not attached: a
+ * snapshot holds one persona for everyone who talks to it.
+ */
+async function publishablePersona(tx: Tx, subjectId: string): Promise<string | null> {
+  const subject = await tx.selectFrom("subjects").select("locale").where("id", "=", subjectId).executeTakeFirst();
+  const rows = await tx
+    .selectFrom("persona_versions")
+    .select(["id", "locale", "evidence_manifest"])
+    .where("subject_id", "=", subjectId)
+    .where("state", "=", "APPROVED")
+    .where("relationship_scope", "is", null)
+    .orderBy("created_at", "desc")
+    .execute();
+  const own = subject?.locale;
+  const preferred = [...rows].sort((a, b) => Number(b.locale.split("-")[0] === own) - Number(a.locale.split("-")[0] === own));
+  for (const row of preferred) {
+    if (await personaEvidenceIsCurrent(tx, subjectId, null, row.evidence_manifest)) return row.id;
+  }
+  return null;
+}
+
 async function insertSnapshot(
   tx: Tx,
   subjectId: string,
@@ -201,7 +225,7 @@ async function insertSnapshot(
       manifest_blob_id: null,
       manifest: null,
       policy_version: workspace?.policy_version ?? "pilot-2026-12",
-      persona_version_id: null,
+      persona_version_id: await publishablePersona(tx, subjectId),
       embedding_model_id: modelId,
       status: "DRAFT",
       eval_run_id: null,

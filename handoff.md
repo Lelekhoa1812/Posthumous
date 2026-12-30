@@ -10,7 +10,7 @@ _Written: 2026-12-29 (night, UTC+11). Session record. Next tasks: `takeover.md`.
 - Owner decisions: restricted quotes remove whole sentences; reporting is members only; closing a report needs no step-up; no limit on unfinished uploads; run the VI pair without GLM; subagents use `haiku`.
 - Not verified: the new screens signed in with real data (layout was checked with fictional data); browser upload straight to storage (bucket CORS); quality of extracted events on real extraction; bucket cleanup of abandoned uploads.
 - Fixed after the review: the two older permission gaps on `blobs` and `assets` (`0067`, ADR 0249).
-- Open follow-ups: `approvePersonaVersion` needs ABAC, step-up and an eligibility gate before it gets a route; BUILD.md's other persona-studio features are not built; upload screens are not linked from navigation.
+- Open follow-ups: persona approval, drafts, coverage, group profiles and comparison are built (ADR 0251); BUILD.md's pronunciation test is not.
 - The new database tests for uploads need object storage, which CI does not have, so CI skips them.
 - **Eval (2026-12-30):** gate open; the owner decided to re-measure at deploy with no answer change now. With the same planner on both sides, new code covered 106 of 128 against live 90, but cited more lines outside the expected ones (10 of 166 against 3 of 138). See `docs/quality/vi-pair-2026-12-30.md` (T346, T348, T349). The first pair found a deploy bug, fixed in `e9f48b7` (T345).
 - Run eval versions one at a time: they publish snapshots on the same fixture memorial and retire each other's. This replaces the side-by-side habit in section 5.

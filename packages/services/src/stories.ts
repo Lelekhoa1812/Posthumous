@@ -86,7 +86,7 @@ function stateStore(): RouterStateStore {
   return sharedStore;
 }
 
-function storiesRouter(): Router {
+export function storiesRouter(): Router {
   rejectInjected();
   if (runtime.router) return runtime.router;
   sharedRouter ??= createRouter({ store: stateStore(), env: process.env as Record<string, string> });
