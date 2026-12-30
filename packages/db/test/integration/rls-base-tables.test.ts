@@ -700,3 +700,114 @@ describe("Migration 0049: CONTRIBUTOR reads only the blobs they uploaded (review
     ).rejects.toThrow(/row-level security/i);
   });
 });
+
+describe("Migration 0067: blob rows stay inside a steward's memorial, and asset columns are granted one by one", () => {
+  let executorB: string;
+  let subjectB: string;
+  let originalB: string;
+  let derivedB: string;
+  let loose: string;
+
+  beforeAll(async () => {
+    executorB = await resolveAccount(ident("rls67-executor-b"));
+    await withOwner(async (tx) => {
+      subjectB = (
+        await tx
+          .insertInto("subjects")
+          .values({ workspace_id: ws, display_name: `RLS67 ${run}`, is_fixture: true, owner_account_id: owner })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+      await tx
+        .insertInto("memberships")
+        .values({ workspace_id: ws, account_id: executorB, subject_id: subjectB, role: "EXECUTOR", granted_by: owner })
+        .execute();
+      const blobs = await tx
+        .insertInto("blobs")
+        .values(
+          ["original", "derived", "loose"].map((name) => ({
+            workspace_id: ws,
+            bucket: "test-bucket",
+            object_key: `ws/${ws}/rls67-${name}-${run}`,
+            state: "QUARANTINED",
+          })),
+        )
+        .returning("id")
+        .execute();
+      originalB = blobs[0]!.id;
+      derivedB = blobs[1]!.id;
+      loose = blobs[2]!.id;
+      const asset = await tx
+        .insertInto("assets")
+        .values({
+          workspace_id: ws,
+          subject_id: subjectB,
+          uploader_id: owner,
+          kind: "AUDIO",
+          original_blob_id: originalB,
+          rights_assertion: "owner",
+          state: "PROCESSING",
+          source_origin: "FIXTURE",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await tx
+        .insertInto("derivatives")
+        .values({
+          workspace_id: ws,
+          subject_id: subjectB,
+          asset_id: asset.id,
+          blob_id: derivedB,
+          kind: "PROXY",
+          pipeline_version: "rls67",
+          params_sha256: "rls67",
+        })
+        .execute();
+    });
+  });
+
+  const visibleTo = async (accountId: string) =>
+    (await withActor({ accountId }, (tx) => tx.selectFrom("blobs").select("id").where("workspace_id", "=", ws).execute())).map((row) => row.id);
+
+  it("shows a memorial-scoped steward the blobs of that memorial only", async () => {
+    const ids = await visibleTo(executorB);
+    expect(ids.sort()).toEqual([originalB, derivedB].sort());
+    expect(ids).not.toContain(blobId);
+    expect(ids).not.toContain(loose);
+  });
+
+  it("still shows a workspace-wide owner every blob", async () => {
+    expect(await visibleTo(owner)).toEqual(expect.arrayContaining([blobId, originalB, derivedB, loose]));
+  });
+
+  it("lets a memorial-scoped steward write and read back a blob before any asset points at it", async () => {
+    const own = await withActor({ accountId: executorB }, async (tx) =>
+      (
+        await tx
+          .insertInto("blobs")
+          .values({ workspace_id: ws, bucket: "test-bucket", object_key: `ws/${ws}/rls67-own-${run}`, state: "AVAILABLE", uploader_account_id: executorB })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id,
+    );
+    expect(await visibleTo(executorB)).toContain(own);
+  });
+
+  it("does not let a memorial-scoped steward change another memorial's blob row", async () => {
+    const changed = await withActor({ accountId: executorB }, (tx) =>
+      tx.updateTable("blobs").set({ state: "RESTRICTED" }).where("id", "=", blobId).executeTakeFirst(),
+    );
+    expect(Number(changed.numUpdatedRows)).toBe(0);
+  });
+
+  it("lets the app role change only an asset's state, failure code and content hash", async () => {
+    await withActor({ accountId: owner }, (tx) =>
+      tx.updateTable("assets").set({ state: "APPROVED", failure_code: null, content_sha256: "0".repeat(64) }).where("id", "=", assetId).execute(),
+    );
+    for (const patch of [{ subject_id: subjectB }, { audience_id: null }, { original_blob_id: originalB }, { uploader_id: executorB }, { rights_state: "VERIFIED" }]) {
+      await expect(
+        withActor({ accountId: owner }, (tx) => tx.updateTable("assets").set(patch).where("id", "=", assetId).execute()),
+      ).rejects.toThrow(/permission denied/i);
+    }
+  });
+});

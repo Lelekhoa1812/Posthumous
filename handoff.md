@@ -6,10 +6,11 @@ _Written: 2026-12-29 (night, UTC+11). Session record. Next tasks: `takeover.md`.
 
 ## Update, 2026-12-29 (takeover session)
 - P0 and A1–A12 are on `main` (T333–T344, ADRs 0242–0248). Nothing is deployed.
-- **Before any deploy:** apply migrations 0061–0066 to production.
+- **Before any deploy:** apply migrations 0061–0067 to production.
 - Owner decisions: restricted quotes remove whole sentences; reporting is members only; closing a report needs no step-up; no limit on unfinished uploads; run the VI pair without GLM; subagents use `haiku`.
 - Not verified: the new screens signed in with real data (layout was checked with fictional data); browser upload straight to storage (bucket CORS); quality of extracted events on real extraction; bucket cleanup of abandoned uploads.
-- Open follow-ups: `blobs` select policy is workspace-wide for stewards (`0049`); `assets` update has no column grant (`0006`); `approvePersonaVersion` needs ABAC, step-up and an eligibility gate before it gets a route; BUILD.md's other persona-studio features are not built; upload screens are not linked from navigation.
+- Fixed after the review: the two older permission gaps on `blobs` and `assets` (`0067`, ADR 0249).
+- Open follow-ups: `approvePersonaVersion` needs ABAC, step-up and an eligibility gate before it gets a route; BUILD.md's other persona-studio features are not built; upload screens are not linked from navigation.
 - The new database tests for uploads need object storage, which CI does not have, so CI skips them.
 - **Eval (2026-12-30):** no regression found against live `433e387` (`docs/quality/vi-pair-2026-12-30.md`, T346). It found and led to fixing one deploy bug (`e9f48b7`, T345).
 - Run eval versions one at a time: they publish snapshots on the same fixture memorial and retire each other's. This replaces the side-by-side habit in section 5.
